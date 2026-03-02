@@ -2,7 +2,6 @@ import os
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
-import json
 
 load_dotenv()
 
@@ -20,8 +19,8 @@ def get_db_connection():
         print("✅ Database connection successful!")
         return conn
     except Exception as e:
-        print(f"⚠️ Database connection failed: {e}")
-        print("⚠️ Running in demo mode with mock data")
+        print(f"❌ Database connection failed: {e}")
+        print("   Please check your PostgreSQL connection and .env file")
         return None
 
 def test_connection():
@@ -32,7 +31,7 @@ def test_connection():
         conn.close()
         return True
     else:
-        print("⚠️ Running in demo mode (no database connection)")
+        print("❌ Database connection failed")
         return False
 
 if __name__ == "__main__":

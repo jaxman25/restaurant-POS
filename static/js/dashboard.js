@@ -15,34 +15,267 @@ let tipAmount = 0;
 let inventoryTransactions = [];
 let itemToDelete = null;
 let deleteCallback = null;
+let currencySymbol = 'KSh';
+let currencyCode = 'KES';
 
 // Chart instances
 let hourlyChart = null;
 let categoryChart = null;
 
 // =============================================
+// API BASE URL
+// =============================================
+const API_BASE = '';
+
+// =============================================
+// CURRENCY FUNCTIONS
+// =============================================
+
+function setCurrency(symbol, code) {
+    currencySymbol = symbol;
+    currencyCode = code;
+    localStorage.setItem('currencySymbol', symbol);
+    localStorage.setItem('currencyCode', code);
+    
+    updateAllCurrencyDisplays();
+    showNotification(`Currency changed to ${code} (${symbol})`, 'success');
+}
+
+function formatPrice(price) {
+    return `${currencySymbol} ${parseFloat(price).toFixed(2)}`;
+}
+
+function updateAllCurrencyDisplays() {
+    updateCartTotals();
+    
+    if (document.getElementById('payment-modal')?.style.display === 'flex') {
+        updatePaymentModal();
+    }
+    
+    renderMenu();
+    
+    const totalValue = calculateTotalInventoryValue();
+    const totalValueEl = document.getElementById('total-inventory-value');
+    if (totalValueEl) totalValueEl.textContent = formatPrice(totalValue);
+    
+    const todaySales = document.getElementById('today-sales');
+    if (todaySales) {
+        const value = parseFloat(todaySales.textContent.replace(/[^0-9.-]+/g, ''));
+        if (!isNaN(value)) {
+            todaySales.textContent = formatPrice(value);
+        }
+    }
+    
+    const avgOrder = document.getElementById('avg-order');
+    if (avgOrder) {
+        const value = parseFloat(avgOrder.textContent.replace(/[^0-9.-]+/g, ''));
+        if (!isNaN(value)) {
+            avgOrder.textContent = formatPrice(value);
+        }
+    }
+}
+
+// =============================================
+// CURRENCY SETTINGS MODAL
+// =============================================
+
+function openCurrencySettings() {
+    if (!hasPermission('settings') && currentUser.role !== 'admin') {
+        showNotification('Access denied', 'error');
+        return;
+    }
+    
+    document.getElementById('currency-symbol').value = currencySymbol;
+    document.getElementById('currency-code').value = currencyCode;
+    
+    document.getElementById('currency-settings-modal').style.display = 'flex';
+}
+
+function closeCurrencySettingsModal() {
+    document.getElementById('currency-settings-modal').style.display = 'none';
+}
+
+function saveCurrencySettings() {
+    const symbol = document.getElementById('currency-symbol').value.trim();
+    const code = document.getElementById('currency-code').value.trim().toUpperCase();
+    
+    if (!symbol) {
+        showNotification('Please enter a currency symbol', 'error');
+        return;
+    }
+    
+    if (!code || code.length !== 3) {
+        showNotification('Please enter a valid 3-letter currency code', 'error');
+        return;
+    }
+    
+    setCurrency(symbol, code);
+    closeCurrencySettingsModal();
+}
+
+// =============================================
+// CHART INITIALIZATION
+// =============================================
+
+function initializeCharts() {
+    console.log('Initializing charts...');
+    
+    // Initialize hourly chart with empty data
+    const hourlyCtx = document.getElementById('hourlyChart')?.getContext('2d');
+    if (hourlyCtx && !hourlyChart) {
+        hourlyChart = new Chart(hourlyCtx, {
+            type: 'line',
+            data: {
+                labels: ['8 AM', '9 AM', '10 AM', '11 AM', '12 PM', '1 PM', '2 PM', '3 PM', '4 PM', '5 PM', '6 PM', '7 PM', '8 PM', '9 PM'],
+                datasets: [{
+                    label: 'Sales (Today)',
+                    data: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                    borderColor: '#3498db',
+                    backgroundColor: 'rgba(52, 152, 219, 0.1)',
+                    tension: 0.4,
+                    fill: true,
+                    pointBackgroundColor: '#3498db',
+                    pointBorderColor: '#fff',
+                    pointBorderWidth: 2,
+                    pointRadius: 4,
+                    pointHoverRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top',
+                        labels: { font: { size: 12 } }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                let label = context.dataset.label || '';
+                                let value = context.raw || 0;
+                                return `${label}: ${formatPrice(value)}`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: {
+                            callback: function(value) {
+                                return formatPrice(value);
+                            }
+                        }
+                    },
+                    x: {
+                        ticks: {
+                            maxRotation: 45,
+                            minRotation: 45
+                        }
+                    }
+                }
+            }
+        });
+        console.log('Hourly chart initialized');
+    }
+    
+    // Initialize category chart with empty data
+    const categoryCtx = document.getElementById('categoryChart')?.getContext('2d');
+    if (categoryCtx && !categoryChart) {
+        categoryChart = new Chart(categoryCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['Mains', 'Drinks', 'Appetizers', 'Sides', 'Desserts'],
+                datasets: [{
+                    data: [0, 0, 0, 0, 0],
+                    backgroundColor: ['#3498db', '#27ae60', '#f39c12', '#e74c3c', '#9b59b6'],
+                    borderWidth: 0,
+                    hoverOffset: 10
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '60%',
+                plugins: {
+                    title: {
+                        display: true,
+                        text: 'Sales by Category - No Data',
+                        font: { size: 14, weight: 'bold' },
+                        padding: { bottom: 10 }
+                    },
+                    legend: {
+                        position: 'bottom',
+                        labels: {
+                            boxWidth: 12,
+                            padding: 15,
+                            font: { size: 11 }
+                        }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                let label = context.label || '';
+                                let value = context.raw || 0;
+                                let total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                let percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                                return `${label}: ${formatPrice(value)} (${percentage}%)`;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        console.log('Category chart initialized');
+    }
+}
+
+// =============================================
 // INITIALIZATION
 // =============================================
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     console.log('DOM loaded, initializing app...');
     
-    // Check if system has been set up
-    const users = JSON.parse(localStorage.getItem('users') || '[]');
+    const savedSymbol = localStorage.getItem('currencySymbol');
+    const savedCode = localStorage.getItem('currencyCode');
+    if (savedSymbol && savedCode) {
+        currencySymbol = savedSymbol;
+        currencyCode = savedCode;
+    }
     
-    if (users.length === 0) {
-        // Show startup screen
-        document.getElementById('startup-screen').style.display = 'flex';
-        document.getElementById('login-screen').style.display = 'none';
-        document.getElementById('dashboard').style.display = 'none';
-    } else {
-        // Show login screen
-        document.getElementById('startup-screen').style.display = 'none';
-        document.getElementById('login-screen').style.display = 'flex';
-        document.getElementById('dashboard').style.display = 'none';
+    // Initialize charts immediately
+    initializeCharts();
+    
+    try {
+        const response = await fetch(`${API_BASE}/api/setup/status`);
+        const data = await response.json();
         
-        // Load ALL restaurant info for login screen
-        loadRestaurantInfo();
+        if (!data.has_users) {
+            document.getElementById('startup-screen').style.display = 'flex';
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('dashboard').style.display = 'none';
+        } else {
+            document.getElementById('startup-screen').style.display = 'none';
+            document.getElementById('login-screen').style.display = 'flex';
+            document.getElementById('dashboard').style.display = 'none';
+            loadRestaurantInfo();
+        }
+    } catch (error) {
+        console.error('Failed to check setup status:', error);
+        const users = JSON.parse(localStorage.getItem('users') || '[]');
+        if (users.length === 0) {
+            document.getElementById('startup-screen').style.display = 'flex';
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('dashboard').style.display = 'none';
+        } else {
+            document.getElementById('startup-screen').style.display = 'none';
+            document.getElementById('login-screen').style.display = 'flex';
+            document.getElementById('dashboard').style.display = 'none';
+            loadRestaurantInfo();
+        }
     }
     
     updateDateTime();
@@ -58,7 +291,6 @@ let setupOption = 'empty';
 
 function nextStep() {
     if (currentStep === 1) {
-        // Validate step 1
         const name = document.getElementById('admin-full-name').value.trim();
         const pin = document.getElementById('admin-pin').value;
         const confirmPin = document.getElementById('admin-confirm-pin').value;
@@ -78,24 +310,20 @@ function nextStep() {
             return;
         }
         
-        // Update summary
         document.getElementById('summary-admin').textContent = name;
     }
     
     if (currentStep === 2) {
-        // Validate step 2
         const restaurantName = document.getElementById('restaurant-name').value.trim();
         if (!restaurantName) {
             showNotification('Please enter restaurant name', 'error');
             return;
         }
         
-        // Update summary
         document.getElementById('summary-restaurant').textContent = restaurantName;
         document.getElementById('summary-tax').textContent = document.getElementById('restaurant-tax-rate').value + '%';
     }
     
-    // Update progress
     document.getElementById(`step${currentStep}`).classList.remove('active');
     document.getElementById(`step${currentStep}-indicator`).classList.remove('active');
     
@@ -118,13 +346,11 @@ function prevStep() {
 function selectSetupOption(option) {
     setupOption = option;
     
-    // Update UI
     document.querySelectorAll('.setup-option-card').forEach(card => {
         card.classList.remove('selected');
     });
     document.getElementById(`option-${option}`).classList.add('selected');
     
-    // Update summary
     const optionLabels = {
         'empty': 'Start Fresh',
         'demo': 'Load Demo Data',
@@ -133,14 +359,12 @@ function selectSetupOption(option) {
     document.getElementById('summary-option').textContent = optionLabels[option];
 }
 
-function completeSetup() {
-    // Create admin user with ALL permissions including manageUsers
+async function completeSetup() {
     const adminName = document.getElementById('admin-full-name').value.trim();
     const adminPin = document.getElementById('admin-pin').value;
     const adminEmail = document.getElementById('admin-email').value;
     
     const adminUser = {
-        id: 1,
         name: adminName,
         pin: adminPin,
         email: adminEmail,
@@ -152,13 +376,9 @@ function completeSetup() {
             reports: true,
             settings: true,
             manageUsers: true
-        },
-        createdAt: new Date().toISOString()
+        }
     };
     
-    localStorage.setItem('users', JSON.stringify([adminUser]));
-    
-    // Save restaurant info
     const restaurantInfo = {
         name: document.getElementById('restaurant-name').value.trim(),
         address: document.getElementById('restaurant-address').value.trim(),
@@ -170,31 +390,47 @@ function completeSetup() {
         logo: null
     };
     
-    localStorage.setItem('restaurantInfo', JSON.stringify(restaurantInfo));
-    
-    // Setup based on option
-    if (setupOption === 'demo') {
-        loadDemoData();
-    } else if (setupOption === 'minimal') {
-        loadMinimalData();
+    try {
+        const response = await fetch(`${API_BASE}/api/setup/init`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                admin: adminUser,
+                restaurant: restaurantInfo
+            })
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            document.getElementById('startup-screen').style.display = 'none';
+            document.getElementById('login-screen').style.display = 'flex';
+            document.getElementById('login-restaurant-name').textContent = restaurantInfo.name;
+            
+            showNotification('Setup complete! Please login with your PIN', 'success');
+        } else {
+            showNotification('Setup failed: ' + data.error, 'error');
+        }
+    } catch (error) {
+        console.error('Setup failed:', error);
+        
+        const adminUserWithId = {
+            id: 1,
+            ...adminUser,
+            createdAt: new Date().toISOString()
+        };
+        
+        localStorage.setItem('users', JSON.stringify([adminUserWithId]));
+        localStorage.setItem('restaurantInfo', JSON.stringify(restaurantInfo));
+        
+        document.getElementById('startup-screen').style.display = 'none';
+        document.getElementById('login-screen').style.display = 'flex';
+        document.getElementById('login-restaurant-name').textContent = restaurantInfo.name;
+        
+        showNotification('Setup complete! Please login with your PIN', 'success');
     }
-    
-    // Show login screen
-    document.getElementById('startup-screen').style.display = 'none';
-    document.getElementById('login-screen').style.display = 'flex';
-    document.getElementById('login-restaurant-name').textContent = restaurantInfo.name;
-    
-    showNotification('Setup complete! Please login with your PIN', 'success');
-}
-
-function loadDemoData() {
-    // This function intentionally left empty - no demo data
-    console.log('Demo data option selected but no data loaded');
-}
-
-function loadMinimalData() {
-    // This function intentionally left empty - no demo data
-    console.log('Minimal data option selected but no data loaded');
 }
 
 // =============================================
@@ -218,51 +454,91 @@ function deletePin() {
     document.getElementById('pin-display').textContent = '•'.repeat(currentPin.length).padEnd(4, '•');
 }
 
-function login() {
+async function login() {
     if (currentPin.length !== 4) {
         showNotification('Please enter 4-digit PIN', 'error');
         return;
     }
     
-    const users = JSON.parse(localStorage.getItem('users') || '[]');
-    const user = users.find(u => u.pin === currentPin);
-    
-    if (user) {
-        currentUser = user;
+    try {
+        const response = await fetch(`${API_BASE}/api/auth/login`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            credentials: 'include',
+            body: JSON.stringify({ pin: currentPin })
+        });
         
-        document.getElementById('staff-name').textContent = user.name;
-        document.getElementById('staff-role').textContent = user.role;
-        document.getElementById('current-staff-name').textContent = user.name;
+        const data = await response.json();
         
-        // Apply permissions
-        applyPermissions();
+        if (data.success) {
+            currentUser = data.user;
+            
+            document.getElementById('staff-name').textContent = currentUser.name;
+            document.getElementById('staff-role').textContent = currentUser.role;
+            document.getElementById('current-staff-name').textContent = currentUser.name;
+            
+            applyPermissions();
+            loadRestaurantInfo();
+            
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('dashboard').style.display = 'block';
+            
+            await loadAllData();
+            
+            clearPin();
+            showNotification(`Welcome, ${currentUser.name}!`, 'success');
+        } else {
+            showNotification(data.error || 'Invalid PIN', 'error');
+            clearPin();
+        }
+    } catch (error) {
+        console.error('Login failed:', error);
         
-        // Load ALL restaurant info (name AND logo)
-        loadRestaurantInfo();
+        const users = JSON.parse(localStorage.getItem('users') || '[]');
+        const user = users.find(u => u.pin === currentPin);
         
-        // Load dashboard
-        document.getElementById('login-screen').style.display = 'none';
-        document.getElementById('dashboard').style.display = 'block';
-        
-        // Load all data
-        loadAllData();
-        
-        clearPin();
-        showNotification(`Welcome, ${user.name}!`, 'success');
-    } else {
-        showNotification('Invalid PIN', 'error');
-        clearPin();
+        if (user) {
+            currentUser = user;
+            
+            document.getElementById('staff-name').textContent = user.name;
+            document.getElementById('staff-role').textContent = user.role;
+            document.getElementById('current-staff-name').textContent = user.name;
+            
+            applyPermissions();
+            loadRestaurantInfo();
+            
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('dashboard').style.display = 'block';
+            
+            loadAllData();
+            
+            clearPin();
+            showNotification(`Welcome, ${user.name}!`, 'success');
+        } else {
+            showNotification('Invalid PIN', 'error');
+            clearPin();
+        }
     }
 }
 
-function logout() {
+async function logout() {
+    try {
+        await fetch(`${API_BASE}/api/auth/logout`, {
+            method: 'POST',
+            credentials: 'include'
+        });
+    } catch (error) {
+        console.error('Logout error:', error);
+    }
+    
     currentUser = null;
     cart = [];
     document.getElementById('login-screen').style.display = 'flex';
     document.getElementById('dashboard').style.display = 'none';
     clearPin();
     
-    // Reset logo to default icon on logout
     document.getElementById('sidebar-logo').innerHTML = '<i class="fas fa-utensils"></i>';
     const loginLogo = document.querySelector('.login-logo');
     if (loginLogo) {
@@ -279,32 +555,26 @@ function applyPermissions() {
     
     const perms = currentUser.permissions;
     
-    // Show/hide navigation items based on permissions
     document.getElementById('nav-inventory').style.display = perms.inventory ? 'flex' : 'none';
     document.getElementById('nav-reports').style.display = perms.reports ? 'flex' : 'none';
     
-    // Settings nav - show if user has settings OR manageUsers OR is admin
     const showSettings = perms.settings || perms.manageUsers || currentUser.role === 'admin';
     document.getElementById('nav-settings').style.display = showSettings ? 'flex' : 'none';
     
-    // Kitchen nav - show for kitchen permission or cook role
     if (currentUser.role === 'cook' || perms.kitchen) {
         document.getElementById('nav-kitchen').style.display = 'flex';
     } else {
         document.getElementById('nav-kitchen').style.display = 'none';
     }
     
-    // POS nav - show for pos permission
     document.getElementById('nav-pos').style.display = perms.pos ? 'flex' : 'none';
     
-    // Overview nav - always show but hide for cook
     if (currentUser.role === 'cook') {
         document.getElementById('nav-overview').style.display = 'none';
     } else {
         document.getElementById('nav-overview').style.display = 'flex';
     }
     
-    // Show/hide inventory actions
     if (perms.inventory) {
         const inventoryActions = document.getElementById('inventory-actions');
         if (inventoryActions) inventoryActions.style.display = 'flex';
@@ -313,23 +583,26 @@ function applyPermissions() {
         if (inventoryActionsHeader) inventoryActionsHeader.style.display = 'table-cell';
     }
     
-    // Show/hide report controls
     if (perms.reports) {
         const reportControls = document.getElementById('report-controls');
         if (reportControls) reportControls.style.display = 'flex';
     }
     
     // Show/hide clear completed button for managers/admins
-    if (perms.reports || perms.settings || currentUser.role === 'admin') {
-        const clearBtn = document.getElementById('clear-completed-btn');
-        if (clearBtn) clearBtn.style.display = 'inline-flex';
+    const clearBtn = document.getElementById('clear-completed-btn');
+    if (clearBtn) {
+        if (perms.reports || perms.settings || currentUser.role === 'admin') {
+            clearBtn.style.display = 'inline-flex';
+            console.log('Clear completed button shown for', currentUser.role);
+        } else {
+            clearBtn.style.display = 'none';
+        }
     }
 }
 
 function hasPermission(permission) {
     if (!currentUser || !currentUser.permissions) return false;
     
-    // Admin always has all permissions
     if (currentUser.role === 'admin') return true;
     
     return currentUser.permissions[permission] === true;
@@ -339,14 +612,13 @@ function hasPermission(permission) {
 // USER MANAGEMENT FUNCTIONS
 // =============================================
 
-function openUserManagement() {
-    // Check if user has manageUsers permission OR is admin
+async function openUserManagement() {
     if (!hasPermission('manageUsers') && currentUser.role !== 'admin') {
         showNotification('Only admins can manage users', 'error');
         return;
     }
     
-    loadUsersList();
+    await loadUsersList();
     document.getElementById('user-management-modal').style.display = 'flex';
 }
 
@@ -373,8 +645,27 @@ function updateRolePreview() {
     preview.innerHTML = badges;
 }
 
-function loadUsersList() {
-    const users = JSON.parse(localStorage.getItem('users') || '[]');
+async function loadUsersList() {
+    try {
+        const response = await fetch(`${API_BASE}/api/users`, {
+            credentials: 'include'
+        });
+        const data = await response.json();
+        
+        if (data.users) {
+            renderUsersList(data.users);
+        } else {
+            const users = JSON.parse(localStorage.getItem('users') || '[]');
+            renderUsersList(users);
+        }
+    } catch (error) {
+        console.error('Failed to load users:', error);
+        const users = JSON.parse(localStorage.getItem('users') || '[]');
+        renderUsersList(users);
+    }
+}
+
+function renderUsersList(users) {
     const list = document.getElementById('users-list');
     
     let html = '';
@@ -401,7 +692,7 @@ function loadUsersList() {
     list.innerHTML = html;
 }
 
-function addNewUser() {
+async function addNewUser() {
     const name = document.getElementById('new-user-name').value.trim();
     const pin = document.getElementById('new-user-pin').value;
     const role = document.getElementById('new-user-role').value;
@@ -416,31 +707,58 @@ function addNewUser() {
         return;
     }
     
-    const users = JSON.parse(localStorage.getItem('users') || '[]');
-    
-    // Check if PIN already exists
-    if (users.some(u => u.pin === pin)) {
-        showNotification('PIN already exists', 'error');
-        return;
-    }
-    
     const permissions = getPermissionsForRole(role);
     
-    const newUser = {
-        id: Date.now(),
-        name: name,
-        pin: pin,
-        role: role,
-        permissions: permissions,
-        createdAt: new Date().toISOString()
-    };
-    
-    users.push(newUser);
-    localStorage.setItem('users', JSON.stringify(users));
-    
-    loadUsersList();
-    clearUserForm();
-    showNotification(`User ${name} added successfully`, 'success');
+    try {
+        const response = await fetch(`${API_BASE}/api/users`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            credentials: 'include',
+            body: JSON.stringify({
+                name: name,
+                pin: pin,
+                role: role,
+                permissions: permissions
+            })
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            await loadUsersList();
+            clearUserForm();
+            showNotification(`User ${name} added successfully`, 'success');
+        } else {
+            showNotification(data.error || 'Failed to add user', 'error');
+        }
+    } catch (error) {
+        console.error('Failed to add user:', error);
+        
+        const users = JSON.parse(localStorage.getItem('users') || '[]');
+        
+        if (users.some(u => u.pin === pin)) {
+            showNotification('PIN already exists', 'error');
+            return;
+        }
+        
+        const newUser = {
+            id: Date.now(),
+            name: name,
+            pin: pin,
+            role: role,
+            permissions: permissions,
+            createdAt: new Date().toISOString()
+        };
+        
+        users.push(newUser);
+        localStorage.setItem('users', JSON.stringify(users));
+        
+        renderUsersList(users);
+        clearUserForm();
+        showNotification(`User ${name} added successfully`, 'success');
+    }
 }
 
 function getPermissionsForRole(role) {
@@ -472,7 +790,7 @@ function getPermissionsForRole(role) {
                 settings: false,
                 manageUsers: false
             };
-        default: // staff
+        default:
             return {
                 pos: true,
                 kitchen: false,
@@ -484,26 +802,40 @@ function getPermissionsForRole(role) {
     }
 }
 
-function editUser(userId) {
-    const users = JSON.parse(localStorage.getItem('users') || '[]');
-    const user = users.find(u => u.id === userId);
-    
-    if (!user) return;
-    
-    document.getElementById('edit-user-id').value = user.id;
-    document.getElementById('edit-user-name').value = user.name;
-    document.getElementById('edit-user-pin').value = '';
-    document.getElementById('edit-user-role').value = user.role;
-    
-    closeUserManagementModal();
-    document.getElementById('edit-user-modal').style.display = 'flex';
+async function editUser(userId) {
+    try {
+        const response = await fetch(`${API_BASE}/api/users`, {
+            credentials: 'include'
+        });
+        const data = await response.json();
+        
+        let user;
+        if (data.users) {
+            user = data.users.find(u => u.id === userId);
+        } else {
+            const users = JSON.parse(localStorage.getItem('users') || '[]');
+            user = users.find(u => u.id === userId);
+        }
+        
+        if (!user) return;
+        
+        document.getElementById('edit-user-id').value = user.id;
+        document.getElementById('edit-user-name').value = user.name;
+        document.getElementById('edit-user-pin').value = '';
+        document.getElementById('edit-user-role').value = user.role;
+        
+        closeUserManagementModal();
+        document.getElementById('edit-user-modal').style.display = 'flex';
+    } catch (error) {
+        console.error('Failed to load user:', error);
+    }
 }
 
 function closeEditUserModal() {
     document.getElementById('edit-user-modal').style.display = 'none';
 }
 
-function saveUserChanges() {
+async function saveUserChanges() {
     const userId = parseInt(document.getElementById('edit-user-id').value);
     const name = document.getElementById('edit-user-name').value.trim();
     const pin = document.getElementById('edit-user-pin').value;
@@ -514,33 +846,66 @@ function saveUserChanges() {
         return;
     }
     
-    const users = JSON.parse(localStorage.getItem('users') || '[]');
-    const userIndex = users.findIndex(u => u.id === userId);
+    const permissions = getPermissionsForRole(role);
+    const updateData = {
+        name: name,
+        role: role,
+        permissions: permissions
+    };
     
-    if (userIndex === -1) return;
-    
-    // Check if new PIN already exists (if changed)
     if (pin) {
         if (pin.length !== 4) {
             showNotification('PIN must be 4 digits', 'error');
             return;
         }
-        if (users.some((u, i) => i !== userIndex && u.pin === pin)) {
-            showNotification('PIN already exists', 'error');
-            return;
-        }
-        users[userIndex].pin = pin;
+        updateData.pin = pin;
     }
     
-    users[userIndex].name = name;
-    users[userIndex].role = role;
-    users[userIndex].permissions = getPermissionsForRole(role);
-    
-    localStorage.setItem('users', JSON.stringify(users));
-    
-    closeEditUserModal();
-    openUserManagement();
-    showNotification('User updated successfully', 'success');
+    try {
+        const response = await fetch(`${API_BASE}/api/users/${userId}`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            credentials: 'include',
+            body: JSON.stringify(updateData)
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            closeEditUserModal();
+            await openUserManagement();
+            showNotification('User updated successfully', 'success');
+        } else {
+            showNotification(data.error || 'Failed to update user', 'error');
+        }
+    } catch (error) {
+        console.error('Failed to update user:', error);
+        
+        const users = JSON.parse(localStorage.getItem('users') || '[]');
+        const userIndex = users.findIndex(u => u.id === userId);
+        
+        if (userIndex === -1) return;
+        
+        if (pin) {
+            if (users.some((u, i) => i !== userIndex && u.pin === pin)) {
+                showNotification('PIN already exists', 'error');
+                return;
+            }
+            users[userIndex].pin = pin;
+        }
+        
+        users[userIndex].name = name;
+        users[userIndex].role = role;
+        users[userIndex].permissions = permissions;
+        
+        localStorage.setItem('users', JSON.stringify(users));
+        
+        closeEditUserModal();
+        await openUserManagement();
+        showNotification('User updated successfully', 'success');
+    }
 }
 
 function deleteUser(userId) {
@@ -550,13 +915,31 @@ function deleteUser(userId) {
     document.getElementById('delete-confirm-modal').style.display = 'flex';
 }
 
-function confirmDeleteUser() {
-    const users = JSON.parse(localStorage.getItem('users') || '[]');
-    const updatedUsers = users.filter(u => u.id !== itemToDelete);
-    localStorage.setItem('users', JSON.stringify(updatedUsers));
-    
-    loadUsersList();
-    showNotification('User deleted successfully', 'success');
+async function confirmDeleteUser() {
+    try {
+        const response = await fetch(`${API_BASE}/api/users/${itemToDelete}`, {
+            method: 'DELETE',
+            credentials: 'include'
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            await loadUsersList();
+            showNotification('User deleted successfully', 'success');
+        } else {
+            showNotification(data.error || 'Failed to delete user', 'error');
+        }
+    } catch (error) {
+        console.error('Failed to delete user:', error);
+        
+        const users = JSON.parse(localStorage.getItem('users') || '[]');
+        const updatedUsers = users.filter(u => u.id !== itemToDelete);
+        localStorage.setItem('users', JSON.stringify(updatedUsers));
+        
+        renderUsersList(updatedUsers);
+        showNotification('User deleted successfully', 'success');
+    }
 }
 
 function clearUserForm() {
@@ -570,33 +953,61 @@ function clearUserForm() {
 // RESTAURANT SETTINGS FUNCTIONS
 // =============================================
 
-function openRestaurantSettings() {
+async function openRestaurantSettings() {
     if (!hasPermission('settings') && currentUser.role !== 'admin') {
         showNotification('Access denied', 'error');
         return;
     }
     
-    const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
-    
-    document.getElementById('settings-restaurant-name').value = info.name || '';
-    document.getElementById('settings-restaurant-address').value = info.address || '';
-    document.getElementById('settings-restaurant-city').value = info.city || '';
-    document.getElementById('settings-restaurant-state').value = info.state || '';
-    document.getElementById('settings-restaurant-zip').value = info.zip || '';
-    document.getElementById('settings-restaurant-phone').value = info.phone || '';
-    
-    // Load logo if exists
-    if (info.logo) {
-        document.getElementById('logo-preview').src = info.logo;
-        document.getElementById('logo-preview').style.display = 'block';
-        document.getElementById('logo-placeholder').style.display = 'none';
-        document.getElementById('remove-logo-btn').style.display = 'inline-flex';
-        window.tempLogoData = info.logo;
-    } else {
-        document.getElementById('logo-preview').style.display = 'none';
-        document.getElementById('logo-placeholder').style.display = 'flex';
-        document.getElementById('remove-logo-btn').style.display = 'none';
-        window.tempLogoData = null;
+    try {
+        const response = await fetch(`${API_BASE}/api/restaurant/info`, {
+            credentials: 'include'
+        });
+        const info = await response.json();
+        
+        document.getElementById('settings-restaurant-name').value = info.name || '';
+        document.getElementById('settings-restaurant-address').value = info.address || '';
+        document.getElementById('settings-restaurant-city').value = info.city || '';
+        document.getElementById('settings-restaurant-state').value = info.state || '';
+        document.getElementById('settings-restaurant-zip').value = info.zip || '';
+        document.getElementById('settings-restaurant-phone').value = info.phone || '';
+        
+        if (info.logo) {
+            document.getElementById('logo-preview').src = info.logo;
+            document.getElementById('logo-preview').style.display = 'block';
+            document.getElementById('logo-placeholder').style.display = 'none';
+            document.getElementById('remove-logo-btn').style.display = 'inline-flex';
+            window.tempLogoData = info.logo;
+        } else {
+            document.getElementById('logo-preview').style.display = 'none';
+            document.getElementById('logo-placeholder').style.display = 'flex';
+            document.getElementById('remove-logo-btn').style.display = 'none';
+            window.tempLogoData = null;
+        }
+    } catch (error) {
+        console.error('Failed to load restaurant info:', error);
+        
+        const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
+        
+        document.getElementById('settings-restaurant-name').value = info.name || '';
+        document.getElementById('settings-restaurant-address').value = info.address || '';
+        document.getElementById('settings-restaurant-city').value = info.city || '';
+        document.getElementById('settings-restaurant-state').value = info.state || '';
+        document.getElementById('settings-restaurant-zip').value = info.zip || '';
+        document.getElementById('settings-restaurant-phone').value = info.phone || '';
+        
+        if (info.logo) {
+            document.getElementById('logo-preview').src = info.logo;
+            document.getElementById('logo-preview').style.display = 'block';
+            document.getElementById('logo-placeholder').style.display = 'none';
+            document.getElementById('remove-logo-btn').style.display = 'inline-flex';
+            window.tempLogoData = info.logo;
+        } else {
+            document.getElementById('logo-preview').style.display = 'none';
+            document.getElementById('logo-placeholder').style.display = 'flex';
+            document.getElementById('remove-logo-btn').style.display = 'none';
+            window.tempLogoData = null;
+        }
     }
     
     document.getElementById('restaurant-settings-modal').style.display = 'flex';
@@ -606,7 +1017,7 @@ function closeRestaurantSettingsModal() {
     document.getElementById('restaurant-settings-modal').style.display = 'none';
 }
 
-function saveRestaurantSettings() {
+async function saveRestaurantSettings() {
     const info = {
         name: document.getElementById('settings-restaurant-name').value.trim(),
         address: document.getElementById('settings-restaurant-address').value.trim(),
@@ -614,21 +1025,46 @@ function saveRestaurantSettings() {
         state: document.getElementById('settings-restaurant-state').value.trim(),
         zip: document.getElementById('settings-restaurant-zip').value.trim(),
         phone: document.getElementById('settings-restaurant-phone').value.trim(),
-        taxRate: parseFloat(localStorage.getItem('restaurantInfo') ? JSON.parse(localStorage.getItem('restaurantInfo')).taxRate : 8.5),
+        tax_rate: parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0'),
         logo: window.tempLogoData || null
     };
     
-    localStorage.setItem('restaurantInfo', JSON.stringify(info));
-    
-    // Update ALL displays
-    document.getElementById('restaurant-name-display').textContent = info.name;
-    document.getElementById('login-restaurant-name').textContent = info.name;
-    
-    // Update logo displays
-    updateLogoDisplay(info.logo);
-    
-    closeRestaurantSettingsModal();
-    showNotification('Restaurant information updated', 'success');
+    try {
+        const response = await fetch(`${API_BASE}/api/restaurant/info`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            credentials: 'include',
+            body: JSON.stringify(info)
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            document.getElementById('restaurant-name-display').textContent = info.name;
+            document.getElementById('login-restaurant-name').textContent = info.name;
+            
+            updateLogoDisplay(info.logo);
+            
+            closeRestaurantSettingsModal();
+            showNotification('Restaurant information updated', 'success');
+        } else {
+            showNotification(data.error || 'Failed to save settings', 'error');
+        }
+    } catch (error) {
+        console.error('Failed to save restaurant info:', error);
+        
+        localStorage.setItem('restaurantInfo', JSON.stringify(info));
+        
+        document.getElementById('restaurant-name-display').textContent = info.name;
+        document.getElementById('login-restaurant-name').textContent = info.name;
+        
+        updateLogoDisplay(info.logo);
+        
+        closeRestaurantSettingsModal();
+        showNotification('Restaurant information updated', 'success');
+    }
 }
 
 // =============================================
@@ -639,13 +1075,11 @@ function handleLogoUpload(event) {
     const file = event.target.files[0];
     if (!file) return;
     
-    // Check file size (max 2MB)
     if (file.size > 2 * 1024 * 1024) {
         showNotification('Logo image must be less than 2MB', 'error');
         return;
     }
     
-    // Check file type
     if (!file.type.match('image.*')) {
         showNotification('Please select an image file', 'error');
         return;
@@ -655,34 +1089,28 @@ function handleLogoUpload(event) {
     reader.onload = function(e) {
         const logoData = e.target.result;
         
-        // Show preview
         document.getElementById('logo-preview').src = logoData;
         document.getElementById('logo-preview').style.display = 'block';
         document.getElementById('logo-placeholder').style.display = 'none';
         document.getElementById('remove-logo-btn').style.display = 'inline-flex';
         
-        // Store temporarily
         window.tempLogoData = logoData;
     };
     reader.readAsDataURL(file);
 }
 
 function removeLogo() {
-    // Hide preview, show placeholder
     document.getElementById('logo-preview').style.display = 'none';
     document.getElementById('logo-preview').src = '';
     document.getElementById('logo-placeholder').style.display = 'flex';
     document.getElementById('remove-logo-btn').style.display = 'none';
     
-    // Clear temp data
     window.tempLogoData = null;
     
-    // Clear file input
     document.getElementById('logo-upload').value = '';
 }
 
 function updateLogoDisplay(logoData) {
-    // Update sidebar logo
     const sidebarLogo = document.getElementById('sidebar-logo');
     if (sidebarLogo) {
         if (logoData) {
@@ -692,7 +1120,6 @@ function updateLogoDisplay(logoData) {
         }
     }
     
-    // Update login screen logo
     const loginLogo = document.querySelector('.login-logo');
     if (loginLogo) {
         if (logoData) {
@@ -703,47 +1130,72 @@ function updateLogoDisplay(logoData) {
     }
 }
 
-function loadRestaurantInfo() {
-    const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
-    
-    // Update login screen
-    if (info.name) {
-        document.getElementById('login-restaurant-name').textContent = info.name;
-    }
-    
-    // Update dashboard sidebar if element exists
-    const dashboardNameDisplay = document.getElementById('restaurant-name-display');
-    if (dashboardNameDisplay) {
-        dashboardNameDisplay.textContent = info.name || 'Restaurant POS';
-    }
-    
-    // Update logo if exists
-    if (info.logo) {
-        const loginLogo = document.querySelector('.login-logo');
-        if (loginLogo) {
-            loginLogo.innerHTML = '<img src="' + info.logo + '" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">';
+async function loadRestaurantInfo() {
+    try {
+        const response = await fetch(`${API_BASE}/api/restaurant/info`, {
+            credentials: 'include'
+        });
+        const info = await response.json();
+        
+        if (info.name) {
+            document.getElementById('login-restaurant-name').textContent = info.name;
         }
         
-        // Update sidebar logo if user is logged in
-        const sidebarLogo = document.getElementById('sidebar-logo');
-        if (sidebarLogo) {
-            sidebarLogo.innerHTML = '<img src="' + info.logo + '" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">';
+        const dashboardNameDisplay = document.getElementById('restaurant-name-display');
+        if (dashboardNameDisplay) {
+            dashboardNameDisplay.textContent = info.name || 'Restaurant POS';
         }
-    }
-    
-    // Update tax rate display if needed
-    if (info.taxRate) {
-        const taxDisplay = document.getElementById('tax-rate-display');
-        if (taxDisplay) {
-            taxDisplay.textContent = info.taxRate;
+        
+        if (info.logo) {
+            const loginLogo = document.querySelector('.login-logo');
+            if (loginLogo) {
+                loginLogo.innerHTML = '<img src="' + info.logo + '" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">';
+            }
+            
+            const sidebarLogo = document.getElementById('sidebar-logo');
+            if (sidebarLogo && currentUser) {
+                sidebarLogo.innerHTML = '<img src="' + info.logo + '" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">';
+            }
         }
-    }
-}
-
-function loadRestaurantLogo() {
-    const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
-    if (info.logo) {
-        updateLogoDisplay(info.logo);
+        
+        if (info.tax_rate) {
+            const taxDisplay = document.getElementById('tax-rate-display');
+            if (taxDisplay) {
+                taxDisplay.textContent = info.tax_rate;
+            }
+        }
+    } catch (error) {
+        console.error('Failed to load restaurant info:', error);
+        
+        const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
+        
+        if (info.name) {
+            document.getElementById('login-restaurant-name').textContent = info.name;
+        }
+        
+        const dashboardNameDisplay = document.getElementById('restaurant-name-display');
+        if (dashboardNameDisplay) {
+            dashboardNameDisplay.textContent = info.name || 'Restaurant POS';
+        }
+        
+        if (info.logo) {
+            const loginLogo = document.querySelector('.login-logo');
+            if (loginLogo) {
+                loginLogo.innerHTML = '<img src="' + info.logo + '" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">';
+            }
+            
+            const sidebarLogo = document.getElementById('sidebar-logo');
+            if (sidebarLogo && currentUser) {
+                sidebarLogo.innerHTML = '<img src="' + info.logo + '" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">';
+            }
+        }
+        
+        if (info.taxRate) {
+            const taxDisplay = document.getElementById('tax-rate-display');
+            if (taxDisplay) {
+                taxDisplay.textContent = info.taxRate;
+            }
+        }
     }
 }
 
@@ -751,13 +1203,13 @@ function loadRestaurantLogo() {
 // MENU MANAGEMENT FUNCTIONS
 // =============================================
 
-function openMenuManagement() {
+async function openMenuManagement() {
     if (!hasPermission('settings') && currentUser.role !== 'admin') {
         showNotification('Only admins can manage menu', 'error');
         return;
     }
     
-    loadMenuItemsList();
+    await loadMenuItemsList();
     document.getElementById('menu-management-modal').style.display = 'flex';
 }
 
@@ -765,11 +1217,39 @@ function closeMenuManagementModal() {
     document.getElementById('menu-management-modal').style.display = 'none';
 }
 
-function loadMenuItemsList() {
-    const items = JSON.parse(localStorage.getItem('menuItems') || '[]');
+async function loadMenuItemsList() {
+    try {
+        const response = await fetch(`${API_BASE}/api/menu-items`, {
+            credentials: 'include'
+        });
+        const data = await response.json();
+        console.log('Menu items loaded from API:', data);
+        
+        if (data.items && data.items.length > 0) {
+            renderMenuItemsList(data.items);
+            menuItems = data.items;
+            renderMenu();
+        } else {
+            const items = JSON.parse(localStorage.getItem('menuItems') || '[]');
+            console.log('Menu items loaded from localStorage:', items);
+            renderMenuItemsList(items);
+            menuItems = items;
+            renderMenu();
+        }
+    } catch (error) {
+        console.error('Failed to load menu items:', error);
+        const items = JSON.parse(localStorage.getItem('menuItems') || '[]');
+        console.log('Menu items loaded from localStorage (fallback):', items);
+        renderMenuItemsList(items);
+        menuItems = items;
+        renderMenu();
+    }
+}
+
+function renderMenuItemsList(items) {
     const list = document.getElementById('menu-items-list');
     
-    if (items.length === 0) {
+    if (!items || items.length === 0) {
         list.innerHTML = '<div class="loading" style="padding: 20px; text-align: center;">No menu items yet. Add your first item above.</div>';
         return;
     }
@@ -782,7 +1262,7 @@ function loadMenuItemsList() {
         html += '<span class="menu-item-category">' + item.category + '</span>';
         html += '</div>';
         html += '<div>';
-        html += '<span class="menu-item-price">$' + item.price.toFixed(2) + '</span>';
+        html += '<span class="menu-item-price">' + formatPrice(item.price) + '</span>';
         html += '<button class="btn-sm btn-danger" onclick="deleteMenuItem(' + item.id + ')"><i class="fas fa-trash"></i></button>';
         html += '</div>';
         html += '</div>';
@@ -791,7 +1271,7 @@ function loadMenuItemsList() {
     list.innerHTML = html;
 }
 
-function addMenuItem() {
+async function addMenuItem() {
     const name = document.getElementById('new-menu-name').value.trim();
     const price = parseFloat(document.getElementById('new-menu-price').value);
     const category = document.getElementById('new-menu-category').value;
@@ -806,63 +1286,129 @@ function addMenuItem() {
         return;
     }
     
-    let menuItems = JSON.parse(localStorage.getItem('menuItems') || '[]');
+    console.log('Adding menu item:', { name, price, category });
     
-    const newId = menuItems.length > 0 ? Math.max(...menuItems.map(i => i.id)) + 1 : 1;
-    
-    const newItem = {
-        id: newId,
-        name: name,
-        price: price,
-        category: category
-    };
-    
-    menuItems.push(newItem);
-    localStorage.setItem('menuItems', JSON.stringify(menuItems));
-    
-    // Clear form
-    document.getElementById('new-menu-name').value = '';
-    document.getElementById('new-menu-price').value = '';
-    
-    // Refresh both management list and POS menu
-    loadMenuItemsList();
-    loadMenuItems();
-    
-    showNotification(`Added ${name} to menu`, 'success');
+    try {
+        const response = await fetch(`${API_BASE}/api/menu-items`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            credentials: 'include',
+            body: JSON.stringify({
+                name: name,
+                price: price,
+                category: category
+            })
+        });
+        
+        const data = await response.json();
+        console.log('Add menu item response:', data);
+        
+        if (data.success) {
+            document.getElementById('new-menu-name').value = '';
+            document.getElementById('new-menu-price').value = '';
+            
+            await loadMenuItemsList();
+            
+            showNotification(`Added ${name} to menu`, 'success');
+        } else {
+            showNotification(data.error || 'Failed to add menu item', 'error');
+        }
+    } catch (error) {
+        console.error('Failed to add menu item:', error);
+        
+        let menuItemsLocal = JSON.parse(localStorage.getItem('menuItems') || '[]');
+        
+        const newId = menuItemsLocal.length > 0 ? Math.max(...menuItemsLocal.map(i => i.id)) + 1 : 1;
+        
+        const newItem = {
+            id: newId,
+            name: name,
+            price: price,
+            category: category
+        };
+        
+        menuItemsLocal.push(newItem);
+        localStorage.setItem('menuItems', JSON.stringify(menuItemsLocal));
+        
+        document.getElementById('new-menu-name').value = '';
+        document.getElementById('new-menu-price').value = '';
+        
+        menuItems = menuItemsLocal;
+        
+        renderMenuItemsList(menuItemsLocal);
+        renderMenu();
+        
+        showNotification(`Added ${name} to menu`, 'success');
+    }
 }
 
 function deleteMenuItem(itemId) {
+    console.log('Delete menu item called with ID:', itemId);
     itemToDelete = itemId;
     deleteCallback = confirmDeleteMenuItem;
     document.getElementById('delete-message').textContent = 'Are you sure you want to delete this menu item?';
     document.getElementById('delete-confirm-modal').style.display = 'flex';
 }
 
-function confirmDeleteMenuItem() {
-    let menuItems = JSON.parse(localStorage.getItem('menuItems') || '[]');
-    const deletedItem = menuItems.find(i => i.id === itemToDelete);
-    menuItems = menuItems.filter(i => i.id !== itemToDelete);
-    localStorage.setItem('menuItems', JSON.stringify(menuItems));
+async function confirmDeleteMenuItem() {
+    console.log('Confirm delete for item ID:', itemToDelete);
     
-    // Refresh both management list and POS menu
-    loadMenuItemsList();
-    loadMenuItems();
-    
-    showNotification(`Deleted ${deletedItem ? deletedItem.name : 'item'} from menu`, 'success');
+    try {
+        const response = await fetch(`${API_BASE}/api/menu-items/${itemToDelete}`, {
+            method: 'DELETE',
+            credentials: 'include'
+        });
+        
+        const data = await response.json();
+        console.log('Delete menu item response:', data);
+        
+        if (data.success) {
+            await loadMenuItemsList();
+            showNotification('Menu item deleted', 'success');
+        } else {
+            showNotification(data.error || 'Failed to delete menu item', 'error');
+        }
+    } catch (error) {
+        console.error('Failed to delete menu item:', error);
+        
+        let menuItemsLocal = JSON.parse(localStorage.getItem('menuItems') || '[]');
+        const deletedItem = menuItemsLocal.find(i => i.id === itemToDelete);
+        menuItemsLocal = menuItemsLocal.filter(i => i.id !== itemToDelete);
+        localStorage.setItem('menuItems', JSON.stringify(menuItemsLocal));
+        
+        menuItems = menuItemsLocal;
+        
+        renderMenuItemsList(menuItemsLocal);
+        renderMenu();
+        
+        showNotification(`Deleted ${deletedItem ? deletedItem.name : 'item'} from menu`, 'success');
+    }
 }
 
 // =============================================
 // TAX SETTINGS FUNCTIONS
 // =============================================
 
-function openTaxSettings() {
+async function openTaxSettings() {
     if (!hasPermission('settings') && currentUser.role !== 'admin') {
         showNotification('Access denied', 'error');
         return;
     }
     
-    const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
-    document.getElementById('tax-rate').value = info.taxRate || 8.5;
+    try {
+        const response = await fetch(`${API_BASE}/api/restaurant/info`, {
+            credentials: 'include'
+        });
+        const info = await response.json();
+        document.getElementById('tax-rate').value = info.tax_rate || 16.0;
+    } catch (error) {
+        console.error('Failed to load tax rate:', error);
+        const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
+        document.getElementById('tax-rate').value = info.taxRate || 16.0;
+    }
+    
     document.getElementById('tax-settings-modal').style.display = 'flex';
 }
 
@@ -870,17 +1416,46 @@ function closeTaxSettingsModal() {
     document.getElementById('tax-settings-modal').style.display = 'none';
 }
 
-function saveTaxSettings() {
+async function saveTaxSettings() {
     const taxRate = parseFloat(document.getElementById('tax-rate').value);
     
-    const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
-    info.taxRate = taxRate;
-    localStorage.setItem('restaurantInfo', JSON.stringify(info));
-    
-    document.getElementById('tax-rate-display').textContent = taxRate;
-    
-    closeTaxSettingsModal();
-    showNotification('Tax rate updated', 'success');
+    try {
+        const response = await fetch(`${API_BASE}/api/restaurant/info`, {
+            credentials: 'include'
+        });
+        let info = await response.json();
+        
+        info.tax_rate = taxRate;
+        
+        const saveResponse = await fetch(`${API_BASE}/api/restaurant/info`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            credentials: 'include',
+            body: JSON.stringify(info)
+        });
+        
+        const saveData = await saveResponse.json();
+        
+        if (saveData.success) {
+            document.getElementById('tax-rate-display').textContent = taxRate;
+            closeTaxSettingsModal();
+            showNotification('Tax rate updated', 'success');
+        } else {
+            showNotification(saveData.error || 'Failed to save tax rate', 'error');
+        }
+    } catch (error) {
+        console.error('Failed to save tax rate:', error);
+        
+        const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
+        info.taxRate = taxRate;
+        localStorage.setItem('restaurantInfo', JSON.stringify(info));
+        
+        document.getElementById('tax-rate-display').textContent = taxRate;
+        closeTaxSettingsModal();
+        showNotification('Tax rate updated', 'success');
+    }
 }
 
 // =============================================
@@ -900,6 +1475,8 @@ function exportAllData() {
         inventoryItems: JSON.parse(localStorage.getItem('inventoryItems') || '[]'),
         kitchenOrders: JSON.parse(localStorage.getItem('kitchenOrders') || '[]'),
         dailySales: JSON.parse(localStorage.getItem('dailySales') || '[]'),
+        currencySymbol: currencySymbol,
+        currencyCode: currencyCode,
         exportDate: new Date().toISOString()
     };
     
@@ -917,20 +1494,19 @@ function exportAllData() {
 // DATA LOADING FUNCTIONS
 // =============================================
 
-function loadAllData() {
-    loadMenuItems();
-    loadInventory();
-    loadSavedKitchenOrders();
-    updateDashboardMetrics();
+async function loadAllData() {
+    await loadMenuItems();
+    await loadInventory();
+    await loadSavedKitchenOrders();
+    await updateDashboardMetrics();
     
-    const salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
+    const salesData = await getSalesData();
     if (salesData.length > 0) {
         updateCharts();
         updateTopItems();
     } else {
-        // Show empty state for charts
-        document.getElementById('hourlyChart').style.display = 'none';
-        document.getElementById('categoryChart').style.display = 'none';
+        // Show empty charts
+        updateCharts();
     }
     
     updateLowStockAlerts();
@@ -940,16 +1516,18 @@ function loadAllData() {
     }
 }
 
-function refreshData() {
-    loadInventory();
-    loadSavedKitchenOrders();
-    updateDashboardMetrics();
+async function refreshData() {
+    console.log('Refreshing all data...');
     
-    const salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
-    if (salesData.length > 0) {
-        updateTopItems();
-        updateCharts();
-    }
+    await loadInventory();
+    await loadSavedKitchenOrders();
+    await updateDashboardMetrics();
+    
+    const salesData = await getSalesData();
+    console.log('Sales data in refresh:', salesData);
+    
+    updateCharts();
+    updateTopItems();
     
     updateLowStockAlerts();
     showNotification('Data refreshed!', 'success');
@@ -959,8 +1537,7 @@ function refreshData() {
 // TAB SWITCHING
 // =============================================
 
-function switchTab(tabName) {
-    // Check permissions
+function switchTab(tabName, event) {
     if (tabName === 'inventory' && !hasPermission('inventory')) {
         showNotification('Access denied', 'error');
         return;
@@ -985,7 +1562,9 @@ function switchTab(tabName) {
     document.querySelectorAll('.nav-item').forEach(item => {
         item.classList.remove('active');
     });
-    event.currentTarget.classList.add('active');
+    if (event) {
+        event.currentTarget.classList.add('active');
+    }
     
     document.querySelectorAll('.tab-content').forEach(tab => {
         tab.classList.remove('active');
@@ -1002,7 +1581,6 @@ function switchTab(tabName) {
     };
     document.getElementById('page-title').textContent = titles[tabName];
     
-    // Load tab-specific data
     if (tabName === 'inventory') {
         loadInventory();
     }
@@ -1010,17 +1588,11 @@ function switchTab(tabName) {
         loadReports();
     }
     if (tabName === 'overview') {
-        setTimeout(() => {
-            const salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
+        setTimeout(async () => {
+            const salesData = await getSalesData();
             updateDashboardMetrics();
-            if (salesData.length > 0) {
-                updateCharts();
-                updateTopItems();
-            } else {
-                document.getElementById('hourlyChart').style.display = 'none';
-                document.getElementById('categoryChart').style.display = 'none';
-                document.getElementById('top-items-body').innerHTML = '<tr><td colspan="3" class="loading">No sales data yet. Complete a sale to see charts.</td></tr>';
-            }
+            updateCharts();
+            updateTopItems();
             updateLowStockAlerts();
         }, 100);
     }
@@ -1033,13 +1605,35 @@ function switchTab(tabName) {
 // MENU FUNCTIONS - FOR POS DISPLAY
 // =============================================
 
-function loadMenuItems() {
-    const saved = localStorage.getItem('menuItems');
-    menuItems = saved ? JSON.parse(saved) : [];
+async function loadMenuItems() {
+    console.log('Loading menu items for POS...');
+    
+    try {
+        const response = await fetch(`${API_BASE}/api/menu-items`, {
+            credentials: 'include'
+        });
+        const data = await response.json();
+        console.log('Menu items loaded from API:', data);
+        
+        if (data.items && data.items.length > 0) {
+            menuItems = data.items;
+        } else {
+            const saved = localStorage.getItem('menuItems');
+            menuItems = saved ? JSON.parse(saved) : [];
+            console.log('Menu items loaded from localStorage:', menuItems);
+        }
+    } catch (error) {
+        console.error('Failed to load menu items:', error);
+        const saved = localStorage.getItem('menuItems');
+        menuItems = saved ? JSON.parse(saved) : [];
+        console.log('Menu items loaded from localStorage (fallback):', menuItems);
+    }
+    
     filterMenu('all');
 }
 
-function filterMenu(category) {
+function filterMenu(category, event) {
+    console.log('Filtering menu by category:', category);
     currentFilter = category;
     
     document.querySelectorAll('.category-btn').forEach(btn => {
@@ -1059,9 +1653,13 @@ function searchMenu() {
 
 function renderMenu() {
     const grid = document.getElementById('menu-grid');
-    if (!grid) return;
+    if (!grid) {
+        console.error('Menu grid element not found');
+        return;
+    }
     
     const searchTerm = document.getElementById('menu-search')?.value.toLowerCase() || '';
+    console.log('Rendering menu with', menuItems.length, 'items, filter:', currentFilter, 'search:', searchTerm);
     
     let filtered = menuItems;
     
@@ -1084,11 +1682,12 @@ function renderMenu() {
     filtered.forEach(item => {
         html += '<div class="menu-item" onclick="addToCart(' + item.id + ')">';
         html += '<div class="menu-item-name">' + item.name + '</div>';
-        html += '<div class="price">$' + item.price.toFixed(2) + '</div>';
+        html += '<div class="price">' + formatPrice(item.price) + '</div>';
         html += '</div>';
     });
     
     grid.innerHTML = html;
+    console.log('Menu rendered with', filtered.length, 'items');
 }
 
 // =============================================
@@ -1102,6 +1701,7 @@ function addToCart(itemId) {
         renderCart();
         document.getElementById('checkout-btn').disabled = false;
         showNotification(`${item.name} added to cart`, 'success');
+        console.log('Cart after add:', cart);
     }
 }
 
@@ -1115,7 +1715,7 @@ function renderCart() {
         return;
     }
     
-    // Group identical items
+    // Group identical items for display
     const itemMap = new Map();
     cart.forEach(item => {
         const key = `${item.id}-${item.name}`;
@@ -1138,7 +1738,7 @@ function renderCart() {
         html += '<div class="cart-item-info">';
         html += '<div class="cart-item-name">' + item.name + (item.quantity > 1 ? ' (x' + item.quantity + ')' : '') + '</div>';
         html += '</div>';
-        html += '<div class="cart-item-price">$' + (item.price * item.quantity).toFixed(2) + '</div>';
+        html += '<div class="cart-item-price">' + formatPrice(item.price * item.quantity) + '</div>';
         html += '<div class="cart-item-actions">';
         html += '<button onclick="removeFromCartByItemId(' + item.id + ')"><i class="fas fa-trash"></i></button>';
         html += '</div>';
@@ -1150,6 +1750,7 @@ function renderCart() {
 }
 
 function removeFromCartByItemId(itemId) {
+    // Remove only one instance of the item
     for (let i = cart.length - 1; i >= 0; i--) {
         if (cart[i].id === itemId) {
             cart.splice(i, 1);
@@ -1158,49 +1759,77 @@ function removeFromCartByItemId(itemId) {
     }
     renderCart();
     document.getElementById('checkout-btn').disabled = cart.length === 0;
+    console.log('Cart after remove:', cart);
 }
 
 function clearCart() {
     cart = [];
     renderCart();
     document.getElementById('checkout-btn').disabled = true;
+    console.log('Cart cleared');
 }
 
 function updateCartTotals() {
+    // Calculate subtotal by summing all item prices
     const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
-    const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
-    const taxRate = info.taxRate || 8.5;
+    const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
     const tax = subtotal * (taxRate / 100);
     const total = subtotal + tax;
     
-    document.getElementById('cart-subtotal').textContent = `$${subtotal.toFixed(2)}`;
-    document.getElementById('cart-tax').textContent = `$${tax.toFixed(2)}`;
-    document.getElementById('cart-total').textContent = `$${total.toFixed(2)}`;
-    document.getElementById('tax-rate-display').textContent = taxRate;
+    document.getElementById('cart-subtotal').textContent = formatPrice(subtotal);
+    document.getElementById('cart-tax').textContent = formatPrice(tax);
+    document.getElementById('cart-total').textContent = formatPrice(total);
+    
+    console.log('Cart totals updated:', { subtotal, tax, total });
 }
 
 // =============================================
-// INVENTORY FUNCTIONS - WITH WARNINGS AND SUGGESTIONS
+// INVENTORY FUNCTIONS - FIXED
 // =============================================
 
-function loadInventory() {
-    const saved = localStorage.getItem('inventoryItems');
-    inventoryItems = saved ? JSON.parse(saved) : [];
+async function loadInventory() {
+    console.log('Loading inventory...');
+    
+    try {
+        const response = await fetch(`${API_BASE}/api/inventory`, {
+            credentials: 'include'
+        });
+        const data = await response.json();
+        console.log('Inventory loaded from API:', data);
+        
+        inventoryItems = data.inventory || [];
+    } catch (error) {
+        console.error('Failed to load inventory from API:', error);
+        // Fallback to localStorage
+        const saved = localStorage.getItem('inventoryItems');
+        inventoryItems = saved ? JSON.parse(saved) : [];
+        console.log('Inventory loaded from localStorage:', inventoryItems);
+    }
+    
+    // Force render even if empty
     renderInventory(inventoryItems);
     populateInventoryDropdown();
 }
 
 function renderInventory(items) {
     const tbody = document.getElementById('inventory-body');
-    if (!tbody) return;
+    if (!tbody) {
+        console.error('Inventory table body not found');
+        return;
+    }
+    
+    console.log('Rendering inventory items:', items);
     
     if (!items || items.length === 0) {
         tbody.innerHTML = '<tr><td colspan="5" class="loading">No inventory items. Click "Add Item" to get started.</td></tr>';
         
-        document.getElementById('total-inventory-value').textContent = '$0.00';
+        document.getElementById('total-inventory-value').textContent = formatPrice(0);
         document.getElementById('low-stock-count').textContent = '0';
-        document.getElementById('inventory-badge').textContent = '0';
-        document.getElementById('inventory-badge').style.display = 'none';
+        const badge = document.getElementById('inventory-badge');
+        if (badge) {
+            badge.textContent = '0';
+            badge.style.display = 'none';
+        }
         return;
     }
     
@@ -1209,15 +1838,20 @@ function renderInventory(items) {
     const totalValue = calculateTotalInventoryValue();
     
     document.getElementById('low-stock-count').textContent = lowStock + outOfStock;
-    document.getElementById('total-inventory-value').textContent = `$${totalValue.toFixed(2)}`;
+    document.getElementById('total-inventory-value').textContent = formatPrice(totalValue);
     
     const alertCount = lowStock + outOfStock;
     const badge = document.getElementById('inventory-badge');
-    badge.textContent = alertCount;
-    badge.style.display = alertCount > 0 ? 'inline-block' : 'none';
+    if (badge) {
+        badge.textContent = alertCount;
+        badge.style.display = alertCount > 0 ? 'inline-block' : 'none';
+    }
     
     let html = '';
     items.forEach(item => {
+        // Ensure item has all required properties
+        if (!item) return;
+        
         let statusClass = 'badge-success';
         let statusText = 'OK';
         
@@ -1229,16 +1863,36 @@ function renderInventory(items) {
             statusText = 'Low Stock';
         }
         
+        // Format stock display based on unit
         let stockDisplay = item.stock;
-        if (item.unit === 'each' || item.unit === 'slice' || item.unit === 'head') {
-            stockDisplay = Math.round(item.stock);
+        if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
+            stockDisplay = parseFloat(item.stock).toFixed(1);
         } else {
-            stockDisplay = item.stock.toFixed(1);
+            stockDisplay = Math.round(item.stock);
         }
+        
+        // Format unit for display
+        let unitDisplay = item.unit || 'each';
+        const unitMap = {
+            'kg': 'kg',
+            'g': 'g',
+            'liter': 'L',
+            'ml': 'ml',
+            'piece': 'pcs',
+            'bunch': 'bunches',
+            'head': 'heads',
+            'crate': 'crates',
+            'bottle': 'bottles',
+            'pack': 'packs',
+            'meter': 'm',
+            'whole': 'whole'
+        };
+        unitDisplay = unitMap[item.unit] || item.unit;
         
         // Check if this inventory item matches any menu item
         const matchingMenuItem = menuItems.find(menuItem => 
-            menuItem.name.toLowerCase() === item.name.toLowerCase()
+            menuItem && menuItem.name && item.name && 
+            menuItem.name.toLowerCase().includes(item.name.toLowerCase())
         );
         
         // Add warning icon if out of stock but exists in menu
@@ -1246,9 +1900,9 @@ function renderInventory(items) {
             '<span class="warning-icon" title="This item is on the menu but out of stock!">⚠️</span> ' : '';
         
         html += '<tr>';
-        html += '<td>' + warningIcon + item.name + '</td>';
+        html += '<td>' + warningIcon + (item.name || 'Unnamed Item') + '</td>';
         html += '<td>' + stockDisplay + '</td>';
-        html += '<td>' + item.unit + '</td>';
+        html += '<td>' + unitDisplay + '</td>';
         html += '<td><span class="' + statusClass + '">' + statusText + '</span></td>';
         html += '<td>';
         
@@ -1266,7 +1920,7 @@ function renderInventory(items) {
     });
     
     tbody.innerHTML = html;
-    updateLowStockAlerts();
+    console.log('Inventory table updated with', items.length, 'items');
 }
 
 function calculateTotalInventoryValue() {
@@ -1286,13 +1940,12 @@ function populateInventoryDropdown() {
     let options = '<option value="">-- Select Item --</option>';
     inventoryItems.forEach(item => {
         let stockDisplay = item.stock;
-        if (item.unit === 'each' || item.unit === 'slice' || item.unit === 'head') {
-            stockDisplay = Math.round(item.stock);
+        if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
+            stockDisplay = parseFloat(item.stock).toFixed(1);
         } else {
-            stockDisplay = item.stock.toFixed(1);
+            stockDisplay = Math.round(item.stock);
         }
         
-        // Check if this inventory item is low or out of stock
         const stockStatus = item.stock <= 0 ? 'OUT OF STOCK' : 
                            (item.stock <= item.reorder ? 'LOW' : '');
         
@@ -1310,25 +1963,39 @@ function showAddInventoryModal() {
         return;
     }
     
-    // Suggest inventory items based on menu items
-    suggestInventoryItems();
+    // Update the unit dropdown with Kenyan-friendly options
+    const unitSelect = document.getElementById('new-item-unit');
+    if (unitSelect) {
+        unitSelect.innerHTML = `
+            <option value="kg">Kilograms (kg) - Meat, Flour, Sugar</option>
+            <option value="g">Grams (g) - Spices, Tea Leaves</option>
+            <option value="liter">Liters - Milk, Oil, Juice</option>
+            <option value="ml">Milliliters - Soda, Syrup</option>
+            <option value="piece">Piece - Sausages, Fish, Eggs</option>
+            <option value="bunch">Bunch - Sukuma Wiki, Coriander</option>
+            <option value="head">Head - Cabbage, Lettuce</option>
+            <option value="crate">Crate - Beers, Sodas (12 pieces)</option>
+            <option value="bottle">Bottle - Soda, Beer, Water</option>
+            <option value="pack">Pack - Sausages, Samosa Pastry</option>
+            <option value="meter">Meter - Mutura Intestines</option>
+            <option value="whole">Whole - Fish, Pineapple, Chicken</option>
+        `;
+    }
     
+    suggestInventoryItems();
     document.getElementById('add-inventory-modal').style.display = 'flex';
 }
 
 function suggestInventoryItems() {
-    // Get all menu items
     const menuItems = JSON.parse(localStorage.getItem('menuItems') || '[]');
     const inventoryItems = JSON.parse(localStorage.getItem('inventoryItems') || '[]');
     
-    // Find menu items that don't have corresponding inventory
     const missingInventory = menuItems.filter(menuItem => {
         return !inventoryItems.some(invItem => 
-            invItem.name.toLowerCase() === menuItem.name.toLowerCase()
+            invItem.name && invItem.name.toLowerCase() === menuItem.name.toLowerCase()
         );
     });
     
-    // Create suggestion div if it doesn't exist
     let suggestionsEl = document.getElementById('inventory-suggestions');
     if (!suggestionsEl) {
         const modalBody = document.querySelector('#add-inventory-modal .modal-body');
@@ -1357,7 +2024,7 @@ function suggestInventoryItems() {
             html += '<div style="display: flex; flex-wrap: wrap; gap: 8px;">';
             
             missingInventory.slice(0, 5).forEach(item => {
-                html += '<button class="btn-sm btn-secondary" onclick="quickAddInventoryItem(\'' + item.name + '\', \'each\', 20, ' + (item.price * 0.3).toFixed(2) + ')">';
+                html += '<button class="btn-sm btn-secondary" onclick="quickAddInventoryItem(\'' + item.name + '\', \'kg\', 10, ' + (item.price * 0.3).toFixed(2) + ')">';
                 html += '<i class="fas fa-plus"></i> ' + item.name;
                 html += '</button>';
             });
@@ -1389,18 +2056,17 @@ function quickAddInventoryItem(name, unit, reorder, cost) {
 function closeAddInventoryModal() {
     document.getElementById('add-inventory-modal').style.display = 'none';
     document.getElementById('new-item-name').value = '';
-    document.getElementById('new-item-unit').value = 'each';
+    document.getElementById('new-item-unit').value = 'kg';
     document.getElementById('new-item-reorder').value = '';
     document.getElementById('new-item-cost').value = '';
     
-    // Remove suggestions div if it exists
     const suggestionsEl = document.getElementById('inventory-suggestions');
     if (suggestionsEl) {
         suggestionsEl.remove();
     }
 }
 
-function addInventoryItem() {
+async function addInventoryItem() {
     const name = document.getElementById('new-item-name').value.trim();
     const unit = document.getElementById('new-item-unit').value;
     const reorder = parseInt(document.getElementById('new-item-reorder').value);
@@ -1421,45 +2087,79 @@ function addInventoryItem() {
         return;
     }
     
-    // Check if item already exists in inventory
-    const existingItem = inventoryItems.find(item => 
-        item.name.toLowerCase() === name.toLowerCase()
-    );
-    
-    if (existingItem) {
-        showNotification(`"${name}" already exists in inventory!`, 'warning');
-        return;
+    try {
+        const response = await fetch(`${API_BASE}/api/inventory`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            credentials: 'include',
+            body: JSON.stringify({
+                name: name,
+                unit: unit,
+                reorder: reorder,
+                cost: cost
+            })
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            await loadInventory();
+            closeAddInventoryModal();
+            
+            const menuItem = menuItems.find(item => item.name.toLowerCase() === name.toLowerCase());
+            if (menuItem) {
+                showNotification(`Added ${name} to inventory. This item is on the menu - remember to stock it!`, 'success');
+            } else {
+                showNotification(`Added ${name} to inventory`, 'success');
+            }
+            
+            checkInventoryWarnings();
+        } else {
+            showNotification(data.error || 'Failed to add inventory item', 'error');
+        }
+    } catch (error) {
+        console.error('Failed to add inventory item:', error);
+        
+        // Check if item already exists in local array
+        const existingItem = inventoryItems.find(item => 
+            item.name && item.name.toLowerCase() === name.toLowerCase()
+        );
+        
+        if (existingItem) {
+            showNotification(`"${name}" already exists in inventory!`, 'warning');
+            return;
+        }
+        
+        const newId = inventoryItems.length > 0 ? Math.max(...inventoryItems.map(i => i.id)) + 1 : 1;
+        
+        const newItem = {
+            id: newId,
+            name: name,
+            stock: 0,
+            unit: unit,
+            reorder: reorder,
+            cost: cost,
+            status: 'out'
+        };
+        
+        inventoryItems.push(newItem);
+        localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
+        
+        renderInventory(inventoryItems);
+        populateInventoryDropdown();
+        closeAddInventoryModal();
+        
+        const menuItem = menuItems.find(item => item.name.toLowerCase() === name.toLowerCase());
+        if (menuItem) {
+            showNotification(`Added ${name} to inventory. This item is on the menu - remember to stock it!`, 'success');
+        } else {
+            showNotification(`Added ${name} to inventory`, 'success');
+        }
+        
+        checkInventoryWarnings();
     }
-    
-    const newId = inventoryItems.length > 0 ? Math.max(...inventoryItems.map(i => i.id)) + 1 : 1;
-    
-    const newItem = {
-        id: newId,
-        name: name,
-        stock: 0,
-        unit: unit,
-        reorder: reorder,
-        cost: cost,
-        status: 'out'
-    };
-    
-    inventoryItems.push(newItem);
-    localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
-    
-    renderInventory(inventoryItems);
-    populateInventoryDropdown();
-    closeAddInventoryModal();
-    
-    // Check if this item is on the menu
-    const menuItem = menuItems.find(item => item.name.toLowerCase() === name.toLowerCase());
-    if (menuItem) {
-        showNotification(`Added ${name} to inventory. This item is on the menu - remember to stock it!`, 'success');
-    } else {
-        showNotification(`Added ${name} to inventory`, 'success');
-    }
-    
-    // Check for out of stock warnings
-    checkInventoryWarnings();
 }
 
 function showReceiveStockModal(itemId = null) {
@@ -1482,7 +2182,7 @@ function closeReceiveStockModal() {
     document.getElementById('receive-quantity').value = '';
 }
 
-function receiveStock() {
+async function receiveStock() {
     const itemId = document.getElementById('receive-item').value;
     const quantity = parseFloat(document.getElementById('receive-quantity').value);
     
@@ -1496,37 +2196,58 @@ function receiveStock() {
         return;
     }
     
-    const item = inventoryItems.find(i => i.id == itemId);
-    if (item) {
-        const oldStock = item.stock;
-        item.stock += quantity;
+    try {
+        const response = await fetch(`${API_BASE}/api/inventory/${itemId}/receive`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            credentials: 'include',
+            body: JSON.stringify({ quantity: quantity })
+        });
         
-        // Update status
-        if (item.stock <= 0) {
-            item.status = 'out';
-        } else if (item.stock <= item.reorder) {
-            item.status = 'low';
+        const data = await response.json();
+        
+        if (data.success) {
+            await loadInventory();
+            closeReceiveStockModal();
+            showNotification(`Received ${quantity} units`, 'success');
         } else {
-            item.status = 'ok';
+            showNotification(data.error || 'Failed to receive stock', 'error');
         }
+    } catch (error) {
+        console.error('Failed to receive stock:', error);
         
-        localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
-        
-        renderInventory(inventoryItems);
-        populateInventoryDropdown();
-        
-        showNotification(`Received ${quantity} ${item.unit} of ${item.name}`, 'success');
-        
-        // Check if this item was out of stock and now has stock
-        if (oldStock <= 0 && item.stock > 0) {
-            showNotification(`✅ ${item.name} is now back in stock!`, 'success');
+        const item = inventoryItems.find(i => i.id == itemId);
+        if (item) {
+            const oldStock = item.stock;
+            item.stock += quantity;
+            
+            if (item.stock <= 0) {
+                item.status = 'out';
+            } else if (item.stock <= item.reorder) {
+                item.status = 'low';
+            } else {
+                item.status = 'ok';
+            }
+            
+            localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
+            
+            renderInventory(inventoryItems);
+            populateInventoryDropdown();
+            closeReceiveStockModal();
+            
+            showNotification(`Received ${quantity} ${item.unit} of ${item.name}`, 'success');
+            
+            if (oldStock <= 0 && item.stock > 0) {
+                showNotification(`✅ ${item.name} is now back in stock!`, 'success');
+            }
         }
     }
-    
-    closeReceiveStockModal();
 }
 
 function showDeleteModal(itemId) {
+    console.log('Show delete modal for item ID:', itemId);
     itemToDelete = itemId;
     deleteCallback = confirmDeleteItem;
     document.getElementById('delete-message').textContent = 'Are you sure you want to delete this inventory item?';
@@ -1540,38 +2261,63 @@ function closeDeleteModal() {
 }
 
 function confirmDelete() {
+    console.log('Confirm delete called');
     if (deleteCallback) {
         deleteCallback();
     }
     closeDeleteModal();
 }
 
-function confirmDeleteItem() {
-    const deletedItem = inventoryItems.find(i => i.id === itemToDelete);
-    inventoryItems = inventoryItems.filter(i => i.id !== itemToDelete);
-    localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
+async function confirmDeleteItem() {
+    console.log('Confirm delete item with ID:', itemToDelete);
     
-    renderInventory(inventoryItems);
-    populateInventoryDropdown();
-    
-    // Check if deleted item was on the menu
-    if (deletedItem) {
-        const menuItem = menuItems.find(item => item.name.toLowerCase() === deletedItem.name.toLowerCase());
-        if (menuItem) {
-            showNotification(`⚠️ Warning: ${deletedItem.name} is on the menu but removed from inventory!`, 'warning');
+    try {
+        const response = await fetch(`${API_BASE}/api/inventory/${itemToDelete}`, {
+            method: 'DELETE',
+            credentials: 'include'
+        });
+        
+        const data = await response.json();
+        console.log('Delete inventory item API response:', data);
+        
+        if (data.success) {
+            await loadInventory();
+            showNotification('Item deleted successfully', 'success');
+        } else {
+            showNotification(data.error || 'Failed to delete item', 'error');
+        }
+    } catch (error) {
+        console.error('Failed to delete inventory item via API:', error);
+        
+        // FALLBACK: Delete locally
+        const deletedItem = inventoryItems.find(i => i.id === itemToDelete);
+        console.log('Deleting item locally:', deletedItem);
+        
+        if (deletedItem) {
+            inventoryItems = inventoryItems.filter(i => i.id !== itemToDelete);
+            localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
+            
+            renderInventory(inventoryItems);
+            populateInventoryDropdown();
+            
+            const menuItem = menuItems.find(item => item.name.toLowerCase() === deletedItem.name.toLowerCase());
+            if (menuItem) {
+                showNotification(`⚠️ Warning: ${deletedItem.name} is on the menu but removed from inventory!`, 'warning');
+            } else {
+                showNotification('Item deleted locally', 'success');
+            }
+        } else {
+            showNotification('Item not found', 'error');
         }
     }
-    
-    showNotification('Item deleted', 'success');
 }
 
 function checkInventoryWarnings() {
     if (!inventoryItems || !menuItems) return;
     
-    // Find menu items that are out of stock in inventory
     const outOfStockMenuItems = menuItems.filter(menuItem => {
         const inventoryItem = inventoryItems.find(invItem => 
-            invItem.name.toLowerCase() === menuItem.name.toLowerCase()
+            invItem.name && invItem.name.toLowerCase() === menuItem.name.toLowerCase()
         );
         return inventoryItem && inventoryItem.stock <= 0;
     });
@@ -1581,7 +2327,6 @@ function checkInventoryWarnings() {
         showNotification(`⚠️ OUT OF STOCK: ${items} are on the menu but have no inventory!`, 'error');
     }
     
-    // Find low stock items
     const lowStockItems = inventoryItems.filter(item => 
         item.stock > 0 && item.stock <= item.reorder && 
         menuItems.some(menuItem => menuItem.name.toLowerCase() === item.name.toLowerCase())
@@ -1597,64 +2342,129 @@ function checkInventoryWarnings() {
 // OVERVIEW DASHBOARD FUNCTIONS
 // =============================================
 
-function updateDashboardMetrics() {
-    let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
+async function updateDashboardMetrics() {
+    console.log('Updating dashboard metrics...');
+    
+    // Get sales data
+    const salesData = await getSalesData();
+    console.log('Sales data for metrics:', salesData);
+    
     const now = new Date();
     const today = now.toLocaleDateString();
+    console.log('Today\'s date:', today);
     
+    // Filter today's sales
     const todaySales = salesData.filter(sale => sale.date === today);
+    console.log('Today\'s sales:', todaySales);
+    
+    // Calculate totals
     const todayTotal = todaySales.reduce((sum, sale) => sum + (sale.total || 0), 0);
     const todayOrders = todaySales.length;
     const avgOrderValue = todayOrders > 0 ? todayTotal / todayOrders : 0;
     
-    document.getElementById('today-sales').textContent = `$${todayTotal.toFixed(2)}`;
-    document.getElementById('today-orders').textContent = todayOrders;
-    document.getElementById('avg-order').textContent = `$${avgOrderValue.toFixed(2)}`;
-    document.getElementById('active-tables').textContent = `${kitchenOrders.length}/8`;
+    console.log('Calculated:', { todayTotal, todayOrders, avgOrderValue });
+    
+    // Update DOM elements with null checks
+    const todaySalesEl = document.getElementById('today-sales');
+    if (todaySalesEl) {
+        todaySalesEl.textContent = formatPrice(todayTotal);
+        console.log('Updated today-sales to:', formatPrice(todayTotal));
+    }
+    
+    const todayOrdersEl = document.getElementById('today-orders');
+    if (todayOrdersEl) {
+        todayOrdersEl.textContent = todayOrders;
+        console.log('Updated today-orders to:', todayOrders);
+    }
+    
+    const avgOrderEl = document.getElementById('avg-order');
+    if (avgOrderEl) {
+        avgOrderEl.textContent = formatPrice(avgOrderValue);
+        console.log('Updated avg-order to:', formatPrice(avgOrderValue));
+    }
+    
+    const activeTablesEl = document.getElementById('active-tables');
+    if (activeTablesEl) {
+        activeTablesEl.textContent = `${kitchenOrders.length}/8`;
+        console.log('Updated active-tables to:', `${kitchenOrders.length}/8`);
+    }
 }
 
-function updateTopItems() {
+async function updateTopItems() {
     const tbody = document.getElementById('top-items-body');
-    if (!tbody) return;
-    
-    let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
-    
-    if (!salesData.length) {
-        tbody.innerHTML = '<tr><td colspan="3" class="loading">No sales data yet. Complete a sale to see top items.</td></tr>';
+    if (!tbody) {
+        console.error('Top items body element not found');
         return;
     }
     
+    const salesData = await getSalesData();
+    console.log('Sales data for top items:', salesData);
+    
+    if (!salesData || salesData.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3" class="loading">No sales data yet. Complete a sale to see top items.</td></tr>';
+        console.log('No sales data for top items');
+        return;
+    }
+    
+    // Count item sales
     const itemSales = new Map();
     
     salesData.forEach(sale => {
         if (sale.items) {
-            sale.items.forEach(item => {
-                const itemName = item.name;
-                const itemPrice = item.price || 0;
-                
-                if (itemSales.has(itemName)) {
-                    const existing = itemSales.get(itemName);
-                    existing.quantity += 1;
-                    existing.revenue += itemPrice;
-                } else {
-                    itemSales.set(itemName, {
-                        name: itemName,
-                        quantity: 1,
-                        revenue: itemPrice
-                    });
+            let items = sale.items;
+            
+            // Handle if items is a string (JSON)
+            if (typeof items === 'string') {
+                try {
+                    items = JSON.parse(items);
+                } catch (e) {
+                    console.error('Failed to parse items:', e);
+                    return;
                 }
-            });
+            }
+            
+            if (Array.isArray(items)) {
+                items.forEach(item => {
+                    const itemName = item.name;
+                    const itemPrice = item.price || 0;
+                    
+                    if (itemSales.has(itemName)) {
+                        const existing = itemSales.get(itemName);
+                        existing.quantity += 1;
+                        existing.revenue += itemPrice;
+                    } else {
+                        itemSales.set(itemName, {
+                            name: itemName,
+                            quantity: 1,
+                            revenue: itemPrice
+                        });
+                    }
+                });
+            }
         }
     });
     
+    console.log('Item sales map:', Array.from(itemSales.entries()));
+    
+    // Sort by revenue and get top 5
     const topItems = Array.from(itemSales.values())
         .sort((a, b) => b.revenue - a.revenue)
         .slice(0, 5);
     
+    console.log('Top items:', topItems);
+    
+    if (topItems.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3" class="loading">No sales data yet. Complete a sale to see top items.</td></tr>';
+        return;
+    }
+    
     let html = '';
     topItems.forEach((item, index) => {
-        // Check if this top-selling item is low on stock
-        const inventoryItem = inventoryItems.find(inv => inv.name.toLowerCase() === item.name.toLowerCase());
+        // Check inventory for stock warning
+        const inventoryItem = inventoryItems.find(inv => 
+            inv.name && item.name && inv.name.toLowerCase() === item.name.toLowerCase()
+        );
+        
         const stockWarning = (inventoryItem && inventoryItem.stock <= inventoryItem.reorder) ? 
             ' <span class="warning-badge" style="color: #e74c3c; font-size: 11px;">(Low Stock)</span>' : '';
         
@@ -1663,24 +2473,28 @@ function updateTopItems() {
         if (index === 0) html += '🥇 ';
         else if (index === 1) html += '🥈 ';
         else if (index === 2) html += '🥉 ';
-        html += '<strong>' + item.name + '</strong>' + stockWarning;
+        html += '<strong>' + (item.name || 'Unknown') + '</strong>' + stockWarning;
         html += '</td>';
-        html += '<td>' + item.quantity + '</td>';
-        html += '<td>$' + item.revenue.toFixed(2) + '</td>';
+        html += '<td>' + (item.quantity || 0) + '</td>';
+        html += '<td>' + formatPrice(item.revenue || 0) + '</td>';
         html += '</tr>';
     });
     
     tbody.innerHTML = html;
+    console.log('Top items table updated');
 }
 
 function updateLowStockAlerts() {
     const alertsDiv = document.getElementById('low-stock-alerts');
-    if (!alertsDiv) return;
+    if (!alertsDiv) {
+        console.error('Low stock alerts div not found');
+        return;
+    }
     
     alertsDiv.innerHTML = '';
     
-    if (!inventoryItems.length) {
-        alertsDiv.innerHTML = '<div class="alert alert-info">No inventory items yet</div>';
+    if (!inventoryItems || inventoryItems.length === 0) {
+        alertsDiv.innerHTML = '<div class="alert alert-info">No inventory items yet. Click "Add Item" in Inventory tab to get started.</div>';
         return;
     }
     
@@ -1692,15 +2506,24 @@ function updateLowStockAlerts() {
         return;
     }
     
-    // Show out of stock items with menu warning
+    // Show out of stock items with order buttons
     outOfStock.forEach(item => {
-        const isOnMenu = menuItems.some(menuItem => menuItem.name.toLowerCase() === item.name.toLowerCase());
+        const isOnMenu = menuItems.some(menuItem => 
+            menuItem.name && menuItem.name.toLowerCase() === item.name.toLowerCase()
+        );
         const menuWarning = isOnMenu ? ' ⚠️ ON MENU' : '';
         
         const alertItem = document.createElement('div');
         alertItem.className = 'alert alert-danger';
         
-        let html = '<div style="display: flex; align-items: center; gap: 10px;">';
+        let stockDisplay = item.stock;
+        if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
+            stockDisplay = parseFloat(item.stock).toFixed(1);
+        } else {
+            stockDisplay = Math.round(item.stock);
+        }
+        
+        let html = '<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">';
         html += '<i class="fas fa-times-circle"></i>';
         html += '<div style="flex: 1;">';
         html += '<strong>' + item.name + '</strong> - OUT OF STOCK!' + menuWarning;
@@ -1708,7 +2531,7 @@ function updateLowStockAlerts() {
         
         if (hasPermission('inventory')) {
             html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">';
-            html += '<i class="fas fa-plus"></i> Order';
+            html += '<i class="fas fa-truck"></i> Order Stock';
             html += '</button>';
         }
         
@@ -1717,20 +2540,27 @@ function updateLowStockAlerts() {
         alertsDiv.appendChild(alertItem);
     });
     
-    // Show low stock items
+    // Show low stock items with order buttons
     lowStock.forEach(item => {
         const alertItem = document.createElement('div');
         alertItem.className = 'alert alert-warning';
         
-        let html = '<div style="display: flex; align-items: center; gap: 10px;">';
+        let stockDisplay = item.stock;
+        if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
+            stockDisplay = parseFloat(item.stock).toFixed(1);
+        } else {
+            stockDisplay = Math.round(item.stock);
+        }
+        
+        let html = '<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">';
         html += '<i class="fas fa-exclamation-triangle"></i>';
         html += '<div style="flex: 1;">';
-        html += '<strong>' + item.name + '</strong> - Low stock: ' + item.stock + ' ' + item.unit + ' remaining';
+        html += '<strong>' + item.name + '</strong> - Low stock: ' + stockDisplay + ' ' + item.unit + ' remaining';
         html += '</div>';
         
         if (hasPermission('inventory')) {
             html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">';
-            html += '<i class="fas fa-plus"></i> Order';
+            html += '<i class="fas fa-truck"></i> Order More';
             html += '</button>';
         }
         
@@ -1744,31 +2574,72 @@ function updateLowStockAlerts() {
 // KITCHEN FUNCTIONS
 // =============================================
 
-function loadSavedKitchenOrders() {
-    const saved = localStorage.getItem('kitchenOrders');
-    kitchenOrders = saved ? JSON.parse(saved) : [];
+async function loadSavedKitchenOrders() {
+    console.log('Loading kitchen orders...');
+    
+    try {
+        const response = await fetch(`${API_BASE}/api/kitchen-orders`, {
+            credentials: 'include'
+        });
+        const data = await response.json();
+        console.log('Kitchen orders loaded from API:', data);
+        
+        if (data.orders && data.orders.length > 0) {
+            kitchenOrders = data.orders;
+        } else {
+            const saved = localStorage.getItem('kitchenOrders');
+            kitchenOrders = saved ? JSON.parse(saved) : [];
+            console.log('Kitchen orders loaded from localStorage:', kitchenOrders);
+        }
+    } catch (error) {
+        console.error('Failed to load kitchen orders:', error);
+        const saved = localStorage.getItem('kitchenOrders');
+        kitchenOrders = saved ? JSON.parse(saved) : [];
+        console.log('Kitchen orders loaded from localStorage (fallback):', kitchenOrders);
+    }
+    
     renderKitchenOrders();
 }
 
 function saveKitchenOrders() {
+    console.log('Saving kitchen orders to localStorage:', kitchenOrders);
     localStorage.setItem('kitchenOrders', JSON.stringify(kitchenOrders));
 }
 
 function renderKitchenOrders() {
     const container = document.getElementById('kitchen-orders');
-    if (!container) return;
+    if (!container) {
+        console.error('Kitchen orders container not found');
+        return;
+    }
     
-    if (!kitchenOrders.length) {
+    // Update clear button visibility based on permissions
+    const clearBtn = document.getElementById('clear-completed-btn');
+    if (clearBtn && currentUser) {
+        const perms = currentUser.permissions || {};
+        if (perms.reports || perms.settings || currentUser.role === 'admin') {
+            clearBtn.style.display = 'inline-flex';
+            console.log('Clear completed button is visible');
+        } else {
+            clearBtn.style.display = 'none';
+        }
+    }
+    
+    console.log('Rendering kitchen orders. Count:', kitchenOrders.length);
+    
+    if (!kitchenOrders || kitchenOrders.length === 0) {
         container.innerHTML = '<div class="loading">No active orders</div>';
         updateKitchenBadges();
         return;
     }
     
+    // Sort orders: new first, then preparing, then ready
     const sortedOrders = [...kitchenOrders].sort((a, b) => {
         const statusOrder = { 'new': 0, 'preparing': 1, 'ready': 2 };
         if (statusOrder[a.status] !== statusOrder[b.status]) {
             return statusOrder[a.status] - statusOrder[b.status];
         }
+        // If same status, show newest first
         return new Date(`1970/01/01 ${b.time}`) - new Date(`1970/01/01 ${a.time}`);
     });
     
@@ -1776,9 +2647,10 @@ function renderKitchenOrders() {
     
     let html = '';
     sortedOrders.forEach(order => {
-        const canUpdate = hasPermission('kitchen') || currentUser.role === 'cook';
+        console.log('Rendering order:', order);
         
-        // Create a properly formatted order object for printing
+        const canUpdate = hasPermission('kitchen') || currentUser?.role === 'cook';
+        
         const printOrder = {
             id: order.id,
             table: order.table_number === 'Takeout' ? 'takeout' : 
@@ -1791,19 +2663,22 @@ function renderKitchenOrders() {
             staff: order.created_by
         };
         
-        // Convert to JSON string safely for onclick
         const printOrderJson = JSON.stringify(printOrder).replace(/'/g, "\\'");
         
         html += '<div class="kitchen-order-card ' + order.status + '">';
         html += '<div class="kitchen-order-header">';
-        html += '<span class="kitchen-order-table">' + order.table_number + '</span>';
-        html += '<span class="kitchen-order-time">' + order.time + '</span>';
+        html += '<span class="kitchen-order-table">' + (order.table_number || 'Unknown') + '</span>';
+        html += '<span class="kitchen-order-time">' + (order.time || '') + '</span>';
         html += '</div>';
         html += '<div class="kitchen-order-items">';
         
-        order.items.forEach(item => {
-            html += '<div class="kitchen-order-item">' + item.quantity + 'x ' + item.name + '</div>';
-        });
+        if (order.items && order.items.length > 0) {
+            order.items.forEach(item => {
+                html += '<div class="kitchen-order-item">' + (item.quantity || 1) + 'x ' + (item.name || 'Unknown') + '</div>';
+            });
+        } else {
+            html += '<div class="kitchen-order-item">No items</div>';
+        }
         
         html += '</div>';
         html += '<div class="kitchen-order-footer">';
@@ -1829,6 +2704,7 @@ function renderKitchenOrders() {
     });
     
     container.innerHTML = html;
+    console.log('Kitchen orders rendered');
 }
 
 function updateKitchenBadges() {
@@ -1836,36 +2712,82 @@ function updateKitchenBadges() {
     const preparingCount = kitchenOrders.filter(o => o.status === 'preparing').length;
     const readyCount = kitchenOrders.filter(o => o.status === 'ready').length;
     
-    document.getElementById('kitchen-badge').textContent = kitchenOrders.length;
-    document.getElementById('new-count').textContent = newCount;
-    document.getElementById('preparing-count').textContent = preparingCount;
-    document.getElementById('ready-count').textContent = readyCount;
-}
-
-function updateOrderStatus(orderId, newStatus) {
-    const orderIndex = kitchenOrders.findIndex(o => o.id === orderId);
-    if (orderIndex === -1) return;
-    
-    kitchenOrders[orderIndex].status = newStatus;
-    
-    if (newStatus === 'ready') {
-        setTimeout(() => {
-            kitchenOrders = kitchenOrders.filter(o => o.id !== orderId);
-            renderKitchenOrders();
-            saveKitchenOrders();
-        }, 300000); // Auto-clear after 5 minutes
+    const kitchenBadge = document.getElementById('kitchen-badge');
+    if (kitchenBadge) {
+        kitchenBadge.textContent = kitchenOrders.length;
     }
     
+    const newCountEl = document.getElementById('new-count');
+    if (newCountEl) newCountEl.textContent = newCount;
+    
+    const preparingCountEl = document.getElementById('preparing-count');
+    if (preparingCountEl) preparingCountEl.textContent = preparingCount;
+    
+    const readyCountEl = document.getElementById('ready-count');
+    if (readyCountEl) readyCountEl.textContent = readyCount;
+    
+    console.log('Kitchen badges updated:', { new: newCount, preparing: preparingCount, ready: readyCount });
+}
+
+async function updateOrderStatus(orderId, newStatus) {
+    console.log('Updating order status:', orderId, newStatus);
+    
+    // Find the order in local array first
+    const orderIndex = kitchenOrders.findIndex(o => o.id === orderId);
+    if (orderIndex === -1) {
+        console.error('Order not found:', orderId);
+        showNotification('Order not found', 'error');
+        return;
+    }
+    
+    // Update locally immediately for UI responsiveness
+    kitchenOrders[orderIndex].status = newStatus;
     renderKitchenOrders();
     saveKitchenOrders();
-    showNotification(`Order status updated`, 'success');
+    
+    showNotification(`Order status updated to ${newStatus}`, 'success');
+    
+    // If new status is 'ready', set auto-clear timer
+    if (newStatus === 'ready') {
+        setTimeout(() => {
+            // Only auto-clear if still ready (hasn't been manually cleared)
+            const orderStillReady = kitchenOrders.find(o => o.id === orderId && o.status === 'ready');
+            if (orderStillReady) {
+                kitchenOrders = kitchenOrders.filter(o => o.id !== orderId);
+                renderKitchenOrders();
+                saveKitchenOrders();
+                console.log('Order auto-cleared after 5 minutes:', orderId);
+            }
+        }, 300000); // 5 minutes
+    }
+    
+    // Try to update via API (don't wait for it)
+    try {
+        const response = await fetch(`${API_BASE}/api/kitchen-orders/${orderId}/status`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            credentials: 'include',
+            body: JSON.stringify({ status: newStatus })
+        });
+        
+        const data = await response.json();
+        console.log('Update order status response:', data);
+    } catch (error) {
+        console.error('Failed to update order status via API:', error);
+        // Already updated locally, so no need to show error
+    }
 }
 
 function addOrderToKitchen(order) {
+    console.log('Adding order to kitchen:', order);
+    
     const tableDisplay = order.table === 'takeout' ? 'Takeout' : 
                         order.table === 'delivery' ? 'Delivery' : 
                         `Table ${order.table}`;
     
+    // Group items by name
     const itemMap = new Map();
     order.items.forEach(item => {
         if (itemMap.has(item.name)) {
@@ -1888,7 +2810,7 @@ function addOrderToKitchen(order) {
         table_number: tableDisplay,
         time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
         status: 'new',
-        created_by: currentUser.name,
+        created_by: currentUser ? currentUser.name : 'Unknown',
         items: groupedItems
     };
     
@@ -1896,19 +2818,75 @@ function addOrderToKitchen(order) {
     renderKitchenOrders();
     saveKitchenOrders();
     
-    console.log('Order added to kitchen:', newOrder);
+    console.log('Order added to kitchen successfully:', newOrder);
+    showNotification('Order sent to kitchen', 'success');
 }
 
-function clearCompletedOrders() {
+async function clearCompletedOrders() {
+    console.log('Clear completed orders called');
+    
+    // Check permissions
     if (!hasPermission('reports') && !hasPermission('settings') && currentUser.role !== 'admin') {
         showNotification('Access denied', 'error');
         return;
     }
     
-    kitchenOrders = kitchenOrders.filter(o => o.status !== 'ready');
-    renderKitchenOrders();
-    saveKitchenOrders();
-    showNotification('Completed orders cleared', 'success');
+    // Check if there are any completed orders to clear
+    const completedOrders = kitchenOrders.filter(o => o.status === 'ready');
+    
+    if (completedOrders.length === 0) {
+        showNotification('No completed orders to clear', 'info');
+        return;
+    }
+    
+    // Confirm with user
+    if (!confirm(`Are you sure you want to clear ${completedOrders.length} completed order(s)?`)) {
+        return;
+    }
+    
+    console.log('Clearing completed orders:', completedOrders);
+    
+    try {
+        // Try API first
+        const response = await fetch(`${API_BASE}/api/kitchen-orders/completed`, {
+            method: 'DELETE',
+            credentials: 'include'
+        });
+        
+        const data = await response.json();
+        console.log('Clear completed orders API response:', data);
+        
+        if (data.success) {
+            // Reload from server
+            await loadSavedKitchenOrders();
+            showNotification(`${completedOrders.length} completed order(s) cleared`, 'success');
+        } else {
+            showNotification(data.error || 'Failed to clear orders', 'error');
+        }
+    } catch (error) {
+        console.error('Failed to clear completed orders via API:', error);
+        
+        // FALLBACK: Clear locally
+        const beforeCount = kitchenOrders.length;
+        kitchenOrders = kitchenOrders.filter(o => o.status !== 'ready');
+        const clearedCount = beforeCount - kitchenOrders.length;
+        
+        if (clearedCount > 0) {
+            // Save to localStorage
+            saveKitchenOrders();
+            
+            // Re-render the kitchen display
+            renderKitchenOrders();
+            
+            // Update dashboard metrics
+            updateDashboardMetrics();
+            
+            showNotification(`${clearedCount} completed order(s) cleared locally`, 'success');
+            console.log('Cleared completed orders locally:', clearedCount);
+        } else {
+            showNotification('No completed orders to clear', 'info');
+        }
+    }
 }
 
 // =============================================
@@ -1916,6 +2894,8 @@ function clearCompletedOrders() {
 // =============================================
 
 function processPayment() {
+    console.log('Process payment called');
+    
     if (!currentUser) {
         showNotification('Please login first', 'error');
         return;
@@ -1926,7 +2906,6 @@ function processPayment() {
         return;
     }
     
-    // Check inventory before processing payment
     const outOfStockItems = checkCartAgainstInventory();
     if (outOfStockItems.length > 0) {
         const items = outOfStockItems.join(', ');
@@ -1939,7 +2918,14 @@ function processPayment() {
     currentPaymentMethod = 'cash';
     
     updatePaymentModal();
-    document.getElementById('payment-modal').style.display = 'flex';
+    
+    const modal = document.getElementById('payment-modal');
+    if (modal) {
+        modal.style.display = 'flex';
+        console.log('Payment modal opened');
+    } else {
+        console.error('Payment modal element not found');
+    }
 }
 
 function checkCartAgainstInventory() {
@@ -1947,7 +2933,7 @@ function checkCartAgainstInventory() {
     
     cart.forEach(item => {
         const inventoryItem = inventoryItems.find(inv => 
-            inv.name.toLowerCase() === item.name.toLowerCase()
+            inv.name && inv.name.toLowerCase() === item.name.toLowerCase()
         );
         
         if (inventoryItem && inventoryItem.stock <= 0) {
@@ -1961,52 +2947,70 @@ function checkCartAgainstInventory() {
 }
 
 function updatePaymentModal() {
-    const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
-    const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
-    const taxRate = info.taxRate || 8.5;
-    const tax = subtotal * (taxRate / 100);
-    const total = subtotal + tax;
+    console.log('Updating payment modal');
     
-    document.getElementById('payment-subtotal').textContent = `$${subtotal.toFixed(2)}`;
-    document.getElementById('payment-tax').textContent = `$${tax.toFixed(2)}`;
-    document.getElementById('payment-total').textContent = `$${total.toFixed(2)}`;
+    const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
+    const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
+    const tax = subtotal * (taxRate / 100);
+    const total = subtotal + tax + tipAmount;
+    
+    const subtotalEl = document.getElementById('payment-subtotal');
+    const taxEl = document.getElementById('payment-tax');
+    const totalEl = document.getElementById('payment-total');
+    
+    if (subtotalEl) subtotalEl.textContent = formatPrice(subtotal);
+    if (taxEl) taxEl.textContent = formatPrice(tax);
+    if (totalEl) totalEl.textContent = formatPrice(total);
     
     const itemsDiv = document.getElementById('payment-items');
-    const itemMap = new Map();
-    cart.forEach(item => {
-        const key = item.name;
-        if (itemMap.has(key)) {
-            const existing = itemMap.get(key);
-            existing.quantity += 1;
-            existing.total += item.price;
-        } else {
-            itemMap.set(key, {
-                name: item.name,
-                quantity: 1,
-                total: item.price
-            });
-        }
-    });
+    if (itemsDiv) {
+        const itemMap = new Map();
+        cart.forEach(item => {
+            const key = item.name;
+            if (itemMap.has(key)) {
+                const existing = itemMap.get(key);
+                existing.quantity += 1;
+                existing.total += item.price;
+            } else {
+                itemMap.set(key, {
+                    name: item.name,
+                    quantity: 1,
+                    total: item.price
+                });
+            }
+        });
+        
+        let html = '';
+        itemMap.forEach(item => {
+            html += '<div class="payment-item">';
+            html += '<span>' + item.name + (item.quantity > 1 ? ' (x' + item.quantity + ')' : '') + '</span>';
+            html += '<span>' + formatPrice(item.total) + '</span>';
+            html += '</div>';
+        });
+        
+        itemsDiv.innerHTML = html;
+    }
     
-    let html = '';
-    itemMap.forEach(item => {
-        html += '<div class="payment-item">';
-        html += '<span>' + item.name + (item.quantity > 1 ? ' (x' + item.quantity + ')' : '') + '</span>';
-        html += '<span>$' + item.total.toFixed(2) + '</span>';
-        html += '</div>';
-    });
+    const amountTendered = document.getElementById('amount-tendered');
+    if (amountTendered) amountTendered.value = '';
     
-    itemsDiv.innerHTML = html;
+    const changeAmount = document.getElementById('change-amount');
+    if (changeAmount) changeAmount.value = formatPrice(0);
     
-    document.getElementById('amount-tendered').value = '';
-    document.getElementById('change-amount').value = '0.00';
-    document.getElementById('card-number').value = '';
-    document.getElementById('card-expiry').value = '';
-    document.getElementById('card-cvv').value = '';
-    document.getElementById('card-name').value = '';
-    document.getElementById('gift-card-number').value = '';
-    document.getElementById('gift-card-pin').value = '';
-    document.getElementById('custom-tip-field').style.display = 'none';
+    const cardNumber = document.getElementById('card-number');
+    if (cardNumber) cardNumber.value = '';
+    
+    const cardExpiry = document.getElementById('card-expiry');
+    if (cardExpiry) cardExpiry.value = '';
+    
+    const cardCvv = document.getElementById('card-cvv');
+    if (cardCvv) cardCvv.value = '';
+    
+    const giftCardNumber = document.getElementById('gift-card-number');
+    if (giftCardNumber) giftCardNumber.value = '';
+    
+    const customTipField = document.getElementById('custom-tip-field');
+    if (customTipField) customTipField.style.display = 'none';
 }
 
 function selectPaymentMethod(method) {
@@ -2015,87 +3019,126 @@ function selectPaymentMethod(method) {
     document.querySelectorAll('.payment-method-btn').forEach(btn => {
         btn.classList.remove('active');
     });
-    document.getElementById(`method-${method}`).classList.add('active');
     
-    document.getElementById('cash-payment-fields').style.display = method === 'cash' ? 'block' : 'none';
-    document.getElementById('card-payment-fields').style.display = method === 'card' ? 'block' : 'none';
-    document.getElementById('gift-payment-fields').style.display = method === 'gift' ? 'block' : 'none';
+    const methodBtn = document.getElementById(`method-${method}`);
+    if (methodBtn) methodBtn.classList.add('active');
+    
+    const cashFields = document.getElementById('cash-payment-fields');
+    const cardFields = document.getElementById('card-payment-fields');
+    const giftFields = document.getElementById('gift-payment-fields');
+    
+    if (cashFields) cashFields.style.display = method === 'cash' ? 'block' : 'none';
+    if (cardFields) cardFields.style.display = method === 'card' ? 'block' : 'none';
+    if (giftFields) giftFields.style.display = method === 'gift' ? 'block' : 'none';
 }
 
 function calculateChange() {
-    const total = parseFloat(document.getElementById('payment-total').textContent.replace('$', ''));
-    const tendered = parseFloat(document.getElementById('amount-tendered').value) || 0;
+    const totalEl = document.getElementById('payment-total');
+    if (!totalEl) return;
+    
+    const total = parseFloat(totalEl.textContent.replace(/[^0-9.-]+/g, ''));
+    const amountTendered = document.getElementById('amount-tendered');
+    const tendered = parseFloat(amountTendered?.value) || 0;
     const change = tendered - total;
-    document.getElementById('change-amount').value = change > 0 ? change.toFixed(2) : '0.00';
+    
+    const changeAmount = document.getElementById('change-amount');
+    if (changeAmount) {
+        changeAmount.value = change > 0 ? formatPrice(change) : formatPrice(0);
+    }
 }
 
 function addTip(percentage) {
     const totalElement = document.getElementById('payment-total');
-    const subtotal = parseFloat(document.getElementById('payment-subtotal').textContent.replace('$', ''));
-    const tax = parseFloat(document.getElementById('payment-tax').textContent.replace('$', ''));
+    const subtotalEl = document.getElementById('payment-subtotal');
+    const taxEl = document.getElementById('payment-tax');
+    
+    if (!totalElement || !subtotalEl || !taxEl) return;
+    
+    const subtotal = parseFloat(subtotalEl.textContent.replace(/[^0-9.-]+/g, ''));
+    const tax = parseFloat(taxEl.textContent.replace(/[^0-9.-]+/g, ''));
     
     if (percentage === 0) {
         tipAmount = 0;
-        totalElement.textContent = `$${(subtotal + tax).toFixed(2)}`;
+        totalElement.textContent = formatPrice(subtotal + tax);
     } else {
         tipAmount = subtotal * (percentage / 100);
         const newTotal = subtotal + tax + tipAmount;
-        totalElement.textContent = `$${newTotal.toFixed(2)}`;
+        totalElement.textContent = formatPrice(newTotal);
     }
     
-    document.getElementById('custom-tip-field').style.display = 'none';
+    const customTipField = document.getElementById('custom-tip-field');
+    if (customTipField) customTipField.style.display = 'none';
 }
 
 function customTip() {
-    document.getElementById('custom-tip-field').style.display = 'block';
+    const customTipField = document.getElementById('custom-tip-field');
+    if (customTipField) customTipField.style.display = 'block';
 }
 
 function applyCustomTip() {
-    const customTip = parseFloat(document.getElementById('custom-tip-amount').value) || 0;
+    const customTipAmount = document.getElementById('custom-tip-amount');
+    if (!customTipAmount) return;
+    
+    const customTip = parseFloat(customTipAmount.value) || 0;
     
     if (customTip > 0) {
         const totalElement = document.getElementById('payment-total');
-        const subtotal = parseFloat(document.getElementById('payment-subtotal').textContent.replace('$', ''));
-        const tax = parseFloat(document.getElementById('payment-tax').textContent.replace('$', ''));
+        const subtotalEl = document.getElementById('payment-subtotal');
+        const taxEl = document.getElementById('payment-tax');
+        
+        if (!totalElement || !subtotalEl || !taxEl) return;
+        
+        const subtotal = parseFloat(subtotalEl.textContent.replace(/[^0-9.-]+/g, ''));
+        const tax = parseFloat(taxEl.textContent.replace(/[^0-9.-]+/g, ''));
         
         tipAmount = customTip;
         const newTotal = subtotal + tax + tipAmount;
-        totalElement.textContent = `$${newTotal.toFixed(2)}`;
+        totalElement.textContent = formatPrice(newTotal);
     }
 }
 
 function validatePayment() {
     if (currentPaymentMethod === 'cash') {
-        const total = parseFloat(document.getElementById('payment-total').textContent.replace('$', ''));
-        const tendered = parseFloat(document.getElementById('amount-tendered').value) || 0;
+        const totalEl = document.getElementById('payment-total');
+        const amountTendered = document.getElementById('amount-tendered');
+        
+        if (!totalEl || !amountTendered) return false;
+        
+        const total = parseFloat(totalEl.textContent.replace(/[^0-9.-]+/g, ''));
+        const tendered = parseFloat(amountTendered.value) || 0;
         
         if (tendered < total) {
             showNotification('Insufficient amount tendered', 'warning');
             return false;
         }
     } else if (currentPaymentMethod === 'card') {
-        const cardNumber = document.getElementById('card-number').value.replace(/\s/g, '');
-        const expiry = document.getElementById('card-expiry').value;
-        const cvv = document.getElementById('card-cvv').value;
+        const cardNumber = document.getElementById('card-number');
+        const expiry = document.getElementById('card-expiry');
+        const cvv = document.getElementById('card-cvv');
         
-        if (cardNumber.length < 15 || cardNumber.length > 16) {
+        if (!cardNumber || !expiry || !cvv) return false;
+        
+        const cardNum = cardNumber.value.replace(/\s/g, '');
+        
+        if (cardNum.length < 15 || cardNum.length > 16) {
             showNotification('Invalid card number', 'warning');
             return false;
         }
         
-        if (!expiry.match(/^\d{2}\/\d{2}$/)) {
+        if (!expiry.value.match(/^\d{2}\/\d{2}$/)) {
             showNotification('Invalid expiry date (MM/YY)', 'warning');
             return false;
         }
         
-        if (cvv.length < 3 || cvv.length > 4) {
+        if (cvv.value.length < 3 || cvv.value.length > 4) {
             showNotification('Invalid CVV', 'warning');
             return false;
         }
     } else if (currentPaymentMethod === 'gift') {
-        const giftNumber = document.getElementById('gift-card-number').value;
+        const giftNumber = document.getElementById('gift-card-number');
+        if (!giftNumber) return false;
         
-        if (!giftNumber) {
+        if (!giftNumber.value) {
             showNotification('Please enter gift card number', 'warning');
             return false;
         }
@@ -2104,15 +3147,28 @@ function validatePayment() {
     return true;
 }
 
-function completePayment() {
+async function completePayment() {
+    console.log('Complete payment called');
+    
     if (!validatePayment()) {
         return;
     }
     
-    const table = document.getElementById('table-select').value;
-    const subtotal = parseFloat(document.getElementById('payment-subtotal').textContent.replace('$', ''));
-    const tax = parseFloat(document.getElementById('payment-tax').textContent.replace('$', ''));
-    const total = parseFloat(document.getElementById('payment-total').textContent.replace('$', ''));
+    const tableSelect = document.getElementById('table-select');
+    const table = tableSelect ? tableSelect.value : '1';
+    
+    const subtotalEl = document.getElementById('payment-subtotal');
+    const taxEl = document.getElementById('payment-tax');
+    const totalEl = document.getElementById('payment-total');
+    
+    if (!subtotalEl || !taxEl || !totalEl) {
+        showNotification('Error getting payment amounts', 'error');
+        return;
+    }
+    
+    const subtotal = parseFloat(subtotalEl.textContent.replace(/[^0-9.-]+/g, ''));
+    const tax = parseFloat(taxEl.textContent.replace(/[^0-9.-]+/g, ''));
+    const total = parseFloat(totalEl.textContent.replace(/[^0-9.-]+/g, ''));
     
     const order = {
         id: Date.now(),
@@ -2128,12 +3184,15 @@ function completePayment() {
     };
     
     if (currentPaymentMethod === 'cash') {
-        const tendered = parseFloat(document.getElementById('amount-tendered').value);
-        const change = tendered - total;
-        order.tendered = tendered;
-        order.change = change;
-        
-        showNotification(`Payment received: $${tendered.toFixed(2)}, Change: $${change.toFixed(2)}`, 'success');
+        const amountTendered = document.getElementById('amount-tendered');
+        if (amountTendered) {
+            const tendered = parseFloat(amountTendered.value);
+            const change = tendered - total;
+            order.tendered = tendered;
+            order.change = change;
+            
+            showNotification(`Payment received: ${formatPrice(tendered)}, Change: ${formatPrice(change)}`, 'success');
+        }
     } else if (currentPaymentMethod === 'card') {
         showNotification('Card payment approved', 'success');
     } else if (currentPaymentMethod === 'gift') {
@@ -2154,17 +3213,24 @@ function completePayment() {
         printReceipt(order);
     }, 200);
     
-    // Add to kitchen display (without printing ticket - manual only)
+    // Add to kitchen display
     addOrderToKitchen(order);
     
     // Clear cart
     clearCart();
     
     // Refresh data
-    refreshData();
+    await refreshData();
+    
+    // Force update overview metrics
+    await updateDashboardMetrics();
+    await updateTopItems();
+    await updateCharts();
     
     // Check inventory warnings after sale
     checkInventoryWarnings();
+    
+    console.log('Payment completed successfully');
 }
 
 function closePaymentModal() {
@@ -2172,13 +3238,10 @@ function closePaymentModal() {
     if (modal) {
         modal.style.display = 'none';
         modal.classList.remove('show');
-        
-        // Ensure body scrolling is re-enabled
         document.body.style.overflow = 'auto';
         document.body.style.position = 'relative';
     }
     
-    // Clear any modal backdrops that might exist
     const backdrops = document.querySelectorAll('.modal-backdrop');
     backdrops.forEach(backdrop => backdrop.remove());
 }
@@ -2221,7 +3284,6 @@ function printReceipt(order) {
         tableDisplay = `TABLE ${order.table}`;
     }
     
-    // Group items for receipt display
     const itemMap = new Map();
     order.items.forEach(item => {
         const key = item.name;
@@ -2242,7 +3304,7 @@ function printReceipt(order) {
         itemsHtml += '<tr>';
         itemsHtml += '<td style="text-align: left;">' + item.name + '</td>';
         itemsHtml += '<td style="text-align: center;">' + item.quantity + '</td>';
-        itemsHtml += '<td style="text-align: right;">$' + (item.price * item.quantity).toFixed(2) + '</td>';
+        itemsHtml += '<td style="text-align: right;">' + formatPrice(item.price * item.quantity) + '</td>';
         itemsHtml += '</tr>';
     });
     
@@ -2285,21 +3347,21 @@ function printReceipt(order) {
             <div style="margin-bottom: 15px;">
                 <div style="display: flex; justify-content: space-between;">
                     <span>Subtotal:</span>
-                    <span>$${order.subtotal.toFixed(2)}</span>
+                    <span>${formatPrice(order.subtotal)}</span>
                 </div>
                 <div style="display: flex; justify-content: space-between;">
-                    <span>Tax (8.5%):</span>
-                    <span>$${order.tax.toFixed(2)}</span>
+                    <span>Tax:</span>
+                    <span>${formatPrice(order.tax)}</span>
                 </div>
                 ${order.tip > 0 ? `
                     <div style="display: flex; justify-content: space-between;">
                         <span>Tip:</span>
-                        <span>$${order.tip.toFixed(2)}</span>
+                        <span>${formatPrice(order.tip)}</span>
                     </div>
                 ` : ''}
                 <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 18px; margin-top: 10px; border-top: 1px solid #000; padding-top: 10px;">
                     <span>TOTAL:</span>
-                    <span>$${order.total.toFixed(2)}</span>
+                    <span>${formatPrice(order.total)}</span>
                 </div>
             </div>
             
@@ -2308,8 +3370,8 @@ function printReceipt(order) {
             <div style="margin-bottom: 15px;">
                 <p><strong>Payment Method:</strong> ${order.paymentMethod.toUpperCase()}</p>
                 ${order.tendered ? `
-                    <p><strong>Amount Tendered:</strong> $${order.tendered.toFixed(2)}</p>
-                    <p><strong>Change:</strong> $${order.change.toFixed(2)}</p>
+                    <p><strong>Amount Tendered:</strong> ${formatPrice(order.tendered)}</p>
+                    <p><strong>Change:</strong> ${formatPrice(order.change)}</p>
                 ` : ''}
             </div>
             
@@ -2323,7 +3385,6 @@ function printReceipt(order) {
         </div>
     `;
     
-    // Open print window
     const printWindow = window.open('', '_blank', 'width=400,height=600');
     if (printWindow) {
         printWindow.document.write(`
@@ -2368,10 +3429,8 @@ function printKitchenTicket(order) {
         tableDisplay = `TABLE ${order.table}`;
     }
     
-    // Group items for kitchen ticket with correct quantities
     const itemMap = new Map();
     
-    // If order has items with quantities already grouped
     if (order.items && order.items.length > 0) {
         order.items.forEach(item => {
             const quantity = item.quantity || 1;
@@ -2464,91 +3523,30 @@ function printKitchenTicket(order) {
 function updateInventoryFromOrder(order) {
     if (!inventoryItems || inventoryItems.length === 0) return;
     
-    // Load recipes from localStorage
-    const recipes = JSON.parse(localStorage.getItem('recipeIngredients') || '{}');
-    
-    let inventoryUpdated = false;
-    let updatedItems = [];
-    
-    // Count item quantities in the order
-    const itemCounts = new Map();
     order.items.forEach(item => {
-        const count = itemCounts.get(item.name) || 0;
-        itemCounts.set(item.name, count + 1);
-    });
-    
-    itemCounts.forEach((count, itemName) => {
-        const ingredients = recipes[itemName];
-        if (!ingredients) return;
+        const inventoryItem = inventoryItems.find(i => 
+            i.name && i.name.toLowerCase() === item.name.toLowerCase()
+        );
         
-        ingredients.forEach(ingredient => {
-            const inventoryItem = inventoryItems.find(i => 
-                i.name.toLowerCase() === ingredient.name.toLowerCase()
-            );
+        if (inventoryItem) {
+            const oldStock = inventoryItem.stock;
+            inventoryItem.stock = Math.max(0, inventoryItem.stock - 1);
             
-            if (inventoryItem) {
-                const totalQuantity = ingredient.quantity * count;
-                const oldStock = inventoryItem.stock;
-                inventoryItem.stock = Math.max(0, inventoryItem.stock - totalQuantity);
-                
-                // Track which items were updated
-                if (!updatedItems.includes(inventoryItem.name)) {
-                    updatedItems.push(inventoryItem.name);
-                }
-                
-                // Update status
-                if (inventoryItem.stock <= 0) {
-                    inventoryItem.status = 'out';
-                } else if (inventoryItem.stock <= inventoryItem.reorder) {
-                    inventoryItem.status = 'low';
-                } else {
-                    inventoryItem.status = 'ok';
-                }
-                
-                // Record transaction
-                saveInventoryTransaction(inventoryItem, totalQuantity, 'sold', order.id);
-                inventoryUpdated = true;
-                
-                console.log(`Inventory updated: ${inventoryItem.name} - ${oldStock} → ${inventoryItem.stock} (used: ${totalQuantity})`);
+            if (inventoryItem.stock <= 0) {
+                inventoryItem.status = 'out';
+            } else if (inventoryItem.stock <= inventoryItem.reorder) {
+                inventoryItem.status = 'low';
+            } else {
+                inventoryItem.status = 'ok';
             }
-        });
+            
+            console.log(`Inventory updated: ${inventoryItem.name} - ${oldStock} → ${inventoryItem.stock}`);
+        }
     });
     
-    if (inventoryUpdated) {
-        // Save to localStorage
-        localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
-        
-        // Re-render inventory with updated values
-        renderInventory(inventoryItems);
-        
-        // Update low stock alerts
-        updateLowStockAlerts();
-        
-        // Check for critical stock levels
-        checkLowStockAfterOrder(updatedItems);
-        
-        console.log('Inventory updated successfully. Total value:', calculateTotalInventoryValue());
-    }
-}
-
-function checkLowStockAfterOrder(updatedItems = []) {
-    if (!inventoryItems) return;
-    
-    const lowStock = inventoryItems.filter(item => item.stock > 0 && item.stock <= item.reorder);
-    const outOfStock = inventoryItems.filter(item => item.stock <= 0);
-    
-    // Only show notifications for items that were actually affected by this order
-    const affectedLowStock = lowStock.filter(item => updatedItems.includes(item.name));
-    const affectedOutOfStock = outOfStock.filter(item => updatedItems.includes(item.name));
-    
-    // Show notifications for critical stock
-    if (affectedOutOfStock.length > 0) {
-        const items = affectedOutOfStock.map(i => i.name).join(', ');
-        showNotification(`⚠️ OUT OF STOCK: ${items}`, 'error');
-    } else if (affectedLowStock.length > 0) {
-        const items = affectedLowStock.map(i => i.name).join(', ');
-        showNotification(`⚠️ Low stock: ${items}`, 'warning');
-    }
+    localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
+    renderInventory(inventoryItems);
+    updateLowStockAlerts();
 }
 
 function saveInventoryTransaction(item, quantity, type, orderId) {
@@ -2565,7 +3563,6 @@ function saveInventoryTransaction(item, quantity, type, orderId) {
     
     inventoryTransactions.unshift(transaction);
     
-    // Keep only last 100 transactions
     if (inventoryTransactions.length > 100) {
         inventoryTransactions = inventoryTransactions.slice(0, 100);
     }
@@ -2574,10 +3571,74 @@ function saveInventoryTransaction(item, quantity, type, orderId) {
 }
 
 // =============================================
-// CHART FUNCTIONS
+// SALES DATA FUNCTIONS
+// =============================================
+
+async function getSalesData() {
+    // Try to get from API first
+    try {
+        const response = await fetch(`${API_BASE}/api/sales`, {
+            credentials: 'include'
+        });
+        const data = await response.json();
+        console.log('Sales data from API:', data);
+        
+        if (data.sales && data.sales.length > 0) {
+            return data.sales;
+        }
+    } catch (error) {
+        console.error('Failed to load sales data from API:', error);
+    }
+    
+    // Fallback to localStorage
+    const localData = JSON.parse(localStorage.getItem('dailySales') || '[]');
+    console.log('Sales data from localStorage:', localData);
+    return localData;
+}
+
+function saveOrderToSalesHistory(order) {
+    console.log('Saving order to sales history:', order);
+    
+    // Get existing sales data
+    let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
+    
+    // Add timestamp and date in consistent format
+    order.timestamp = new Date().toISOString();
+    order.date = new Date().toLocaleDateString();
+    order.hour = new Date().getHours();
+    
+    // Make sure items are properly structured
+    if (!order.items) {
+        order.items = [];
+    }
+    
+    // Add to sales data
+    salesData.push(order);
+    
+    // Keep only last 1000 transactions
+    if (salesData.length > 1000) {
+        salesData = salesData.slice(-1000);
+    }
+    
+    // Save to localStorage
+    localStorage.setItem('dailySales', JSON.stringify(salesData));
+    
+    console.log('Order saved to sales history. Total sales records:', salesData.length);
+    
+    // Immediately update the overview
+    setTimeout(() => {
+        updateDashboardMetrics();
+        updateTopItems();
+        updateCharts();
+    }, 100);
+}
+
+// =============================================
+// CHART FUNCTIONS - FIXED
 // =============================================
 
 function updateCharts() {
+    console.log('Updating charts...');
     setTimeout(() => {
         updateHourlyChart();
         updateCategoryChart();
@@ -2585,16 +3646,89 @@ function updateCharts() {
 }
 
 function updateHourlyChart() {
+    console.log('Updating hourly chart...');
+    
     const canvas = document.getElementById('hourlyChart');
-    if (!canvas) return;
+    if (!canvas) {
+        console.error('Hourly chart canvas not found');
+        return;
+    }
     
     const ctx = canvas.getContext('2d');
     const period = document.getElementById('hourly-period')?.value || 'today';
     
     let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
+    console.log('Sales data for hourly chart:', salesData);
     
-    if (salesData.length === 0) {
-        canvas.style.display = 'none';
+    if (!salesData || salesData.length === 0) {
+        console.log('No sales data - showing empty hourly chart');
+        canvas.style.display = 'block';
+        
+        const hourLabels = ['8 AM', '9 AM', '10 AM', '11 AM', '12 PM', '1 PM', '2 PM', '3 PM', '4 PM', '5 PM', '6 PM', '7 PM', '8 PM', '9 PM'];
+        const emptyData = new Array(14).fill(0);
+        
+        if (hourlyChart) {
+            hourlyChart.data.labels = hourLabels;
+            hourlyChart.data.datasets[0].data = emptyData;
+            hourlyChart.data.datasets[0].label = 'Sales (No Data)';
+            hourlyChart.update();
+        } else {
+            hourlyChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: hourLabels,
+                    datasets: [{
+                        label: 'Sales (No Data)',
+                        data: emptyData,
+                        borderColor: '#3498db',
+                        backgroundColor: 'rgba(52, 152, 219, 0.1)',
+                        tension: 0.4,
+                        fill: true,
+                        pointBackgroundColor: '#3498db',
+                        pointBorderColor: '#fff',
+                        pointBorderWidth: 2,
+                        pointRadius: 4,
+                        pointHoverRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            labels: { font: { size: 12 } }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    let value = context.raw || 0;
+                                    return `${label}: ${formatPrice(value)}`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            ticks: {
+                                callback: function(value) {
+                                    return formatPrice(value);
+                                }
+                            }
+                        },
+                        x: {
+                            ticks: {
+                                maxRotation: 45,
+                                minRotation: 45
+                            }
+                        }
+                    }
+                }
+            });
+        }
         return;
     }
     
@@ -2606,14 +3740,11 @@ function updateHourlyChart() {
     yesterday.setDate(yesterday.getDate() - 1);
     const yesterdayStr = yesterday.toLocaleDateString();
     
-    // Get date for week and month ranges
     const weekAgo = new Date(now);
     weekAgo.setDate(weekAgo.getDate() - 7);
-    
     const monthAgo = new Date(now);
     monthAgo.setDate(monthAgo.getDate() - 30);
     
-    // Filter sales based on selected period
     let filteredSales = [];
     let chartLabel = '';
     
@@ -2637,7 +3768,8 @@ function updateHourlyChart() {
         chartLabel = 'This Month';
     }
     
-    // Create hour labels from 8 AM to 9 PM (14 hours)
+    console.log(`Filtered sales for ${chartLabel}:`, filteredSales);
+    
     const hourLabels = [];
     const hourValues = [];
     for (let hour = 8; hour <= 21; hour++) {
@@ -2646,14 +3778,11 @@ function updateHourlyChart() {
         hourValues.push(hour);
     }
     
-    // Initialize hourly data array with zeros
     const hourlyData = new Array(hourValues.length).fill(0);
     
-    // Aggregate sales by hour
     filteredSales.forEach(sale => {
         const saleHour = sale.hour || new Date(sale.timestamp).getHours();
         
-        // Find which hour bucket this belongs to
         for (let i = 0; i < hourValues.length; i++) {
             if (saleHour === hourValues[i]) {
                 hourlyData[i] += sale.total;
@@ -2662,87 +3791,143 @@ function updateHourlyChart() {
         }
     });
     
-    // Round to 2 decimal places
     const roundedData = hourlyData.map(value => Math.round(value * 100) / 100);
     
-    // Destroy existing chart if it exists
     if (hourlyChart) {
-        hourlyChart.destroy();
-    }
-    
-    // Create new chart
-    hourlyChart = new Chart(ctx, {
-        type: 'line',
-        data: {
-            labels: hourLabels,
-            datasets: [{
-                label: `Sales (${chartLabel})`,
-                data: roundedData,
-                borderColor: '#3498db',
-                backgroundColor: 'rgba(52, 152, 219, 0.1)',
-                tension: 0.4,
-                fill: true,
-                pointBackgroundColor: '#3498db',
-                pointBorderColor: '#fff',
-                pointBorderWidth: 2,
-                pointRadius: 4,
-                pointHoverRadius: 6
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: {
-                    display: true,
-                    position: 'top',
-                    labels: {
-                        font: {
-                            size: 12
-                        }
-                    }
-                },
-                tooltip: {
-                    callbacks: {
-                        label: function(context) {
-                            let label = context.dataset.label || '';
-                            let value = context.raw || 0;
-                            return `${label}: $${value.toFixed(2)}`;
-                        }
-                    }
-                }
+        hourlyChart.data.labels = hourLabels;
+        hourlyChart.data.datasets[0].data = roundedData;
+        hourlyChart.data.datasets[0].label = `Sales (${chartLabel})`;
+        hourlyChart.update();
+    } else {
+        hourlyChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: hourLabels,
+                datasets: [{
+                    label: `Sales (${chartLabel})`,
+                    data: roundedData,
+                    borderColor: '#3498db',
+                    backgroundColor: 'rgba(52, 152, 219, 0.1)',
+                    tension: 0.4,
+                    fill: true,
+                    pointBackgroundColor: '#3498db',
+                    pointBorderColor: '#fff',
+                    pointBorderWidth: 2,
+                    pointRadius: 4,
+                    pointHoverRadius: 6
+                }]
             },
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    ticks: {
-                        callback: function(value) {
-                            return '$' + value;
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top',
+                        labels: { font: { size: 12 } }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                let label = context.dataset.label || '';
+                                let value = context.raw || 0;
+                                return `${label}: ${formatPrice(value)}`;
+                            }
                         }
                     }
                 },
-                x: {
-                    ticks: {
-                        maxRotation: 45,
-                        minRotation: 45
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: {
+                            callback: function(value) {
+                                return formatPrice(value);
+                            }
+                        }
+                    },
+                    x: {
+                        ticks: {
+                            maxRotation: 45,
+                            minRotation: 45
+                        }
                     }
                 }
             }
-        }
-    });
+        });
+    }
+    
+    console.log('Hourly chart updated');
 }
 
 function updateCategoryChart() {
+    console.log('Updating category chart...');
+    
     const canvas = document.getElementById('categoryChart');
-    if (!canvas) return;
+    if (!canvas) {
+        console.error('Category chart canvas not found');
+        return;
+    }
     
     const ctx = canvas.getContext('2d');
     const period = document.getElementById('category-period')?.value || 'today';
     
     let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
+    console.log('Sales data for category chart:', salesData);
     
-    if (salesData.length === 0) {
-        canvas.style.display = 'none';
+    if (!salesData || salesData.length === 0) {
+        console.log('No sales data - showing empty category chart');
+        canvas.style.display = 'block';
+        
+        if (categoryChart) {
+            categoryChart.data.datasets[0].data = [0, 0, 0, 0, 0];
+            categoryChart.options.plugins.title.text = 'Sales by Category - No Data';
+            categoryChart.update();
+        } else {
+            categoryChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Mains', 'Drinks', 'Appetizers', 'Sides', 'Desserts'],
+                    datasets: [{
+                        data: [0, 0, 0, 0, 0],
+                        backgroundColor: ['#3498db', '#27ae60', '#f39c12', '#e74c3c', '#9b59b6'],
+                        borderWidth: 0,
+                        hoverOffset: 10
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '60%',
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'Sales by Category - No Data',
+                            font: { size: 14, weight: 'bold' },
+                            padding: { bottom: 10 }
+                        },
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                boxWidth: 12,
+                                padding: 15,
+                                font: { size: 11 }
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.label || '';
+                                    let value = context.raw || 0;
+                                    let total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    let percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                                    return `${label}: ${formatPrice(value)} (${percentage}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
         return;
     }
     
@@ -2775,110 +3960,139 @@ function updateCategoryChart() {
         chartTitle = 'This Month';
     }
     
-    // Define categories and their colors
+    console.log(`Filtered sales for ${chartTitle}:`, filteredSales);
+    
     const categories = ['Mains', 'Drinks', 'Appetizers', 'Sides', 'Desserts'];
     const colors = ['#3498db', '#27ae60', '#f39c12', '#e74c3c', '#9b59b6'];
     const categoryRevenue = [0, 0, 0, 0, 0];
     
-    // Load menu items for category mapping
+    // Get menu items for category mapping
     const menuItems = JSON.parse(localStorage.getItem('menuItems') || '[]');
     const itemCategoryMap = {};
     menuItems.forEach(item => {
-        itemCategoryMap[item.name] = item.category;
-    });
-    
-    // Aggregate revenue by category
-    filteredSales.forEach(sale => {
-        if (sale.items && Array.isArray(sale.items)) {
-            sale.items.forEach(item => {
-                const category = itemCategoryMap[item.name] || 'Other';
-                const categoryIndex = categories.indexOf(category);
-                
-                if (categoryIndex !== -1) {
-                    categoryRevenue[categoryIndex] += item.price || 0;
-                }
-            });
+        if (item && item.name) {
+            itemCategoryMap[item.name] = item.category;
         }
     });
     
-    // Round to 2 decimal places
-    const roundedRevenue = categoryRevenue.map(value => Math.round(value * 100) / 100);
+    console.log('Item category map:', itemCategoryMap);
     
-    // Calculate total for percentages
-    const total = roundedRevenue.reduce((sum, val) => sum + val, 0);
-    
-    // Destroy existing chart if it exists
-    if (categoryChart) {
-        categoryChart.destroy();
-    }
-    
-    // Create new chart with appropriate title
-    categoryChart = new Chart(ctx, {
-        type: 'doughnut',
-        data: {
-            labels: categories,
-            datasets: [{
-                data: roundedRevenue,
-                backgroundColor: colors,
-                borderWidth: 0,
-                hoverOffset: 10
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            cutout: '60%',
-            plugins: {
-                title: {
-                    display: true,
-                    text: `Sales by Category - ${chartTitle}`,
-                    font: {
-                        size: 14,
-                        weight: 'bold'
-                    },
-                    padding: {
-                        bottom: 10
-                    }
-                },
-                legend: {
-                    position: 'bottom',
-                    labels: {
-                        boxWidth: 12,
-                        padding: 15,
-                        font: {
-                            size: 11
+    // Aggregate revenue by category
+    filteredSales.forEach(sale => {
+        if (sale && sale.items) {
+            let items = sale.items;
+            if (typeof items === 'string') {
+                try {
+                    items = JSON.parse(items);
+                } catch (e) {
+                    console.error('Failed to parse items:', e);
+                    return;
+                }
+            }
+            
+            if (Array.isArray(items)) {
+                items.forEach(item => {
+                    if (item && item.name) {
+                        const category = itemCategoryMap[item.name] || 'Other';
+                        console.log(`Item: ${item.name}, Category: ${category}, Price: ${item.price}`);
+                        
+                        const categoryIndex = categories.indexOf(category);
+                        
+                        if (categoryIndex !== -1) {
+                            categoryRevenue[categoryIndex] += parseFloat(item.price) || 0;
+                        } else if (category === 'Other') {
+                            // If category is 'Other', distribute based on item name keywords
+                            if (item.name.toLowerCase().includes('beer') || item.name.toLowerCase().includes('soda') || item.name.toLowerCase().includes('juice') || item.name.toLowerCase().includes('chai')) {
+                                categoryRevenue[1] += parseFloat(item.price) || 0; // Drinks
+                            } else if (item.name.toLowerCase().includes('choma') || item.name.toLowerCase().includes('biryani') || item.name.toLowerCase().includes('tilapia')) {
+                                categoryRevenue[0] += parseFloat(item.price) || 0; // Mains
+                            } else if (item.name.toLowerCase().includes('ugali') || item.name.toLowerCase().includes('sukuma') || item.name.toLowerCase().includes('kachumbari')) {
+                                categoryRevenue[3] += parseFloat(item.price) || 0; // Sides
+                            } else {
+                                categoryRevenue[2] += parseFloat(item.price) || 0; // Appetizers (default)
+                            }
                         }
                     }
-                },
-                tooltip: {
-                    callbacks: {
-                        label: function(context) {
-                            let label = context.label || '';
-                            let value = context.raw || 0;
-                            let percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
-                            return `${label}: $${value.toFixed(2)} (${percentage}%)`;
+                });
+            }
+        }
+    });
+    
+    console.log('Category revenue after aggregation:', categoryRevenue);
+    
+    const roundedRevenue = categoryRevenue.map(value => Math.round(value * 100) / 100);
+    const total = roundedRevenue.reduce((sum, val) => sum + val, 0);
+    
+    console.log('Final category revenue for chart:', roundedRevenue);
+    
+    // Update or create chart
+    if (categoryChart) {
+        categoryChart.data.datasets[0].data = roundedRevenue;
+        categoryChart.options.plugins.title.text = `Sales by Category - ${chartTitle}`;
+        categoryChart.update();
+    } else {
+        categoryChart = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: categories,
+                datasets: [{
+                    data: roundedRevenue,
+                    backgroundColor: colors,
+                    borderWidth: 0,
+                    hoverOffset: 10
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '60%',
+                plugins: {
+                    title: {
+                        display: true,
+                        text: `Sales by Category - ${chartTitle}`,
+                        font: { size: 14, weight: 'bold' },
+                        padding: { bottom: 10 }
+                    },
+                    legend: {
+                        position: 'bottom',
+                        labels: {
+                            boxWidth: 12,
+                            padding: 15,
+                            font: { size: 11 }
+                        }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                let label = context.label || '';
+                                let value = context.raw || 0;
+                                let percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                                return `${label}: ${formatPrice(value)} (${percentage}%)`;
+                            }
                         }
                     }
                 }
             }
-        }
-    });
+        });
+    }
+    
+    console.log('Category chart updated');
 }
 
 // =============================================
 // REPORTS FUNCTIONS
 // =============================================
 
-function loadReports() {
+async function loadReports() {
     if (!hasPermission('reports')) return;
     
     const period = document.getElementById('report-period')?.value || 'today';
-    const data = getReportData(period);
+    const data = await getReportData(period);
     renderReports(data);
 }
 
-function getReportData(period) {
-    let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
+async function getReportData(period) {
+    const salesData = await getSalesData();
     
     const now = new Date();
     const today = now.toLocaleDateString();
@@ -2907,7 +4121,6 @@ function getReportData(period) {
         periodTitle = 'This Month';
     }
     
-    // If no sales in period, return empty data
     if (filteredSales.length === 0) {
         return {
             summary: {
@@ -2927,12 +4140,10 @@ function getReportData(period) {
         };
     }
     
-    // Calculate summary
     const totalSales = filteredSales.reduce((sum, sale) => sum + (sale.total || 0), 0);
     const totalOrders = filteredSales.length;
     const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
     
-    // Load menu items for category mapping
     const menuItems = JSON.parse(localStorage.getItem('menuItems') || '[]');
     const itemCategoryMap = {};
     menuItems.forEach(item => {
@@ -2948,13 +4159,36 @@ function getReportData(period) {
     };
     
     filteredSales.forEach(sale => {
-        if (sale.items && Array.isArray(sale.items)) {
-            sale.items.forEach(item => {
-                const category = itemCategoryMap[item.name] || 'Other';
-                if (categoryRevenue.hasOwnProperty(category)) {
-                    categoryRevenue[category] += item.price || 0;
+        if (sale.items) {
+            let items = sale.items;
+            if (typeof items === 'string') {
+                try {
+                    items = JSON.parse(items);
+                } catch (e) {
+                    console.error('Failed to parse items:', e);
+                    return;
                 }
-            });
+            }
+            
+            if (Array.isArray(items)) {
+                items.forEach(item => {
+                    const category = itemCategoryMap[item.name] || 'Other';
+                    if (categoryRevenue.hasOwnProperty(category)) {
+                        categoryRevenue[category] += item.price || 0;
+                    } else if (category === 'Other') {
+                        // If category is 'Other', distribute based on item name keywords
+                        if (item.name.toLowerCase().includes('beer') || item.name.toLowerCase().includes('soda') || item.name.toLowerCase().includes('juice') || item.name.toLowerCase().includes('chai')) {
+                            categoryRevenue['Drinks'] += item.price || 0;
+                        } else if (item.name.toLowerCase().includes('choma') || item.name.toLowerCase().includes('biryani') || item.name.toLowerCase().includes('tilapia')) {
+                            categoryRevenue['Mains'] += item.price || 0;
+                        } else if (item.name.toLowerCase().includes('ugali') || item.name.toLowerCase().includes('sukuma') || item.name.toLowerCase().includes('kachumbari')) {
+                            categoryRevenue['Sides'] += item.price || 0;
+                        } else {
+                            categoryRevenue['Appetizers'] += item.price || 0;
+                        }
+                    }
+                });
+            }
         }
     });
     
@@ -2963,24 +4197,35 @@ function getReportData(period) {
         revenue: categoryRevenue[category]
     }));
     
-    // Calculate top items
     const itemSales = new Map();
     filteredSales.forEach(sale => {
-        if (sale.items && Array.isArray(sale.items)) {
-            sale.items.forEach(item => {
-                const itemName = item.name;
-                if (itemSales.has(itemName)) {
-                    const existing = itemSales.get(itemName);
-                    existing.quantity += 1;
-                    existing.revenue += item.price || 0;
-                } else {
-                    itemSales.set(itemName, {
-                        name: itemName,
-                        quantity: 1,
-                        revenue: item.price || 0
-                    });
+        if (sale.items) {
+            let items = sale.items;
+            if (typeof items === 'string') {
+                try {
+                    items = JSON.parse(items);
+                } catch (e) {
+                    console.error('Failed to parse items:', e);
+                    return;
                 }
-            });
+            }
+            
+            if (Array.isArray(items)) {
+                items.forEach(item => {
+                    const itemName = item.name;
+                    if (itemSales.has(itemName)) {
+                        const existing = itemSales.get(itemName);
+                        existing.quantity += 1;
+                        existing.revenue += item.price || 0;
+                    } else {
+                        itemSales.set(itemName, {
+                            name: itemName,
+                            quantity: 1,
+                            revenue: item.price || 0
+                        });
+                    }
+                });
+            }
         }
     });
     
@@ -3009,7 +4254,6 @@ function renderReports(data) {
     const reportDiv = document.getElementById('report-data');
     if (!reportDiv) return;
     
-    // Check if there's any data
     if (data.summary.total_sales === 0 && data.top_items.length === 0) {
         reportDiv.innerHTML = `
             <div class="report-card" style="text-align: center; padding: 50px;">
@@ -3023,7 +4267,6 @@ function renderReports(data) {
     
     let html = `
         <div class="report-container">
-            <!-- Summary Cards -->
             <div class="report-card">
                 <h3>
                     📊 Sales Summary
@@ -3032,7 +4275,7 @@ function renderReports(data) {
                 <div class="stats-grid">
                     <div class="stat-item">
                         <div class="stat-label">Total Sales</div>
-                        <div class="stat-value sales">$${data.summary.total_sales.toFixed(2)}</div>
+                        <div class="stat-value sales">${formatPrice(data.summary.total_sales)}</div>
                     </div>
                     <div class="stat-item">
                         <div class="stat-label">Total Orders</div>
@@ -3040,12 +4283,11 @@ function renderReports(data) {
                     </div>
                     <div class="stat-item">
                         <div class="stat-label">Average Order</div>
-                        <div class="stat-value avg">$${data.summary.avg_order_value.toFixed(2)}</div>
+                        <div class="stat-value avg">${formatPrice(data.summary.avg_order_value)}</div>
                     </div>
                 </div>
             </div>
             
-            <!-- Sales by Category -->
             <div class="report-card">
                 <h3>📈 Sales by Category</h3>
                 <table class="report-table">
@@ -3072,7 +4314,7 @@ function renderReports(data) {
         
         html += '<tr>';
         html += '<td><span class="category-badge ' + badgeClass + '">' + cat.category + '</span></td>';
-        html += '<td class="revenue-positive">$' + cat.revenue.toFixed(2) + '</td>';
+        html += '<td class="revenue-positive">' + formatPrice(cat.revenue) + '</td>';
         html += '<td><strong>' + percentage + '%</strong></td>';
         html += '<td><div class="percentage-bar"><div class="percentage-fill" style="width: ' + percentage + '%"></div></div></td>';
         html += '</tr>';
@@ -3083,7 +4325,6 @@ function renderReports(data) {
                 </table>
             </div>
             
-            <!-- Top Items -->
             <div class="report-card">
                 <h3>🏆 Top Selling Items</h3>
                 <table class="report-table">
@@ -3103,7 +4344,7 @@ function renderReports(data) {
         html += '<td><span class="top-item-rank rank-' + (index + 1) + '">' + (index + 1) + '</span></td>';
         html += '<td><strong>' + item.name + '</strong></td>';
         html += '<td>' + item.quantity_sold + '</td>';
-        html += '<td class="revenue-positive">$' + item.revenue.toFixed(2) + '</td>';
+        html += '<td class="revenue-positive">' + formatPrice(item.revenue) + '</td>';
         html += '</tr>';
     });
     
@@ -3124,32 +4365,32 @@ function exportReport() {
     }
     
     const period = document.getElementById('report-period').value;
-    const data = getReportData(period);
-    
-    const reportContent = `
-        SALES REPORT - ${data.period_title}
-        Generated: ${new Date().toLocaleString()}
+    getReportData(period).then(data => {
+        const reportContent = `
+            SALES REPORT - ${data.period_title}
+            Generated: ${new Date().toLocaleString()}
+            
+            SUMMARY
+            Total Sales: ${formatPrice(data.summary.total_sales)}
+            Total Orders: ${data.summary.total_orders}
+            Average Order: ${formatPrice(data.summary.avg_order_value)}
+            
+            SALES BY CATEGORY
+            ${data.by_category.map(c => `${c.category}: ${formatPrice(c.revenue)}`).join('\n')}
+            
+            TOP ITEMS
+            ${data.top_items.map((item, i) => `${i+1}. ${item.name} - ${item.quantity_sold} sold - ${formatPrice(item.revenue)}`).join('\n')}
+        `;
         
-        SUMMARY
-        Total Sales: $${data.summary.total_sales.toFixed(2)}
-        Total Orders: ${data.summary.total_orders}
-        Average Order: $${data.summary.avg_order_value.toFixed(2)}
+        const blob = new Blob([reportContent], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `sales-report-${data.period_title.toLowerCase()}-${new Date().toISOString().split('T')[0]}.txt`;
+        a.click();
         
-        SALES BY CATEGORY
-        ${data.by_category.map(c => `${c.category}: $${c.revenue.toFixed(2)}`).join('\n')}
-        
-        TOP ITEMS
-        ${data.top_items.map((item, i) => `${i+1}. ${item.name} - ${item.quantity_sold} sold - $${item.revenue.toFixed(2)}`).join('\n')}
-    `;
-    
-    const blob = new Blob([reportContent], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `sales-report-${data.period_title.toLowerCase()}-${new Date().toISOString().split('T')[0]}.txt`;
-    a.click();
-    
-    showNotification('Report exported', 'success');
+        showNotification('Report exported', 'success');
+    });
 }
 
 // =============================================
@@ -3161,11 +4402,6 @@ function debugUserPermissions() {
     console.log('Has manageUsers permission:', hasPermission('manageUsers'));
     console.log('All permissions:', currentUser?.permissions);
     
-    // Show all users in storage
-    const users = JSON.parse(localStorage.getItem('users') || '[]');
-    console.log('All users:', users);
-    
-    // Check if settings nav is visible
     const settingsNav = document.getElementById('nav-settings');
     console.log('Settings nav visible:', settingsNav ? settingsNav.style.display !== 'none' : 'not found');
     
@@ -3223,7 +4459,7 @@ function showNotification(message, type = 'info') {
     setTimeout(() => notification.remove(), 3000);
 }
 
-// Add styles
+// Add any additional styles if needed
 const style = document.createElement('style');
 style.textContent = `
     @keyframes slideIn {
