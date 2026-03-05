@@ -15,8 +15,17 @@ let tipAmount = 0;
 let inventoryTransactions = [];
 let itemToDelete = null;
 let deleteCallback = null;
+
+// Currency state (UPDATED with exchange rate)
 let currencySymbol = 'KSh';
 let currencyCode = 'KES';
+let exchangeRate = 1.0000; // Base rate: 1 KES = 1 (all values stored in KES internally)
+
+// Customer Management Global State
+let customers = [];
+let selectedCustomer = null;
+let loyaltyDiscount = 0;
+let pointsEarned = 0;
 
 // Chart instances
 let hourlyChart = null;
@@ -28,64 +37,141 @@ let categoryChart = null;
 const API_BASE = '';
 
 // =============================================
-// CURRENCY FUNCTIONS
+// CURRENCY FUNCTIONS (COMPLETELY REWRITTEN)
 // =============================================
 
-function quickSelectCurrency(symbol, code) {
-    document.getElementById('currency-symbol').value = symbol;
-    document.getElementById('currency-code').value = code;
+// Initialize currency from localStorage
+function initCurrency() {
+    const savedSymbol = localStorage.getItem('currencySymbol');
+    const savedCode = localStorage.getItem('currencyCode');
+    const savedRate = localStorage.getItem('exchangeRate');
     
-    // Show preview
-    const previewPrice = 1234.56;
-    showNotification(`Preview: ${symbol} ${previewPrice.toFixed(2)} (${code})`, 'info');
+    if (savedSymbol && savedCode) {
+        currencySymbol = savedSymbol;
+        currencyCode = savedCode;
+        exchangeRate = savedRate ? parseFloat(savedRate) : 1.0000;
+    }
+    
+    // Update UI
+    updateCurrencyPreview();
+    updateAllCurrencyDisplays();
 }
 
-function setCurrency(symbol, code) {
+// Set currency with exchange rate
+function setCurrencyWithRate(symbol, code, rate) {
     currencySymbol = symbol;
     currencyCode = code;
-    localStorage.setItem('currencySymbol', symbol);
-    localStorage.setItem('currencyCode', code);
+    exchangeRate = rate;
     
-    updateAllCurrencyDisplays();
-    showNotification(`Currency changed to ${code} (${symbol})`, 'success');
+    // Update form fields
+    document.getElementById('currency-symbol').value = symbol;
+    document.getElementById('currency-code').value = code;
+    document.getElementById('exchange-rate').value = rate.toFixed(4);
+    
+    // Update preview
+    updateCurrencyPreview();
+    
+    showNotification(`Preview: ${formatPrice(1000)}`, 'info');
 }
 
-function formatPrice(price) {
-    return `${currencySymbol} ${parseFloat(price).toFixed(2)}`;
+// Update the preview in currency modal
+function updateCurrencyPreview() {
+    const previewEl = document.getElementById('currency-preview');
+    if (previewEl) {
+        previewEl.textContent = formatPrice(1000);
+    }
 }
 
+// Format price with current currency (converts from KES stored value)
+function formatPrice(priceInKES) {
+    const convertedValue = priceInKES * exchangeRate;
+    return `${currencySymbol} ${convertedValue.toFixed(2)}`;
+}
+
+// Convert display price back to KES (for storage)
+function parsePriceToKES(displayPrice) {
+    // Remove currency symbol and commas, parse float
+    const numericValue = parseFloat(displayPrice.replace(/[^0-9.-]+/g, ''));
+    if (isNaN(numericValue)) return 0;
+    
+    // Convert back to KES
+    return numericValue / exchangeRate;
+}
+
+// Update all displays with new currency
 function updateAllCurrencyDisplays() {
+    // Update cart
     updateCartTotals();
     
+    // Update payment modal if open
     if (document.getElementById('payment-modal')?.style.display === 'flex') {
         updatePaymentModal();
     }
     
+    // Update menu
     renderMenu();
     
+    // Update inventory total
     const totalValue = calculateTotalInventoryValue();
     const totalValueEl = document.getElementById('total-inventory-value');
     if (totalValueEl) totalValueEl.textContent = formatPrice(totalValue);
     
+    // Update KPI displays
     const todaySales = document.getElementById('today-sales');
     if (todaySales) {
-        const value = parseFloat(todaySales.textContent.replace(/[^0-9.-]+/g, ''));
-        if (!isNaN(value)) {
-            todaySales.textContent = formatPrice(value);
+        const kesValue = parsePriceToKES(todaySales.textContent);
+        if (!isNaN(kesValue)) {
+            todaySales.textContent = formatPrice(kesValue);
         }
     }
     
     const avgOrder = document.getElementById('avg-order');
     if (avgOrder) {
-        const value = parseFloat(avgOrder.textContent.replace(/[^0-9.-]+/g, ''));
-        if (!isNaN(value)) {
-            avgOrder.textContent = formatPrice(value);
+        const kesValue = parsePriceToKES(avgOrder.textContent);
+        if (!isNaN(kesValue)) {
+            avgOrder.textContent = formatPrice(kesValue);
         }
+    }
+    
+    // Update reports if visible
+    if (document.getElementById('reports-tab').classList.contains('active')) {
+        loadReports();
     }
 }
 
+// Quick select currency (legacy support)
+function quickSelectCurrency(symbol, code) {
+    document.getElementById('currency-symbol').value = symbol;
+    document.getElementById('currency-code').value = code;
+    
+    // Set default exchange rate if known
+    let rate = 1.0000;
+    if (code === 'USD') rate = 0.0067;
+    else if (code === 'EUR') rate = 0.0062;
+    else if (code === 'GBP') rate = 0.0053;
+    
+    document.getElementById('exchange-rate').value = rate.toFixed(4);
+    updateCurrencyPreview();
+    
+    showNotification(`Preview: ${symbol} 1,000.00`, 'info');
+}
+
+// Set currency (legacy support)
+function setCurrency(symbol, code) {
+    currencySymbol = symbol;
+    currencyCode = code;
+    exchangeRate = 1.0000; // Default to 1:1 if no rate provided
+    
+    localStorage.setItem('currencySymbol', symbol);
+    localStorage.setItem('currencyCode', code);
+    localStorage.setItem('exchangeRate', exchangeRate.toString());
+    
+    updateAllCurrencyDisplays();
+    showNotification(`Currency changed to ${code} (${symbol})`, 'success');
+}
+
 // =============================================
-// CURRENCY SETTINGS MODAL
+// CURRENCY SETTINGS MODAL (FIXED)
 // =============================================
 
 function openCurrencySettings() {
@@ -94,8 +180,12 @@ function openCurrencySettings() {
         return;
     }
     
+    // Load current values
     document.getElementById('currency-symbol').value = currencySymbol;
     document.getElementById('currency-code').value = currencyCode;
+    document.getElementById('exchange-rate').value = exchangeRate.toFixed(4);
+    
+    updateCurrencyPreview();
     
     document.getElementById('currency-settings-modal').style.display = 'flex';
 }
@@ -107,6 +197,7 @@ function closeCurrencySettingsModal() {
 function saveCurrencySettings() {
     const symbol = document.getElementById('currency-symbol').value.trim();
     const code = document.getElementById('currency-code').value.trim().toUpperCase();
+    const rate = parseFloat(document.getElementById('exchange-rate').value);
     
     if (!symbol) {
         showNotification('Please enter a currency symbol', 'error');
@@ -118,10 +209,28 @@ function saveCurrencySettings() {
         return;
     }
     
+    if (isNaN(rate) || rate <= 0) {
+        showNotification('Please enter a valid exchange rate', 'error');
+        return;
+    }
+    
     // Sanitize symbol to prevent XSS
     const sanitizedSymbol = symbol.replace(/[<>]/g, '');
-    setCurrency(sanitizedSymbol, code);
+    
+    // Save to global state and localStorage
+    currencySymbol = sanitizedSymbol;
+    currencyCode = code;
+    exchangeRate = rate;
+    
+    localStorage.setItem('currencySymbol', sanitizedSymbol);
+    localStorage.setItem('currencyCode', code);
+    localStorage.setItem('exchangeRate', rate.toString());
+    
+    // Update all displays
+    updateAllCurrencyDisplays();
+    
     closeCurrencySettingsModal();
+    showNotification(`Currency changed to ${code} (${sanitizedSymbol}) at rate ${rate.toFixed(4)}`, 'success');
 }
 
 // =============================================
@@ -177,12 +286,6 @@ function initializeCharts() {
                             callback: function(value) {
                                 return formatPrice(value);
                             }
-                        }
-                    },
-                    x: {
-                        ticks: {
-                            maxRotation: 45,
-                            minRotation: 45
                         }
                     }
                 }
@@ -246,12 +349,11 @@ function initializeCharts() {
 document.addEventListener('DOMContentLoaded', async () => {
     console.log('DOM loaded, initializing app...');
     
-    const savedSymbol = localStorage.getItem('currencySymbol');
-    const savedCode = localStorage.getItem('currencyCode');
-    if (savedSymbol && savedCode) {
-        currencySymbol = savedSymbol;
-        currencyCode = savedCode;
-    }
+    // Initialize currency from localStorage
+    initCurrency();
+    
+    // Load customers from localStorage
+    loadCustomers();
     
     initializeCharts();
     
@@ -283,6 +385,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             loadRestaurantInfo();
         }
     }
+    
+    // Add input listener for real-time preview
+    const symbolInput = document.getElementById('currency-symbol');
+    const codeInput = document.getElementById('currency-code');
+    const rateInput = document.getElementById('exchange-rate');
+    
+    if (symbolInput) symbolInput.addEventListener('input', updateCurrencyPreview);
+    if (codeInput) codeInput.addEventListener('input', updateCurrencyPreview);
+    if (rateInput) rateInput.addEventListener('input', updateCurrencyPreview);
     
     updateDateTime();
     setInterval(updateDateTime, 1000);
@@ -541,6 +652,7 @@ async function logout() {
     
     currentUser = null;
     cart = [];
+    selectedCustomer = null;
     document.getElementById('login-screen').style.display = 'flex';
     document.getElementById('dashboard').style.display = 'none';
     clearPin();
@@ -1274,18 +1386,19 @@ function renderMenuItemsList(items) {
 
 async function addMenuItem() {
     const name = document.getElementById('new-menu-name').value.trim();
-    const price = parseFloat(document.getElementById('new-menu-price').value);
-    const category = document.getElementById('new-menu-category').value;
+    const priceKES = parseFloat(document.getElementById('new-menu-price').value);
     
     if (!name) {
         showNotification('Please enter item name', 'error');
         return;
     }
     
-    if (isNaN(price) || price <= 0) {
-        showNotification('Please enter a valid price', 'error');
+    if (isNaN(priceKES) || priceKES <= 0) {
+        showNotification('Please enter a valid price in KSh', 'error');
         return;
     }
+    
+    const category = document.getElementById('new-menu-category').value;
     
     try {
         const response = await fetch(`${API_BASE}/api/menu-items`, {
@@ -1296,7 +1409,7 @@ async function addMenuItem() {
             credentials: 'include',
             body: JSON.stringify({
                 name: name,
-                price: price,
+                price: priceKES, // Store in KES
                 category: category
             })
         });
@@ -1323,7 +1436,7 @@ async function addMenuItem() {
         const newItem = {
             id: newId,
             name: name,
-            price: price,
+            price: priceKES, // Store in KES
             category: category
         };
         
@@ -1453,7 +1566,7 @@ async function saveTaxSettings() {
 }
 
 // =============================================
-// DATA EXPORT FUNCTIONS
+// DATA EXPORT FUNCTIONS (UPDATED with exchange rate)
 // =============================================
 
 function exportAllData() {
@@ -1469,8 +1582,10 @@ function exportAllData() {
         inventoryItems: JSON.parse(localStorage.getItem('inventoryItems') || '[]'),
         kitchenOrders: JSON.parse(localStorage.getItem('kitchenOrders') || '[]'),
         dailySales: JSON.parse(localStorage.getItem('dailySales') || '[]'),
+        customers: JSON.parse(localStorage.getItem('customers') || '[]'),
         currencySymbol: currencySymbol,
         currencyCode: currencyCode,
+        exchangeRate: exchangeRate,
         exportDate: new Date().toISOString()
     };
     
@@ -1858,7 +1973,7 @@ function renderMenu() {
 }
 
 // =============================================
-// CART FUNCTIONS
+// CART FUNCTIONS (UPDATED with Loyalty Discount)
 // =============================================
 
 function addToCart(itemId) {
@@ -1928,23 +2043,83 @@ function removeFromCartByItemId(itemId) {
 
 function clearCart() {
     cart = [];
+    selectedCustomer = null; // Clear selected customer when cart is cleared
+    hideCustomerSelection();
     renderCart();
     document.getElementById('checkout-btn').disabled = true;
 }
 
-function updateCartTotals() {
-    const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
-    const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
-    const tax = subtotal * (taxRate / 100);
-    const total = subtotal + tax;
+// Calculate loyalty discount based on customer points
+function calculateLoyaltyDiscount() {
+    if (!selectedCustomer) return 0;
     
-    document.getElementById('cart-subtotal').textContent = formatPrice(subtotal);
-    document.getElementById('cart-tax').textContent = formatPrice(tax);
-    document.getElementById('cart-total').textContent = formatPrice(total);
+    const points = selectedCustomer.loyaltyPoints || 0;
+    
+    // Tier system: Bronze (0-499): 0%, Silver (500-999): 5%, Gold (1000+): 10%
+    if (points >= 1000) {
+        return 0.10; // 10% discount for Gold tier
+    } else if (points >= 500) {
+        return 0.05; // 5% discount for Silver tier
+    }
+    return 0; // No discount for Bronze
+}
+
+// Calculate points to earn based on subtotal
+function calculatePointsToEarn(subtotal) {
+    // 1 point per 100 KSh spent
+    return Math.floor(subtotal / 100);
+}
+
+// Get customer tier name
+function getCustomerTier(points) {
+    if (points >= 1000) return 'Gold';
+    if (points >= 500) return 'Silver';
+    return 'Bronze';
+}
+
+function updateCartTotals() {
+    const subtotalKES = cart.reduce((sum, item) => sum + item.price, 0);
+    const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
+    
+    // Calculate loyalty discount
+    loyaltyDiscount = 0;
+    const discountRate = calculateLoyaltyDiscount();
+    if (discountRate > 0) {
+        loyaltyDiscount = subtotalKES * discountRate;
+    }
+    
+    const discountedSubtotalKES = subtotalKES - loyaltyDiscount;
+    const taxKES = discountedSubtotalKES * (taxRate / 100);
+    const totalKES = discountedSubtotalKES + taxKES;
+    
+    // Calculate points to earn
+    pointsEarned = calculatePointsToEarn(subtotalKES);
+    
+    // Update display with converted prices
+    document.getElementById('cart-subtotal').textContent = formatPrice(subtotalKES);
+    
+    const discountRow = document.getElementById('discount-row');
+    if (loyaltyDiscount > 0) {
+        discountRow.style.display = 'flex';
+        document.getElementById('cart-discount').textContent = '-' + formatPrice(loyaltyDiscount);
+    } else {
+        discountRow.style.display = 'none';
+    }
+    
+    document.getElementById('cart-tax').textContent = formatPrice(taxKES);
+    document.getElementById('cart-total').textContent = formatPrice(totalKES);
+    
+    const pointsRow = document.getElementById('points-to-earn-row');
+    if (selectedCustomer && pointsEarned > 0) {
+        pointsRow.style.display = 'flex';
+        document.getElementById('points-to-earn').textContent = pointsEarned;
+    } else {
+        pointsRow.style.display = 'none';
+    }
 }
 
 // =============================================
-// INVENTORY FUNCTIONS
+// INVENTORY FUNCTIONS (UPDATED with currency conversion)
 // =============================================
 
 async function loadInventory() {
@@ -1984,10 +2159,10 @@ function renderInventory(items) {
     
     const lowStock = items.filter(item => item.stock > 0 && item.stock <= item.reorder).length;
     const outOfStock = items.filter(item => item.stock <= 0).length;
-    const totalValue = calculateTotalInventoryValue();
+    const totalValueKES = calculateTotalInventoryValue();
     
     document.getElementById('low-stock-count').textContent = lowStock + outOfStock;
-    document.getElementById('total-inventory-value').textContent = formatPrice(totalValue);
+    document.getElementById('total-inventory-value').textContent = formatPrice(totalValueKES);
     
     const alertCount = lowStock + outOfStock;
     const badge = document.getElementById('inventory-badge');
@@ -2166,7 +2341,8 @@ function suggestInventoryItems() {
             html += '<div style="display: flex; flex-wrap: wrap; gap: 8px;">';
             
             missingInventory.slice(0, 5).forEach(item => {
-                html += '<button class="btn-sm btn-secondary" onclick="quickAddInventoryItem(\'' + item.name + '\', \'kg\', 10, ' + (item.price * 0.3).toFixed(2) + ')">';
+                const suggestedCost = item.price * 0.3; // 30% of menu price as estimated cost
+                html += '<button class="btn-sm btn-secondary" onclick="quickAddInventoryItem(\'' + item.name + '\', \'kg\', 10, ' + suggestedCost.toFixed(2) + ')">';
                 html += '<i class="fas fa-plus"></i> ' + item.name;
                 html += '</button>';
             });
@@ -2212,7 +2388,7 @@ async function addInventoryItem() {
     const name = document.getElementById('new-item-name').value.trim();
     const unit = document.getElementById('new-item-unit').value;
     const reorder = parseInt(document.getElementById('new-item-reorder').value);
-    const cost = parseFloat(document.getElementById('new-item-cost').value);
+    const costKES = parseFloat(document.getElementById('new-item-cost').value);
     
     if (!name) {
         showNotification('Please enter item name', 'error');
@@ -2224,8 +2400,8 @@ async function addInventoryItem() {
         return;
     }
     
-    if (isNaN(cost) || cost <= 0) {
-        showNotification('Please enter valid cost', 'error');
+    if (isNaN(costKES) || costKES <= 0) {
+        showNotification('Please enter valid cost in KSh', 'error');
         return;
     }
     
@@ -2240,7 +2416,7 @@ async function addInventoryItem() {
                 name: name,
                 unit: unit,
                 reorder: reorder,
-                cost: cost
+                cost: costKES // Store in KES
             })
         });
         
@@ -2281,7 +2457,7 @@ async function addInventoryItem() {
             stock: 0,
             unit: unit,
             reorder: reorder,
-            cost: cost,
+            cost: costKES, // Store in KES
             status: 'out'
         };
         
@@ -2473,7 +2649,7 @@ function checkInventoryWarnings() {
 }
 
 // =============================================
-// OVERVIEW DASHBOARD FUNCTIONS - FIXED LOW STOCK ALERTS STYLING
+// OVERVIEW DASHBOARD FUNCTIONS
 // =============================================
 
 async function updateDashboardMetrics() {
@@ -2484,13 +2660,13 @@ async function updateDashboardMetrics() {
     
     const todaySales = salesData.filter(sale => sale.date === today);
     
-    const todayTotal = todaySales.reduce((sum, sale) => sum + (sale.total || 0), 0);
+    const todayTotalKES = todaySales.reduce((sum, sale) => sum + (sale.total || 0), 0);
     const todayOrders = todaySales.length;
-    const avgOrderValue = todayOrders > 0 ? todayTotal / todayOrders : 0;
+    const avgOrderValueKES = todayOrders > 0 ? todayTotalKES / todayOrders : 0;
     
     const todaySalesEl = document.getElementById('today-sales');
     if (todaySalesEl) {
-        todaySalesEl.textContent = formatPrice(todayTotal);
+        todaySalesEl.textContent = formatPrice(todayTotalKES);
     }
     
     const todayOrdersEl = document.getElementById('today-orders');
@@ -2500,7 +2676,7 @@ async function updateDashboardMetrics() {
     
     const avgOrderEl = document.getElementById('avg-order');
     if (avgOrderEl) {
-        avgOrderEl.textContent = formatPrice(avgOrderValue);
+        avgOrderEl.textContent = formatPrice(avgOrderValueKES);
     }
     
     const activeTablesEl = document.getElementById('active-tables');
@@ -2537,17 +2713,17 @@ async function updateTopItems() {
             if (Array.isArray(items)) {
                 items.forEach(item => {
                     const itemName = item.name;
-                    const itemPrice = item.price || 0;
+                    const itemPriceKES = item.price || 0;
                     
                     if (itemSales.has(itemName)) {
                         const existing = itemSales.get(itemName);
                         existing.quantity += 1;
-                        existing.revenue += itemPrice;
+                        existing.revenue += itemPriceKES;
                     } else {
                         itemSales.set(itemName, {
                             name: itemName,
                             quantity: 1,
-                            revenue: itemPrice
+                            revenue: itemPriceKES
                         });
                     }
                 });
@@ -2588,7 +2764,6 @@ async function updateTopItems() {
     tbody.innerHTML = html;
 }
 
-// FIXED: Low Stock Alerts - matches the image format
 function updateLowStockAlerts() {
     const alertsDiv = document.getElementById('low-stock-alerts');
     if (!alertsDiv) return;
@@ -2625,7 +2800,6 @@ function updateLowStockAlerts() {
             stockDisplay = Math.round(item.stock);
         }
         
-        // Format like the image: "Burger Bun: Low stock: 32 each remaining (Reorder at: 30)"
         let html = '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
         html += '<i class="fas fa-exclamation-triangle" style="color: #e74c3c;"></i>';
         html += '<div style="flex: 1;">';
@@ -2644,7 +2818,7 @@ function updateLowStockAlerts() {
         alertsDiv.appendChild(alertItem);
     });
     
-    // Show low stock items (yellow alerts) - format like the image
+    // Show low stock items (yellow alerts)
     lowStock.forEach(item => {
         const alertItem = document.createElement('div');
         alertItem.className = 'alert alert-warning';
@@ -2656,7 +2830,6 @@ function updateLowStockAlerts() {
             stockDisplay = Math.round(item.stock);
         }
         
-        // Format like the image: "Burger Bun: Low stock: 32 each remaining (Reorder at: 30)"
         let html = '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
         html += '<i class="fas fa-exclamation-circle" style="color: #f39c12;"></i>';
         html += '<div style="flex: 1;">';
@@ -2935,7 +3108,359 @@ async function clearCompletedOrders() {
 }
 
 // =============================================
-// PAYMENT FUNCTIONS
+// CUSTOMER MANAGEMENT FUNCTIONS
+// =============================================
+
+// Load customers from localStorage
+function loadCustomers() {
+    const saved = localStorage.getItem('customers');
+    customers = saved ? JSON.parse(saved) : [];
+}
+
+// Save customers to localStorage
+function saveCustomers() {
+    localStorage.setItem('customers', JSON.stringify(customers));
+}
+
+// Open customer management modal (from settings)
+function openCustomerManagement() {
+    if (!hasPermission('settings') && currentUser.role !== 'admin') {
+        showNotification('Access denied', 'error');
+        return;
+    }
+    
+    renderCustomersTable();
+    document.getElementById('customer-management-modal').style.display = 'flex';
+}
+
+function closeCustomerManagementModal() {
+    document.getElementById('customer-management-modal').style.display = 'none';
+}
+
+// Render customers table in management modal
+function renderCustomersTable() {
+    const tbody = document.getElementById('customers-table-body');
+    if (!tbody) return;
+    
+    if (!customers || customers.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="loading">No customers yet. Add customers from the POS screen.</td></tr>';
+        return;
+    }
+    
+    let html = '';
+    customers.forEach(customer => {
+        const tier = getCustomerTier(customer.loyaltyPoints || 0);
+        const tierClass = tier === 'Gold' ? 'badge-warning' : (tier === 'Silver' ? 'badge-info' : 'badge-secondary');
+        
+        html += '<tr>';
+        html += '<td><strong>' + (customer.name || 'Unknown') + '</strong></td>';
+        html += '<td>' + (customer.phone || '-') + '</td>';
+        html += '<td>' + (customer.email || '-') + '</td>';
+        html += '<td><span class="' + tierClass + '">' + (customer.loyaltyPoints || 0) + ' pts</span></td>';
+        html += '<td><span class="badge-' + tier.toLowerCase() + '">' + tier + '</span></td>';
+        html += '<td>' + formatPrice(customer.totalSpent || 0) + '</td>';
+        html += '<td>';
+        html += '<button class="btn-sm btn-primary" onclick="editCustomer(' + customer.id + ')"><i class="fas fa-edit"></i></button> ';
+        html += '<button class="btn-sm btn-danger" onclick="deleteCustomer(' + customer.id + ')"><i class="fas fa-trash"></i></button>';
+        html += '</td>';
+        html += '</tr>';
+    });
+    
+    tbody.innerHTML = html;
+}
+
+// Search customers in management modal
+function searchManagementCustomers() {
+    const searchTerm = document.getElementById('customer-management-search').value.toLowerCase();
+    
+    if (!searchTerm) {
+        renderCustomersTable();
+        return;
+    }
+    
+    const filtered = customers.filter(c => 
+        (c.name && c.name.toLowerCase().includes(searchTerm)) ||
+        (c.phone && c.phone.toLowerCase().includes(searchTerm))
+    );
+    
+    const tbody = document.getElementById('customers-table-body');
+    if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="loading">No customers found</td></tr>';
+        return;
+    }
+    
+    let html = '';
+    filtered.forEach(customer => {
+        const tier = getCustomerTier(customer.loyaltyPoints || 0);
+        
+        html += '<tr>';
+        html += '<td><strong>' + (customer.name || 'Unknown') + '</strong></td>';
+        html += '<td>' + (customer.phone || '-') + '</td>';
+        html += '<td>' + (customer.email || '-') + '</td>';
+        html += '<td>' + (customer.loyaltyPoints || 0) + ' pts</td>';
+        html += '<td>' + tier + '</td>';
+        html += '<td>' + formatPrice(customer.totalSpent || 0) + '</td>';
+        html += '<td>';
+        html += '<button class="btn-sm btn-primary" onclick="editCustomer(' + customer.id + ')"><i class="fas fa-edit"></i></button> ';
+        html += '<button class="btn-sm btn-danger" onclick="deleteCustomer(' + customer.id + ')"><i class="fas fa-trash"></i></button>';
+        html += '</td>';
+        html += '</tr>';
+    });
+    
+    tbody.innerHTML = html;
+}
+
+// Show add customer modal
+function showAddCustomerModal() {
+    document.getElementById('customer-id').value = '';
+    document.getElementById('customer-name').value = '';
+    document.getElementById('customer-phone').value = '';
+    document.getElementById('customer-email').value = '';
+    document.getElementById('customer-birthday').value = '';
+    document.getElementById('loyalty-points-group').style.display = 'none';
+    document.getElementById('customer-modal-title').textContent = '👤 Add New Customer';
+    
+    // If we're in POS, hide the customer management modal if it's open
+    const managementModal = document.getElementById('customer-management-modal');
+    if (managementModal.style.display === 'flex') {
+        managementModal.style.display = 'none';
+    }
+    
+    document.getElementById('customer-modal').style.display = 'flex';
+}
+
+// Edit customer
+function editCustomer(customerId) {
+    const customer = customers.find(c => c.id === customerId);
+    if (!customer) return;
+    
+    document.getElementById('customer-id').value = customer.id;
+    document.getElementById('customer-name').value = customer.name || '';
+    document.getElementById('customer-phone').value = customer.phone || '';
+    document.getElementById('customer-email').value = customer.email || '';
+    document.getElementById('customer-birthday').value = customer.birthday || '';
+    document.getElementById('customer-points').value = customer.loyaltyPoints || 0;
+    document.getElementById('loyalty-points-group').style.display = 'block';
+    document.getElementById('customer-modal-title').textContent = '✏️ Edit Customer';
+    
+    // Close management modal if open
+    const managementModal = document.getElementById('customer-management-modal');
+    if (managementModal.style.display === 'flex') {
+        managementModal.style.display = 'none';
+    }
+    
+    document.getElementById('customer-modal').style.display = 'flex';
+}
+
+// Close customer modal
+function closeCustomerModal() {
+    document.getElementById('customer-modal').style.display = 'none';
+}
+
+// Save customer (add or edit)
+function saveCustomer() {
+    const id = document.getElementById('customer-id').value;
+    const name = document.getElementById('customer-name').value.trim();
+    const phone = document.getElementById('customer-phone').value.trim();
+    const email = document.getElementById('customer-email').value.trim();
+    const birthday = document.getElementById('customer-birthday').value;
+    const points = parseInt(document.getElementById('customer-points').value) || 0;
+    
+    if (!name) {
+        showNotification('Please enter customer name', 'error');
+        return;
+    }
+    
+    if (id) {
+        // Edit existing customer
+        const index = customers.findIndex(c => c.id == id);
+        if (index !== -1) {
+            customers[index].name = name;
+            customers[index].phone = phone;
+            customers[index].email = email;
+            customers[index].birthday = birthday;
+            customers[index].loyaltyPoints = points;
+            customers[index].updatedAt = new Date().toISOString();
+            
+            saveCustomers();
+            showNotification('Customer updated successfully', 'success');
+        }
+    } else {
+        // Add new customer
+        const newCustomer = {
+            id: Date.now(),
+            name: name,
+            phone: phone,
+            email: email,
+            birthday: birthday,
+            loyaltyPoints: 0,
+            totalSpent: 0,
+            visitCount: 0,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+        };
+        
+        customers.push(newCustomer);
+        saveCustomers();
+        showNotification('Customer added successfully', 'success');
+    }
+    
+    closeCustomerModal();
+    
+    // Refresh management table if it was open
+    if (document.getElementById('customer-management-modal').style.display === 'flex') {
+        renderCustomersTable();
+    }
+    
+    // Refresh customer search in POS
+    if (document.getElementById('customer-search-area').style.display === 'block') {
+        searchCustomers();
+    }
+}
+
+// Delete customer
+function deleteCustomer(customerId) {
+    itemToDelete = customerId;
+    deleteCallback = confirmDeleteCustomer;
+    document.getElementById('delete-message').textContent = 'Are you sure you want to delete this customer? This will remove all their purchase history.';
+    document.getElementById('delete-confirm-modal').style.display = 'flex';
+}
+
+function confirmDeleteCustomer() {
+    customers = customers.filter(c => c.id !== itemToDelete);
+    saveCustomers();
+    
+    // If this customer was selected, clear selection
+    if (selectedCustomer && selectedCustomer.id === itemToDelete) {
+        selectedCustomer = null;
+        hideCustomerSelection();
+    }
+    
+    // Refresh management table if it was open
+    if (document.getElementById('customer-management-modal').style.display === 'flex') {
+        renderCustomersTable();
+    }
+    
+    showNotification('Customer deleted', 'success');
+}
+
+// Toggle customer search in POS
+function toggleCustomerSearch() {
+    const searchArea = document.getElementById('customer-search-area');
+    if (searchArea.style.display === 'none') {
+        searchArea.style.display = 'block';
+        document.getElementById('customer-search').focus();
+        searchCustomers(); // Show all customers initially
+    } else {
+        searchArea.style.display = 'none';
+    }
+}
+
+// Search customers in POS
+function searchCustomers() {
+    const searchTerm = document.getElementById('customer-search').value.toLowerCase();
+    const resultsDiv = document.getElementById('customer-search-results');
+    
+    if (!searchTerm) {
+        // Show recent customers (last 5)
+        const recent = [...customers].sort((a, b) => 
+            new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0)
+        ).slice(0, 5);
+        
+        if (recent.length === 0) {
+            resultsDiv.innerHTML = '<div style="padding: 10px; text-align: center; color: #7f8c8d;">No customers yet. Click "New Customer" to add.</div>';
+            return;
+        }
+        
+        let html = '';
+        recent.forEach(customer => {
+            html += '<div class="customer-result-item" onclick="selectCustomer(' + customer.id + ')">';
+            html += '<div class="customer-result-info">';
+            html += '<span class="customer-result-name">' + customer.name + '</span>';
+            html += '<span class="customer-result-phone">' + (customer.phone || 'No phone') + '</span>';
+            html += '</div>';
+            html += '<div class="customer-result-points">' + (customer.loyaltyPoints || 0) + ' pts</div>';
+            html += '</div>';
+        });
+        resultsDiv.innerHTML = html;
+        return;
+    }
+    
+    const filtered = customers.filter(c => 
+        (c.name && c.name.toLowerCase().includes(searchTerm)) ||
+        (c.phone && c.phone.toLowerCase().includes(searchTerm))
+    );
+    
+    if (filtered.length === 0) {
+        resultsDiv.innerHTML = '<div style="padding: 10px; text-align: center; color: #7f8c8d;">No customers found. <a href="#" onclick="showAddCustomerModal(); return false;">Add new customer?</a></div>';
+        return;
+    }
+    
+    let html = '';
+    filtered.slice(0, 10).forEach(customer => {
+        html += '<div class="customer-result-item" onclick="selectCustomer(' + customer.id + ')">';
+        html += '<div class="customer-result-info">';
+        html += '<span class="customer-result-name">' + customer.name + '</span>';
+        html += '<span class="customer-result-phone">' + (customer.phone || 'No phone') + '</span>';
+        html += '</div>';
+        html += '<div class="customer-result-points">' + (customer.loyaltyPoints || 0) + ' pts</div>';
+        html += '</div>';
+    });
+    resultsDiv.innerHTML = html;
+}
+
+// Select a customer for the current order
+function selectCustomer(customerId) {
+    const customer = customers.find(c => c.id === customerId);
+    if (!customer) return;
+    
+    selectedCustomer = customer;
+    
+    // Update UI
+    document.getElementById('customer-search-area').style.display = 'none';
+    document.getElementById('selected-customer-badge').style.display = 'flex';
+    document.getElementById('selected-customer-name-display').textContent = customer.name;
+    document.getElementById('selected-customer-phone-display').textContent = customer.phone || 'No phone';
+    document.getElementById('selected-customer-points-display').textContent = (customer.loyaltyPoints || 0) + ' pts';
+    
+    // Show loyalty benefits
+    document.getElementById('loyalty-benefits').style.display = 'block';
+    
+    // Update cart totals with discount
+    updateCartTotals();
+    
+    showNotification(`Customer ${customer.name} selected`, 'success');
+}
+
+// Remove selected customer
+function removeCustomer() {
+    selectedCustomer = null;
+    hideCustomerSelection();
+    updateCartTotals();
+    showNotification('Customer removed from order', 'info');
+}
+
+// Hide customer selection UI
+function hideCustomerSelection() {
+    document.getElementById('selected-customer-badge').style.display = 'none';
+    document.getElementById('loyalty-benefits').style.display = 'none';
+}
+
+// Update customer points after purchase
+function updateCustomerPoints(customerId, pointsEarned, totalSpentKES) {
+    const customer = customers.find(c => c.id === customerId);
+    if (!customer) return;
+    
+    customer.loyaltyPoints = (customer.loyaltyPoints || 0) + pointsEarned;
+    customer.totalSpent = (customer.totalSpent || 0) + totalSpentKES;
+    customer.visitCount = (customer.visitCount || 0) + 1;
+    customer.updatedAt = new Date().toISOString();
+    
+    saveCustomers();
+}
+
+// =============================================
+// PAYMENT FUNCTIONS (UPDATED with Customer Loyalty)
 // =============================================
 
 function processPayment() {
@@ -2987,22 +3512,59 @@ function checkCartAgainstInventory() {
 }
 
 function updatePaymentModal() {
-    // Calculate subtotal from ALL cart items
-    const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
+    // Calculate subtotal in KES
+    const subtotalKES = cart.reduce((sum, item) => sum + item.price, 0);
     const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
-    const tax = subtotal * (taxRate / 100);
-    const total = subtotal + tax + tipAmount;
     
-    // Update summary displays
-    const subtotalEl = document.getElementById('payment-subtotal');
-    const taxEl = document.getElementById('payment-tax');
-    const totalEl = document.getElementById('payment-total');
+    // Calculate loyalty discount
+    const discountRate = calculateLoyaltyDiscount();
+    const discountKES = subtotalKES * discountRate;
+    const discountedSubtotalKES = subtotalKES - discountKES;
     
-    if (subtotalEl) subtotalEl.textContent = formatPrice(subtotal);
-    if (taxEl) taxEl.textContent = formatPrice(tax);
-    if (totalEl) totalEl.textContent = formatPrice(total);
+    const taxKES = discountedSubtotalKES * (taxRate / 100);
+    const totalKES = discountedSubtotalKES + taxKES + tipAmount;
     
-    // Display ALL items in the payment modal
+    // Calculate points to earn
+    const pointsToEarn = calculatePointsToEarn(subtotalKES);
+    
+    // Update summary displays (converted)
+    document.getElementById('payment-subtotal').textContent = formatPrice(subtotalKES);
+    
+    // Show/hide discount row
+    const discountRow = document.getElementById('payment-discount-row');
+    if (discountKES > 0) {
+        discountRow.style.display = 'flex';
+        document.getElementById('payment-discount').textContent = '-' + formatPrice(discountKES);
+    } else {
+        discountRow.style.display = 'none';
+    }
+    
+    document.getElementById('payment-tax').textContent = formatPrice(taxKES);
+    document.getElementById('payment-total').textContent = formatPrice(totalKES);
+    
+    // Show/hide points row
+    const pointsRow = document.getElementById('payment-points-row');
+    if (selectedCustomer && pointsToEarn > 0) {
+        pointsRow.style.display = 'flex';
+        document.getElementById('payment-points').textContent = pointsToEarn;
+    } else {
+        pointsRow.style.display = 'none';
+    }
+    
+    // Show customer info in payment modal
+    const customerInfo = document.getElementById('payment-customer-info');
+    if (selectedCustomer) {
+        customerInfo.style.display = 'block';
+        document.getElementById('payment-customer-name').textContent = selectedCustomer.name;
+        document.getElementById('payment-customer-points').textContent = (selectedCustomer.loyaltyPoints || 0) + ' pts';
+        
+        const tier = getCustomerTier(selectedCustomer.loyaltyPoints || 0);
+        document.getElementById('payment-customer-tier').textContent = tier + ' Tier • ' + (discountRate * 100) + '% off';
+    } else {
+        customerInfo.style.display = 'none';
+    }
+    
+    // Display items
     const itemsDiv = document.getElementById('payment-items');
     if (itemsDiv) {
         // Group identical items for display
@@ -3051,15 +3613,9 @@ function updatePaymentModal() {
     const cardCvv = document.getElementById('card-cvv');
     if (cardCvv) cardCvv.value = '';
     
-    const cardName = document.getElementById('card-name');
-    if (cardName) cardName.value = '';
-    
     // Clear gift card fields
     const giftCardNumber = document.getElementById('gift-card-number');
     if (giftCardNumber) giftCardNumber.value = '';
-    
-    const giftCardPin = document.getElementById('gift-card-pin');
-    if (giftCardPin) giftCardPin.value = '';
     
     // Hide custom tip field
     const customTipField = document.getElementById('custom-tip-field');
@@ -3092,30 +3648,37 @@ function calculateChange() {
     const totalEl = document.getElementById('payment-total');
     if (!totalEl) return;
     
-    const total = parseFloat(totalEl.textContent.replace(/[^0-9.-]+/g, ''));
+    const totalKES = parsePriceToKES(totalEl.textContent);
     const amountTendered = document.getElementById('amount-tendered');
-    const tendered = parseFloat(amountTendered?.value) || 0;
-    const change = tendered - total;
+    const tenderedDisplay = parseFloat(amountTendered?.value) || 0;
+    
+    // Convert tendered amount to KES for calculation
+    const tenderedKES = tenderedDisplay / exchangeRate;
+    const changeKES = tenderedKES - totalKES;
     
     const changeAmount = document.getElementById('change-amount');
     if (changeAmount) {
-        changeAmount.value = change > 0 ? formatPrice(change) : formatPrice(0);
+        changeAmount.value = changeKES > 0 ? formatPrice(changeKES * exchangeRate) : formatPrice(0);
     }
 }
 
 function addTip(percentage) {
-    const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
+    const subtotalKES = cart.reduce((sum, item) => sum + item.price, 0);
     const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
-    const tax = subtotal * (taxRate / 100);
+    
+    // Apply discount first
+    const discountRate = calculateLoyaltyDiscount();
+    const discountedSubtotalKES = subtotalKES - (subtotalKES * discountRate);
+    const taxKES = discountedSubtotalKES * (taxRate / 100);
     
     if (percentage === 0) {
         tipAmount = 0;
     } else {
-        tipAmount = subtotal * (percentage / 100);
+        tipAmount = discountedSubtotalKES * (percentage / 100);
     }
     
-    const newTotal = subtotal + tax + tipAmount;
-    document.getElementById('payment-total').textContent = formatPrice(newTotal);
+    const newTotalKES = discountedSubtotalKES + taxKES + tipAmount;
+    document.getElementById('payment-total').textContent = formatPrice(newTotalKES);
     document.getElementById('custom-tip-field').style.display = 'none';
 }
 
@@ -3124,16 +3687,22 @@ function customTip() {
 }
 
 function applyCustomTip() {
-    const customTip = parseFloat(document.getElementById('custom-tip-amount').value) || 0;
+    const customTipDisplay = parseFloat(document.getElementById('custom-tip-amount').value) || 0;
     
-    if (customTip > 0) {
-        const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
+    if (customTipDisplay > 0) {
+        const subtotalKES = cart.reduce((sum, item) => sum + item.price, 0);
         const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
-        const tax = subtotal * (taxRate / 100);
         
-        tipAmount = customTip;
-        const newTotal = subtotal + tax + tipAmount;
-        document.getElementById('payment-total').textContent = formatPrice(newTotal);
+        // Apply discount first
+        const discountRate = calculateLoyaltyDiscount();
+        const discountedSubtotalKES = subtotalKES - (subtotalKES * discountRate);
+        const taxKES = discountedSubtotalKES * (taxRate / 100);
+        
+        // Convert tip to KES
+        tipAmount = customTipDisplay / exchangeRate;
+        
+        const newTotalKES = discountedSubtotalKES + taxKES + tipAmount;
+        document.getElementById('payment-total').textContent = formatPrice(newTotalKES);
     }
 }
 
@@ -3144,10 +3713,11 @@ function validatePayment() {
         
         if (!totalEl || !amountTendered) return false;
         
-        const total = parseFloat(totalEl.textContent.replace(/[^0-9.-]+/g, ''));
-        const tendered = parseFloat(amountTendered.value) || 0;
+        const totalKES = parsePriceToKES(totalEl.textContent);
+        const tenderedDisplay = parseFloat(amountTendered.value) || 0;
+        const tenderedKES = tenderedDisplay / exchangeRate;
         
-        if (tendered < total) {
+        if (tenderedKES < totalKES - 0.01) { // Allow small rounding error
             showNotification('Insufficient amount tendered', 'warning');
             return false;
         }
@@ -3204,32 +3774,51 @@ async function completePayment() {
         return;
     }
     
-    const subtotal = parseFloat(subtotalEl.textContent.replace(/[^0-9.-]+/g, ''));
-    const tax = parseFloat(taxEl.textContent.replace(/[^0-9.-]+/g, ''));
-    const total = parseFloat(totalEl.textContent.replace(/[^0-9.-]+/g, ''));
+    // Convert displayed values back to KES for storage
+    const subtotalKES = parsePriceToKES(subtotalEl.textContent);
+    const taxKES = parsePriceToKES(taxEl.textContent);
+    const totalKES = parsePriceToKES(totalEl.textContent);
+    
+    // Calculate discount and points
+    const discountRate = calculateLoyaltyDiscount();
+    const discountKES = subtotalKES * discountRate;
+    const pointsEarned = calculatePointsToEarn(subtotalKES);
     
     const order = {
         id: Date.now(),
         table: table,
         items: [...cart],
-        subtotal: subtotal,
-        tax: tax,
-        total: total,
-        tip: tipAmount,
+        subtotal: subtotalKES, // Store in KES
+        discount: discountKES, // Store in KES
+        tax: taxKES, // Store in KES
+        total: totalKES, // Store in KES
+        tip: tipAmount, // Already in KES
         paymentMethod: currentPaymentMethod,
         staff: currentUser ? currentUser.name : 'Unknown',
-        timestamp: new Date().toLocaleString()
+        timestamp: new Date().toLocaleString(),
+        currency: { // Store currency info for reference
+            symbol: currencySymbol,
+            code: currencyCode,
+            rate: exchangeRate
+        },
+        // Customer info
+        customer: selectedCustomer ? {
+            id: selectedCustomer.id,
+            name: selectedCustomer.name,
+            pointsEarned: pointsEarned
+        } : null
     };
     
     if (currentPaymentMethod === 'cash') {
         const amountTendered = document.getElementById('amount-tendered');
         if (amountTendered) {
-            const tendered = parseFloat(amountTendered.value);
-            const change = tendered - total;
-            order.tendered = tendered;
-            order.change = change;
+            const tenderedDisplay = parseFloat(amountTendered.value);
+            const tenderedKES = tenderedDisplay / exchangeRate;
+            const changeKES = tenderedKES - totalKES;
+            order.tendered = tenderedKES; // Store in KES
+            order.change = changeKES; // Store in KES
             
-            showNotification(`Payment received: ${formatPrice(tendered)}, Change: ${formatPrice(change)}`, 'success');
+            showNotification(`Payment received: ${formatPrice(tenderedKES * exchangeRate)}, Change: ${formatPrice(changeKES * exchangeRate)}`, 'success');
         }
     } else if (currentPaymentMethod === 'card') {
         showNotification('Card payment approved', 'success');
@@ -3238,6 +3827,11 @@ async function completePayment() {
     }
     
     closePaymentModal();
+    
+    // Update customer points if customer was selected
+    if (selectedCustomer) {
+        updateCustomerPoints(selectedCustomer.id, pointsEarned, totalKES);
+    }
     
     updateInventoryFromOrder(order);
     saveOrderToSalesHistory(order);
@@ -3271,7 +3865,7 @@ function closePaymentModal() {
 }
 
 // =============================================
-// RECEIPT PRINTING FUNCTIONS
+// RECEIPT PRINTING FUNCTIONS (UPDATED with Currency)
 // =============================================
 
 function getRestaurantInfo() {
@@ -3317,7 +3911,7 @@ function printReceipt(order) {
         } else {
             itemMap.set(key, {
                 name: item.name,
-                price: item.price,
+                price: item.price, // In KES
                 quantity: 1
             });
         }
@@ -3332,6 +3926,18 @@ function printReceipt(order) {
         itemsHtml += '</tr>';
     });
     
+    // Add customer info to receipt if available
+    const customerHtml = order.customer ? `
+        <div style="margin-bottom: 10px; padding: 5px; background: #f1c40f; color: #2c3e50; border-radius: 3px;">
+            <p><strong>👤 Loyalty Customer:</strong> ${order.customer.name}</p>
+            <p><strong>⭐ Points Earned:</strong> ${order.customer.pointsEarned}</p>
+        </div>
+    ` : '';
+    
+    // Add currency info
+    const currencyInfo = order.currency ? 
+        `<p><small>Displayed in ${order.currency.code} (Rate: ${order.currency.rate.toFixed(4)})</small></p>` : '';
+    
     const receiptContent = `
         <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
             <div style="text-align: center; margin-bottom: 20px;">
@@ -3339,6 +3945,7 @@ function printReceipt(order) {
                 <p style="margin: 5px 0; font-size: 12px;">${restaurant.address}</p>
                 <p style="margin: 5px 0; font-size: 12px;">${restaurant.city}</p>
                 <p style="margin: 5px 0; font-size: 12px;">Tel: ${restaurant.phone}</p>
+                ${currencyInfo}
                 <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             </div>
             
@@ -3348,6 +3955,8 @@ function printReceipt(order) {
                 <p><strong>Server:</strong> ${order.staff}</p>
                 <p><strong>Date:</strong> ${order.timestamp}</p>
             </div>
+            
+            ${customerHtml}
             
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             
@@ -3373,6 +3982,12 @@ function printReceipt(order) {
                     <span>Subtotal:</span>
                     <span>${formatPrice(order.subtotal)}</span>
                 </div>
+                ${order.discount > 0 ? `
+                    <div style="display: flex; justify-content: space-between; color: #27ae60;">
+                        <span>Loyalty Discount:</span>
+                        <span>-${formatPrice(order.discount)}</span>
+                    </div>
+                ` : ''}
                 <div style="display: flex; justify-content: space-between;">
                     <span>Tax:</span>
                     <span>${formatPrice(order.tax)}</span>
@@ -3593,7 +4208,7 @@ function saveInventoryTransaction(item, quantity, type, orderId) {
 }
 
 // =============================================
-// SALES DATA FUNCTIONS
+// SALES DATA FUNCTIONS (UPDATED with currency)
 // =============================================
 
 async function getSalesData() {
@@ -3641,7 +4256,7 @@ function saveOrderToSalesHistory(order) {
 }
 
 // =============================================
-// CHART FUNCTIONS
+// CHART FUNCTIONS (UPDATED with currency)
 // =============================================
 
 function updateCharts() {
@@ -3655,7 +4270,6 @@ function updateHourlyChart() {
     const canvas = document.getElementById('hourlyChart');
     if (!canvas) return;
     
-    const ctx = canvas.getContext('2d');
     const period = document.getElementById('hourly-period')?.value || 'today';
     
     let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
@@ -3726,17 +4340,15 @@ function updateHourlyChart() {
         
         for (let i = 0; i < hourValues.length; i++) {
             if (saleHour === hourValues[i]) {
-                hourlyData[i] += sale.total;
+                hourlyData[i] += sale.total; // Already in KES
                 break;
             }
         }
     });
     
-    const roundedData = hourlyData.map(value => Math.round(value * 100) / 100);
-    
     if (hourlyChart) {
         hourlyChart.data.labels = hourLabels;
-        hourlyChart.data.datasets[0].data = roundedData;
+        hourlyChart.data.datasets[0].data = hourlyData;
         hourlyChart.data.datasets[0].label = `Sales (${chartLabel})`;
         hourlyChart.update();
     }
@@ -3746,7 +4358,6 @@ function updateCategoryChart() {
     const canvas = document.getElementById('categoryChart');
     if (!canvas) return;
     
-    const ctx = canvas.getContext('2d');
     const period = document.getElementById('category-period')?.value || 'today';
     
     let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
@@ -3792,7 +4403,6 @@ function updateCategoryChart() {
     }
     
     const categories = ['Mains', 'Drinks', 'Appetizers', 'Sides', 'Desserts'];
-    const colors = ['#3498db', '#27ae60', '#f39c12', '#e74c3c', '#9b59b6'];
     const categoryRevenue = [0, 0, 0, 0, 0];
     
     const menuItems = JSON.parse(localStorage.getItem('menuItems') || '[]');
@@ -3840,18 +4450,15 @@ function updateCategoryChart() {
         }
     });
     
-    const roundedRevenue = categoryRevenue.map(value => Math.round(value * 100) / 100);
-    const total = roundedRevenue.reduce((sum, val) => sum + val, 0);
-    
     if (categoryChart) {
-        categoryChart.data.datasets[0].data = roundedRevenue;
+        categoryChart.data.datasets[0].data = categoryRevenue;
         categoryChart.options.plugins.title.text = `Sales by Category - ${chartTitle}`;
         categoryChart.update();
     }
 }
 
 // =============================================
-// REPORTS FUNCTIONS
+// REPORTS FUNCTIONS (UPDATED with currency)
 // =============================================
 
 async function loadReports() {
@@ -3911,9 +4518,9 @@ async function getReportData(period) {
         };
     }
     
-    const totalSales = filteredSales.reduce((sum, sale) => sum + (sale.total || 0), 0);
+    const totalSalesKES = filteredSales.reduce((sum, sale) => sum + (sale.total || 0), 0);
     const totalOrders = filteredSales.length;
-    const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
+    const avgOrderValueKES = totalOrders > 0 ? totalSalesKES / totalOrders : 0;
     
     const menuItems = JSON.parse(localStorage.getItem('menuItems') || '[]');
     const itemCategoryMap = {};
@@ -4008,9 +4615,9 @@ async function getReportData(period) {
     
     return {
         summary: {
-            total_sales: totalSales,
+            total_sales: totalSalesKES,
             total_orders: totalOrders,
-            avg_order_value: avgOrderValue
+            avg_order_value: avgOrderValueKES
         },
         by_category: byCategory,
         top_items: topItems,
@@ -4064,27 +4671,18 @@ function renderReports(data) {
                             <th>Category</th>
                             <th>Revenue</th>
                             <th>Percentage</th>
-                            <th>Distribution</th>
                         </tr>
                     </thead>
                     <tbody>
     `;
     
     data.by_category.forEach((cat) => {
-        let badgeClass = 'badge-mains';
-        if (cat.category === 'Mains') badgeClass = 'badge-mains';
-        else if (cat.category === 'Drinks') badgeClass = 'badge-drinks';
-        else if (cat.category === 'Appetizers') badgeClass = 'badge-appetizers';
-        else if (cat.category === 'Sides') badgeClass = 'badge-sides';
-        else if (cat.category === 'Desserts') badgeClass = 'badge-desserts';
-        
         const percentage = data.summary.total_sales > 0 ? ((cat.revenue / data.summary.total_sales) * 100).toFixed(1) : 0;
         
         html += '<tr>';
-        html += '<td><span class="category-badge ' + badgeClass + '">' + cat.category + '</span></td>';
+        html += '<td><strong>' + cat.category + '</strong></td>';
         html += '<td class="revenue-positive">' + formatPrice(cat.revenue) + '</td>';
-        html += '<td><strong>' + percentage + '%</strong></td>';
-        html += '<td><div class="percentage-bar"><div class="percentage-fill" style="width: ' + percentage + '%"></div></div></td>';
+        html += '<td>' + percentage + '%</td>';
         html += '</tr>';
     });
     
@@ -4109,7 +4707,7 @@ function renderReports(data) {
     
     data.top_items.forEach((item, index) => {
         html += '<tr>';
-        html += '<td><span class="top-item-rank rank-' + (index + 1) + '">' + (index + 1) + '</span></td>';
+        html += '<td>#' + (index + 1) + '</td>';
         html += '<td><strong>' + item.name + '</strong></td>';
         html += '<td>' + item.quantity_sold + '</td>';
         html += '<td class="revenue-positive">' + formatPrice(item.revenue) + '</td>';
@@ -4269,6 +4867,34 @@ style.textContent = `
         border-left: 4px solid #3498db;
         padding: 15px;
         border-radius: 8px;
+    }
+    
+    /* Customer Management Styles */
+    .badge-gold {
+        background: #f1c40f;
+        color: #2c3e50;
+        padding: 4px 8px;
+        border-radius: 12px;
+        font-size: 11px;
+        font-weight: 500;
+    }
+    
+    .badge-silver {
+        background: #bdc3c7;
+        color: #2c3e50;
+        padding: 4px 8px;
+        border-radius: 12px;
+        font-size: 11px;
+        font-weight: 500;
+    }
+    
+    .badge-bronze {
+        background: #cd7f32;
+        color: white;
+        padding: 4px 8px;
+        border-radius: 12px;
+        font-size: 11px;
+        font-weight: 500;
     }
 `;
 document.head.appendChild(style);

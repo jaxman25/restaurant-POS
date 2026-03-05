@@ -3,12 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Restaurant POS System - Sagana Riverside Restaurant</title>
+    <title>Restaurant POS System</title>
     <link rel="stylesheet" href="/static/css/dashboard.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
-        /* Additional styles moved from inline to here */
         .logo-preview-container {
             display: flex;
             flex-direction: column;
@@ -28,7 +27,7 @@
             height: 150px;
             border-radius: 10px;
             border: 2px solid #e0e0e0;
-            object-fit: cover;
+            object-fit: contain;
         }
         
         .logo-placeholder {
@@ -122,6 +121,182 @@
         
         .modal-header-brown {
             background: #e67e22;
+        }
+        
+        /* NEW: Customer Management Styles */
+        .modal-header-gold {
+            background: #f1c40f;
+            color: #2c3e50;
+        }
+        
+        .customer-search-section {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 20px;
+            border: 1px solid #e0e0e0;
+        }
+        
+        .customer-search-section h4 {
+            margin-bottom: 15px;
+            color: var(--dark);
+            font-size: 16px;
+        }
+        
+        .customer-search-input {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+        
+        .customer-search-input input {
+            flex: 1;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+        
+        .customer-search-results {
+            max-height: 200px;
+            overflow-y: auto;
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            margin-top: 10px;
+        }
+        
+        .customer-result-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        
+        .customer-result-item:hover {
+            background: #e3f2fd;
+        }
+        
+        .customer-result-item:last-child {
+            border-bottom: none;
+        }
+        
+        .customer-result-info {
+            flex: 1;
+        }
+        
+        .customer-result-name {
+            font-weight: 600;
+            color: var(--dark);
+        }
+        
+        .customer-result-phone {
+            font-size: 12px;
+            color: var(--gray);
+            margin-left: 10px;
+        }
+        
+        .customer-result-points {
+            font-size: 12px;
+            background: #f1c40f;
+            color: #2c3e50;
+            padding: 3px 8px;
+            border-radius: 12px;
+            font-weight: 600;
+        }
+        
+        .selected-customer-badge {
+            background: #e8f5e9;
+            border: 2px solid #27ae60;
+            border-radius: 8px;
+            padding: 12px;
+            margin-bottom: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .selected-customer-info {
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .selected-customer-name {
+            font-weight: 600;
+            font-size: 16px;
+            color: var(--dark);
+        }
+        
+        .selected-customer-detail {
+            font-size: 13px;
+            color: var(--gray);
+            margin-top: 3px;
+        }
+        
+        .selected-customer-points {
+            background: #f1c40f;
+            padding: 8px 12px;
+            border-radius: 20px;
+            font-weight: bold;
+            color: #2c3e50;
+        }
+        
+        .loyalty-benefits {
+            background: linear-gradient(135deg, #f39c12 0%, #f1c40f 100%);
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 15px;
+            color: #2c3e50;
+        }
+        
+        .loyalty-benefits h5 {
+            margin: 0 0 10px 0;
+            font-size: 14px;
+        }
+        
+        .benefit-item {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+            margin-bottom: 5px;
+        }
+        
+        .benefit-tier {
+            font-weight: 600;
+        }
+        
+        .benefit-discount {
+            color: #27ae60;
+            font-weight: 600;
+        }
+        
+        .points-earned-badge {
+            background: #27ae60;
+            color: white;
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 13px;
+            display: inline-block;
+            margin-top: 10px;
+        }
+        
+        .customer-section-divider {
+            margin: 20px 0;
+            border-top: 2px dashed #e0e0e0;
+            position: relative;
+            text-align: center;
+        }
+        
+        .customer-section-divider span {
+            background: white;
+            padding: 0 10px;
+            color: var(--gray);
+            font-size: 12px;
+            position: relative;
+            top: -10px;
         }
         
         .sr-only {
@@ -530,7 +705,7 @@
                 <div id="overview-tab" class="tab-content active">
                     <div class="kpi-grid">
                         <div class="kpi-card">
-                            <div class="kpi-icon" aria-hidden="true"><i class="fas fa-dollar-sign"></i></div>
+                            <div class="kpi-icon" aria-hidden="true"><i class="fas fa-money-bill-wave"></i></div>
                             <div class="kpi-info">
                                 <div class="kpi-label">Today's Sales</div>
                                 <div class="kpi-value" id="today-sales">KSh 0.00</div>
@@ -642,6 +817,59 @@
                         
                         <div class="pos-cart">
                             <h2>Current Order</h2>
+                            
+                            <!-- NEW: Customer Section in POS -->
+                            <div class="customer-section" id="customer-section">
+                                <div class="customer-search-toggle" onclick="toggleCustomerSearch()" style="cursor: pointer; margin-bottom: 10px; color: #3498db;">
+                                    <i class="fas fa-user-plus"></i> Add Customer <span id="selected-customer-name" style="display: none;"></span>
+                                </div>
+                                
+                                <!-- Customer Search (hidden by default) -->
+                                <div id="customer-search-area" style="display: none;">
+                                    <div class="customer-search-section">
+                                        <h4><i class="fas fa-search"></i> Find Customer</h4>
+                                        <div class="customer-search-input">
+                                            <input type="text" id="customer-search" placeholder="Search by name or phone..." onkeyup="searchCustomers()">
+                                            <button class="btn btn-primary btn-sm" onclick="showAddCustomerModal()">New Customer</button>
+                                        </div>
+                                        <div id="customer-search-results" class="customer-search-results"></div>
+                                    </div>
+                                </div>
+                                
+                                <!-- Selected Customer Badge (hidden by default) -->
+                                <div id="selected-customer-badge" class="selected-customer-badge" style="display: none;">
+                                    <div class="selected-customer-info">
+                                        <span class="selected-customer-name" id="selected-customer-name-display"></span>
+                                        <span class="selected-customer-detail" id="selected-customer-phone-display"></span>
+                                    </div>
+                                    <div>
+                                        <span class="selected-customer-points" id="selected-customer-points-display">0 pts</span>
+                                        <button class="btn-sm btn-danger" onclick="removeCustomer()" style="margin-left: 10px;">✕</button>
+                                    </div>
+                                </div>
+                                
+                                <!-- Loyalty Benefits Preview (hidden by default) -->
+                                <div id="loyalty-benefits" class="loyalty-benefits" style="display: none;">
+                                    <h5><i class="fas fa-gift"></i> Loyalty Benefits</h5>
+                                    <div class="benefit-item">
+                                        <span class="benefit-tier">Bronze (0-499 pts):</span>
+                                        <span class="benefit-discount">No discount</span>
+                                    </div>
+                                    <div class="benefit-item">
+                                        <span class="benefit-tier">Silver (500-999 pts):</span>
+                                        <span class="benefit-discount">5% off</span>
+                                    </div>
+                                    <div class="benefit-item">
+                                        <span class="benefit-tier">Gold (1000+ pts):</span>
+                                        <span class="benefit-discount">10% off</span>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="customer-section-divider">
+                                <span>ORDER DETAILS</span>
+                            </div>
+                            
                             <label for="table-select" class="sr-only">Select table</label>
                             <select id="table-select" class="table-select" title="Select table number">
                                 <option value="1">Table 1</option>
@@ -665,6 +893,11 @@
                                     <span>Subtotal:</span>
                                     <span id="cart-subtotal">KSh 0.00</span>
                                 </div>
+                                <!-- NEW: Loyalty Discount Row -->
+                                <div class="summary-row" id="discount-row" style="display: none; color: #27ae60;">
+                                    <span>Loyalty Discount:</span>
+                                    <span id="cart-discount">-KSh 0.00</span>
+                                </div>
                                 <div class="summary-row">
                                     <span>Tax (<span id="tax-rate-display">16.0</span>%):</span>
                                     <span id="cart-tax">KSh 0.00</span>
@@ -672,6 +905,11 @@
                                 <div class="summary-row total">
                                     <span>Total:</span>
                                     <span id="cart-total">KSh 0.00</span>
+                                </div>
+                                <!-- NEW: Points to Earn -->
+                                <div class="summary-row" id="points-to-earn-row" style="display: none; font-size: 12px; color: #f39c12;">
+                                    <span><i class="fas fa-star"></i> Points to earn:</span>
+                                    <span id="points-to-earn">0</span>
                                 </div>
                             </div>
                             
@@ -843,6 +1081,20 @@
                             </div>
                         </div>
                         
+                        <!-- NEW: Customer Management Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-users" aria-hidden="true"></i>
+                                <h3>Customer Management</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p>Manage customers, view loyalty points, and purchase history.</p>
+                                <button class="btn btn-primary" onclick="openCustomerManagement()">
+                                    <i class="fas fa-user-plus" aria-hidden="true"></i> Manage Customers
+                                </button>
+                            </div>
+                        </div>
+                        
                         <!-- Backup & Restore Card -->
                         <div class="settings-card">
                             <div class="settings-card-header">
@@ -859,6 +1111,86 @@
                     </div>
                 </div>
             </main>
+        </div>
+    </div>
+
+    <!-- NEW: Add/Edit Customer Modal -->
+    <div id="customer-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-modal-title">
+        <div class="modal-content" style="max-width: 500px;">
+            <div class="modal-header modal-header-gold">
+                <h3 id="customer-modal-title">👤 Add New Customer</h3>
+                <button class="close" onclick="closeCustomerModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="customer-id">
+                <div class="form-group">
+                    <label for="customer-name">Full Name *</label>
+                    <input type="text" id="customer-name" class="form-control" placeholder="e.g., John Doe" title="Enter customer full name">
+                </div>
+                <div class="form-group">
+                    <label for="customer-phone">Phone Number</label>
+                    <input type="tel" id="customer-phone" class="form-control" placeholder="e.g., +254 712 345 678" title="Enter customer phone number">
+                </div>
+                <div class="form-group">
+                    <label for="customer-email">Email Address</label>
+                    <input type="email" id="customer-email" class="form-control" placeholder="e.g., customer@example.com" title="Enter customer email">
+                </div>
+                <div class="form-group">
+                    <label for="customer-birthday">Birthday</label>
+                    <input type="date" id="customer-birthday" class="form-control" title="Enter customer birthday">
+                </div>
+                <div class="form-group" id="loyalty-points-group" style="display: none;">
+                    <label for="customer-points">Loyalty Points</label>
+                    <input type="number" id="customer-points" class="form-control" min="0" value="0" title="Loyalty points">
+                </div>
+                <small class="input-hint">Customers earn 1 point per 100 KSh spent</small>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeCustomerModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="saveCustomer()">Save Customer</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- NEW: Customer Management Modal (for viewing all customers) -->
+    <div id="customer-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-management-title">
+        <div class="modal-content large">
+            <div class="modal-header modal-header-gold">
+                <h3 id="customer-management-title">👥 Customer Management</h3>
+                <button class="close" onclick="closeCustomerManagementModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <!-- Search Bar -->
+                <div class="customer-search-section" style="margin-bottom: 20px;">
+                    <div class="customer-search-input">
+                        <input type="text" id="customer-management-search" placeholder="Search customers by name or phone..." onkeyup="searchManagementCustomers()">
+                        <button class="btn btn-primary" onclick="showAddCustomerModal()">Add New Customer</button>
+                    </div>
+                </div>
+                
+                <!-- Customers Table -->
+                <div class="inventory-table-container">
+                    <table class="inventory-table">
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Phone</th>
+                                <th>Email</th>
+                                <th>Loyalty Points</th>
+                                <th>Tier</th>
+                                <th>Total Spent</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="customers-table-body">
+                            <tr><td colspan="7" class="loading">Loading customers...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeCustomerManagementModal()">Close</button>
+            </div>
         </div>
     </div>
 
@@ -1097,7 +1429,7 @@
 
     <!-- Currency Settings Modal -->
     <div id="currency-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="currency-settings-title">
-        <div class="modal-content" style="max-width: 400px;">
+        <div class="modal-content" style="max-width: 450px;">
             <div class="modal-header modal-header-brown">
                 <h3 id="currency-settings-title">💰 Currency Settings</h3>
                 <button class="close" onclick="closeCurrencySettingsModal()" aria-label="Close">&times;</button>
@@ -1113,15 +1445,28 @@
                     <input type="text" id="currency-code" class="form-control" placeholder="e.g., KES, USD, EUR" value="KES" maxlength="3" style="text-transform: uppercase;" title="Enter 3-letter currency code">
                     <small class="input-hint">3-letter currency code (KES for Kenya Shilling)</small>
                 </div>
-                
+            
+                <!-- NEW: Exchange Rate Field -->
+                <div class="form-group">
+                    <label for="exchange-rate">Exchange Rate (1 KES = ?)</label>
+                    <input type="number" id="exchange-rate" class="form-control" step="0.0001" min="0.0001" value="1.0000" title="Enter exchange rate relative to KES">
+                    <small class="input-hint">How many units of this currency equal 1 Kenyan Shilling (KES)</small>
+                </div>
+            
                 <div class="currency-presets">
-                    <h4>Quick Select:</h4>
+                    <h4>Quick Select with Exchange Rates:</h4>
                     <div class="currency-presets-buttons">
-                        <button class="btn-sm btn-secondary" onclick="setCurrency('KSh', 'KES')">🇰🇪 KES (KSh)</button>
-                        <button class="btn-sm btn-secondary" onclick="setCurrency('$', 'USD')">🇺🇸 USD ($)</button>
-                        <button class="btn-sm btn-secondary" onclick="setCurrency('€', 'EUR')">🇪🇺 EUR (€)</button>
-                        <button class="btn-sm btn-secondary" onclick="setCurrency('£', 'GBP')">🇬🇧 GBP (£)</button>
+                        <button class="btn-sm btn-secondary" onclick="setCurrencyWithRate('KSh', 'KES', 1.0000)">🇰🇪 KES (KSh) - Base</button>
+                        <button class="btn-sm btn-secondary" onclick="setCurrencyWithRate('$', 'USD', 0.0067)">🇺🇸 USD ($) - 1 KES = $0.0067</button>
+                        <button class="btn-sm btn-secondary" onclick="setCurrencyWithRate('€', 'EUR', 0.0062)">🇪🇺 EUR (€) - 1 KES = €0.0062</button>
+                        <button class="btn-sm btn-secondary" onclick="setCurrencyWithRate('£', 'GBP', 0.0053)">🇬🇧 GBP (£) - 1 KES = £0.0053</button>
                     </div>
+                </div>
+            
+                <!-- NEW: Preview with conversion -->
+                <div class="form-group" style="margin-top: 15px; padding: 10px; background: #f8f9fa; border-radius: 5px;">
+                    <label>Preview (1000 KES):</label>
+                    <div style="font-size: 18px; font-weight: bold; text-align: center;" id="currency-preview">KSh 1,000.00</div>
                 </div>
             </div>
             <div class="modal-footer">
@@ -1223,7 +1568,7 @@
         </div>
     </div>
 
-    <!-- Payment Modal -->
+    <!-- Payment Modal (Updated with Customer Info) -->
     <div id="payment-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="payment-title">
         <div class="modal-content" style="max-width: 450px;">
             <div class="modal-header modal-header-dark">
@@ -1231,6 +1576,19 @@
                 <button class="close" onclick="closePaymentModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
+                <!-- NEW: Selected Customer Summary in Payment -->
+                <div id="payment-customer-info" style="display: none; background: #f1c40f; padding: 10px; border-radius: 5px; margin-bottom: 15px; color: #2c3e50;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <strong><i class="fas fa-user"></i> <span id="payment-customer-name"></span></strong>
+                            <div style="font-size: 12px;" id="payment-customer-tier"></div>
+                        </div>
+                        <div>
+                            <span class="badge-warning" style="padding: 5px 10px;" id="payment-customer-points"></span>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Order Summary -->
                 <div class="payment-order-summary">
                     <h4>Order Summary</h4>
@@ -1240,6 +1598,11 @@
                             <span>Subtotal:</span>
                             <span id="payment-subtotal">KSh 0.00</span>
                         </div>
+                        <!-- NEW: Discount Row -->
+                        <div class="payment-row" id="payment-discount-row" style="display: none; color: #27ae60;">
+                            <span>Loyalty Discount:</span>
+                            <span id="payment-discount">-KSh 0.00</span>
+                        </div>
                         <div class="payment-row">
                             <span>Tax:</span>
                             <span id="payment-tax">KSh 0.00</span>
@@ -1247,6 +1610,11 @@
                         <div class="payment-row total">
                             <span>Total:</span>
                             <span id="payment-total">KSh 0.00</span>
+                        </div>
+                        <!-- NEW: Points to Earn -->
+                        <div class="payment-row" id="payment-points-row" style="display: none; font-size: 12px; color: #f39c12;">
+                            <span><i class="fas fa-star"></i> Points to earn:</span>
+                            <span id="payment-points">0</span>
                         </div>
                     </div>
                 </div>
