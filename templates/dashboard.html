@@ -3,11 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Restaurant POS System</title>
+    <title>Restaurant POS System - Sagana Riverside Restaurant</title>
     <link rel="stylesheet" href="/static/css/dashboard.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
     <style>
+        /* Additional styles moved from inline to here */
         .logo-preview-container {
             display: flex;
             flex-direction: column;
@@ -27,7 +29,7 @@
             height: 150px;
             border-radius: 10px;
             border: 2px solid #e0e0e0;
-            object-fit: contain;
+            object-fit: cover;
         }
         
         .logo-placeholder {
@@ -123,12 +125,297 @@
             background: #e67e22;
         }
         
-        /* NEW: Customer Management Styles */
         .modal-header-gold {
             background: #f1c40f;
             color: #2c3e50;
         }
         
+        /* Language Switcher Styles */
+        .language-switcher {
+            display: flex;
+            gap: 5px;
+            margin-right: 15px;
+        }
+        
+        .lang-btn {
+            padding: 5px 10px;
+            border: 1px solid #ddd;
+            background: white;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.3s;
+        }
+        
+        .lang-btn.active {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+        }
+        
+        .lang-btn:hover {
+            background: var(--light);
+        }
+        
+        /* Enhanced Reports Styles */
+        .reports-dashboard {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        
+        .report-filters {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            align-items: flex-end;
+        }
+        
+        .filter-group {
+            flex: 1;
+            min-width: 150px;
+        }
+        
+        .filter-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 12px;
+            color: var(--gray);
+            font-weight: 500;
+        }
+        
+        .filter-group input, .filter-group select {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+        
+        .date-range {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        
+        .date-range input {
+            width: 130px;
+        }
+        
+        .report-actions {
+            display: flex;
+            gap: 10px;
+            margin-left: auto;
+        }
+        
+        .chart-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        
+        .report-card-large {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+        
+        .report-card-large h3 {
+            margin: 0 0 15px 0;
+            color: var(--dark);
+            font-size: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .stats-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        
+        .stat-card-detailed {
+            background: white;
+            border-radius: 12px;
+            padding: 15px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+            border-left: 4px solid var(--secondary);
+        }
+        
+        .stat-card-detailed.primary { border-left-color: var(--primary); }
+        .stat-card-detailed.success { border-left-color: var(--success); }
+        .stat-card-detailed.warning { border-left-color: var(--warning); }
+        .stat-card-detailed.danger { border-left-color: var(--danger); }
+        
+        .stat-card-detailed .stat-label {
+            font-size: 12px;
+            color: var(--gray);
+            margin-bottom: 5px;
+        }
+        
+        .stat-card-detailed .stat-value {
+            font-size: 28px;
+            font-weight: bold;
+            color: var(--dark);
+        }
+        
+        .stat-card-detailed .stat-trend {
+            font-size: 12px;
+            margin-top: 5px;
+        }
+        
+        .trend-up { color: var(--success); }
+        .trend-down { color: var(--danger); }
+        
+        .export-options {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+            flex-wrap: wrap;
+        }
+        
+        .export-btn {
+            padding: 8px 15px;
+            border: 1px solid #ddd;
+            background: white;
+            border-radius: 6px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            transition: all 0.3s;
+        }
+        
+        .export-btn:hover {
+            background: #f8f9fa;
+            border-color: var(--secondary);
+        }
+        
+        .export-btn.pdf { color: #e74c3c; }
+        .export-btn.excel { color: #27ae60; }
+        .export-btn.csv { color: #3498db; }
+        .export-btn.print { color: #2c3e50; }
+        
+        /* Hardware Integration Styles */
+        .hardware-status {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            margin-left: 15px;
+        }
+        
+        .printer-status, .scanner-status {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            padding: 5px 10px;
+            background: #f8f9fa;
+            border-radius: 20px;
+            font-size: 12px;
+            border: 1px solid #e0e0e0;
+        }
+        
+        .printer-status.connected, .scanner-status.connected {
+            background: #e8f5e9;
+            color: #27ae60;
+            border-color: #27ae60;
+        }
+        
+        .printer-status.disconnected, .scanner-status.disconnected {
+            background: #ffebee;
+            color: #e74c3c;
+            border-color: #e74c3c;
+        }
+        
+        .barcode-input-container {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        .barcode-input {
+            flex: 1;
+            padding: 12px;
+            border: 2px solid #3498db;
+            border-radius: 8px;
+            font-size: 16px;
+            letter-spacing: 2px;
+        }
+        
+        .barcode-input:focus {
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(52,152,219,0.3);
+        }
+        
+        .scanner-mode-badge {
+            background: #3498db;
+            color: white;
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        
+        /* Advanced Tables */
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+        
+        .data-table th {
+            background: #f8f9fa;
+            padding: 12px;
+            text-align: left;
+            font-weight: 600;
+            color: var(--dark);
+            border-bottom: 2px solid var(--secondary);
+        }
+        
+        .data-table td {
+            padding: 10px 12px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .data-table tr:hover {
+            background: #f5f5f5;
+        }
+        
+        .data-table .text-right { text-align: right; }
+        .data-table .text-center { text-align: center; }
+        
+        .pagination {
+            display: flex;
+            justify-content: flex-end;
+            gap: 5px;
+            margin-top: 15px;
+        }
+        
+        .pagination button {
+            padding: 5px 10px;
+            border: 1px solid #ddd;
+            background: white;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        
+        .pagination button.active {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+        }
+        
+        /* Customer Management Styles */
         .customer-search-section {
             background: #f8f9fa;
             border-radius: 10px;
@@ -299,6 +586,103 @@
             top: -10px;
         }
         
+        /* Security & Session Styles */
+        .session-indicator {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            padding: 5px 10px;
+            background: #f8f9fa;
+            border-radius: 20px;
+            font-size: 13px;
+            color: var(--primary);
+            border: 1px solid #e0e0e0;
+        }
+        
+        .session-indicator.warning {
+            background: #fff3e0;
+            color: #f57c00;
+            border-color: #f39c12;
+            animation: pulse 2s infinite;
+        }
+        
+        .session-indicator.danger {
+            background: #ffebee;
+            color: #e74c3c;
+            border-color: #e74c3c;
+            animation: pulse 1s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.7; }
+            100% { opacity: 1; }
+        }
+        
+        .change-pin-btn {
+            background: none;
+            border: none;
+            color: white;
+            font-size: 16px;
+            cursor: pointer;
+            padding: 8px;
+            border-radius: 50%;
+            transition: all 0.3s;
+            margin-right: 5px;
+        }
+        
+        .change-pin-btn:hover {
+            background: rgba(255,255,255,0.1);
+            transform: scale(1.1);
+        }
+        
+        .audit-log-modal .modal-content {
+            max-width: 800px;
+        }
+        
+        .audit-log-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+        
+        .audit-log-table th {
+            background: #f8f9fa;
+            padding: 10px;
+            text-align: left;
+            font-weight: 600;
+            color: var(--dark);
+            border-bottom: 2px solid var(--secondary);
+        }
+        
+        .audit-log-table td {
+            padding: 8px 10px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .audit-log-table tr:hover {
+            background: #f5f5f5;
+        }
+        
+        .log-action {
+            font-weight: 600;
+            padding: 3px 8px;
+            border-radius: 4px;
+            display: inline-block;
+        }
+        
+        .log-action.login { background: #e3f2fd; color: #1976d2; }
+        .log-action.logout { background: #ffebee; color: #e74c3c; }
+        .log-action.timeout { background: #fff3e0; color: #f57c00; }
+        .log-action.create { background: #e8f5e9; color: #388e3c; }
+        .log-action.update { background: #fff3e0; color: #f57c00; }
+        .log-action.delete { background: #ffebee; color: #e74c3c; }
+        .log-action.payment { background: #e8f5e9; color: #27ae60; }
+        .log-action.lockout { background: #ffebee; color: #e74c3c; }
+        .log-action.pin_change { background: #e3f2fd; color: #1976d2; }
+        .log-action.export { background: #f3e5f5; color: #9c27b0; }
+        .log-action.clear { background: #ffebee; color: #e74c3c; }
+        
         .sr-only {
             position: absolute;
             width: 1px;
@@ -320,38 +704,38 @@
                 <div class="startup-logo">
                     <i class="fas fa-utensils"></i>
                 </div>
-                <h1>Welcome to Your POS System!</h1>
-                <p class="startup-subtitle">Let's get your restaurant set up in just a few steps</p>
+                <h1 data-i18n="welcome">Welcome to Your POS System!</h1>
+                <p class="startup-subtitle" data-i18n="setupSubtitle">Let's get your restaurant set up in just a few steps</p>
             </div>
             
             <!-- Progress Bar -->
             <div class="setup-progress">
                 <div class="progress-step active" id="step1-indicator">
                     <div class="step-number">1</div>
-                    <div class="step-label">Admin Account</div>
+                    <div class="step-label" data-i18n="adminAccount">Admin Account</div>
                 </div>
                 <div class="progress-line" id="progress-line-1"></div>
                 <div class="progress-step" id="step2-indicator">
                     <div class="step-number">2</div>
-                    <div class="step-label">Restaurant Info</div>
+                    <div class="step-label" data-i18n="restaurantInfo">Restaurant Info</div>
                 </div>
                 <div class="progress-line" id="progress-line-2"></div>
                 <div class="progress-step" id="step3-indicator">
                     <div class="step-number">3</div>
-                    <div class="step-label">Quick Setup</div>
+                    <div class="step-label" data-i18n="quickSetup">Quick Setup</div>
                 </div>
             </div>
             
             <!-- Step 1: Admin Account -->
             <div id="step1" class="setup-step active">
-                <h2>Create Admin Account</h2>
-                <p class="step-description">This account will have full access to all system features.</p>
+                <h2 data-i18n="createAdminAccount">Create Admin Account</h2>
+                <p class="step-description" data-i18n="adminAccountDesc">This account will have full access to all system features.</p>
                 
                 <div class="setup-form">
                     <div class="form-group">
                         <label for="admin-full-name">
                             <i class="fas fa-user"></i>
-                            Full Name
+                            <span data-i18n="fullName">Full Name</span>
                         </label>
                         <input type="text" id="admin-full-name" class="form-control" 
                                placeholder="e.g., John Smith" 
@@ -363,7 +747,7 @@
                     <div class="form-group">
                         <label for="admin-email">
                             <i class="fas fa-envelope"></i>
-                            Email Address (optional)
+                            <span data-i18n="emailOptional">Email Address (optional)</span>
                         </label>
                         <input type="email" id="admin-email" class="form-control" 
                                placeholder="e.g., admin@restaurant.com"
@@ -375,7 +759,7 @@
                         <div class="form-group half">
                             <label for="admin-pin">
                                 <i class="fas fa-key"></i>
-                                4-Digit PIN
+                                <span data-i18n="pin4Digit">4-Digit PIN</span>
                             </label>
                             <input type="password" id="admin-pin" class="form-control" 
                                    placeholder="****" 
@@ -389,7 +773,7 @@
                         <div class="form-group half">
                             <label for="admin-confirm-pin">
                                 <i class="fas fa-check-circle"></i>
-                                Confirm PIN
+                                <span data-i18n="confirmPIN">Confirm PIN</span>
                             </label>
                             <input type="password" id="admin-confirm-pin" class="form-control" 
                                    placeholder="****" 
@@ -404,21 +788,21 @@
                 
                 <div class="setup-navigation">
                     <button class="btn btn-primary" onclick="nextStep()" id="step1-next">
-                        Next Step <i class="fas fa-arrow-right"></i>
+                        <span data-i18n="nextStep">Next Step</span> <i class="fas fa-arrow-right"></i>
                     </button>
                 </div>
             </div>
             
             <!-- Step 2: Restaurant Information -->
             <div id="step2" class="setup-step">
-                <h2>Restaurant Information</h2>
-                <p class="step-description">This information will appear on receipts and reports.</p>
+                <h2 data-i18n="restaurantInfo">Restaurant Information</h2>
+                <p class="step-description" data-i18n="restaurantInfoDesc">This information will appear on receipts and reports.</p>
                 
                 <div class="setup-form">
                     <div class="form-group">
                         <label for="restaurant-name">
                             <i class="fas fa-store"></i>
-                            Restaurant Name
+                            <span data-i18n="restaurantName">Restaurant Name</span>
                         </label>
                         <input type="text" id="restaurant-name" class="form-control" 
                                placeholder="e.g., Sunset Eats" 
@@ -429,7 +813,7 @@
                     <div class="form-group">
                         <label for="restaurant-address">
                             <i class="fas fa-map-marker-alt"></i>
-                            Street Address
+                            <span data-i18n="streetAddress">Street Address</span>
                         </label>
                         <input type="text" id="restaurant-address" class="form-control" 
                                placeholder="e.g., 123 Main Street"
@@ -441,7 +825,7 @@
                         <div class="form-group half">
                             <label for="restaurant-city">
                                 <i class="fas fa-city"></i>
-                                City
+                                <span data-i18n="city">City</span>
                             </label>
                             <input type="text" id="restaurant-city" class="form-control" 
                                    placeholder="e.g., Miami"
@@ -452,7 +836,7 @@
                         <div class="form-group half">
                             <label for="restaurant-state">
                                 <i class="fas fa-flag"></i>
-                                State/County
+                                <span data-i18n="state">State/County</span>
                             </label>
                             <input type="text" id="restaurant-state" class="form-control" 
                                    placeholder="e.g., FL"
@@ -465,7 +849,7 @@
                         <div class="form-group half">
                             <label for="restaurant-zip">
                                 <i class="fas fa-mail-bulk"></i>
-                                ZIP/Postal Code
+                                <span data-i18n="zipCode">ZIP/Postal Code</span>
                             </label>
                             <input type="text" id="restaurant-zip" class="form-control" 
                                    placeholder="e.g., 33101"
@@ -476,7 +860,7 @@
                         <div class="form-group half">
                             <label for="restaurant-phone">
                                 <i class="fas fa-phone"></i>
-                                Phone Number
+                                <span data-i18n="phoneNumber">Phone Number</span>
                             </label>
                             <input type="tel" id="restaurant-phone" class="form-control" 
                                    placeholder="e.g., (305) 555-0123"
@@ -488,7 +872,7 @@
                     <div class="form-group">
                         <label for="restaurant-tax-rate">
                             <i class="fas fa-percent"></i>
-                            Tax Rate (%)
+                            <span data-i18n="taxRate">Tax Rate (%)</span>
                         </label>
                         <input type="number" id="restaurant-tax-rate" class="form-control" 
                                placeholder="e.g., 8.5" 
@@ -497,24 +881,24 @@
                                max="100"
                                value="16.0"
                                title="Enter your local tax rate percentage">
-                        <small class="input-hint">Kenya VAT is 16%</small>
+                        <small class="input-hint" data-i18n="vatHint">Kenya VAT is 16%</small>
                     </div>
                 </div>
                 
                 <div class="setup-navigation">
                     <button class="btn btn-secondary" onclick="prevStep()">
-                        <i class="fas fa-arrow-left"></i> Back
+                        <i class="fas fa-arrow-left"></i> <span data-i18n="back">Back</span>
                     </button>
                     <button class="btn btn-primary" onclick="nextStep()" id="step2-next">
-                        Next Step <i class="fas fa-arrow-right"></i>
+                        <span data-i18n="nextStep">Next Step</span> <i class="fas fa-arrow-right"></i>
                     </button>
                 </div>
             </div>
             
             <!-- Step 3: Quick Setup Options -->
             <div id="step3" class="setup-step">
-                <h2>Quick Setup Options</h2>
-                <p class="step-description">Choose how you want to start with your menu and inventory.</p>
+                <h2 data-i18n="quickSetup">Quick Setup Options</h2>
+                <p class="step-description" data-i18n="quickSetupDesc">Choose how you want to start with your menu and inventory.</p>
                 
                 <div class="setup-options">
                     <div class="setup-option-card selected" onclick="selectSetupOption('empty')" id="option-empty">
@@ -522,12 +906,12 @@
                             <i class="fas fa-file"></i>
                         </div>
                         <div class="option-content">
-                            <h3>Start Fresh</h3>
-                            <p>Begin with an empty system. Add your menu items and inventory manually.</p>
+                            <h3 data-i18n="startFresh">Start Fresh</h3>
+                            <p data-i18n="startFreshDesc">Begin with an empty system. Add your menu items and inventory manually.</p>
                         </div>
                         <div class="option-radio">
                             <input type="radio" name="setup-option" value="empty" checked id="setup-empty">
-                            <label for="setup-empty" class="sr-only">Start Fresh</label>
+                            <label for="setup-empty" class="sr-only" data-i18n="startFresh">Start Fresh</label>
                         </div>
                     </div>
                     
@@ -536,12 +920,12 @@
                             <i class="fas fa-rocket"></i>
                         </div>
                         <div class="option-content">
-                            <h3>Load Demo Data</h3>
-                            <p>Start with sample menu items and inventory to explore the system.</p>
+                            <h3 data-i18n="loadDemo">Load Demo Data</h3>
+                            <p data-i18n="loadDemoDesc">Start with sample menu items and inventory to explore the system.</p>
                         </div>
                         <div class="option-radio">
                             <input type="radio" name="setup-option" value="demo" id="setup-demo">
-                            <label for="setup-demo" class="sr-only">Load Demo Data</label>
+                            <label for="setup-demo" class="sr-only" data-i18n="loadDemo">Load Demo Data</label>
                         </div>
                     </div>
                     
@@ -550,42 +934,42 @@
                             <i class="fas fa-leaf"></i>
                         </div>
                         <div class="option-content">
-                            <h3>Minimal Setup</h3>
-                            <p>Start with basic categories and a few essential items.</p>
+                            <h3 data-i18n="minimalSetup">Minimal Setup</h3>
+                            <p data-i18n="minimalSetupDesc">Start with basic categories and a few essential items.</p>
                         </div>
                         <div class="option-radio">
                             <input type="radio" name="setup-option" value="minimal" id="setup-minimal">
-                            <label for="setup-minimal" class="sr-only">Minimal Setup</label>
+                            <label for="setup-minimal" class="sr-only" data-i18n="minimalSetup">Minimal Setup</label>
                         </div>
                     </div>
                 </div>
                 
                 <div class="setup-summary" id="setup-summary">
-                    <h4>Setup Summary</h4>
+                    <h4 data-i18n="setupSummary">Setup Summary</h4>
                     <div class="summary-item">
-                        <span>Admin Account:</span>
+                        <span data-i18n="adminAccount">Admin Account:</span>
                         <span id="summary-admin">Admin</span>
                     </div>
                     <div class="summary-item">
-                        <span>Restaurant:</span>
+                        <span data-i18n="restaurant">Restaurant:</span>
                         <span id="summary-restaurant">Sagana Riverside Restaurant</span>
                     </div>
                     <div class="summary-item">
-                        <span>Tax Rate:</span>
+                        <span data-i18n="taxRate">Tax Rate:</span>
                         <span id="summary-tax">16.0%</span>
                     </div>
                     <div class="summary-item">
-                        <span>Setup Option:</span>
+                        <span data-i18n="setupOption">Setup Option:</span>
                         <span id="summary-option">Start Fresh</span>
                     </div>
                 </div>
                 
                 <div class="setup-navigation">
                     <button class="btn btn-secondary" onclick="prevStep()">
-                        <i class="fas fa-arrow-left"></i> Back
+                        <i class="fas fa-arrow-left"></i> <span data-i18n="back">Back</span>
                     </button>
                     <button class="btn btn-success" onclick="completeSetup()" id="complete-setup-btn">
-                        <i class="fas fa-check-circle"></i> Complete Setup
+                        <i class="fas fa-check-circle"></i> <span data-i18n="completeSetup">Complete Setup</span>
                     </button>
                 </div>
             </div>
@@ -600,7 +984,7 @@
                     <i class="fas fa-utensils"></i>
                 </div>
                 <h2 id="login-restaurant-name">Sagana Riverside Restaurant</h2>
-                <p>Enter your 4-digit PIN</p>
+                <p data-i18n="enterPIN">Enter your 4-digit PIN</p>
             </div>
             
             <div class="pin-display" id="pin-display" aria-label="PIN display">••••</div>
@@ -628,7 +1012,7 @@
                 </div>
             </div>
             
-            <button class="login-btn" onclick="login()">Login</button>
+            <button class="login-btn" onclick="login()"><span data-i18n="login">Login</span></button>
             <div class="login-error" id="login-error" role="alert"></div>
         </div>
     </div>
@@ -648,29 +1032,29 @@
                 <nav class="nav-menu" aria-label="Main navigation">
                     <button class="nav-item active" onclick="switchTab('overview', event)" id="nav-overview" aria-current="page">
                         <i class="fas fa-chart-pie" aria-hidden="true"></i>
-                        <span>Overview</span>
+                        <span data-i18n="overview">Overview</span>
                     </button>
                     <button class="nav-item" onclick="switchTab('pos', event)" id="nav-pos">
                         <i class="fas fa-cash-register" aria-hidden="true"></i>
-                        <span>Point of Sale</span>
+                        <span data-i18n="pointOfSale">Point of Sale</span>
                     </button>
                     <button class="nav-item" onclick="switchTab('kitchen', event)" id="nav-kitchen">
                         <i class="fas fa-kitchen-set" aria-hidden="true"></i>
-                        <span>Kitchen Display</span>
+                        <span data-i18n="kitchenDisplay">Kitchen Display</span>
                         <span class="badge warning" id="kitchen-badge" aria-label="Kitchen orders">0</span>
                     </button>
                     <button class="nav-item" onclick="switchTab('inventory', event)" id="nav-inventory">
                         <i class="fas fa-boxes" aria-hidden="true"></i>
-                        <span>Inventory</span>
+                        <span data-i18n="inventory">Inventory</span>
                         <span class="badge danger" id="inventory-badge" aria-label="Inventory alerts">0</span>
                     </button>
                     <button class="nav-item" onclick="switchTab('reports', event)" id="nav-reports">
                         <i class="fas fa-chart-line" aria-hidden="true"></i>
-                        <span>Reports</span>
+                        <span data-i18n="reports">Reports</span>
                     </button>
                     <button class="nav-item" onclick="switchTab('settings', event)" id="nav-settings" style="display: none;">
                         <i class="fas fa-cog" aria-hidden="true"></i>
-                        <span>Settings</span>
+                        <span data-i18n="settings">Settings</span>
                     </button>
                 </nav>
                 
@@ -682,6 +1066,9 @@
                         <div class="user-name" id="staff-name">Loading...</div>
                         <div class="user-role" id="staff-role"></div>
                     </div>
+                    <button class="change-pin-btn" onclick="openChangePinModal()" title="Change PIN">
+                        <i class="fas fa-key"></i>
+                    </button>
                     <button class="logout-btn" onclick="logout()" aria-label="Logout">
                         <i class="fas fa-sign-out-alt" aria-hidden="true"></i>
                     </button>
@@ -692,11 +1079,34 @@
             <main class="main-content" id="main-content">
                 <!-- Top Bar -->
                 <div class="top-bar">
-                    <div class="page-title" id="page-title">Overview</div>
+                    <div class="page-title" id="page-title" data-i18n="overview">Overview</div>
                     <div class="top-bar-actions">
+                        <!-- Language Switcher -->
+                        <div class="language-switcher">
+                            <button class="lang-btn active" onclick="switchLanguage('en')" id="lang-en">EN</button>
+                            <button class="lang-btn" onclick="switchLanguage('sw')" id="lang-sw">SW</button>
+                            <button class="lang-btn" onclick="switchLanguage('fr')" id="lang-fr">FR</button>
+                        </div>
+                        
+                        <!-- Hardware Status Indicators -->
+                        <div class="hardware-status">
+                            <div class="printer-status disconnected" id="printer-status">
+                                <i class="fas fa-print"></i>
+                                <span data-i18n="printer">Printer</span>
+                            </div>
+                            <div class="scanner-status disconnected" id="scanner-status">
+                                <i class="fas fa-qrcode"></i>
+                                <span data-i18n="scanner">Scanner</span>
+                            </div>
+                        </div>
+                        
+                        <div class="session-indicator" id="session-indicator" title="Session timeout">
+                            <i class="fas fa-clock"></i>
+                            <span id="session-timer">30:00</span>
+                        </div>
                         <div class="date-time" id="current-datetime" aria-live="polite"></div>
                         <button class="btn btn-primary" onclick="refreshData()">
-                            <i class="fas fa-sync-alt" aria-hidden="true"></i> Refresh
+                            <i class="fas fa-sync-alt" aria-hidden="true"></i> <span data-i18n="refresh">Refresh</span>
                         </button>
                     </div>
                 </div>
@@ -705,30 +1115,30 @@
                 <div id="overview-tab" class="tab-content active">
                     <div class="kpi-grid">
                         <div class="kpi-card">
-                            <div class="kpi-icon" aria-hidden="true"><i class="fas fa-money-bill-wave"></i></div>
+                            <div class="kpi-icon" aria-hidden="true"><i class="fas fa-dollar-sign"></i></div>
                             <div class="kpi-info">
-                                <div class="kpi-label">Today's Sales</div>
+                                <div class="kpi-label" data-i18n="todaysSales">Today's Sales</div>
                                 <div class="kpi-value" id="today-sales">KSh 0.00</div>
                             </div>
                         </div>
                         <div class="kpi-card">
                             <div class="kpi-icon" aria-hidden="true"><i class="fas fa-shopping-bag"></i></div>
                             <div class="kpi-info">
-                                <div class="kpi-label">Orders Today</div>
+                                <div class="kpi-label" data-i18n="ordersToday">Orders Today</div>
                                 <div class="kpi-value" id="today-orders">0</div>
                             </div>
                         </div>
                         <div class="kpi-card">
                             <div class="kpi-icon" aria-hidden="true"><i class="fas fa-users"></i></div>
                             <div class="kpi-info">
-                                <div class="kpi-label">Active Tables</div>
+                                <div class="kpi-label" data-i18n="activeTables">Active Tables</div>
                                 <div class="kpi-value" id="active-tables">0/8</div>
                             </div>
                         </div>
                         <div class="kpi-card">
                             <div class="kpi-icon" aria-hidden="true"><i class="fas fa-chart-line"></i></div>
                             <div class="kpi-info">
-                                <div class="kpi-label">Avg Order Value</div>
+                                <div class="kpi-label" data-i18n="avgOrderValue">Avg Order Value</div>
                                 <div class="kpi-value" id="avg-order">KSh 0.00</div>
                             </div>
                         </div>
@@ -737,11 +1147,11 @@
                     <div class="charts-row">
                         <div class="chart-card">
                             <div class="chart-header">
-                                <h3>Sales by Hour</h3>
-                                <label for="hourly-period" class="sr-only">Select period for hourly chart</label>
+                                <h3 data-i18n="salesByHour">Sales by Hour</h3>
+                                <label for="hourly-period" class="sr-only" data-i18n="selectPeriod">Select period for hourly chart</label>
                                 <select id="hourly-period" onchange="updateHourlyChart()">
-                                    <option value="today">Today</option>
-                                    <option value="yesterday">Yesterday</option>
+                                    <option value="today" data-i18n="today">Today</option>
+                                    <option value="yesterday" data-i18n="yesterday">Yesterday</option>
                                 </select>
                             </div>
                             <div class="chart-container">
@@ -751,11 +1161,11 @@
                         
                         <div class="chart-card">
                             <div class="chart-header">
-                                <h3>Sales by Category</h3>
-                                <label for="category-period" class="sr-only">Select period for category chart</label>
+                                <h3 data-i18n="salesByCategory">Sales by Category</h3>
+                                <label for="category-period" class="sr-only" data-i18n="selectPeriod">Select period for category chart</label>
                                 <select id="category-period" onchange="updateCategoryChart()">
-                                    <option value="today">Today</option>
-                                    <option value="week">This Week</option>
+                                    <option value="today" data-i18n="today">Today</option>
+                                    <option value="week" data-i18n="thisWeek">This Week</option>
                                 </select>
                             </div>
                             <div class="chart-container">
@@ -767,29 +1177,29 @@
                     <div class="bottom-grid">
                         <div class="card">
                             <div class="card-header">
-                                <h3>Top Selling Items</h3>
+                                <h3 data-i18n="topSellingItems">Top Selling Items</h3>
                             </div>
                             <div class="card-body">
                                 <table class="table" aria-label="Top selling items">
                                     <thead>
                                         <tr>
-                                            <th scope="col">Item</th>
-                                            <th scope="col">Qty</th>
-                                            <th scope="col">Revenue</th>
+                                            <th scope="col" data-i18n="item">Item</th>
+                                            <th scope="col" data-i18n="qty">Qty</th>
+                                            <th scope="col" data-i18n="revenue">Revenue</th>
                                         </tr>
                                     </thead>
                                     <tbody id="top-items-body">
-                                        <tr><td colspan="3" class="loading">No sales data yet</td></tr>
+                                        <tr><td colspan="3" class="loading" data-i18n="noSalesData">No sales data yet</td></tr>
                                     </tbody>
                                 </table>
                             </div>
                         </div>
                         <div class="card">
                             <div class="card-header">
-                                <h3>Low Stock Alerts</h3>
+                                <h3 data-i18n="lowStockAlerts">Low Stock Alerts</h3>
                             </div>
                             <div class="card-body" id="low-stock-alerts">
-                                <div class="loading">Loading inventory...</div>
+                                <div class="loading" data-i18n="loadingInventory">Loading inventory...</div>
                             </div>
                         </div>
                     </div>
@@ -799,38 +1209,47 @@
                 <div id="pos-tab" class="tab-content">
                     <div class="pos-container">
                         <div class="pos-menu">
-                            <h2>Menu Items</h2>
-                            <label for="menu-search" class="sr-only">Search menu items</label>
+                            <h2 data-i18n="menuItems">Menu Items</h2>
+                            
+                            <!-- Barcode Scanner Input -->
+                            <div class="barcode-input-container">
+                                <input type="text" id="barcode-input" class="barcode-input" placeholder="Scan barcode..." autocomplete="off">
+                                <span class="scanner-mode-badge" id="scanner-mode">
+                                    <i class="fas fa-qrcode"></i> <span data-i18n="scanning">Scanning</span>
+                                </span>
+                            </div>
+                            
+                            <label for="menu-search" class="sr-only" data-i18n="searchMenu">Search menu items</label>
                             <input type="text" id="menu-search" class="search-box" placeholder="Search menu..." onkeyup="searchMenu()" title="Search menu items">
                             
                             <div class="category-tabs" role="tablist" aria-label="Menu categories">
-                                <button class="category-btn active" onclick="filterMenu('all', event)" role="tab" aria-selected="true"><i class="fas fa-rectangle-list" aria-hidden="true"></i> All</button>
-                                <button class="category-btn" onclick="filterMenu('Mains', event)" role="tab" aria-selected="false"><i class="fas fa-hotdog" aria-hidden="true"></i> Mains</button>
-                                <button class="category-btn" onclick="filterMenu('Sides', event)" role="tab" aria-selected="false"><i class="fas fa-leaf" aria-hidden="true"></i> Sides</button>
-                                <button class="category-btn" onclick="filterMenu('Drinks', event)" role="tab" aria-selected="false"><i class="fas fa-mug-hot" aria-hidden="true"></i> Drinks</button>
-                                <button class="category-btn" onclick="filterMenu('Appetizers', event)" role="tab" aria-selected="false"><i class="fas fa-pepper-hot" aria-hidden="true"></i> Appetizers</button>
-                                <button class="category-btn" onclick="filterMenu('Desserts', event)" role="tab" aria-selected="false"><i class="fas fa-ice-cream" aria-hidden="true"></i> Desserts</button>
+                                <button class="category-btn active" onclick="filterMenu('all', event)" role="tab" aria-selected="true"><i class="fas fa-rectangle-list" aria-hidden="true"></i> <span data-i18n="all">All</span></button>
+                                <button class="category-btn" onclick="filterMenu('Mains', event)" role="tab" aria-selected="false"><i class="fas fa-hotdog" aria-hidden="true"></i> <span data-i18n="mains">Mains</span></button>
+                                <button class="category-btn" onclick="filterMenu('Sides', event)" role="tab" aria-selected="false"><i class="fas fa-leaf" aria-hidden="true"></i> <span data-i18n="sides">Sides</span></button>
+                                <button class="category-btn" onclick="filterMenu('Drinks', event)" role="tab" aria-selected="false"><i class="fas fa-mug-hot" aria-hidden="true"></i> <span data-i18n="drinks">Drinks</span></button>
+                                <button class="category-btn" onclick="filterMenu('Appetizers', event)" role="tab" aria-selected="false"><i class="fas fa-pepper-hot" aria-hidden="true"></i> <span data-i18n="appetizers">Appetizers</span></button>
+                                <button class="category-btn" onclick="filterMenu('Desserts', event)" role="tab" aria-selected="false"><i class="fas fa-ice-cream" aria-hidden="true"></i> <span data-i18n="desserts">Desserts</span></button>
                             </div>
                             
                             <div class="menu-grid" id="menu-grid" aria-label="Menu items grid"></div>
                         </div>
                         
                         <div class="pos-cart">
-                            <h2>Current Order</h2>
+                            <h2 data-i18n="currentOrder">Current Order</h2>
                             
-                            <!-- NEW: Customer Section in POS -->
+                            <!-- Customer Section in POS -->
                             <div class="customer-section" id="customer-section">
                                 <div class="customer-search-toggle" onclick="toggleCustomerSearch()" style="cursor: pointer; margin-bottom: 10px; color: #3498db;">
-                                    <i class="fas fa-user-plus"></i> Add Customer <span id="selected-customer-name" style="display: none;"></span>
+                                    <i class="fas fa-user-plus"></i> <span data-i18n="addCustomer">Add Customer</span> <span id="selected-customer-name" style="display: none;"></span>
                                 </div>
                                 
                                 <!-- Customer Search (hidden by default) -->
                                 <div id="customer-search-area" style="display: none;">
                                     <div class="customer-search-section">
-                                        <h4><i class="fas fa-search"></i> Find Customer</h4>
+                                        <h4><i class="fas fa-search"></i> <span data-i18n="findCustomer">Find Customer</span></h4>
                                         <div class="customer-search-input">
                                             <input type="text" id="customer-search" placeholder="Search by name or phone..." onkeyup="searchCustomers()">
-                                            <button class="btn btn-primary btn-sm" onclick="showAddCustomerModal()">New Customer</button>
+                                            <button class="btn btn-primary btn-sm" onclick="showAddCustomerModal()"><span data-i18n="newCustomer">New Customer</span></button>
                                         </div>
                                         <div id="customer-search-results" class="customer-search-results"></div>
                                     </div>
@@ -850,72 +1269,72 @@
                                 
                                 <!-- Loyalty Benefits Preview (hidden by default) -->
                                 <div id="loyalty-benefits" class="loyalty-benefits" style="display: none;">
-                                    <h5><i class="fas fa-gift"></i> Loyalty Benefits</h5>
+                                    <h5><i class="fas fa-gift"></i> <span data-i18n="loyaltyBenefits">Loyalty Benefits</span></h5>
                                     <div class="benefit-item">
-                                        <span class="benefit-tier">Bronze (0-499 pts):</span>
-                                        <span class="benefit-discount">No discount</span>
+                                        <span class="benefit-tier" data-i18n="bronze">Bronze (0-499 pts):</span>
+                                        <span class="benefit-discount" data-i18n="noDiscount">No discount</span>
                                     </div>
                                     <div class="benefit-item">
-                                        <span class="benefit-tier">Silver (500-999 pts):</span>
-                                        <span class="benefit-discount">5% off</span>
+                                        <span class="benefit-tier" data-i18n="silver">Silver (500-999 pts):</span>
+                                        <span class="benefit-discount" data-i18n="fivePercentOff">5% off</span>
                                     </div>
                                     <div class="benefit-item">
-                                        <span class="benefit-tier">Gold (1000+ pts):</span>
-                                        <span class="benefit-discount">10% off</span>
+                                        <span class="benefit-tier" data-i18n="gold">Gold (1000+ pts):</span>
+                                        <span class="benefit-discount" data-i18n="tenPercentOff">10% off</span>
                                     </div>
                                 </div>
                             </div>
                             
                             <div class="customer-section-divider">
-                                <span>ORDER DETAILS</span>
+                                <span data-i18n="orderDetails">ORDER DETAILS</span>
                             </div>
                             
-                            <label for="table-select" class="sr-only">Select table</label>
+                            <label for="table-select" class="sr-only" data-i18n="selectTable">Select table</label>
                             <select id="table-select" class="table-select" title="Select table number">
-                                <option value="1">Table 1</option>
-                                <option value="2">Table 2</option>
-                                <option value="3">Table 3</option>
-                                <option value="4">Table 4</option>
-                                <option value="5">Table 5</option>
-                                <option value="6">Table 6</option>
-                                <option value="7">Table 7</option>
-                                <option value="8">Table 8</option>
-                                <option value="takeout">🥡 Takeout</option>
-                                <option value="delivery">🛵 Delivery</option>
+                                <option value="1"><span data-i18n="table">Table</span> 1</option>
+                                <option value="2"><span data-i18n="table">Table</span> 2</option>
+                                <option value="3"><span data-i18n="table">Table</span> 3</option>
+                                <option value="4"><span data-i18n="table">Table</span> 4</option>
+                                <option value="5"><span data-i18n="table">Table</span> 5</option>
+                                <option value="6"><span data-i18n="table">Table</span> 6</option>
+                                <option value="7"><span data-i18n="table">Table</span> 7</option>
+                                <option value="8"><span data-i18n="table">Table</span> 8</option>
+                                <option value="takeout">🥡 <span data-i18n="takeout">Takeout</span></option>
+                                <option value="delivery">🛵 <span data-i18n="delivery">Delivery</span></option>
                             </select>
                             
                             <div class="cart-items" id="cart-items" aria-label="Shopping cart items">
-                                <div class="empty-cart">No items in order</div>
+                                <div class="empty-cart" data-i18n="noItems">No items in order</div>
                             </div>
                             
                             <div class="cart-summary">
                                 <div class="summary-row">
-                                    <span>Subtotal:</span>
+                                    <span data-i18n="subtotal">Subtotal:</span>
                                     <span id="cart-subtotal">KSh 0.00</span>
                                 </div>
-                                <!-- NEW: Loyalty Discount Row -->
+                                <!-- Loyalty Discount Row -->
                                 <div class="summary-row" id="discount-row" style="display: none; color: #27ae60;">
-                                    <span>Loyalty Discount:</span>
+                                    <span data-i18n="loyaltyDiscount">Loyalty Discount:</span>
                                     <span id="cart-discount">-KSh 0.00</span>
                                 </div>
                                 <div class="summary-row">
-                                    <span>Tax (<span id="tax-rate-display">16.0</span>%):</span>
+                                    <span data-i18n="tax">Tax (<span id="tax-rate-display">16.0</span>%):</span>
                                     <span id="cart-tax">KSh 0.00</span>
                                 </div>
                                 <div class="summary-row total">
-                                    <span>Total:</span>
+                                    <span data-i18n="total">Total:</span>
                                     <span id="cart-total">KSh 0.00</span>
                                 </div>
-                                <!-- NEW: Points to Earn -->
+                                <!-- Points to Earn -->
                                 <div class="summary-row" id="points-to-earn-row" style="display: none; font-size: 12px; color: #f39c12;">
-                                    <span><i class="fas fa-star"></i> Points to earn:</span>
+                                    <span><i class="fas fa-star"></i> <span data-i18n="pointsToEarn">Points to earn:</span></span>
                                     <span id="points-to-earn">0</span>
                                 </div>
                             </div>
                             
                             <div class="cart-actions">
-                                <button class="btn btn-secondary" onclick="clearCart()">Clear</button>
-                                <button class="btn btn-primary" onclick="processPayment()" id="checkout-btn" disabled>Process Payment</button>
+                                <button class="btn btn-secondary" onclick="clearCart()"><span data-i18n="clear">Clear</span></button>
+                                <button class="btn btn-primary" onclick="processPayment()" id="checkout-btn" disabled><span data-i18n="processPayment">Process Payment</span></button>
                             </div>
                             
                             <div class="order-staff-info">
@@ -928,15 +1347,15 @@
                 <!-- Kitchen Tab -->
                 <div id="kitchen-tab" class="tab-content">
                     <div class="kitchen-header">
-                        <h2>Kitchen Display System</h2>
+                        <h2 data-i18n="kitchenDisplaySystem">Kitchen Display System</h2>
                         <div class="kitchen-controls">
                             <div class="kitchen-stats">
-                                <span class="stat-badge new">New: <span id="new-count">0</span></span>
-                                <span class="stat-badge preparing">Preparing: <span id="preparing-count">0</span></span>
-                                <span class="stat-badge ready">Ready: <span id="ready-count">0</span></span>
+                                <span class="stat-badge new"><span data-i18n="new">New</span>: <span id="new-count">0</span></span>
+                                <span class="stat-badge preparing"><span data-i18n="preparing">Preparing</span>: <span id="preparing-count">0</span></span>
+                                <span class="stat-badge ready"><span data-i18n="ready">Ready</span>: <span id="ready-count">0</span></span>
                             </div>
                             <button class="btn btn-secondary" onclick="clearCompletedOrders()" id="clear-completed-btn" style="display: none;">
-                                <i class="fas fa-trash" aria-hidden="true"></i> Clear Completed
+                                <i class="fas fa-trash" aria-hidden="true"></i> <span data-i18n="clearCompleted">Clear Completed</span>
                             </button>
                         </div>
                     </div>
@@ -946,13 +1365,13 @@
                 <!-- Inventory Tab -->
                 <div id="inventory-tab" class="tab-content">
                     <div class="inventory-header">
-                        <h2>Inventory Management</h2>
+                        <h2 data-i18n="inventoryManagement">Inventory Management</h2>
                         <div class="inventory-header-actions" id="inventory-actions" style="display: none;">
                             <button class="btn btn-secondary" onclick="showAddInventoryModal()" id="add-item-btn">
-                                <i class="fas fa-plus" aria-hidden="true"></i> Add Item
+                                <i class="fas fa-plus" aria-hidden="true"></i> <span data-i18n="addItem">Add Item</span>
                             </button>
                             <button class="btn btn-primary" onclick="showReceiveStockModal()" id="receive-stock-btn">
-                                <i class="fas fa-truck" aria-hidden="true"></i> Receive Stock
+                                <i class="fas fa-truck" aria-hidden="true"></i> <span data-i18n="receiveStock">Receive Stock</span>
                             </button>
                         </div>
                     </div>
@@ -960,11 +1379,11 @@
                     <div class="inventory-stats">
                         <div class="stat-card">
                             <div class="stat-value" id="total-inventory-value">KSh 0.00</div>
-                            <div class="stat-label">Total Value</div>
+                            <div class="stat-label" data-i18n="totalValue">Total Value</div>
                         </div>
                         <div class="stat-card warning">
                             <div class="stat-value" id="low-stock-count">0</div>
-                            <div class="stat-label">Low Stock</div>
+                            <div class="stat-label" data-i18n="lowStock">Low Stock</div>
                         </div>
                     </div>
                     
@@ -972,11 +1391,11 @@
                         <table class="inventory-table" aria-label="Inventory items">
                             <thead>
                                 <tr>
-                                    <th scope="col">Item</th>
-                                    <th scope="col">Stock</th>
-                                    <th scope="col">Unit</th>
-                                    <th scope="col">Status</th>
-                                    <th scope="col" id="inventory-actions-header" style="display: none;">Actions</th>
+                                    <th scope="col" data-i18n="item">Item</th>
+                                    <th scope="col" data-i18n="stock">Stock</th>
+                                    <th scope="col" data-i18n="unit">Unit</th>
+                                    <th scope="col" data-i18n="status">Status</th>
+                                    <th scope="col" id="inventory-actions-header" style="display: none;" data-i18n="actions">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="inventory-body"></tbody>
@@ -984,30 +1403,133 @@
                     </div>
                 </div>
 
-                <!-- Reports Tab -->
+                <!-- Reports Tab (Enhanced) -->
                 <div id="reports-tab" class="tab-content">
-                    <div class="reports-header">
-                        <h2>Sales Reports</h2>
-                        <div class="report-controls" id="report-controls" style="display: none;">
-                            <label for="report-period" class="sr-only">Select report period</label>
-                            <select id="report-period" onchange="loadReports()">
-                                <option value="today">Today</option>
-                                <option value="week">This Week</option>
-                                <option value="month">This Month</option>
-                            </select>
-                            <button class="btn btn-secondary" onclick="exportReport()">
-                                <i class="fas fa-download" aria-hidden="true"></i> Export
-                            </button>
+                    <div class="reports-dashboard">
+                        <!-- Report Filters -->
+                        <div class="report-filters">
+                            <div class="filter-group">
+                                <label data-i18n="reportType">Report Type</label>
+                                <select id="report-type" onchange="updateReportFilters()">
+                                    <option value="sales" data-i18n="salesReport">Sales Report</option>
+                                    <option value="inventory" data-i18n="inventoryReport">Inventory Report</option>
+                                    <option value="customers" data-i18n="customerReport">Customer Report</option>
+                                    <option value="staff" data-i18n="staffReport">Staff Performance</option>
+                                    <option value="financial" data-i18n="financialReport">Financial Summary</option>
+                                </select>
+                            </div>
+                            
+                            <div class="filter-group">
+                                <label data-i18n="dateRange">Date Range</label>
+                                <div class="date-range">
+                                    <input type="date" id="start-date">
+                                    <span>—</span>
+                                    <input type="date" id="end-date">
+                                </div>
+                            </div>
+                            
+                            <div class="filter-group">
+                                <label data-i18n="groupBy">Group By</label>
+                                <select id="group-by">
+                                    <option value="day" data-i18n="day">Day</option>
+                                    <option value="week" data-i18n="week">Week</option>
+                                    <option value="month" data-i18n="month">Month</option>
+                                    <option value="year" data-i18n="year">Year</option>
+                                </select>
+                            </div>
+                            
+                            <div class="report-actions">
+                                <button class="btn btn-primary" onclick="generateReport()">
+                                    <i class="fas fa-chart-bar"></i> <span data-i18n="generate">Generate</span>
+                                </button>
+                                <button class="btn btn-secondary" onclick="resetReportFilters()">
+                                    <i class="fas fa-undo"></i> <span data-i18n="reset">Reset</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Stats Cards -->
+                        <div class="stats-cards" id="report-stats">
+                            <!-- Will be populated by JS -->
+                        </div>
+                        
+                        <!-- Charts Grid -->
+                        <div class="chart-grid">
+                            <div class="report-card-large">
+                                <h3>
+                                    <span data-i18n="revenueOverTime">Revenue Over Time</span>
+                                    <div class="export-options">
+                                        <button class="export-btn pdf" onclick="exportChart('pdf', 'revenue-chart')" title="Export as PDF">
+                                            <i class="fas fa-file-pdf"></i>
+                                        </button>
+                                        <button class="export-btn png" onclick="exportChart('png', 'revenue-chart')" title="Export as PNG">
+                                            <i class="fas fa-file-image"></i>
+                                        </button>
+                                    </div>
+                                </h3>
+                                <div class="chart-container" style="height: 300px;">
+                                    <canvas id="revenueChart"></canvas>
+                                </div>
+                            </div>
+                            
+                            <div class="report-card-large">
+                                <h3>
+                                    <span data-i18n="topProducts">Top Products</span>
+                                    <div class="export-options">
+                                        <button class="export-btn pdf" onclick="exportChart('pdf', 'products-chart')">
+                                            <i class="fas fa-file-pdf"></i>
+                                        </button>
+                                        <button class="export-btn png" onclick="exportChart('png', 'products-chart')">
+                                            <i class="fas fa-file-image"></i>
+                                        </button>
+                                    </div>
+                                </h3>
+                                <div class="chart-container" style="height: 300px;">
+                                    <canvas id="productsChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Data Table -->
+                        <div class="report-card-large">
+                            <h3>
+                                <span data-i18n="detailedData">Detailed Data</span>
+                                <div class="export-options">
+                                    <button class="export-btn excel" onclick="exportData('excel')">
+                                        <i class="fas fa-file-excel"></i> Excel
+                                    </button>
+                                    <button class="export-btn csv" onclick="exportData('csv')">
+                                        <i class="fas fa-file-csv"></i> CSV
+                                    </button>
+                                    <button class="export-btn pdf" onclick="exportData('pdf')">
+                                        <i class="fas fa-file-pdf"></i> PDF
+                                    </button>
+                                    <button class="export-btn print" onclick="printReport()">
+                                        <i class="fas fa-print"></i> <span data-i18n="print">Print</span>
+                                    </button>
+                                </div>
+                            </h3>
+                            <div style="overflow-x: auto;">
+                                <table class="data-table" id="report-data-table">
+                                    <thead id="report-table-header">
+                                        <!-- Will be populated by JS -->
+                                    </thead>
+                                    <tbody id="report-table-body">
+                                        <!-- Will be populated by JS -->
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="pagination" id="report-pagination">
+                                <!-- Will be populated by JS -->
+                            </div>
                         </div>
                     </div>
-                    
-                    <div class="reports-grid" id="report-data"></div>
                 </div>
 
                 <!-- Settings Tab -->
                 <div id="settings-tab" class="tab-content">
                     <div class="settings-header">
-                        <h2>⚙️ System Settings</h2>
+                        <h2 data-i18n="systemSettings">⚙️ System Settings</h2>
                     </div>
                     
                     <div class="settings-grid">
@@ -1015,12 +1537,12 @@
                         <div class="settings-card">
                             <div class="settings-card-header">
                                 <i class="fas fa-users-cog" aria-hidden="true"></i>
-                                <h3>User Management</h3>
+                                <h3 data-i18n="userManagement">User Management</h3>
                             </div>
                             <div class="settings-card-body">
-                                <p>Add, edit, or remove system users. Assign roles and permissions.</p>
+                                <p data-i18n="userManagementDesc">Add, edit, or remove system users. Assign roles and permissions.</p>
                                 <button class="btn btn-primary" onclick="openUserManagement()">
-                                    <i class="fas fa-user-plus" aria-hidden="true"></i> Manage Users
+                                    <i class="fas fa-user-plus" aria-hidden="true"></i> <span data-i18n="manageUsers">Manage Users</span>
                                 </button>
                             </div>
                         </div>
@@ -1029,12 +1551,12 @@
                         <div class="settings-card">
                             <div class="settings-card-header">
                                 <i class="fas fa-store" aria-hidden="true"></i>
-                                <h3>Restaurant Information</h3>
+                                <h3 data-i18n="restaurantInformation">Restaurant Information</h3>
                             </div>
                             <div class="settings-card-body">
-                                <p>Update your restaurant name, address, contact details, and logo.</p>
+                                <p data-i18n="restaurantInfoDesc">Update your restaurant name, address, contact details, and logo.</p>
                                 <button class="btn btn-primary" onclick="openRestaurantSettings()">
-                                    <i class="fas fa-edit" aria-hidden="true"></i> Edit Info
+                                    <i class="fas fa-edit" aria-hidden="true"></i> <span data-i18n="editInfo">Edit Info</span>
                                 </button>
                             </div>
                         </div>
@@ -1043,12 +1565,12 @@
                         <div class="settings-card">
                             <div class="settings-card-header">
                                 <i class="fas fa-utensils" aria-hidden="true"></i>
-                                <h3>Menu Management</h3>
+                                <h3 data-i18n="menuManagement">Menu Management</h3>
                             </div>
                             <div class="settings-card-body">
-                                <p>Add, edit, or remove menu items and categories.</p>
+                                <p data-i18n="menuManagementDesc">Add, edit, or remove menu items and categories.</p>
                                 <button class="btn btn-primary" onclick="openMenuManagement()">
-                                    <i class="fas fa-edit" aria-hidden="true"></i> Manage Menu
+                                    <i class="fas fa-edit" aria-hidden="true"></i> <span data-i18n="manageMenu">Manage Menu</span>
                                 </button>
                             </div>
                         </div>
@@ -1057,12 +1579,12 @@
                         <div class="settings-card">
                             <div class="settings-card-header">
                                 <i class="fas fa-percent" aria-hidden="true"></i>
-                                <h3>Tax Settings</h3>
+                                <h3 data-i18n="taxSettings">Tax Settings</h3>
                             </div>
                             <div class="settings-card-body">
-                                <p>Configure tax rates and apply to orders. Current rate: <strong>16%</strong></p>
+                                <p data-i18n="taxSettingsDesc">Configure tax rates and apply to orders. Current rate: <strong>16%</strong></p>
                                 <button class="btn btn-primary" onclick="openTaxSettings()">
-                                    <i class="fas fa-cog" aria-hidden="true"></i> Configure Tax
+                                    <i class="fas fa-cog" aria-hidden="true"></i> <span data-i18n="configureTax">Configure Tax</span>
                                 </button>
                             </div>
                         </div>
@@ -1071,26 +1593,76 @@
                         <div class="settings-card">
                             <div class="settings-card-header">
                                 <i class="fas fa-coins" aria-hidden="true"></i>
-                                <h3>Currency Settings</h3>
+                                <h3 data-i18n="currencySettings">Currency Settings</h3>
                             </div>
                             <div class="settings-card-body">
-                                <p>Configure your local currency symbol and code. Currently using <strong><span id="current-currency-display">KSh (KES)</span></strong>.</p>
+                                <p data-i18n="currencySettingsDesc">Configure your local currency symbol and code. Currently using <strong><span id="current-currency-display">KSh (KES)</span></strong>.</p>
                                 <button class="btn btn-primary" onclick="openCurrencySettings()">
-                                    <i class="fas fa-coins" aria-hidden="true"></i> Change Currency
+                                    <i class="fas fa-coins" aria-hidden="true"></i> <span data-i18n="changeCurrency">Change Currency</span>
                                 </button>
                             </div>
                         </div>
                         
-                        <!-- NEW: Customer Management Card -->
+                        <!-- Language Settings Card (NEW) -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-language" aria-hidden="true"></i>
+                                <h3 data-i18n="languageSettings">Language Settings</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p data-i18n="languageSettingsDesc">Choose your preferred language for the system interface.</p>
+                                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                                    <button class="btn btn-secondary" onclick="setDefaultLanguage('en')">
+                                        <span class="flag-icon">🇬🇧</span> English
+                                    </button>
+                                    <button class="btn btn-secondary" onclick="setDefaultLanguage('sw')">
+                                        <span class="flag-icon">🇰🇪</span> Kiswahili
+                                    </button>
+                                    <button class="btn btn-secondary" onclick="setDefaultLanguage('fr')">
+                                        <span class="flag-icon">🇫🇷</span> Français
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Hardware Settings Card (NEW) -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-microchip" aria-hidden="true"></i>
+                                <h3 data-i18n="hardwareSettings">Hardware Settings</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p data-i18n="hardwareSettingsDesc">Configure printers, barcode scanners, and other hardware.</p>
+                                <button class="btn btn-primary" onclick="openHardwareSettings()">
+                                    <i class="fas fa-print" aria-hidden="true"></i> <span data-i18n="configureHardware">Configure Hardware</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Customer Management Card -->
                         <div class="settings-card">
                             <div class="settings-card-header">
                                 <i class="fas fa-users" aria-hidden="true"></i>
-                                <h3>Customer Management</h3>
+                                <h3 data-i18n="customerManagement">Customer Management</h3>
                             </div>
                             <div class="settings-card-body">
-                                <p>Manage customers, view loyalty points, and purchase history.</p>
+                                <p data-i18n="customerManagementDesc">Manage customers, view loyalty points, and purchase history.</p>
                                 <button class="btn btn-primary" onclick="openCustomerManagement()">
-                                    <i class="fas fa-user-plus" aria-hidden="true"></i> Manage Customers
+                                    <i class="fas fa-user-plus" aria-hidden="true"></i> <span data-i18n="manageCustomers">Manage Customers</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Security Settings Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-shield-alt" aria-hidden="true"></i>
+                                <h3 data-i18n="securitySettings">Security Settings</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p data-i18n="securitySettingsDesc">Configure security options, view audit logs, and manage sessions.</p>
+                                <button class="btn btn-primary" onclick="openSecuritySettings()">
+                                    <i class="fas fa-lock" aria-hidden="true"></i> <span data-i18n="securitySettings">Security Settings</span>
                                 </button>
                             </div>
                         </div>
@@ -1099,12 +1671,12 @@
                         <div class="settings-card">
                             <div class="settings-card-header">
                                 <i class="fas fa-database" aria-hidden="true"></i>
-                                <h3>Backup & Restore</h3>
+                                <h3 data-i18n="backupRestore">Backup & Restore</h3>
                             </div>
                             <div class="settings-card-body">
-                                <p>Export data or restore from backup.</p>
+                                <p data-i18n="backupRestoreDesc">Export data or restore from backup.</p>
                                 <button class="btn btn-secondary" onclick="exportAllData()">
-                                    <i class="fas fa-download" aria-hidden="true"></i> Export Data
+                                    <i class="fas fa-download" aria-hidden="true"></i> <span data-i18n="exportData">Export Data</span>
                                 </button>
                             </div>
                         </div>
@@ -1114,132 +1686,52 @@
         </div>
     </div>
 
-    <!-- NEW: Add/Edit Customer Modal -->
-    <div id="customer-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-modal-title">
-        <div class="modal-content" style="max-width: 500px;">
-            <div class="modal-header modal-header-gold">
-                <h3 id="customer-modal-title">👤 Add New Customer</h3>
-                <button class="close" onclick="closeCustomerModal()" aria-label="Close">&times;</button>
-            </div>
-            <div class="modal-body">
-                <input type="hidden" id="customer-id">
-                <div class="form-group">
-                    <label for="customer-name">Full Name *</label>
-                    <input type="text" id="customer-name" class="form-control" placeholder="e.g., John Doe" title="Enter customer full name">
-                </div>
-                <div class="form-group">
-                    <label for="customer-phone">Phone Number</label>
-                    <input type="tel" id="customer-phone" class="form-control" placeholder="e.g., +254 712 345 678" title="Enter customer phone number">
-                </div>
-                <div class="form-group">
-                    <label for="customer-email">Email Address</label>
-                    <input type="email" id="customer-email" class="form-control" placeholder="e.g., customer@example.com" title="Enter customer email">
-                </div>
-                <div class="form-group">
-                    <label for="customer-birthday">Birthday</label>
-                    <input type="date" id="customer-birthday" class="form-control" title="Enter customer birthday">
-                </div>
-                <div class="form-group" id="loyalty-points-group" style="display: none;">
-                    <label for="customer-points">Loyalty Points</label>
-                    <input type="number" id="customer-points" class="form-control" min="0" value="0" title="Loyalty points">
-                </div>
-                <small class="input-hint">Customers earn 1 point per 100 KSh spent</small>
-            </div>
-            <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeCustomerModal()">Cancel</button>
-                <button class="btn btn-primary" onclick="saveCustomer()">Save Customer</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- NEW: Customer Management Modal (for viewing all customers) -->
-    <div id="customer-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-management-title">
-        <div class="modal-content large" style="max-width: 1000px; width: 90%;">
-            <div class="modal-header modal-header-gold">
-                <h3 id="customer-management-title">👥 Customer Management</h3>
-                <button class="close" onclick="closeCustomerManagementModal()" aria-label="Close">&times;</button>
-            </div>
-            <div class="modal-body">
-                <!-- Search Bar -->
-                <div class="customer-search-section" style="margin-bottom: 20px;">
-                    <div class="customer-search-input">
-                        <input type="text" id="customer-management-search" placeholder="Search customers by name or phone..." onkeyup="searchManagementCustomers()">
-                        <button class="btn btn-primary" onclick="showAddCustomerModal()">Add New Customer</button>
-                    </div>
-                </div>
-                
-                <!-- Customers Table -->
-                <div class="inventory-table-container">
-                    <table class="inventory-table">
-                        <thead>
-                            <tr>
-                                <th>Name</th>
-                                <th>Phone</th>
-                                <th>Email</th>
-                                <th>Loyalty Points</th>
-                                <th>Tier</th>
-                                <th>Total Spent</th>
-                                <th>Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody id="customers-table-body">
-                            <tr><td colspan="7" class="loading">Loading customers...</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeCustomerManagementModal()">Close</button>
-            </div>
-        </div>
-    </div>
-
     <!-- User Management Modal -->
     <div id="user-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="user-management-title">
         <div class="modal-content large">
             <div class="modal-header modal-header-blue">
-                <h3 id="user-management-title">👥 User Management</h3>
+                <h3 id="user-management-title">👥 <span data-i18n="userManagement">User Management</span></h3>
                 <button class="close" onclick="closeUserManagementModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
                 <!-- Add New User Form -->
                 <div class="user-management-section">
-                    <h4>Add New User</h4>
+                    <h4 data-i18n="addNewUser">Add New User</h4>
                     <div class="form-row">
                         <div class="form-group half">
-                            <label for="new-user-name">Full Name</label>
+                            <label for="new-user-name" data-i18n="fullName">Full Name</label>
                             <input type="text" id="new-user-name" class="form-control" placeholder="e.g., Sarah Johnson" title="Enter new user's full name">
                         </div>
                         <div class="form-group half">
-                            <label for="new-user-pin">4-Digit PIN</label>
+                            <label for="new-user-pin" data-i18n="pin4Digit">4-Digit PIN</label>
                             <input type="password" id="new-user-pin" class="form-control" maxlength="4" placeholder="****" title="Enter a 4-digit PIN">
                         </div>
                     </div>
                     <div class="form-row">
                         <div class="form-group half">
-                            <label for="new-user-role">Role</label>
+                            <label for="new-user-role" data-i18n="role">Role</label>
                             <select id="new-user-role" class="form-control" onchange="updateRolePreview()" title="Select user role">
-                                <option value="staff">Staff - POS Only</option>
-                                <option value="cook">Cook - Kitchen Only</option>
-                                <option value="manager">Manager - Inventory & Reports</option>
-                                <option value="admin">Admin - Full Access</option>
+                                <option value="staff" data-i18n="staff">Staff - POS Only</option>
+                                <option value="cook" data-i18n="cook">Cook - Kitchen Only</option>
+                                <option value="manager" data-i18n="manager">Manager - Inventory & Reports</option>
+                                <option value="admin" data-i18n="admin">Admin - Full Access</option>
                             </select>
                         </div>
                         <div class="form-group half">
-                            <label>Quick Preview</label>
+                            <label data-i18n="quickPreview">Quick Preview</label>
                             <div class="permission-preview" id="role-permissions" aria-live="polite">
                                 <span class="permission-badge pos">🛒 POS</span>
                             </div>
                         </div>
                     </div>
                     <button class="btn btn-primary" onclick="addNewUser()">
-                        <i class="fas fa-user-plus" aria-hidden="true"></i> Add User
+                        <i class="fas fa-user-plus" aria-hidden="true"></i> <span data-i18n="addUser">Add User</span>
                     </button>
                 </div>
                 
                 <!-- Divider -->
                 <div class="user-management-divider">
-                    <span>Current Users</span>
+                    <span data-i18n="currentUsers">Current Users</span>
                 </div>
                 
                 <!-- Users List -->
@@ -1248,7 +1740,7 @@
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeUserManagementModal()">Close</button>
+                <button class="btn btn-secondary" onclick="closeUserManagementModal()"><span data-i18n="close">Close</span></button>
             </div>
         </div>
     </div>
@@ -1257,32 +1749,32 @@
     <div id="edit-user-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="edit-user-title">
         <div class="modal-content" style="max-width: 500px;">
             <div class="modal-header modal-header-orange">
-                <h3 id="edit-user-title">✏️ Edit User</h3>
+                <h3 id="edit-user-title">✏️ <span data-i18n="editUser">Edit User</span></h3>
                 <button class="close" onclick="closeEditUserModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
                 <input type="hidden" id="edit-user-id">
                 <div class="form-group">
-                    <label for="edit-user-name">Full Name</label>
+                    <label for="edit-user-name" data-i18n="fullName">Full Name</label>
                     <input type="text" id="edit-user-name" class="form-control" title="Edit user's full name">
                 </div>
                 <div class="form-group">
-                    <label for="edit-user-pin">PIN (leave blank to keep current)</label>
+                    <label for="edit-user-pin" data-i18n="pinLeaveBlank">PIN (leave blank to keep current)</label>
                     <input type="password" id="edit-user-pin" class="form-control" maxlength="4" placeholder="****" title="Enter a new 4-digit PIN or leave blank">
                 </div>
                 <div class="form-group">
-                    <label for="edit-user-role">Role</label>
+                    <label for="edit-user-role" data-i18n="role">Role</label>
                     <select id="edit-user-role" class="form-control" title="Select user role">
-                        <option value="staff">Staff - POS Only</option>
-                        <option value="cook">Cook - Kitchen Only</option>
-                        <option value="manager">Manager - Inventory & Reports</option>
-                        <option value="admin">Admin - Full Access</option>
+                        <option value="staff" data-i18n="staff">Staff - POS Only</option>
+                        <option value="cook" data-i18n="cook">Cook - Kitchen Only</option>
+                        <option value="manager" data-i18n="manager">Manager - Inventory & Reports</option>
+                        <option value="admin" data-i18n="admin">Admin - Full Access</option>
                     </select>
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeEditUserModal()">Cancel</button>
-                <button class="btn btn-primary" onclick="saveUserChanges()">Save Changes</button>
+                <button class="btn btn-secondary" onclick="closeEditUserModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveUserChanges()"><span data-i18n="saveChanges">Save Changes</span></button>
             </div>
         </div>
     </div>
@@ -1291,13 +1783,13 @@
     <div id="restaurant-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="restaurant-settings-title">
         <div class="modal-content" style="max-width: 550px;">
             <div class="modal-header modal-header-green">
-                <h3 id="restaurant-settings-title">🏢 Restaurant Information</h3>
+                <h3 id="restaurant-settings-title">🏢 <span data-i18n="restaurantInformation">Restaurant Information</span></h3>
                 <button class="close" onclick="closeRestaurantSettingsModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
                 <!-- Logo Upload Section -->
                 <div class="logo-upload-section">
-                    <h4>Restaurant Logo</h4>
+                    <h4 data-i18n="restaurantLogo">Restaurant Logo</h4>
                     <div class="logo-preview-container">
                         <div class="logo-preview-wrapper">
                             <img id="logo-preview" src="" alt="Restaurant Logo Preview" class="logo-preview">
@@ -1309,50 +1801,50 @@
                     <div class="logo-upload-controls">
                         <input type="file" id="logo-upload" accept="image/*" style="display: none;" onchange="handleLogoUpload(event)" aria-label="Upload logo image">
                         <button class="btn btn-secondary" onclick="document.getElementById('logo-upload').click();">
-                            <i class="fas fa-upload" aria-hidden="true"></i> Choose Image
+                            <i class="fas fa-upload" aria-hidden="true"></i> <span data-i18n="chooseImage">Choose Image</span>
                         </button>
                         <button class="btn btn-danger" onclick="removeLogo()" id="remove-logo-btn" style="display: none;">
-                            <i class="fas fa-trash" aria-hidden="true"></i> Remove
+                            <i class="fas fa-trash" aria-hidden="true"></i> <span data-i18n="remove">Remove</span>
                         </button>
                     </div>
-                    <p class="input-hint-center">Recommended size: 200x200px. Max file size: 2MB.</p>
+                    <p class="input-hint-center" data-i18n="logoHint">Recommended size: 200x200px. Max file size: 2MB.</p>
                 </div>
                 
                 <div class="form-divider"></div>
                 
                 <!-- Restaurant Info Fields -->
                 <div class="form-group">
-                    <label for="settings-restaurant-name">Restaurant Name</label>
+                    <label for="settings-restaurant-name" data-i18n="restaurantName">Restaurant Name</label>
                     <input type="text" id="settings-restaurant-name" class="form-control" title="Enter restaurant name">
                 </div>
                 <div class="form-group">
-                    <label for="settings-restaurant-address">Street Address</label>
+                    <label for="settings-restaurant-address" data-i18n="streetAddress">Street Address</label>
                     <input type="text" id="settings-restaurant-address" class="form-control" title="Enter street address">
                 </div>
                 <div class="form-row">
                     <div class="form-group half">
-                        <label for="settings-restaurant-city">City</label>
+                        <label for="settings-restaurant-city" data-i18n="city">City</label>
                         <input type="text" id="settings-restaurant-city" class="form-control" title="Enter city">
                     </div>
                     <div class="form-group half">
-                        <label for="settings-restaurant-state">State/County</label>
+                        <label for="settings-restaurant-state" data-i18n="state">State/County</label>
                         <input type="text" id="settings-restaurant-state" class="form-control" title="Enter state or county">
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group half">
-                        <label for="settings-restaurant-zip">Postal Code</label>
+                        <label for="settings-restaurant-zip" data-i18n="zipCode">Postal Code</label>
                         <input type="text" id="settings-restaurant-zip" class="form-control" title="Enter postal code">
                     </div>
                     <div class="form-group half">
-                        <label for="settings-restaurant-phone">Phone</label>
+                        <label for="settings-restaurant-phone" data-i18n="phoneNumber">Phone</label>
                         <input type="tel" id="settings-restaurant-phone" class="form-control" title="Enter phone number">
                     </div>
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeRestaurantSettingsModal()">Cancel</button>
-                <button class="btn btn-primary" onclick="saveRestaurantSettings()">Save Changes</button>
+                <button class="btn btn-secondary" onclick="closeRestaurantSettingsModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveRestaurantSettings()"><span data-i18n="saveChanges">Save Changes</span></button>
             </div>
         </div>
     </div>
@@ -1361,39 +1853,39 @@
     <div id="menu-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="menu-management-title">
         <div class="modal-content" style="max-width: 600px;">
             <div class="modal-header modal-header-brown">
-                <h3 id="menu-management-title">📋 Menu Management</h3>
+                <h3 id="menu-management-title">📋 <span data-i18n="menuManagement">Menu Management</span></h3>
                 <button class="close" onclick="closeMenuManagementModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
                 <div class="menu-management-section">
-                    <h4>Add New Menu Item</h4>
+                    <h4 data-i18n="addNewMenuItem">Add New Menu Item</h4>
                     <div class="form-row">
                         <div class="form-group third">
-                            <label for="new-menu-name">Item Name</label>
+                            <label for="new-menu-name" data-i18n="itemName">Item Name</label>
                             <input type="text" id="new-menu-name" class="form-control" placeholder="e.g., Nyama Choma" title="Enter menu item name">
                         </div>
                         <div class="form-group third">
-                            <label for="new-menu-price">Price (KSh)</label>
+                            <label for="new-menu-price" data-i18n="price">Price (KSh)</label>
                             <input type="number" id="new-menu-price" class="form-control" step="0.01" min="0" placeholder="e.g., 800" title="Enter price in KSh">
                         </div>
                         <div class="form-group third">
-                            <label for="new-menu-category">Category</label>
+                            <label for="new-menu-category" data-i18n="category">Category</label>
                             <select id="new-menu-category" class="form-control" title="Select category">
-                                <option value="Mains">Mains</option>
-                                <option value="Appetizers">Appetizers</option>
-                                <option value="Sides">Sides</option>
-                                <option value="Drinks">Drinks</option>
-                                <option value="Desserts">Desserts</option>
+                                <option value="Mains" data-i18n="mains">Mains</option>
+                                <option value="Appetizers" data-i18n="appetizers">Appetizers</option>
+                                <option value="Sides" data-i18n="sides">Sides</option>
+                                <option value="Drinks" data-i18n="drinks">Drinks</option>
+                                <option value="Desserts" data-i18n="desserts">Desserts</option>
                             </select>
                         </div>
                     </div>
                     <button class="btn btn-primary" onclick="addMenuItem()">
-                        <i class="fas fa-plus" aria-hidden="true"></i> Add to Menu
+                        <i class="fas fa-plus" aria-hidden="true"></i> <span data-i18n="addToMenu">Add to Menu</span>
                     </button>
                 </div>
                 
                 <div class="menu-management-divider">
-                    <span>Current Menu Items</span>
+                    <span data-i18n="currentMenuItems">Current Menu Items</span>
                 </div>
                 
                 <div class="menu-items-list" id="menu-items-list" aria-label="Current menu items">
@@ -1401,7 +1893,7 @@
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeMenuManagementModal()">Close</button>
+                <button class="btn btn-secondary" onclick="closeMenuManagementModal()"><span data-i18n="close">Close</span></button>
             </div>
         </div>
     </div>
@@ -1410,19 +1902,19 @@
     <div id="tax-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="tax-settings-title">
         <div class="modal-content" style="max-width: 400px;">
             <div class="modal-header modal-header-purple">
-                <h3 id="tax-settings-title">💰 Tax Settings</h3>
+                <h3 id="tax-settings-title">💰 <span data-i18n="taxSettings">Tax Settings</span></h3>
                 <button class="close" onclick="closeTaxSettingsModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
                 <div class="form-group">
-                    <label for="tax-rate">Tax Rate (%)</label>
+                    <label for="tax-rate" data-i18n="taxRate">Tax Rate (%)</label>
                     <input type="number" id="tax-rate" class="form-control" step="0.1" min="0" max="100" value="16.0" title="Enter tax rate percentage">
-                    <small class="input-hint">Kenya VAT is 16%</small>
+                    <small class="input-hint" data-i18n="vatHint">Kenya VAT is 16%</small>
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeTaxSettingsModal()">Cancel</button>
-                <button class="btn btn-primary" onclick="saveTaxSettings()">Save Changes</button>
+                <button class="btn btn-secondary" onclick="closeTaxSettingsModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveTaxSettings()"><span data-i18n="saveChanges">Save Changes</span></button>
             </div>
         </div>
     </div>
@@ -1431,94 +1923,368 @@
     <div id="currency-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="currency-settings-title">
         <div class="modal-content" style="max-width: 450px;">
             <div class="modal-header modal-header-brown">
-                <h3 id="currency-settings-title">💰 Currency Settings</h3>
+                <h3 id="currency-settings-title">💰 <span data-i18n="currencySettings">Currency Settings</span></h3>
                 <button class="close" onclick="closeCurrencySettingsModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
                 <div class="form-group">
-                    <label for="currency-symbol">Currency Symbol</label>
+                    <label for="currency-symbol" data-i18n="currencySymbol">Currency Symbol</label>
                     <input type="text" id="currency-symbol" class="form-control" placeholder="e.g., KSh, $, €" value="KSh" title="Enter currency symbol">
-                    <small class="input-hint">The symbol that appears before prices</small>
+                    <small class="input-hint" data-i18n="symbolHint">The symbol that appears before prices</small>
                 </div>
                 <div class="form-group">
-                    <label for="currency-code">Currency Code</label>
+                    <label for="currency-code" data-i18n="currencyCode">Currency Code</label>
                     <input type="text" id="currency-code" class="form-control" placeholder="e.g., KES, USD, EUR" value="KES" maxlength="3" style="text-transform: uppercase;" title="Enter 3-letter currency code">
-                    <small class="input-hint">3-letter currency code (KES for Kenya Shilling)</small>
+                    <small class="input-hint" data-i18n="codeHint">3-letter currency code (KES for Kenya Shilling)</small>
                 </div>
-            
-                <!-- NEW: Exchange Rate Field -->
+                
+                <!-- Exchange Rate Field -->
                 <div class="form-group">
-                    <label for="exchange-rate">Exchange Rate (1 KES = ?)</label>
+                    <label for="exchange-rate" data-i18n="exchangeRate">Exchange Rate (1 KES = ?)</label>
                     <input type="number" id="exchange-rate" class="form-control" step="0.0001" min="0.0001" value="1.0000" title="Enter exchange rate relative to KES">
-                    <small class="input-hint">How many units of this currency equal 1 Kenyan Shilling (KES)</small>
+                    <small class="input-hint" data-i18n="rateHint">How many units of this currency equal 1 Kenyan Shilling (KES)</small>
                 </div>
-            
+                
                 <div class="currency-presets">
-                    <h4>Quick Select with Exchange Rates:</h4>
+                    <h4 data-i18n="quickSelect">Quick Select with Exchange Rates:</h4>
                     <div class="currency-presets-buttons">
-                        <button class="btn-sm btn-secondary" onclick="setCurrencyWithRate('KSh', 'KES', 1.0000)">🇰🇪 KES (KSh) - Base</button>
+                        <button class="btn-sm btn-secondary" onclick="setCurrencyWithRate('KSh', 'KES', 1.0000)">🇰🇪 KES (KSh) - <span data-i18n="base">Base</span></button>
                         <button class="btn-sm btn-secondary" onclick="setCurrencyWithRate('$', 'USD', 0.0067)">🇺🇸 USD ($) - 1 KES = $0.0067</button>
                         <button class="btn-sm btn-secondary" onclick="setCurrencyWithRate('€', 'EUR', 0.0062)">🇪🇺 EUR (€) - 1 KES = €0.0062</button>
                         <button class="btn-sm btn-secondary" onclick="setCurrencyWithRate('£', 'GBP', 0.0053)">🇬🇧 GBP (£) - 1 KES = £0.0053</button>
                     </div>
                 </div>
-            
-                <!-- NEW: Preview with conversion -->
+                
+                <!-- Preview with conversion -->
                 <div class="form-group" style="margin-top: 15px; padding: 10px; background: #f8f9fa; border-radius: 5px;">
-                    <label>Preview (1000 KES):</label>
+                    <label data-i18n="preview">Preview (1000 KES):</label>
                     <div style="font-size: 18px; font-weight: bold; text-align: center;" id="currency-preview">KSh 1,000.00</div>
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeCurrencySettingsModal()">Cancel</button>
-                <button class="btn btn-primary" onclick="saveCurrencySettings()">Save Changes</button>
+                <button class="btn btn-secondary" onclick="closeCurrencySettingsModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveCurrencySettings()"><span data-i18n="saveChanges">Save Changes</span></button>
             </div>
         </div>
     </div>
 
-    <!-- Add Inventory Item Modal - UPDATED WITH KENYAN UNITS -->
+    <!-- Language Settings Modal (NEW) -->
+    <div id="language-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="language-settings-title">
+        <div class="modal-content" style="max-width: 500px;">
+            <div class="modal-header modal-header-blue">
+                <h3 id="language-settings-title">🌐 <span data-i18n="languageSettings">Language Settings</span></h3>
+                <button class="close" onclick="closeLanguageSettingsModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label data-i18n="selectLanguage">Select System Language</label>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-top: 15px;">
+                        <div class="language-option" onclick="selectLanguage('en')" style="cursor: pointer; padding: 15px; border: 2px solid #ddd; border-radius: 8px; text-align: center;" id="lang-option-en">
+                            <div style="font-size: 48px; margin-bottom: 10px;">🇬🇧</div>
+                            <div style="font-weight: bold;">English</div>
+                            <div style="font-size: 12px; color: #7f8c8d;">English</div>
+                        </div>
+                        <div class="language-option" onclick="selectLanguage('sw')" style="cursor: pointer; padding: 15px; border: 2px solid #ddd; border-radius: 8px; text-align: center;" id="lang-option-sw">
+                            <div style="font-size: 48px; margin-bottom: 10px;">🇰🇪</div>
+                            <div style="font-weight: bold;">Kiswahili</div>
+                            <div style="font-size: 12px; color: #7f8c8d;">Swahili</div>
+                        </div>
+                        <div class="language-option" onclick="selectLanguage('fr')" style="cursor: pointer; padding: 15px; border: 2px solid #ddd; border-radius: 8px; text-align: center;" id="lang-option-fr">
+                            <div style="font-size: 48px; margin-bottom: 10px;">🇫🇷</div>
+                            <div style="font-weight: bold;">Français</div>
+                            <div style="font-size: 12px; color: #7f8c8d;">French</div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="form-divider"></div>
+                
+                <div class="form-group">
+                    <label data-i18n="translationContributors">Translation Contributors</label>
+                    <p style="font-size: 13px; color: #7f8c8d; margin-top: 5px;">
+                        English: System Default<br>
+                        Kiswahili: Community Translation<br>
+                        Français: Community Translation
+                    </p>
+                </div>
+                
+                <div class="form-group">
+                    <label data-i18n="missingTranslations">Missing Translations</label>
+                    <p style="font-size: 13px; color: #7f8c8d; margin-top: 5px;" data-i18n="missingTranslationsHint">
+                        Any text not translated will default to English. You can contribute translations by exporting the language file.
+                    </p>
+                    <button class="btn btn-secondary" onclick="exportLanguageFile()" style="width: 100%; margin-top: 10px;">
+                        <i class="fas fa-download"></i> <span data-i18n="exportLanguageFile">Export Language File</span>
+                    </button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeLanguageSettingsModal()"><span data-i18n="close">Close</span></button>
+                <button class="btn btn-primary" onclick="saveLanguageSettings()"><span data-i18n="applyLanguage">Apply Language</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hardware Settings Modal (NEW) -->
+    <div id="hardware-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="hardware-settings-title">
+        <div class="modal-content" style="max-width: 600px;">
+            <div class="modal-header modal-header-dark">
+                <h3 id="hardware-settings-title">🖨️ <span data-i18n="hardwareSettings">Hardware Settings</span></h3>
+                <button class="close" onclick="closeHardwareSettingsModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <!-- Printer Settings -->
+                <h4><i class="fas fa-print"></i> <span data-i18n="printerSettings">Printer Settings</span></h4>
+                <div class="form-group">
+                    <label for="printer-type" data-i18n="printerType">Printer Type</label>
+                    <select id="printer-type" class="form-control" onchange="updatePrinterSettings()">
+                        <option value="none" data-i18n="noPrinter">No Printer</option>
+                        <option value="thermal" data-i18n="thermalPrinter">Thermal Printer (80mm)</option>
+                        <option value="thermal-58" data-i18n="thermalPrinter58">Thermal Printer (58mm)</option>
+                        <option value="usb" data-i18n="usbPrinter">USB Printer</option>
+                        <option value="network" data-i18n="networkPrinter">Network Printer</option>
+                        <option value="bluetooth" data-i18n="bluetoothPrinter">Bluetooth Printer</option>
+                    </select>
+                </div>
+                
+                <div id="printer-network-settings" style="display: none;">
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="printer-ip" data-i18n="printerIP">Printer IP Address</label>
+                            <input type="text" id="printer-ip" class="form-control" placeholder="192.168.1.100">
+                        </div>
+                        <div class="form-group half">
+                            <label for="printer-port" data-i18n="printerPort">Port</label>
+                            <input type="number" id="printer-port" class="form-control" value="9100">
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="printer-usb-settings" style="display: none;">
+                    <div class="form-group">
+                        <label for="printer-vid" data-i18n="vendorID">Vendor ID</label>
+                        <input type="text" id="printer-vid" class="form-control" placeholder="e.g., 0x0416">
+                    </div>
+                    <div class="form-group">
+                        <label for="printer-pid" data-i18n="productID">Product ID</label>
+                        <input type="text" id="printer-pid" class="form-control" placeholder="e.g., 0x5011">
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="receipt-copies" data-i18n="receiptCopies">Receipt Copies</label>
+                    <input type="number" id="receipt-copies" class="form-control" min="1" max="5" value="1">
+                </div>
+                
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="auto-print-receipt" checked>
+                        <span data-i18n="autoPrintReceipt">Automatically print receipt after payment</span>
+                    </label>
+                </div>
+                
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="auto-print-kitchen" checked>
+                        <span data-i18n="autoPrintKitchen">Automatically print kitchen tickets</span>
+                    </label>
+                </div>
+                
+                <button class="btn btn-secondary" onclick="testPrinter()" style="width: 100%; margin-bottom: 20px;">
+                    <i class="fas fa-print"></i> <span data-i18n="testPrinter">Test Printer</span>
+                </button>
+                
+                <div class="form-divider"></div>
+                
+                <!-- Barcode Scanner Settings -->
+                <h4><i class="fas fa-qrcode"></i> <span data-i18n="scannerSettings">Barcode Scanner Settings</span></h4>
+                
+                <div class="form-group">
+                    <label for="scanner-mode" data-i18n="scannerMode">Scanner Mode</label>
+                    <select id="scanner-mode" class="form-control" onchange="updateScannerMode()">
+                        <option value="usb" data-i18n="usbScanner">USB Scanner (Keyboard Emulation)</option>
+                        <option value="bluetooth" data-i18n="bluetoothScanner">Bluetooth Scanner</option>
+                        <option value="serial" data-i18n="serialScanner">Serial/COM Port</option>
+                    </select>
+                </div>
+                
+                <div id="scanner-serial-settings" style="display: none;">
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="scanner-port" data-i18n="comPort">COM Port</label>
+                            <select id="scanner-port" class="form-control">
+                                <option value="COM1">COM1</option>
+                                <option value="COM2">COM2</option>
+                                <option value="COM3">COM3</option>
+                                <option value="COM4">COM4</option>
+                                <option value="COM5">COM5</option>
+                            </select>
+                        </div>
+                        <div class="form-group half">
+                            <label for="scanner-baud" data-i18n="baudRate">Baud Rate</label>
+                            <select id="scanner-baud" class="form-control">
+                                <option value="9600">9600</option>
+                                <option value="19200">19200</option>
+                                <option value="38400">38400</option>
+                                <option value="57600">57600</option>
+                                <option value="115200">115200</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="scanner-add-line" checked>
+                        <span data-i18n="scannerAddLine">Add Enter key after scan</span>
+                    </label>
+                </div>
+                
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="scanner-beep" checked>
+                        <span data-i18n="scannerBeep">Beep on successful scan</span>
+                    </label>
+                </div>
+                
+                <button class="btn btn-secondary" onclick="testScanner()" style="width: 100%;">
+                    <i class="fas fa-qrcode"></i> <span data-i18n="testScanner">Test Scanner</span>
+                </button>
+                
+                <div id="scanner-test-result" style="margin-top: 15px; padding: 10px; background: #f8f9fa; border-radius: 5px; display: none;">
+                    <strong data-i18n="lastScan">Last Scan:</strong> <span id="last-scan-code">-</span>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeHardwareSettingsModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveHardwareSettings()"><span data-i18n="saveChanges">Save Changes</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add/Edit Customer Modal -->
+    <div id="customer-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-modal-title">
+        <div class="modal-content" style="max-width: 500px;">
+            <div class="modal-header modal-header-gold">
+                <h3 id="customer-modal-title">👤 <span data-i18n="addNewCustomer">Add New Customer</span></h3>
+                <button class="close" onclick="closeCustomerModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="customer-id">
+                <div class="form-group">
+                    <label for="customer-name" data-i18n="fullName">Full Name *</label>
+                    <input type="text" id="customer-name" class="form-control" placeholder="e.g., John Doe" title="Enter customer full name">
+                </div>
+                <div class="form-group">
+                    <label for="customer-phone" data-i18n="phoneNumber">Phone Number</label>
+                    <input type="tel" id="customer-phone" class="form-control" placeholder="e.g., +254 712 345 678" title="Enter customer phone number">
+                </div>
+                <div class="form-group">
+                    <label for="customer-email" data-i18n="emailAddress">Email Address</label>
+                    <input type="email" id="customer-email" class="form-control" placeholder="e.g., customer@example.com" title="Enter customer email">
+                </div>
+                <div class="form-group">
+                    <label for="customer-birthday" data-i18n="birthday">Birthday</label>
+                    <input type="date" id="customer-birthday" class="form-control" title="Enter customer birthday">
+                </div>
+                <div class="form-group" id="loyalty-points-group" style="display: none;">
+                    <label for="customer-points" data-i18n="loyaltyPoints">Loyalty Points</label>
+                    <input type="number" id="customer-points" class="form-control" min="0" value="0" title="Loyalty points">
+                </div>
+                <small class="input-hint" data-i18n="pointsHint">Customers earn 1 point per 100 KSh spent</small>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeCustomerModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveCustomer()"><span data-i18n="saveCustomer">Save Customer</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Customer Management Modal (for viewing all customers) -->
+    <div id="customer-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-management-title">
+        <div class="modal-content large">
+            <div class="modal-header modal-header-gold">
+                <h3 id="customer-management-title">👥 <span data-i18n="customerManagement">Customer Management</span></h3>
+                <button class="close" onclick="closeCustomerManagementModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <!-- Search Bar -->
+                <div class="customer-search-section" style="margin-bottom: 20px;">
+                    <div class="customer-search-input">
+                        <input type="text" id="customer-management-search" placeholder="Search customers by name or phone..." onkeyup="searchManagementCustomers()">
+                        <button class="btn btn-primary" onclick="showAddCustomerModal()"><span data-i18n="addNewCustomer">Add New Customer</span></button>
+                    </div>
+                </div>
+                
+                <!-- Customers Table -->
+                <div class="inventory-table-container">
+                    <table class="inventory-table">
+                        <thead>
+                            <tr>
+                                <th data-i18n="name">Name</th>
+                                <th data-i18n="phone">Phone</th>
+                                <th data-i18n="email">Email</th>
+                                <th data-i18n="loyaltyPoints">Loyalty Points</th>
+                                <th data-i18n="tier">Tier</th>
+                                <th data-i18n="totalSpent">Total Spent</th>
+                                <th data-i18n="actions">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="customers-table-body">
+                            <tr><td colspan="7" class="loading" data-i18n="loadingCustomers">Loading customers...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeCustomerManagementModal()"><span data-i18n="close">Close</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Inventory Item Modal -->
     <div id="add-inventory-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="add-inventory-title">
         <div class="modal-content">
             <div class="modal-header modal-header-green">
-                <h3 id="add-inventory-title">📦 Add Inventory Item</h3>
+                <h3 id="add-inventory-title">📦 <span data-i18n="addInventoryItem">Add Inventory Item</span></h3>
                 <button class="close" onclick="closeAddInventoryModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
                 <div class="form-group">
-                    <label for="new-item-name">Item Name</label>
+                    <label for="new-item-name" data-i18n="itemName">Item Name</label>
                     <input type="text" id="new-item-name" class="form-control" placeholder="e.g., Nyama Choma, Sukuma Wiki" title="Enter inventory item name">
                 </div>
                 <div class="form-group">
-                    <label for="new-item-unit">Unit</label>
+                    <label for="new-item-unit" data-i18n="unit">Unit</label>
                     <select id="new-item-unit" class="form-control" title="Select unit of measurement">
-                        <option value="kg">Kilograms (kg) - Meat, Flour, Sugar</option>
-                        <option value="g">Grams (g) - Spices, Tea Leaves</option>
-                        <option value="liter">Liters - Milk, Oil, Juice</option>
-                        <option value="ml">Milliliters - Soda, Syrup</option>
-                        <option value="piece">Piece - Sausages, Fish, Eggs</option>
-                        <option value="bunch">Bunch - Sukuma Wiki, Coriander</option>
-                        <option value="head">Head - Cabbage, Lettuce</option>
-                        <option value="crate">Crate - Beers, Sodas (12 pieces)</option>
-                        <option value="bottle">Bottle - Soda, Beer, Water</option>
-                        <option value="pack">Pack - Sausages, Samosa Pastry</option>
-                        <option value="meter">Meter - Mutura Intestines</option>
-                        <option value="whole">Whole - Fish, Pineapple, Chicken</option>
+                        <option value="kg" data-i18n="kilograms">Kilograms (kg) - Meat, Flour, Sugar</option>
+                        <option value="g" data-i18n="grams">Grams (g) - Spices, Tea Leaves</option>
+                        <option value="liter" data-i18n="liters">Liters - Milk, Oil, Juice</option>
+                        <option value="ml" data-i18n="milliliters">Milliliters - Soda, Syrup</option>
+                        <option value="piece" data-i18n="pieces">Piece - Sausages, Fish, Eggs</option>
+                        <option value="bunch" data-i18n="bunches">Bunch - Sukuma Wiki, Coriander</option>
+                        <option value="head" data-i18n="heads">Head - Cabbage, Lettuce</option>
+                        <option value="crate" data-i18n="crates">Crate - Beers, Sodas (12 pieces)</option>
+                        <option value="bottle" data-i18n="bottles">Bottle - Soda, Beer, Water</option>
+                        <option value="pack" data-i18n="packs">Pack - Sausages, Samosa Pastry</option>
+                        <option value="meter" data-i18n="meters">Meter - Mutura Intestines</option>
+                        <option value="whole" data-i18n="whole">Whole - Fish, Pineapple, Chicken</option>
                     </select>
                 </div>
                 <div class="form-group">
-                    <label for="new-item-reorder">Reorder Level</label>
+                    <label for="new-item-reorder" data-i18n="reorderLevel">Reorder Level</label>
                     <input type="number" id="new-item-reorder" class="form-control" placeholder="e.g., 10" min="1" title="Enter reorder level">
-                    <small class="input-hint">Minimum stock before warning</small>
+                    <small class="input-hint" data-i18n="reorderHint">Minimum stock before warning</small>
                 </div>
                 <div class="form-group">
-                    <label for="new-item-cost">Cost per Unit (KSh)</label>
+                    <label for="new-item-cost" data-i18n="costPerUnit">Cost per Unit (KSh)</label>
                     <input type="number" id="new-item-cost" class="form-control" step="0.01" min="0.01" placeholder="e.g., 150" title="Enter cost per unit in KSh">
-                    <small class="input-hint">Your purchase price per unit</small>
+                    <small class="input-hint" data-i18n="costHint">Your purchase price per unit</small>
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeAddInventoryModal()">Cancel</button>
-                <button class="btn btn-primary" onclick="addInventoryItem()">Add Item</button>
+                <button class="btn btn-secondary" onclick="closeAddInventoryModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="addInventoryItem()"><span data-i18n="addItem">Add Item</span></button>
             </div>
         </div>
     </div>
@@ -1527,25 +2293,25 @@
     <div id="receive-stock-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="receive-stock-title">
         <div class="modal-content">
             <div class="modal-header modal-header-blue">
-                <h3 id="receive-stock-title">📥 Receive Stock</h3>
+                <h3 id="receive-stock-title">📥 <span data-i18n="receiveStock">Receive Stock</span></h3>
                 <button class="close" onclick="closeReceiveStockModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
                 <div class="form-group">
-                    <label for="receive-item">Select Item</label>
+                    <label for="receive-item" data-i18n="selectItem">Select Item</label>
                     <select id="receive-item" class="form-control" title="Select item to receive">
-                        <option value="">-- Select Item --</option>
+                        <option value="" data-i18n="selectItem">-- Select Item --</option>
                     </select>
                 </div>
                 <div class="form-group">
-                    <label for="receive-quantity">Quantity Received</label>
+                    <label for="receive-quantity" data-i18n="quantityReceived">Quantity Received</label>
                     <input type="number" id="receive-quantity" class="form-control" placeholder="Enter quantity" min="0.1" step="0.1" title="Enter quantity received">
-                    <small class="input-hint">Enter amount in the item's unit</small>
+                    <small class="input-hint" data-i18n="quantityHint">Enter amount in the item's unit</small>
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeReceiveStockModal()">Cancel</button>
-                <button class="btn btn-primary" onclick="receiveStock()">Receive Stock</button>
+                <button class="btn btn-secondary" onclick="closeReceiveStockModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="receiveStock()"><span data-i18n="receiveStock">Receive Stock</span></button>
             </div>
         </div>
     </div>
@@ -1554,29 +2320,29 @@
     <div id="delete-confirm-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title">
         <div class="modal-content" style="max-width: 400px;">
             <div class="modal-header modal-header-red">
-                <h3 id="delete-confirm-title">⚠️ Confirm Delete</h3>
+                <h3 id="delete-confirm-title">⚠️ <span data-i18n="confirmDelete">Confirm Delete</span></h3>
                 <button class="close" onclick="closeDeleteModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
-                <p id="delete-message">Are you sure you want to delete this item?</p>
-                <p class="delete-warning">This action cannot be undone.</p>
+                <p id="delete-message" data-i18n="deleteMessage">Are you sure you want to delete this item?</p>
+                <p class="delete-warning" data-i18n="deleteWarning">This action cannot be undone.</p>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button>
-                <button class="btn btn-danger" onclick="confirmDelete()">Delete</button>
+                <button class="btn btn-secondary" onclick="closeDeleteModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-danger" onclick="confirmDelete()"><span data-i18n="delete">Delete</span></button>
             </div>
         </div>
     </div>
 
-    <!-- Payment Modal (Updated with Customer Info) -->
+    <!-- Payment Modal -->
     <div id="payment-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="payment-title">
         <div class="modal-content" style="max-width: 450px;">
             <div class="modal-header modal-header-dark">
-                <h3 id="payment-title">💳 Process Payment</h3>
+                <h3 id="payment-title">💳 <span data-i18n="processPayment">Process Payment</span></h3>
                 <button class="close" onclick="closePaymentModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
-                <!-- NEW: Selected Customer Summary in Payment -->
+                <!-- Selected Customer Summary in Payment -->
                 <div id="payment-customer-info" style="display: none; background: #f1c40f; padding: 10px; border-radius: 5px; margin-bottom: 15px; color: #2c3e50;">
                     <div style="display: flex; justify-content: space-between; align-items: center;">
                         <div>
@@ -1591,29 +2357,29 @@
 
                 <!-- Order Summary -->
                 <div class="payment-order-summary">
-                    <h4>Order Summary</h4>
+                    <h4 data-i18n="orderSummary">Order Summary</h4>
                     <div class="payment-items" id="payment-items" aria-live="polite"></div>
                     <div class="payment-totals">
                         <div class="payment-row">
-                            <span>Subtotal:</span>
+                            <span data-i18n="subtotal">Subtotal:</span>
                             <span id="payment-subtotal">KSh 0.00</span>
                         </div>
-                        <!-- NEW: Discount Row -->
+                        <!-- Discount Row -->
                         <div class="payment-row" id="payment-discount-row" style="display: none; color: #27ae60;">
-                            <span>Loyalty Discount:</span>
+                            <span data-i18n="loyaltyDiscount">Loyalty Discount:</span>
                             <span id="payment-discount">-KSh 0.00</span>
                         </div>
                         <div class="payment-row">
-                            <span>Tax:</span>
+                            <span data-i18n="tax">Tax:</span>
                             <span id="payment-tax">KSh 0.00</span>
                         </div>
                         <div class="payment-row total">
-                            <span>Total:</span>
+                            <span data-i18n="total">Total:</span>
                             <span id="payment-total">KSh 0.00</span>
                         </div>
-                        <!-- NEW: Points to Earn -->
+                        <!-- Points to Earn -->
                         <div class="payment-row" id="payment-points-row" style="display: none; font-size: 12px; color: #f39c12;">
-                            <span><i class="fas fa-star"></i> Points to earn:</span>
+                            <span><i class="fas fa-star"></i> <span data-i18n="pointsToEarn">Points to earn:</span></span>
                             <span id="payment-points">0</span>
                         </div>
                     </div>
@@ -1621,19 +2387,19 @@
 
                 <!-- Payment Method Selection -->
                 <div class="payment-method-section">
-                    <h4>Payment Method</h4>
+                    <h4 data-i18n="paymentMethod">Payment Method</h4>
                     <div class="payment-methods" role="radiogroup" aria-label="Payment method">
                         <button class="payment-method-btn active" onclick="selectPaymentMethod('cash')" id="method-cash" aria-pressed="true">
                             <i class="fas fa-money-bill-wave" aria-hidden="true"></i>
-                            <span>Cash</span>
+                            <span data-i18n="cash">Cash</span>
                         </button>
                         <button class="payment-method-btn" onclick="selectPaymentMethod('card')" id="method-card" aria-pressed="false">
                             <i class="fas fa-credit-card" aria-hidden="true"></i>
-                            <span>Card</span>
+                            <span data-i18n="card">Card</span>
                         </button>
                         <button class="payment-method-btn" onclick="selectPaymentMethod('gift')" id="method-gift" aria-pressed="false">
                             <i class="fas fa-gift" aria-hidden="true"></i>
-                            <span>Gift Card</span>
+                            <span data-i18n="giftCard">Gift Card</span>
                         </button>
                     </div>
                 </div>
@@ -1641,11 +2407,11 @@
                 <!-- Cash Payment Fields -->
                 <div id="cash-payment-fields" class="payment-fields">
                     <div class="form-group">
-                        <label for="amount-tendered">Amount Tendered (KSh)</label>
+                        <label for="amount-tendered" data-i18n="amountTendered">Amount Tendered</label>
                         <input type="number" id="amount-tendered" class="form-control" step="0.01" min="0" oninput="calculateChange()" placeholder="0.00" title="Enter amount tendered">
                     </div>
                     <div class="form-group">
-                        <label for="change-amount">Change Due</label>
+                        <label for="change-amount" data-i18n="changeDue">Change Due</label>
                         <input type="text" id="change-amount" class="form-control" readonly value="KSh 0.00" title="Change due">
                     </div>
                 </div>
@@ -1659,16 +2425,16 @@
                         <i class="fab fa-cc-discover"></i>
                     </div>
                     <div class="form-group">
-                        <label for="card-number">Card Number</label>
+                        <label for="card-number" data-i18n="cardNumber">Card Number</label>
                         <input type="text" id="card-number" class="form-control" placeholder="**** **** **** ****" maxlength="19" title="Enter card number">
                     </div>
                     <div class="form-row">
                         <div class="form-group half">
-                            <label for="card-expiry">Expiry</label>
+                            <label for="card-expiry" data-i18n="expiry">Expiry</label>
                             <input type="text" id="card-expiry" class="form-control" placeholder="MM/YY" maxlength="5" title="Enter expiry date (MM/YY)">
                         </div>
                         <div class="form-group half">
-                            <label for="card-cvv">CVV</label>
+                            <label for="card-cvv" data-i18n="cvv">CVV</label>
                             <input type="text" id="card-cvv" class="form-control" placeholder="***" maxlength="3" title="Enter CVV">
                         </div>
                     </div>
@@ -1677,30 +2443,139 @@
                 <!-- Gift Card Fields -->
                 <div id="gift-payment-fields" class="payment-fields" style="display: none;">
                     <div class="form-group">
-                        <label for="gift-card-number">Gift Card Number</label>
+                        <label for="gift-card-number" data-i18n="giftCardNumber">Gift Card Number</label>
                         <input type="text" id="gift-card-number" class="form-control" placeholder="Enter gift card number" title="Enter gift card number">
                     </div>
                 </div>
 
                 <!-- Tip Section -->
                 <div class="tip-section">
-                    <h4>Add Tip</h4>
+                    <h4 data-i18n="addTip">Add Tip</h4>
                     <div class="tip-buttons">
-                        <button class="tip-btn" onclick="addTip(0)">No Tip</button>
+                        <button class="tip-btn" onclick="addTip(0)" data-i18n="noTip">No Tip</button>
                         <button class="tip-btn" onclick="addTip(15)">15%</button>
                         <button class="tip-btn" onclick="addTip(18)">18%</button>
                         <button class="tip-btn" onclick="addTip(20)">20%</button>
-                        <button class="tip-btn" onclick="customTip()">Custom</button>
+                        <button class="tip-btn" onclick="customTip()" data-i18n="custom">Custom</button>
                     </div>
                     <div id="custom-tip-field" style="display: none;">
-                        <label for="custom-tip-amount" class="sr-only">Custom tip amount</label>
-                        <input type="number" id="custom-tip-amount" class="form-control" step="0.01" min="0" placeholder="Enter amount in KSh" onchange="applyCustomTip()" title="Enter custom tip amount">
+                        <label for="custom-tip-amount" class="sr-only" data-i18n="customTipAmount">Custom tip amount</label>
+                        <input type="number" id="custom-tip-amount" class="form-control" step="0.01" min="0" placeholder="Enter amount" onchange="applyCustomTip()" title="Enter custom tip amount">
                     </div>
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closePaymentModal()">Cancel</button>
-                <button class="btn btn-primary" onclick="completePayment()">Complete Payment</button>
+                <button class="btn btn-secondary" onclick="closePaymentModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="completePayment()"><span data-i18n="completePayment">Complete Payment</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Security Settings Modal -->
+    <div id="security-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="security-settings-title">
+        <div class="modal-content" style="max-width: 500px;">
+            <div class="modal-header modal-header-dark">
+                <h3 id="security-settings-title">🔒 <span data-i18n="securitySettings">Security Settings</span></h3>
+                <button class="close" onclick="closeSecuritySettingsModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <h4 data-i18n="sessionTimeout">Session Timeout</h4>
+                <div class="form-group">
+                    <label for="session-timeout" data-i18n="autoLogoutAfter">Auto-logout after (minutes)</label>
+                    <input type="number" id="session-timeout" class="form-control" min="1" max="120" value="30">
+                    <small class="input-hint" data-i18n="timeoutHint">User will be automatically logged out after inactivity</small>
+                </div>
+                
+                <div class="form-divider"></div>
+                
+                <h4 data-i18n="loginAttempts">Login Attempts</h4>
+                <div class="form-group">
+                    <label for="max-login-attempts" data-i18n="maxFailedAttempts">Max failed attempts before lockout</label>
+                    <input type="number" id="max-login-attempts" class="form-control" min="3" max="10" value="5">
+                    <small class="input-hint" data-i18n="maxAttemptsHint">User will be locked out after this many failed attempts</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="lockout-duration" data-i18n="lockoutDuration">Lockout duration (minutes)</label>
+                    <input type="number" id="lockout-duration" class="form-control" min="1" max="60" value="15">
+                </div>
+                
+                <div class="form-divider"></div>
+                
+                <h4 data-i18n="auditLog">Audit Log</h4>
+                <button class="btn btn-secondary" onclick="viewAuditLogs()" style="width: 100%; margin-bottom: 10px;">
+                    <i class="fas fa-history"></i> <span data-i18n="viewAuditLogs">View Audit Logs</span>
+                </button>
+                <button class="btn btn-danger" onclick="clearAuditLogs()" style="width: 100%;">
+                    <i class="fas fa-trash"></i> <span data-i18n="clearAuditLogs">Clear Audit Logs</span>
+                </button>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeSecuritySettingsModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveSecuritySettings()"><span data-i18n="saveChanges">Save Changes</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Audit Log Modal -->
+    <div id="audit-log-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="audit-log-title">
+        <div class="modal-content audit-log-modal">
+            <div class="modal-header modal-header-dark">
+                <h3 id="audit-log-title">📋 <span data-i18n="auditLogs">Audit Logs</span></h3>
+                <button class="close" onclick="closeAuditLogModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <input type="text" id="audit-log-search" class="form-control" placeholder="Search logs..." onkeyup="filterAuditLogs()">
+                </div>
+                <div style="max-height: 400px; overflow-y: auto;">
+                    <table class="audit-log-table">
+                        <thead>
+                            <tr>
+                                <th data-i18n="time">Time</th>
+                                <th data-i18n="user">User</th>
+                                <th data-i18n="action">Action</th>
+                                <th data-i18n="details">Details</th>
+                                <th data-i18n="ip">IP</th>
+                            </tr>
+                        </thead>
+                        <tbody id="audit-log-body">
+                            <!-- Logs will be inserted here -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="exportAuditLogs()"><span data-i18n="exportLogs">Export Logs</span></button>
+                <button class="btn btn-primary" onclick="closeAuditLogModal()"><span data-i18n="close">Close</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Change PIN Modal -->
+    <div id="change-pin-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="change-pin-title">
+        <div class="modal-content" style="max-width: 400px;">
+            <div class="modal-header modal-header-orange">
+                <h3 id="change-pin-title">🔑 <span data-i18n="changePIN">Change PIN</span></h3>
+                <button class="close" onclick="closeChangePinModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="current-pin" data-i18n="currentPIN">Current PIN</label>
+                    <input type="password" id="current-pin" class="form-control" maxlength="4" placeholder="****">
+                </div>
+                <div class="form-group">
+                    <label for="new-pin" data-i18n="newPIN">New PIN</label>
+                    <input type="password" id="new-pin" class="form-control" maxlength="4" placeholder="****">
+                </div>
+                <div class="form-group">
+                    <label for="confirm-new-pin" data-i18n="confirmNewPIN">Confirm New PIN</label>
+                    <input type="password" id="confirm-new-pin" class="form-control" maxlength="4" placeholder="****">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeChangePinModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="changePIN()"><span data-i18n="updatePIN">Update PIN</span></button>
             </div>
         </div>
     </div>

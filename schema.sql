@@ -17,12 +17,12 @@ DROP TABLE IF EXISTS restaurant_info CASCADE;
 DROP TABLE IF EXISTS users CASCADE;
 
 -- =============================================
--- USERS TABLE
+-- USERS TABLE (UPDATED with pin_hash)
 -- =============================================
 CREATE TABLE users (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
-    pin VARCHAR(4) UNIQUE NOT NULL,
+    pin_hash VARCHAR(64) UNIQUE NOT NULL,  -- Changed from pin to pin_hash
     email VARCHAR(255),
     role VARCHAR(50) NOT NULL DEFAULT 'staff',
     permissions JSONB NOT NULL DEFAULT '{
@@ -47,7 +47,7 @@ CREATE TABLE restaurant_info (
     state VARCHAR(50),
     zip VARCHAR(20),
     phone VARCHAR(50),
-    tax_rate DECIMAL(5,2) DEFAULT 8.5,
+    tax_rate DECIMAL(5,2) DEFAULT 16.0,
     logo TEXT,
     CONSTRAINT single_row CHECK (id = 1)
 );
@@ -135,13 +135,31 @@ CREATE TABLE inventory_transactions (
 );
 
 -- =============================================
+-- CUSTOMERS TABLE (NEW)
+-- =============================================
+CREATE TABLE customers (
+    id BIGINT PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    phone VARCHAR(50),
+    email VARCHAR(255),
+    birthday DATE,
+    loyalty_points INTEGER DEFAULT 0,
+    total_spent DECIMAL(10,2) DEFAULT 0,
+    visit_count INTEGER DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- =============================================
 -- CREATE INDEXES FOR PERFORMANCE
 -- =============================================
-CREATE INDEX idx_users_pin ON users(pin);
+CREATE INDEX idx_users_pin_hash ON users(pin_hash);
 CREATE INDEX idx_menu_items_category ON menu_items(category);
 CREATE INDEX idx_inventory_status ON inventory_items(status);
 CREATE INDEX idx_kitchen_orders_status ON kitchen_orders(status);
 CREATE INDEX idx_daily_sales_date ON daily_sales(date);
+CREATE INDEX idx_customers_phone ON customers(phone);
+CREATE INDEX idx_customers_points ON customers(loyalty_points);
 
 -- =============================================
 -- CREATE TRIGGER FOR INVENTORY STATUS
@@ -167,12 +185,31 @@ CREATE TRIGGER trigger_update_inventory_status
     EXECUTE FUNCTION update_inventory_status();
 
 -- =============================================
+-- CREATE TRIGGER FOR CUSTOMER UPDATED_AT
+-- =============================================
+CREATE OR REPLACE FUNCTION update_customer_timestamp()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = CURRENT_TIMESTAMP;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trigger_update_customer_timestamp ON customers;
+CREATE TRIGGER trigger_update_customer_timestamp
+    BEFORE UPDATE ON customers
+    FOR EACH ROW
+    EXECUTE FUNCTION update_customer_timestamp();
+
+-- =============================================
 -- PRINT COMPLETION MESSAGE
 -- =============================================
 DO $$
 BEGIN
     RAISE NOTICE '----------------------------------------';
     RAISE NOTICE 'Database schema created successfully!';
-    RAISE NOTICE 'No demo data inserted - create through UI';
+    RAISE NOTICE 'Tables: users, restaurant_info, menu_items,';
+    RAISE NOTICE '         inventory_items, kitchen_orders,';
+    RAISE NOTICE '         daily_sales, customers';
     RAISE NOTICE '----------------------------------------';
 END $$;
