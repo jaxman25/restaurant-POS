@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import json
 import os
 import hashlib
+import re
 from functools import wraps
 
 app = Flask(__name__)
@@ -1383,6 +1384,1254 @@ def add_recipe():
     except Exception as e:
         print(f"❌ Add recipe error: {e}")
         return jsonify({'success': False, 'error': str(e)}), 500
+
+# =============================================
+# RESTORE/IMPORT API ENDPOINTS
+# =============================================
+
+@app.route('/api/restore/users', methods=['POST'])
+@login_required
+@permission_required('settings')
+def restore_users():
+    """Restore users from backup"""
+    try:
+        data = request.json
+        users = data.get('users', [])
+        
+        print(f"🔄 Restoring {len(users)} users")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Clear existing users (except current user if needed)
+            cur.execute("DELETE FROM users WHERE id != 1")  # Keep primary admin
+            
+            # Insert restored users
+            for user in users:
+                # Hash PIN if it's plain text
+                pin_hash = user.get('pin')
+                if pin_hash and len(pin_hash) < 20:  # Plain text PIN
+                    pin_hash = hash_pin(pin_hash)
+                elif not pin_hash:
+                    continue
+                
+                cur.execute("""
+                    INSERT INTO users (id, name, pin_hash, email, role, permissions, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s)
+                    ON CONFLICT (id) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    pin_hash = EXCLUDED.pin_hash,
+                    email = EXCLUDED.email,
+                    role = EXCLUDED.role,
+                    permissions = EXCLUDED.permissions,
+                    created_at = EXCLUDED.created_at
+                """, (
+                    user.get('id'),
+                    user.get('name'),
+                    pin_hash,
+                    user.get('email', ''),
+                    user.get('role', 'staff'),
+                    json.dumps(user.get('permissions', {})),
+                    user.get('created_at', datetime.now().isoformat())
+                ))
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Restored {len(users)} users")
+            return jsonify({'success': True, 'count': len(users)})
+            
+        except Exception as e:
+            print(f"❌ Error restoring users: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Restore users error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/restore/restaurant-info', methods=['POST'])
+@login_required
+@permission_required('settings')
+def restore_restaurant_info():
+    """Restore restaurant information"""
+    try:
+        data = request.json
+        print(f"🔄 Restoring restaurant info: {data.get('name')}")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            cur.execute("""
+                INSERT INTO restaurant_info (id, name, address, city, state, zip, phone, tax_rate, logo)
+                VALUES (1, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name,
+                address = EXCLUDED.address,
+                city = EXCLUDED.city,
+                state = EXCLUDED.state,
+                zip = EXCLUDED.zip,
+                phone = EXCLUDED.phone,
+                tax_rate = EXCLUDED.tax_rate,
+                logo = EXCLUDED.logo
+            """, (
+                data.get('name'),
+                data.get('address'),
+                data.get('city'),
+                data.get('state'),
+                data.get('zip'),
+                data.get('phone'),
+                data.get('tax_rate', 16.0),
+                data.get('logo')
+            ))
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Restaurant info restored successfully")
+            return jsonify({'success': True})
+            
+        except Exception as e:
+            print(f"❌ Error restoring restaurant info: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Restore restaurant info error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/restore/menu-items', methods=['POST'])
+@login_required
+@permission_required('settings')
+def restore_menu_items():
+    """Restore menu items"""
+    try:
+        data = request.json
+        items = data.get('items', [])
+        
+        print(f"🔄 Restoring {len(items)} menu items")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Clear existing menu items
+            cur.execute("DELETE FROM menu_items")
+            
+            # Insert restored items
+            for item in items:
+                cur.execute("""
+                    INSERT INTO menu_items (id, name, price, category)
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (id) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    price = EXCLUDED.price,
+                    category = EXCLUDED.category
+                """, (
+                    item.get('id'),
+                    item.get('name'),
+                    item.get('price', 0),
+                    item.get('category', 'Mains')
+                ))
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Restored {len(items)} menu items")
+            return jsonify({'success': True, 'count': len(items)})
+            
+        except Exception as e:
+            print(f"❌ Error restoring menu items: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Restore menu items error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/restore/inventory', methods=['POST'])
+@login_required
+@permission_required('settings')
+def restore_inventory():
+    """Restore inventory items"""
+    try:
+        data = request.json
+        items = data.get('items', [])
+        
+        print(f"🔄 Restoring {len(items)} inventory items")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Clear existing inventory
+            cur.execute("DELETE FROM inventory_items")
+            
+            # Insert restored items
+            for item in items:
+                # Determine status based on stock
+                status = 'ok'
+                if item.get('stock', 0) <= 0:
+                    status = 'out'
+                elif item.get('stock', 0) <= item.get('reorder', 0):
+                    status = 'low'
+                
+                cur.execute("""
+                    INSERT INTO inventory_items (id, name, stock, unit, reorder, cost, status)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    stock = EXCLUDED.stock,
+                    unit = EXCLUDED.unit,
+                    reorder = EXCLUDED.reorder,
+                    cost = EXCLUDED.cost,
+                    status = EXCLUDED.status
+                """, (
+                    item.get('id'),
+                    item.get('name'),
+                    item.get('stock', 0),
+                    item.get('unit', 'each'),
+                    item.get('reorder', 0),
+                    item.get('cost', 0),
+                    status
+                ))
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Restored {len(items)} inventory items")
+            return jsonify({'success': True, 'count': len(items)})
+            
+        except Exception as e:
+            print(f"❌ Error restoring inventory: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Restore inventory error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/restore/kitchen-orders', methods=['POST'])
+@login_required
+@permission_required('settings')
+def restore_kitchen_orders():
+    """Restore kitchen orders"""
+    try:
+        data = request.json
+        orders = data.get('orders', [])
+        
+        print(f"🔄 Restoring {len(orders)} kitchen orders")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Clear existing orders (optional - you might want to keep current ones)
+            # cur.execute("DELETE FROM kitchen_orders")
+            
+            # Insert restored orders
+            for order in orders:
+                # Ensure items is JSON
+                items = order.get('items', [])
+                if isinstance(items, str):
+                    try:
+                        items = json.loads(items)
+                    except:
+                        items = []
+                
+                cur.execute("""
+                    INSERT INTO kitchen_orders (id, table_number, time, status, created_by, items)
+                    VALUES (%s, %s, %s, %s, %s, %s::jsonb)
+                    ON CONFLICT (id) DO UPDATE SET
+                    table_number = EXCLUDED.table_number,
+                    time = EXCLUDED.time,
+                    status = EXCLUDED.status,
+                    created_by = EXCLUDED.created_by,
+                    items = EXCLUDED.items
+                """, (
+                    order.get('id'),
+                    order.get('table_number'),
+                    order.get('time'),
+                    order.get('status', 'new'),
+                    order.get('created_by'),
+                    json.dumps(items)
+                ))
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Restored {len(orders)} kitchen orders")
+            return jsonify({'success': True, 'count': len(orders)})
+            
+        except Exception as e:
+            print(f"❌ Error restoring kitchen orders: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Restore kitchen orders error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/restore/sales', methods=['POST'])
+@login_required
+@permission_required('settings')
+def restore_sales():
+    """Restore sales history"""
+    try:
+        data = request.json
+        sales = data.get('sales', [])
+        
+        print(f"🔄 Restoring {len(sales)} sales records")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Insert restored sales (keeping existing ones)
+            for sale in sales:
+                # Ensure items is JSON
+                items = sale.get('items', [])
+                if isinstance(items, str):
+                    try:
+                        items = json.loads(items)
+                    except:
+                        items = []
+                
+                # Parse timestamp if it exists
+                timestamp = sale.get('timestamp')
+                if not timestamp:
+                    timestamp = datetime.now().strftime('%m/%d/%Y, %I:%M:%S %p')
+                
+                # Extract date from timestamp if not provided
+                date = sale.get('date')
+                if not date and timestamp:
+                    try:
+                        # Try to parse timestamp
+                        date_part = timestamp.split(',')[0].strip()
+                        date = date_part
+                    except:
+                        date = datetime.now().strftime('%m/%d/%Y')
+                
+                # Get hour from timestamp or use default
+                hour = sale.get('hour')
+                if not hour and timestamp:
+                    try:
+                        if 'AM' in timestamp or 'PM' in timestamp:
+                            time_part = timestamp.split(',')[1].strip() if ',' in timestamp else timestamp
+                            hour_match = re.search(r'(\d+)', time_part)
+                            if hour_match:
+                                hour = int(hour_match.group(1))
+                                if 'PM' in time_part and hour != 12:
+                                    hour += 12
+                                elif 'AM' in time_part and hour == 12:
+                                    hour = 0
+                    except:
+                        hour = datetime.now().hour
+                
+                cur.execute("""
+                    INSERT INTO daily_sales (date, hour, total, items, table_number, payment_method, staff, tip, tendered, change, timestamp)
+                    VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT DO NOTHING
+                """, (
+                    date,
+                    hour,
+                    sale.get('total', 0),
+                    json.dumps(items),
+                    sale.get('table_number') or sale.get('table', ''),
+                    sale.get('payment_method') or sale.get('paymentMethod', 'cash'),
+                    sale.get('staff', 'System'),
+                    sale.get('tip', 0),
+                    sale.get('tendered'),
+                    sale.get('change'),
+                    timestamp
+                ))
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Restored {len(sales)} sales records")
+            return jsonify({'success': True, 'count': len(sales)})
+            
+        except Exception as e:
+            print(f"❌ Error restoring sales: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Restore sales error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/restore/customers', methods=['POST'])
+@login_required
+@permission_required('settings')
+def restore_customers():
+    """Restore customers"""
+    try:
+        data = request.json
+        customers = data.get('customers', [])
+        
+        print(f"🔄 Restoring {len(customers)} customers")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Clear existing customers (optional)
+            cur.execute("DELETE FROM customers")
+            
+            # Insert restored customers
+            for customer in customers:
+                cur.execute("""
+                    INSERT INTO customers (id, name, phone, email, birthday, loyalty_points, total_spent, visit_count)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    phone = EXCLUDED.phone,
+                    email = EXCLUDED.email,
+                    birthday = EXCLUDED.birthday,
+                    loyalty_points = EXCLUDED.loyalty_points,
+                    total_spent = EXCLUDED.total_spent,
+                    visit_count = EXCLUDED.visit_count
+                """, (
+                    customer.get('id'),
+                    customer.get('name'),
+                    customer.get('phone'),
+                    customer.get('email'),
+                    customer.get('birthday'),
+                    customer.get('loyaltyPoints', 0) or customer.get('loyalty_points', 0),
+                    customer.get('totalSpent', 0) or customer.get('total_spent', 0),
+                    customer.get('visitCount', 0) or customer.get('visit_count', 0)
+                ))
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Restored {len(customers)} customers")
+            return jsonify({'success': True, 'count': len(customers)})
+            
+        except Exception as e:
+            print(f"❌ Error restoring customers: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Restore customers error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/restore/audit-logs', methods=['POST'])
+@login_required
+@permission_required('settings')
+def restore_audit_logs():
+    """Restore audit logs"""
+    try:
+        data = request.json
+        logs = data.get('logs', [])
+        
+        print(f"🔄 Restoring {len(logs)} audit logs")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Check if audit_logs table exists (you may need to create it)
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS audit_logs (
+                    id BIGINT PRIMARY KEY,
+                    timestamp VARCHAR(50),
+                    username VARCHAR(100),
+                    action VARCHAR(50),
+                    details TEXT,
+                    ip VARCHAR(50)
+                )
+            """)
+            
+            # Insert restored logs
+            for log in logs:
+                log_id = log.get('id') or int(datetime.now().timestamp() * 1000 + len(logs))
+                
+                cur.execute("""
+                    INSERT INTO audit_logs (id, timestamp, username, action, details, ip)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO NOTHING
+                """, (
+                    log_id,
+                    log.get('timestamp', datetime.now().isoformat()),
+                    log.get('user') or log.get('username', 'System'),
+                    log.get('action', 'UNKNOWN'),
+                    log.get('details', ''),
+                    log.get('ip', 'local')
+                ))
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Restored {len(logs)} audit logs")
+            return jsonify({'success': True, 'count': len(logs)})
+            
+        except Exception as e:
+            print(f"❌ Error restoring audit logs: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Restore audit logs error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/restore/hardware-settings', methods=['POST'])
+@login_required
+@permission_required('settings')
+def restore_hardware_settings():
+    """Restore hardware settings"""
+    try:
+        data = request.json
+        print(f"🔄 Restoring hardware settings")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Check if hardware_settings table exists
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS hardware_settings (
+                    id INTEGER PRIMARY KEY DEFAULT 1,
+                    settings JSONB
+                )
+            """)
+            
+            cur.execute("""
+                INSERT INTO hardware_settings (id, settings)
+                VALUES (1, %s::jsonb)
+                ON CONFLICT (id) DO UPDATE SET
+                settings = EXCLUDED.settings
+            """, (json.dumps(data),))
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Hardware settings restored successfully")
+            return jsonify({'success': True})
+            
+        except Exception as e:
+            print(f"❌ Error restoring hardware settings: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Restore hardware settings error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/restore/currency-settings', methods=['POST'])
+@login_required
+@permission_required('settings')
+def restore_currency_settings():
+    """Restore currency settings"""
+    try:
+        data = request.json
+        print(f"🔄 Restoring currency settings: {data.get('code')}")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Check if currency_settings table exists
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS currency_settings (
+                    id INTEGER PRIMARY KEY DEFAULT 1,
+                    symbol VARCHAR(10),
+                    code VARCHAR(3),
+                    rate DECIMAL(10, 4)
+                )
+            """)
+            
+            cur.execute("""
+                INSERT INTO currency_settings (id, symbol, code, rate)
+                VALUES (1, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                symbol = EXCLUDED.symbol,
+                code = EXCLUDED.code,
+                rate = EXCLUDED.rate
+            """, (
+                data.get('symbol', 'KSh'),
+                data.get('code', 'KES'),
+                data.get('rate', 1.0000)
+            ))
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Currency settings restored successfully")
+            return jsonify({'success': True})
+            
+        except Exception as e:
+            print(f"❌ Error restoring currency settings: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Restore currency settings error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/restore/inventory-transactions', methods=['POST'])
+@login_required
+@permission_required('settings')
+def restore_inventory_transactions():
+    """Restore inventory transactions"""
+    try:
+        data = request.json
+        transactions = data.get('transactions', [])
+        
+        print(f"🔄 Restoring {len(transactions)} inventory transactions")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Check if inventory_transactions table exists
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS inventory_transactions (
+                    id VARCHAR(50) PRIMARY KEY,
+                    item_id INTEGER,
+                    item_name VARCHAR(100),
+                    quantity DECIMAL(10, 2),
+                    type VARCHAR(20),
+                    staff VARCHAR(100),
+                    timestamp VARCHAR(50)
+                )
+            """)
+            
+            # Insert restored transactions
+            for transaction in transactions:
+                trans_id = transaction.get('id') or f"{int(datetime.now().timestamp())}{transaction.get('item_id', 0)}"
+                
+                cur.execute("""
+                    INSERT INTO inventory_transactions (id, item_id, item_name, quantity, type, staff, timestamp)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (id) DO NOTHING
+                """, (
+                    trans_id,
+                    transaction.get('itemId') or transaction.get('item_id'),
+                    transaction.get('itemName') or transaction.get('item_name', ''),
+                    transaction.get('quantity', 0),
+                    transaction.get('type', 'unknown'),
+                    transaction.get('staff', 'System'),
+                    transaction.get('timestamp', datetime.now().strftime('%m/%d/%Y, %I:%M:%S %p'))
+                ))
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Restored {len(transactions)} inventory transactions")
+            return jsonify({'success': True, 'count': len(transactions)})
+            
+        except Exception as e:
+            print(f"❌ Error restoring inventory transactions: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Restore inventory transactions error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/restore/all', methods=['POST'])
+@login_required
+@permission_required('settings')
+def restore_all():
+    """Restore all data from a complete backup"""
+    try:
+        data = request.json
+        print(f"🔄 Full system restore initiated")
+        
+        results = {}
+        
+        # Restore each data type in the correct order
+        if data.get('users'):
+            # Call the restore users logic
+            users_result = restore_users_logic(data['users'])
+            results['users'] = users_result
+        
+        if data.get('restaurantInfo'):
+            # Call the restore restaurant info logic
+            restaurant_result = restore_restaurant_info_logic(data['restaurantInfo'])
+            results['restaurantInfo'] = restaurant_result
+        
+        if data.get('customers'):
+            # Call the restore customers logic
+            customers_result = restore_customers_logic(data['customers'])
+            results['customers'] = customers_result
+        
+        if data.get('menuItems'):
+            # Call the restore menu items logic
+            menu_result = restore_menu_items_logic(data['menuItems'])
+            results['menuItems'] = menu_result
+        
+        if data.get('inventoryItems'):
+            # Call the restore inventory logic
+            inventory_result = restore_inventory_logic(data['inventoryItems'])
+            results['inventoryItems'] = inventory_result
+        
+        if data.get('hardwareSettings'):
+            # Call the restore hardware settings logic
+            hardware_result = restore_hardware_settings_logic(data['hardwareSettings'])
+            results['hardwareSettings'] = hardware_result
+        
+        if data.get('currencySymbol') or data.get('currencyCode') or data.get('exchangeRate'):
+            # Call the restore currency logic
+            currency_result = restore_currency_settings_logic({
+                'symbol': data.get('currencySymbol', 'KSh'),
+                'code': data.get('currencyCode', 'KES'),
+                'rate': data.get('exchangeRate', 1.0000)
+            })
+            results['currencySettings'] = currency_result
+        
+        if data.get('dailySales'):
+            # Call the restore sales logic
+            sales_result = restore_sales_logic(data['dailySales'])
+            results['dailySales'] = sales_result
+        
+        if data.get('kitchenOrders'):
+            # Call the restore kitchen orders logic
+            kitchen_result = restore_kitchen_orders_logic(data['kitchenOrders'])
+            results['kitchenOrders'] = kitchen_result
+        
+        if data.get('auditLogs'):
+            # Call the restore audit logs logic
+            audit_result = restore_audit_logs_logic(data['auditLogs'])
+            results['auditLogs'] = audit_result
+        
+        if data.get('inventoryTransactions'):
+            # Call the restore inventory transactions logic
+            trans_result = restore_inventory_transactions_logic(data['inventoryTransactions'])
+            results['inventoryTransactions'] = trans_result
+        
+        print(f"✅ Full system restore completed")
+        return jsonify({'success': True, 'results': results})
+        
+    except Exception as e:
+        print(f"❌ Full restore error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+# Helper functions for restore_all
+def restore_users_logic(users):
+    """Helper function to restore users"""
+    conn = get_db_connection()
+    if not conn:
+        return {'success': False, 'error': 'Database connection failed'}
+    
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM users WHERE id != 1")
+        
+        count = 0
+        for user in users:
+            pin_hash = user.get('pin')
+            if pin_hash and len(pin_hash) < 20:
+                pin_hash = hash_pin(pin_hash)
+            elif not pin_hash:
+                continue
+            
+            cur.execute("""
+                INSERT INTO users (id, name, pin_hash, email, role, permissions, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name,
+                pin_hash = EXCLUDED.pin_hash,
+                email = EXCLUDED.email,
+                role = EXCLUDED.role,
+                permissions = EXCLUDED.permissions,
+                created_at = EXCLUDED.created_at
+            """, (
+                user.get('id'),
+                user.get('name'),
+                pin_hash,
+                user.get('email', ''),
+                user.get('role', 'staff'),
+                json.dumps(user.get('permissions', {})),
+                user.get('created_at', datetime.now().isoformat())
+            ))
+            count += 1
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {'success': True, 'count': count}
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
+
+def restore_restaurant_info_logic(info):
+    """Helper function to restore restaurant info"""
+    conn = get_db_connection()
+    if not conn:
+        return {'success': False, 'error': 'Database connection failed'}
+    
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            INSERT INTO restaurant_info (id, name, address, city, state, zip, phone, tax_rate, logo)
+            VALUES (1, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET
+            name = EXCLUDED.name,
+            address = EXCLUDED.address,
+            city = EXCLUDED.city,
+            state = EXCLUDED.state,
+            zip = EXCLUDED.zip,
+            phone = EXCLUDED.phone,
+            tax_rate = EXCLUDED.tax_rate,
+            logo = EXCLUDED.logo
+        """, (
+            info.get('name'),
+            info.get('address'),
+            info.get('city'),
+            info.get('state'),
+            info.get('zip'),
+            info.get('phone'),
+            info.get('tax_rate', 16.0) or info.get('taxRate', 16.0),
+            info.get('logo')
+        ))
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {'success': True}
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
+
+def restore_customers_logic(customers):
+    """Helper function to restore customers"""
+    conn = get_db_connection()
+    if not conn:
+        return {'success': False, 'error': 'Database connection failed'}
+    
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM customers")
+        
+        count = 0
+        for customer in customers:
+            cur.execute("""
+                INSERT INTO customers (id, name, phone, email, birthday, loyalty_points, total_spent, visit_count)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name,
+                phone = EXCLUDED.phone,
+                email = EXCLUDED.email,
+                birthday = EXCLUDED.birthday,
+                loyalty_points = EXCLUDED.loyalty_points,
+                total_spent = EXCLUDED.total_spent,
+                visit_count = EXCLUDED.visit_count
+            """, (
+                customer.get('id'),
+                customer.get('name'),
+                customer.get('phone'),
+                customer.get('email'),
+                customer.get('birthday'),
+                customer.get('loyaltyPoints', 0) or customer.get('loyalty_points', 0),
+                customer.get('totalSpent', 0) or customer.get('total_spent', 0),
+                customer.get('visitCount', 0) or customer.get('visit_count', 0)
+            ))
+            count += 1
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {'success': True, 'count': count}
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
+
+def restore_menu_items_logic(items):
+    """Helper function to restore menu items"""
+    conn = get_db_connection()
+    if not conn:
+        return {'success': False, 'error': 'Database connection failed'}
+    
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM menu_items")
+        
+        count = 0
+        for item in items:
+            cur.execute("""
+                INSERT INTO menu_items (id, name, price, category)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name,
+                price = EXCLUDED.price,
+                category = EXCLUDED.category
+            """, (
+                item.get('id'),
+                item.get('name'),
+                item.get('price', 0),
+                item.get('category', 'Mains')
+            ))
+            count += 1
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {'success': True, 'count': count}
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
+
+def restore_inventory_logic(items):
+    """Helper function to restore inventory items"""
+    conn = get_db_connection()
+    if not conn:
+        return {'success': False, 'error': 'Database connection failed'}
+    
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM inventory_items")
+        
+        count = 0
+        for item in items:
+            status = 'ok'
+            if item.get('stock', 0) <= 0:
+                status = 'out'
+            elif item.get('stock', 0) <= item.get('reorder', 0):
+                status = 'low'
+            
+            cur.execute("""
+                INSERT INTO inventory_items (id, name, stock, unit, reorder, cost, status)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name,
+                stock = EXCLUDED.stock,
+                unit = EXCLUDED.unit,
+                reorder = EXCLUDED.reorder,
+                cost = EXCLUDED.cost,
+                status = EXCLUDED.status
+            """, (
+                item.get('id'),
+                item.get('name'),
+                item.get('stock', 0),
+                item.get('unit', 'each'),
+                item.get('reorder', 0),
+                item.get('cost', 0),
+                status
+            ))
+            count += 1
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {'success': True, 'count': count}
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
+
+def restore_hardware_settings_logic(settings):
+    """Helper function to restore hardware settings"""
+    conn = get_db_connection()
+    if not conn:
+        return {'success': False, 'error': 'Database connection failed'}
+    
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS hardware_settings (
+                id INTEGER PRIMARY KEY DEFAULT 1,
+                settings JSONB
+            )
+        """)
+        
+        cur.execute("""
+            INSERT INTO hardware_settings (id, settings)
+            VALUES (1, %s::jsonb)
+            ON CONFLICT (id) DO UPDATE SET
+            settings = EXCLUDED.settings
+        """, (json.dumps(settings),))
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {'success': True}
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
+
+def restore_currency_settings_logic(currency):
+    """Helper function to restore currency settings"""
+    conn = get_db_connection()
+    if not conn:
+        return {'success': False, 'error': 'Database connection failed'}
+    
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS currency_settings (
+                id INTEGER PRIMARY KEY DEFAULT 1,
+                symbol VARCHAR(10),
+                code VARCHAR(3),
+                rate DECIMAL(10, 4)
+            )
+        """)
+        
+        cur.execute("""
+            INSERT INTO currency_settings (id, symbol, code, rate)
+            VALUES (1, %s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET
+            symbol = EXCLUDED.symbol,
+            code = EXCLUDED.code,
+            rate = EXCLUDED.rate
+        """, (
+            currency.get('symbol', 'KSh'),
+            currency.get('code', 'KES'),
+            currency.get('rate', 1.0000)
+        ))
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {'success': True}
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
+
+def restore_sales_logic(sales):
+    """Helper function to restore sales"""
+    conn = get_db_connection()
+    if not conn:
+        return {'success': False, 'error': 'Database connection failed'}
+    
+    try:
+        cur = conn.cursor()
+        
+        count = 0
+        for sale in sales:
+            items = sale.get('items', [])
+            if isinstance(items, str):
+                try:
+                    items = json.loads(items)
+                except:
+                    items = []
+            
+            timestamp = sale.get('timestamp')
+            if not timestamp:
+                timestamp = datetime.now().strftime('%m/%d/%Y, %I:%M:%S %p')
+            
+            date = sale.get('date')
+            if not date and timestamp:
+                date_part = timestamp.split(',')[0].strip()
+                date = date_part
+            
+            hour = sale.get('hour')
+            if not hour and timestamp:
+                try:
+                    if 'AM' in timestamp or 'PM' in timestamp:
+                        time_part = timestamp.split(',')[1].strip() if ',' in timestamp else timestamp
+                        hour_match = re.search(r'(\d+)', time_part)
+                        if hour_match:
+                            hour = int(hour_match.group(1))
+                            if 'PM' in time_part and hour != 12:
+                                hour += 12
+                            elif 'AM' in time_part and hour == 12:
+                                hour = 0
+                except:
+                    hour = datetime.now().hour
+            
+            cur.execute("""
+                INSERT INTO daily_sales (date, hour, total, items, table_number, payment_method, staff, tip, tendered, change, timestamp)
+                VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT DO NOTHING
+            """, (
+                date,
+                hour,
+                sale.get('total', 0),
+                json.dumps(items),
+                sale.get('table_number') or sale.get('table', ''),
+                sale.get('payment_method') or sale.get('paymentMethod', 'cash'),
+                sale.get('staff', 'System'),
+                sale.get('tip', 0),
+                sale.get('tendered'),
+                sale.get('change'),
+                timestamp
+            ))
+            count += 1
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {'success': True, 'count': count}
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
+
+def restore_kitchen_orders_logic(orders):
+    """Helper function to restore kitchen orders"""
+    conn = get_db_connection()
+    if not conn:
+        return {'success': False, 'error': 'Database connection failed'}
+    
+    try:
+        cur = conn.cursor()
+        
+        count = 0
+        for order in orders:
+            items = order.get('items', [])
+            if isinstance(items, str):
+                try:
+                    items = json.loads(items)
+                except:
+                    items = []
+            
+            cur.execute("""
+                INSERT INTO kitchen_orders (id, table_number, time, status, created_by, items)
+                VALUES (%s, %s, %s, %s, %s, %s::jsonb)
+                ON CONFLICT (id) DO UPDATE SET
+                table_number = EXCLUDED.table_number,
+                time = EXCLUDED.time,
+                status = EXCLUDED.status,
+                created_by = EXCLUDED.created_by,
+                items = EXCLUDED.items
+            """, (
+                order.get('id'),
+                order.get('table_number'),
+                order.get('time'),
+                order.get('status', 'new'),
+                order.get('created_by'),
+                json.dumps(items)
+            ))
+            count += 1
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {'success': True, 'count': count}
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
+
+def restore_audit_logs_logic(logs):
+    """Helper function to restore audit logs"""
+    conn = get_db_connection()
+    if not conn:
+        return {'success': False, 'error': 'Database connection failed'}
+    
+    try:
+        cur = conn.cursor()
+        
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id BIGINT PRIMARY KEY,
+                timestamp VARCHAR(50),
+                username VARCHAR(100),
+                action VARCHAR(50),
+                details TEXT,
+                ip VARCHAR(50)
+            )
+        """)
+        
+        count = 0
+        for log in logs:
+            log_id = log.get('id') or int(datetime.now().timestamp() * 1000 + count)
+            
+            cur.execute("""
+                INSERT INTO audit_logs (id, timestamp, username, action, details, ip)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO NOTHING
+            """, (
+                log_id,
+                log.get('timestamp', datetime.now().isoformat()),
+                log.get('user') or log.get('username', 'System'),
+                log.get('action', 'UNKNOWN'),
+                log.get('details', ''),
+                log.get('ip', 'local')
+            ))
+            count += 1
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {'success': True, 'count': count}
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
+
+def restore_inventory_transactions_logic(transactions):
+    """Helper function to restore inventory transactions"""
+    conn = get_db_connection()
+    if not conn:
+        return {'success': False, 'error': 'Database connection failed'}
+    
+    try:
+        cur = conn.cursor()
+        
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS inventory_transactions (
+                id VARCHAR(50) PRIMARY KEY,
+                item_id INTEGER,
+                item_name VARCHAR(100),
+                quantity DECIMAL(10, 2),
+                type VARCHAR(20),
+                staff VARCHAR(100),
+                timestamp VARCHAR(50)
+            )
+        """)
+        
+        count = 0
+        for transaction in transactions:
+            trans_id = transaction.get('id') or f"{int(datetime.now().timestamp())}{transaction.get('item_id', 0)}"
+            
+            cur.execute("""
+                INSERT INTO inventory_transactions (id, item_id, item_name, quantity, type, staff, timestamp)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO NOTHING
+            """, (
+                trans_id,
+                transaction.get('itemId') or transaction.get('item_id'),
+                transaction.get('itemName') or transaction.get('item_name', ''),
+                transaction.get('quantity', 0),
+                transaction.get('type', 'unknown'),
+                transaction.get('staff', 'System'),
+                transaction.get('timestamp', datetime.now().strftime('%m/%d/%Y, %I:%M:%S %p'))
+            ))
+            count += 1
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {'success': True, 'count': count}
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
 
 # =============================================
 # CATCH-ALL ROUTE - THIS MUST BE LAST

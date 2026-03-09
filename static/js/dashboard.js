@@ -4329,6 +4329,408 @@ function exportAllData() {
 }
 
 // =============================================
+// RESTORE/IMPORT FUNCTIONS
+// =============================================
+
+// Open restore modal
+function openRestoreModal() {
+    if (!hasPermission('settings') && currentUser.role !== 'admin') {
+        showNotification('Access denied', 'error');
+        return;
+    }
+    
+    // Create modal if it doesn't exist
+    if (!document.getElementById('restore-modal')) {
+        createRestoreModal();
+    }
+    
+    document.getElementById('restore-modal').style.display = 'flex';
+}
+
+// Create restore modal
+function createRestoreModal() {
+    const modal = document.createElement('div');
+    modal.id = 'restore-modal';
+    modal.className = 'modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'restore-title');
+    
+    modal.innerHTML = `
+        <div class="modal-content" style="max-width: 500px;">
+            <div class="modal-header modal-header-orange">
+                <h3 id="restore-title">📥 Restore from Backup</h3>
+                <button class="close" onclick="closeRestoreModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Select Backup File (JSON)</label>
+                    <input type="file" id="restore-file" accept=".json" class="form-control">
+                    <small class="input-hint">Choose a previously exported backup file</small>
+                </div>
+                
+                <div class="alert alert-warning" style="margin-top: 20px;">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    <strong>Warning:</strong> Restoring will overwrite ALL current data!
+                </div>
+                
+                <div id="restore-preview" style="margin-top: 20px; display: none;">
+                    <h4>Backup Summary:</h4>
+                    <div id="restore-summary" style="background: #f8f9fa; padding: 15px; border-radius: 8px;"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeRestoreModal()">Cancel</button>
+                <button class="btn btn-danger" onclick="restoreFromBackup()" id="restore-btn" disabled>Restore Data</button>
+            </div>
+        </div>
+    `;
+    
+    document.body.appendChild(modal);
+    
+    // Add event listener for file selection
+    document.getElementById('restore-file').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        const restoreBtn = document.getElementById('restore-btn');
+        
+        if (file) {
+            // Preview backup contents
+            previewBackup(file);
+            restoreBtn.disabled = false;
+        } else {
+            document.getElementById('restore-preview').style.display = 'none';
+            restoreBtn.disabled = true;
+        }
+    });
+}
+
+// Close restore modal
+function closeRestoreModal() {
+    const modal = document.getElementById('restore-modal');
+    if (modal) {
+        modal.style.display = 'none';
+        document.getElementById('restore-file').value = '';
+        document.getElementById('restore-preview').style.display = 'none';
+        document.getElementById('restore-btn').disabled = true;
+    }
+}
+
+// Preview backup file
+function previewBackup(file) {
+    const reader = new FileReader();
+    
+    reader.onload = function(e) {
+        try {
+            const backup = JSON.parse(e.target.result);
+            const preview = document.getElementById('restore-preview');
+            const summary = document.getElementById('restore-summary');
+            
+            // Count items in backup
+            const counts = {
+                users: backup.users?.length || 0,
+                menuItems: backup.menuItems?.length || 0,
+                inventoryItems: backup.inventoryItems?.length || 0,
+                customers: backup.customers?.length || 0,
+                dailySales: backup.dailySales?.length || 0,
+                auditLogs: backup.auditLogs?.length || 0
+            };
+            
+            summary.innerHTML = `
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                    <div><strong>Export Date:</strong></div>
+                    <div>${backup.exportDate || 'Unknown'}</div>
+                    
+                    <div><strong>Users:</strong></div>
+                    <div>${counts.users}</div>
+                    
+                    <div><strong>Menu Items:</strong></div>
+                    <div>${counts.menuItems}</div>
+                    
+                    <div><strong>Inventory Items:</strong></div>
+                    <div>${counts.inventoryItems}</div>
+                    
+                    <div><strong>Customers:</strong></div>
+                    <div>${counts.customers}</div>
+                    
+                    <div><strong>Sales Records:</strong></div>
+                    <div>${counts.dailySales}</div>
+                    
+                    <div><strong>Audit Logs:</strong></div>
+                    <div>${counts.auditLogs}</div>
+                </div>
+                <p style="color: #e74c3c; margin-top: 15px; font-weight: bold;">
+                    ⚠️ This will replace ALL current data!
+                </p>
+            `;
+            
+            preview.style.display = 'block';
+            
+        } catch (error) {
+            showNotification('Invalid backup file: ' + error.message, 'error');
+            document.getElementById('restore-btn').disabled = true;
+        }
+    };
+    
+    reader.readAsText(file);
+}
+
+// Restore from backup
+async function restoreFromBackup() {
+    if (!confirm('⚠️ WARNING: This will overwrite ALL current data. Are you ABSOLUTELY sure?')) {
+        return;
+    }
+    
+    const fileInput = document.getElementById('restore-file');
+    const file = fileInput.files[0];
+    
+    if (!file) {
+        showNotification('Please select a backup file', 'error');
+        return;
+    }
+    
+    const reader = new FileReader();
+    
+    reader.onload = async function(e) {
+        try {
+            const backup = JSON.parse(e.target.result);
+            
+            showNotification('Restoring data...', 'info');
+            
+            // Try API first (if you have backend endpoints)
+            try {
+                await restoreViaAPI(backup);
+            } catch (apiError) {
+                console.log('API restore failed, using localStorage:', apiError);
+                restoreToLocalStorage(backup);
+            }
+            
+            closeRestoreModal();
+            showNotification('✅ System restored successfully! Page will reload...', 'success');
+            
+            // Reload page after 2 seconds
+            setTimeout(() => {
+                window.location.reload();
+            }, 2000);
+            
+        } catch (error) {
+            showNotification('Failed to restore: ' + error.message, 'error');
+        }
+    };
+    
+    reader.readAsText(file);
+}
+
+// Restore to localStorage (offline mode)
+function restoreToLocalStorage(backup) {
+    // Restore all data to localStorage
+    if (backup.users) localStorage.setItem('users', JSON.stringify(backup.users));
+    if (backup.restaurantInfo) localStorage.setItem('restaurantInfo', JSON.stringify(backup.restaurantInfo));
+    if (backup.menuItems) localStorage.setItem('menuItems', JSON.stringify(backup.menuItems));
+    if (backup.inventoryItems) localStorage.setItem('inventoryItems', JSON.stringify(backup.inventoryItems));
+    if (backup.kitchenOrders) localStorage.setItem('kitchenOrders', JSON.stringify(backup.kitchenOrders));
+    if (backup.dailySales) localStorage.setItem('dailySales', JSON.stringify(backup.dailySales));
+    if (backup.customers) localStorage.setItem('customers', JSON.stringify(backup.customers));
+    if (backup.auditLogs) localStorage.setItem('auditLogs', JSON.stringify(backup.auditLogs));
+    if (backup.hardwareSettings) localStorage.setItem('hardwareSettings', JSON.stringify(backup.hardwareSettings));
+    if (backup.currencySymbol) localStorage.setItem('currencySymbol', backup.currencySymbol);
+    if (backup.currencyCode) localStorage.setItem('currencyCode', backup.currencyCode);
+    if (backup.exchangeRate) localStorage.setItem('exchangeRate', backup.exchangeRate);
+    
+    console.log('✅ Data restored to localStorage');
+}
+
+// Restore via API (requires backend endpoints to handle each data type)
+async function restoreViaAPI(backup) {
+    const promises = [];
+    
+    // Users (with PIN hashing handled by server)
+    if (backup.users && backup.users.length > 0) {
+        promises.push(fetch('/api/restore/users', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ users: backup.users })
+        }));
+    }
+    
+    // Restaurant Info
+    if (backup.restaurantInfo) {
+        promises.push(fetch('/api/restore/restaurant-info', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(backup.restaurantInfo)
+        }));
+    }
+    
+    // Menu Items
+    if (backup.menuItems && backup.menuItems.length > 0) {
+        promises.push(fetch('/api/restore/menu-items', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: backup.menuItems })
+        }));
+    }
+    
+    // Inventory Items
+    if (backup.inventoryItems && backup.inventoryItems.length > 0) {
+        promises.push(fetch('/api/restore/inventory', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: backup.inventoryItems })
+        }));
+    }
+    
+    // Kitchen Orders
+    if (backup.kitchenOrders && backup.kitchenOrders.length > 0) {
+        promises.push(fetch('/api/restore/kitchen-orders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ orders: backup.kitchenOrders })
+        }));
+    }
+    
+    // Daily Sales / Order History
+    if (backup.dailySales && backup.dailySales.length > 0) {
+        promises.push(fetch('/api/restore/sales', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sales: backup.dailySales })
+        }));
+    }
+    
+    // Customers
+    if (backup.customers && backup.customers.length > 0) {
+        promises.push(fetch('/api/restore/customers', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ customers: backup.customers })
+        }));
+    }
+    
+    // Audit Logs
+    if (backup.auditLogs && backup.auditLogs.length > 0) {
+        promises.push(fetch('/api/restore/audit-logs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ logs: backup.auditLogs })
+        }));
+    }
+    
+    // Hardware Settings
+    if (backup.hardwareSettings) {
+        promises.push(fetch('/api/restore/hardware-settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(backup.hardwareSettings)
+        }));
+    }
+    
+    // Currency Settings
+    if (backup.currencySymbol || backup.currencyCode || backup.exchangeRate) {
+        promises.push(fetch('/api/restore/currency-settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                symbol: backup.currencySymbol || 'KSh',
+                code: backup.currencyCode || 'KES',
+                rate: backup.exchangeRate || 1.0000
+            })
+        }));
+    }
+    
+    // Inventory Transactions (if present)
+    if (backup.inventoryTransactions && backup.inventoryTransactions.length > 0) {
+        promises.push(fetch('/api/restore/inventory-transactions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ transactions: backup.inventoryTransactions })
+        }));
+    }
+    
+    // Wait for all restore operations to complete
+    if (promises.length > 0) {
+        try {
+            const results = await Promise.allSettled(promises);
+            
+            // Log any failures
+            results.forEach((result, index) => {
+                if (result.status === 'rejected') {
+                    console.error(`Restore operation ${index} failed:`, result.reason);
+                }
+            });
+            
+            console.log(`✅ Data restored via API: ${results.filter(r => r.status === 'fulfilled').length}/${promises.length} operations successful`);
+        } catch (error) {
+            console.error('Error during API restore:', error);
+            throw error; // Re-throw to trigger localStorage fallback
+        }
+    } else {
+        console.log('No data to restore via API');
+    }
+}
+
+// Add restore button to Settings page
+function addRestoreButton() {
+    // Find the specific backup card
+    const backupCard = Array.from(document.querySelectorAll('.settings-card')).find(card => {
+        const header = card.querySelector('.settings-card-header h3');
+        return header && header.textContent.includes('Backup & Restore');
+    });
+    
+    if (backupCard) {
+        const body = backupCard.querySelector('.settings-card-body');
+        
+        // Check if button already exists to prevent duplicates
+        if (body && !body.querySelector('.restore-backup-btn')) {
+            // Add a separator line
+            const separator = document.createElement('hr');
+            separator.style.margin = '15px 0';
+            body.appendChild(separator);
+            
+            // Create container for better layout
+            const restoreContainer = document.createElement('div');
+            restoreContainer.style.marginTop = '10px';
+            
+            // Create restore button
+            const restoreBtn = document.createElement('button');
+            restoreBtn.className = 'btn btn-danger restore-backup-btn';
+            restoreBtn.innerHTML = '<i class="fas fa-upload"></i> Restore from Backup';
+            restoreBtn.onclick = openRestoreModal;
+            
+            // Add hint text
+            const hint = document.createElement('small');
+            hint.className = 'input-hint';
+            hint.style.display = 'block';
+            hint.style.marginTop = '5px';
+            hint.textContent = 'Restore data from a previous backup (overwrites all current data)';
+            
+            restoreContainer.appendChild(restoreBtn);
+            restoreContainer.appendChild(hint);
+            body.appendChild(restoreContainer);
+        }
+    }
+}
+
+// Call this after DOM loads
+document.addEventListener('DOMContentLoaded', function() {
+    // Your existing code...
+    
+    // Add restore button when settings tab is shown
+    const observer = new MutationObserver(function(mutations) {
+        mutations.forEach(function(mutation) {
+            if (mutation.target.id === 'settings-tab' && 
+                mutation.target.classList.contains('active')) {
+                setTimeout(addRestoreButton, 500);
+            }
+        });
+    });
+    
+    observer.observe(document.getElementById('settings-tab'), {
+        attributes: true,
+        attributeFilter: ['class']
+    });
+});
+
+// =============================================
 // DATA LOADING FUNCTIONS
 // =============================================
 
