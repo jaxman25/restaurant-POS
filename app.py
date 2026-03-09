@@ -73,13 +73,11 @@ def login():
         if not pin:
             return jsonify({'success': False, 'error': 'PIN required'}), 400
         
-        # Hash the PIN for comparison
         pin_hash = hash_pin(pin)
         print(f"🔐 Hashed PIN: {pin_hash}")
         
         conn = get_db_connection()
         if not conn:
-            print("❌ Database connection failed")
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
         try:
@@ -96,7 +94,6 @@ def login():
             
             if user:
                 print(f"✅ Login successful for: {user['name']}")
-                # Set session
                 session['user_id'] = user['id']
                 session['user_name'] = user['name']
                 session['user_role'] = user['role']
@@ -250,7 +247,6 @@ def initialize_system():
         try:
             cur = conn.cursor()
             
-            # Hash the admin PIN
             pin_hash = hash_pin(data['admin']['pin'])
             
             # Create admin user with hashed PIN
@@ -358,7 +354,6 @@ def create_user():
         try:
             cur = conn.cursor()
             
-            # Hash the PIN
             pin_hash = hash_pin(data['pin'])
             
             # Check if PIN already exists
@@ -593,7 +588,7 @@ def update_restaurant_info():
         return jsonify({'success': False, 'error': str(e)}), 500
 
 # =============================================
-# MENU ITEMS API - FIXED
+# MENU ITEMS API
 # =============================================
 
 @app.route('/api/menu-items', methods=['GET'])
@@ -981,7 +976,7 @@ def clear_completed_orders():
         return jsonify({'success': False, 'error': str(e)}), 500
 
 # =============================================
-# ORDERS API (CREATE NEW ORDER)
+# ORDERS API (CREATE NEW ORDER) - FIXED
 # =============================================
 
 @app.route('/api/orders', methods=['POST'])
@@ -1002,6 +997,7 @@ def create_order():
             cur = conn.cursor()
             
             order_id = int(datetime.now().timestamp() * 1000)
+            now = datetime.now()
             
             # Determine table display
             if data['table'] == 'takeout':
@@ -1028,19 +1024,23 @@ def create_order():
             """, (
                 order_id,
                 table_display,
-                datetime.now().strftime('%I:%M %p'),
+                now.strftime('%I:%M %p'),
                 'new',
                 staff_name,
                 json.dumps(items_json)
             ))
+            
+            # Format date for storage (cross-platform)
+            date_str = f"{now.month}/{now.day}/{now.year}"
+            timestamp_str = now.strftime('%m/%d/%Y, %I:%M:%S %p')
             
             # Insert into daily_sales
             cur.execute("""
                 INSERT INTO daily_sales (date, hour, total, items, table_number, payment_method, staff, tip, tendered, change, timestamp)
                 VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s)
             """, (
-                datetime.now().strftime('%-m/%-d/%Y'),
-                datetime.now().hour,
+                date_str,
+                now.hour,
                 data['total'],
                 json.dumps(data['items']),
                 data['table'],
@@ -1049,7 +1049,7 @@ def create_order():
                 data.get('tip', 0),
                 data.get('tendered'),
                 data.get('change'),
-                datetime.now().strftime('%-m/%-d/%Y, %I:%M:%S %p')
+                timestamp_str
             ))
             
             # Update customer points if customer was selected
@@ -1246,7 +1246,7 @@ def delete_customer(customer_id):
         return jsonify({'success': False, 'error': str(e)}), 500
 
 # =============================================
-# SALES DATA API
+# SALES DATA API - FIXED VERSION
 # =============================================
 
 @app.route('/api/sales', methods=['GET'])
@@ -1263,18 +1263,33 @@ def get_sales():
         
         cur = conn.cursor()
         
+        # Get current date for filtering
+        now = datetime.now()
+        
         if period == 'today':
-            today = datetime.now().strftime('%-m/%-d/%Y')
+            # Cross-platform date formatting
+            today = f"{now.month}/{now.day}/{now.year}"
+            print(f"📅 Today's date: {today}")
             cur.execute("SELECT * FROM daily_sales WHERE date = %s ORDER BY timestamp DESC", (today,))
+            
         elif period == 'yesterday':
-            yesterday = (datetime.now() - timedelta(days=1)).strftime('%-m/%-d/%Y')
-            cur.execute("SELECT * FROM daily_sales WHERE date = %s ORDER BY timestamp DESC", (yesterday,))
+            yesterday = now - timedelta(days=1)
+            yesterday_str = f"{yesterday.month}/{yesterday.day}/{yesterday.year}"
+            print(f"📅 Yesterday's date: {yesterday_str}")
+            cur.execute("SELECT * FROM daily_sales WHERE date = %s ORDER BY timestamp DESC", (yesterday_str,))
+            
         elif period == 'week':
-            week_ago = (datetime.now() - timedelta(days=7)).strftime('%-m/%-d/%Y')
-            cur.execute("SELECT * FROM daily_sales WHERE date >= %s ORDER BY date DESC, timestamp DESC", (week_ago,))
+            week_ago = now - timedelta(days=7)
+            week_ago_str = f"{week_ago.month}/{week_ago.day}/{week_ago.year}"
+            print(f"📅 Week ago date: {week_ago_str}")
+            cur.execute("SELECT * FROM daily_sales WHERE date >= %s ORDER BY date DESC, timestamp DESC", (week_ago_str,))
+            
         elif period == 'month':
-            month_ago = (datetime.now() - timedelta(days=30)).strftime('%-m/%-d/%Y')
-            cur.execute("SELECT * FROM daily_sales WHERE date >= %s ORDER BY date DESC, timestamp DESC", (month_ago,))
+            month_ago = now - timedelta(days=30)
+            month_ago_str = f"{month_ago.month}/{month_ago.day}/{month_ago.year}"
+            print(f"📅 Month ago date: {month_ago_str}")
+            cur.execute("SELECT * FROM daily_sales WHERE date >= %s ORDER BY date DESC, timestamp DESC", (month_ago_str,))
+            
         else:
             cur.execute("SELECT * FROM daily_sales ORDER BY timestamp DESC LIMIT 100")
         
@@ -1394,7 +1409,7 @@ if __name__ == '__main__':
     print("📍 Session Timeout: 8 hours")
     print("=" * 60)
     print("✅ API routes are before catch-all")
-    print("✅ Menu Management endpoints fixed")
+    print("✅ Sales API date formatting fixed")
     print("✅ All endpoints should work now")
     print("=" * 60)
     app.run(debug=True, port=5000)
