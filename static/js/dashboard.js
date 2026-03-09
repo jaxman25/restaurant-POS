@@ -3939,75 +3939,275 @@ async function loadRestaurantInfo() {
 }
 
 // =============================================
-// MENU MANAGEMENT FUNCTIONS
+// MENU MANAGEMENT - COMPLETE WORKING VERSION
 // =============================================
 
-async function openMenuManagement() {
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('accessDenied'), 'error');
+// Make sure all functions are in global scope
+window.openMenuManagement = function() {
+    console.log("🔵 Opening menu management");
+    
+    const modal = document.getElementById('menu-management-modal');
+    if (!modal) {
+        console.error("❌ Menu modal not found");
+        showNotification('Error: Menu modal not found', 'error');
         return;
     }
     
-    await loadMenuItemsList();
-    document.getElementById('menu-management-modal').style.display = 'flex';
-}
+    modal.style.display = 'flex';
+    loadMenuItemsForDisplay();
+};
 
-function closeMenuManagementModal() {
-    document.getElementById('menu-management-modal').style.display = 'none';
-}
-
-async function loadMenuItemsList() {
-    try {
-        const response = await fetch(`${API_BASE}/api/menu-items`, {
-            credentials: 'include'
-        });
-        const data = await response.json();
-        
-        if (data.items && data.items.length > 0) {
-            renderMenuItemsList(data.items);
-            menuItems = data.items;
-            renderMenu();
-        } else {
-            const items = JSON.parse(localStorage.getItem('menuItems') || '[]');
-            renderMenuItemsList(items);
-            menuItems = items;
-            renderMenu();
-        }
-    } catch (error) {
-        console.error('Failed to load menu items:', error);
-        const items = JSON.parse(localStorage.getItem('menuItems') || '[]');
-        renderMenuItemsList(items);
-        menuItems = items;
-        renderMenu();
+window.closeMenuManagementModal = function() {
+    console.log("🔵 Closing menu management");
+    const modal = document.getElementById('menu-management-modal');
+    if (modal) {
+        modal.style.display = 'none';
     }
+    
+    // Reset form
+    const nameInput = document.getElementById('new-menu-name');
+    const priceInput = document.getElementById('new-menu-price');
+    const categorySelect = document.getElementById('new-menu-category');
+    
+    if (nameInput) nameInput.value = '';
+    if (priceInput) priceInput.value = '';
+    if (categorySelect) categorySelect.value = 'Mains';
+};
+
+// Load menu items for display
+function loadMenuItemsForDisplay() {
+    console.log("🔵 Loading menu items");
+    
+    const list = document.getElementById('menu-items-list');
+    if (!list) {
+        console.error("❌ Menu items list element not found");
+        return;
+    }
+    
+    list.innerHTML = '<div class="loading">Loading menu items...</div>';
+    
+    // Try to load from localStorage first (for immediate display)
+    try {
+        const savedItems = localStorage.getItem('menuItems');
+        if (savedItems) {
+            const items = JSON.parse(savedItems);
+            if (items.length > 0) {
+                displayMenuItems(items);
+                menuItems = items;
+            }
+        }
+    } catch (e) {
+        console.log('Error loading from localStorage:', e);
+    }
+    
+    // Then try API
+    fetch('/api/menu-items', {
+        credentials: 'include',
+        headers: {
+            'Cache-Control': 'no-cache'
+        }
+    })
+    .then(response => {
+        if (!response.ok) {
+            throw new Error('Network response was not ok');
+        }
+        return response.json();
+    })
+    .then(data => {
+        console.log("✅ Menu items loaded from API:", data);
+        if (data.items && data.items.length > 0) {
+            displayMenuItems(data.items);
+            menuItems = data.items;
+            localStorage.setItem('menuItems', JSON.stringify(data.items));
+        } else if (data.success === false) {
+            console.log("API returned error, using localStorage");
+        }
+    })
+    .catch(error => {
+        console.log('Using localStorage (API error):', error);
+        // Already displaying from localStorage above
+    });
 }
 
-function renderMenuItemsList(items) {
+// Display menu items in the list
+function displayMenuItems(items) {
     const list = document.getElementById('menu-items-list');
+    if (!list) return;
     
     if (!items || items.length === 0) {
-        list.innerHTML = '<div class="loading" style="padding: 20px; text-align: center;">' + __('noMenuItems') + '</div>';
+        list.innerHTML = '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
         return;
     }
     
-    let html = '';
+    let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
+    
     items.forEach(item => {
-        html += '<div class="menu-item-row">';
-        html += '<div class="menu-item-info">';
-        html += '<span class="menu-item-name">' + escapeHtml(item.name) + '</span>';
-        html += '<span class="menu-item-category">' + escapeHtml(item.category) + '</span>';
+        html += '<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border: 1px solid #e0e0e0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">';
+        
+        // Left side with icon and details
+        html += '<div style="display: flex; align-items: center; gap: 15px;">';
+        html += '<div style="width: 40px; height: 40px; background: #e8f5e9; border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
+        html += '<i class="fas fa-utensils" style="color: #27ae60; font-size: 20px;"></i>';
         html += '</div>';
+        
         html += '<div>';
-        html += '<span class="menu-item-price">' + formatPrice(item.price) + '</span>';
-        html += '<button class="btn-sm btn-danger" onclick="deleteMenuItem(' + item.id + ')"><i class="fas fa-trash"></i></button>';
+        html += '<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">' + escapeHtml(item.name) + '</div>';
+        html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
+        html += '<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">' + escapeHtml(item.category) + '</span>';
+        html += '<span style="color: #7f8c8d; font-size: 12px;">ID: ' + item.id + '</span>';
         html += '</div>';
+        html += '</div>';
+        html += '</div>';
+        
+        // Right side with price and delete button
+        html += '<div style="display: flex; align-items: center; gap: 20px;">';
+        html += '<span style="font-weight: bold; color: #27ae60; font-size: 20px;">' + formatPrice(item.price) + '</span>';
+        html += '<button onclick="deleteMenuItem(' + item.id + ')" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">';
+        html += '<i class="fas fa-trash"></i>';
+        html += '</button>';
+        html += '</div>';
+        
         html += '</div>';
     });
     
+    html += '</div>';
     list.innerHTML = html;
 }
 
-// Helper function to escape HTML and prevent XSS
+// Add new menu item
+window.addMenuItem = function() {
+    console.log("🔵 Adding menu item");
+    
+    const nameInput = document.getElementById('new-menu-name');
+    const priceInput = document.getElementById('new-menu-price');
+    const categorySelect = document.getElementById('new-menu-category');
+    
+    if (!nameInput || !priceInput || !categorySelect) {
+        showNotification('Form elements not found', 'error');
+        return;
+    }
+    
+    const name = nameInput.value.trim();
+    const price = parseFloat(priceInput.value);
+    const category = categorySelect.value;
+    
+    // Validate
+    if (!name) {
+        showNotification('Please enter item name', 'error');
+        return;
+    }
+    
+    if (isNaN(price) || price <= 0) {
+        showNotification('Please enter a valid price', 'error');
+        return;
+    }
+    
+    if (!category) {
+        showNotification('Please select a category', 'error');
+        return;
+    }
+    
+    // Create new item object
+    const newItem = {
+        id: Date.now(), // Temporary ID
+        name: name,
+        price: price,
+        category: category
+    };
+    
+    // Try API first
+    fetch('/api/menu-items', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify(newItem)
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            console.log("✅ Item added successfully");
+            
+            // Clear form
+            nameInput.value = '';
+            priceInput.value = '';
+            categorySelect.value = 'Mains';
+            
+            // Reload items
+            loadMenuItemsForDisplay();
+            
+            showNotification('Item added successfully', 'success');
+        } else {
+            throw new Error(data.error || 'Failed to add item');
+        }
+    })
+    .catch(error => {
+        console.log('API failed, saving to localStorage:', error);
+        
+        // Save to localStorage
+        let items = JSON.parse(localStorage.getItem('menuItems') || '[]');
+        
+        // Generate unique ID
+        const newId = items.length > 0 ? Math.max(...items.map(i => i.id)) + 1 : 1;
+        newItem.id = newId;
+        
+        items.push(newItem);
+        localStorage.setItem('menuItems', JSON.stringify(items));
+        
+        // Clear form
+        nameInput.value = '';
+        priceInput.value = '';
+        categorySelect.value = 'Mains';
+        
+        // Update display
+        displayMenuItems(items);
+        menuItems = items;
+        
+        showNotification('Item added (offline mode)', 'success');
+    });
+};
+
+// Delete menu item
+window.deleteMenuItem = function(id) {
+    console.log("🔵 Deleting item:", id);
+    
+    if (!confirm('Are you sure you want to delete this item?')) {
+        return;
+    }
+    
+    // Try API first
+    fetch(`/api/menu-items/${id}`, {
+        method: 'DELETE',
+        credentials: 'include'
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            console.log("✅ Item deleted successfully");
+            loadMenuItemsForDisplay();
+            showNotification('Item deleted', 'success');
+        } else {
+            throw new Error(data.error || 'Failed to delete');
+        }
+    })
+    .catch(error => {
+        console.log('API failed, deleting from localStorage:', error);
+        
+        // Delete from localStorage
+        let items = JSON.parse(localStorage.getItem('menuItems') || '[]');
+        items = items.filter(i => i.id !== id);
+        localStorage.setItem('menuItems', JSON.stringify(items));
+        
+        // Update display
+        displayMenuItems(items);
+        menuItems = items;
+        
+        showNotification('Item deleted (offline mode)', 'success');
+    });
+};
+
+// Helper function to escape HTML
 function escapeHtml(unsafe) {
     if (!unsafe) return '';
     return unsafe
@@ -4016,117 +4216,6 @@ function escapeHtml(unsafe) {
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#039;");
-}
-
-async function addMenuItem() {
-    const name = document.getElementById('new-menu-name').value.trim();
-    const priceKES = parseFloat(document.getElementById('new-menu-price').value);
-    
-    if (!name) {
-        showNotification( __('enterItemName'), 'error');
-        return;
-    }
-    
-    if (isNaN(priceKES) || priceKES <= 0) {
-        showNotification( __('enterValidPrice'), 'error');
-        return;
-    }
-    
-    const category = document.getElementById('new-menu-category').value;
-    
-    try {
-        const response = await fetch(`${API_BASE}/api/menu-items`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            credentials: 'include',
-            body: JSON.stringify({
-                name: name,
-                price: priceKES, // Store in KES
-                category: category
-            })
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            document.getElementById('new-menu-name').value = '';
-            document.getElementById('new-menu-price').value = '';
-            
-            await loadMenuItemsList();
-            addAuditLog(currentUser.name, 'CREATE', 'Added menu item: ' + name);
-            showNotification( __('itemAdded') + ' ' + name, 'success');
-        } else {
-            showNotification(data.error || __('failedToAddItem'), 'error');
-        }
-    } catch (error) {
-        console.error('Failed to add menu item:', error);
-        
-        let menuItemsLocal = JSON.parse(localStorage.getItem('menuItems') || '[]');
-        
-        const newId = menuItemsLocal.length > 0 ? Math.max(...menuItemsLocal.map(i => i.id)) + 1 : 1;
-        
-        const newItem = {
-            id: newId,
-            name: name,
-            price: priceKES, // Store in KES
-            category: category
-        };
-        
-        menuItemsLocal.push(newItem);
-        localStorage.setItem('menuItems', JSON.stringify(menuItemsLocal));
-        
-        document.getElementById('new-menu-name').value = '';
-        document.getElementById('new-menu-price').value = '';
-        
-        menuItems = menuItemsLocal;
-        
-        renderMenuItemsList(menuItemsLocal);
-        renderMenu();
-        addAuditLog(currentUser.name, 'CREATE', 'Added menu item: ' + name + ' (offline mode)');
-        showNotification( __('itemAdded') + ' ' + name, 'success');
-    }
-}
-
-function deleteMenuItem(itemId) {
-    itemToDelete = itemId;
-    deleteCallback = confirmDeleteMenuItem;
-    document.getElementById('delete-message').textContent = __('confirmDeleteMenuItem');
-    document.getElementById('delete-confirm-modal').style.display = 'flex';
-}
-
-async function confirmDeleteMenuItem() {
-    try {
-        const response = await fetch(`${API_BASE}/api/menu-items/${itemToDelete}`, {
-            method: 'DELETE',
-            credentials: 'include'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            await loadMenuItemsList();
-            addAuditLog(currentUser.name, 'DELETE', 'Deleted menu item ID: ' + itemToDelete);
-            showNotification( __('itemDeleted'), 'success');
-        } else {
-            showNotification(data.error || __('failedToDeleteItem'), 'error');
-        }
-    } catch (error) {
-        console.error('Failed to delete menu item:', error);
-        
-        let menuItemsLocal = JSON.parse(localStorage.getItem('menuItems') || '[]');
-        const deletedItem = menuItemsLocal.find(i => i.id === itemToDelete);
-        menuItemsLocal = menuItemsLocal.filter(i => i.id !== itemToDelete);
-        localStorage.setItem('menuItems', JSON.stringify(menuItemsLocal));
-        
-        menuItems = menuItemsLocal;
-        
-        renderMenuItemsList(menuItemsLocal);
-        renderMenu();
-        addAuditLog(currentUser.name, 'DELETE', 'Deleted menu item: ' + (deletedItem?.name || '') + ' (offline mode)');
-        showNotification( __('itemDeleted'), 'success');
-    }
 }
 
 // =============================================
@@ -7475,3 +7564,13 @@ style.textContent = `
     }
 `;
 document.head.appendChild(style);
+
+// Force global functions
+window.openMenuManagement = window.openMenuManagement || function() {
+    alert('Opening menu management...');
+    document.getElementById('menu-management-modal').style.display = 'flex';
+};
+
+window.closeMenuManagementModal = window.closeMenuManagementModal || function() {
+    document.getElementById('menu-management-modal').style.display = 'none';
+};

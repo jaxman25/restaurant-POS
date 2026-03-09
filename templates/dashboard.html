@@ -9,7 +9,606 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
     <style>
-        /* Additional styles moved from inline to here */
+        /* Smooth scrolling and better touch interactions */
+        * {
+            -webkit-tap-highlight-color: transparent;
+            scroll-behavior: smooth;
+        }
+        
+        /* Enhanced animations */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        @keyframes slideInRight {
+            from { transform: translateX(30px); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        
+        @keyframes slideInLeft {
+            from { transform: translateX(-30px); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        
+        @keyframes scaleIn {
+            from { transform: scale(0.95); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+        
+        @keyframes shimmer {
+            0% { background-position: -1000px 0; }
+            100% { background-position: 1000px 0; }
+        }
+        
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        
+        @keyframes rotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        
+        /* Apply animations to elements */
+        .startup-container, .login-box, .dashboard-container {
+            animation: fadeIn 0.5s ease-out;
+        }
+        
+        .kpi-card {
+            animation: scaleIn 0.4s ease-out;
+            animation-fill-mode: both;
+        }
+        
+        .kpi-card:nth-child(1) { animation-delay: 0.1s; }
+        .kpi-card:nth-child(2) { animation-delay: 0.2s; }
+        .kpi-card:nth-child(3) { animation-delay: 0.3s; }
+        .kpi-card:nth-child(4) { animation-delay: 0.4s; }
+        
+        .chart-card {
+            animation: slideInRight 0.5s ease-out;
+            animation-fill-mode: both;
+        }
+        
+        .chart-card:first-child { animation-delay: 0.2s; }
+        .chart-card:last-child { animation-delay: 0.3s; }
+        
+        .card {
+            animation: slideInLeft 0.5s ease-out;
+            animation-fill-mode: both;
+        }
+        
+        .card:first-child { animation-delay: 0.4s; }
+        .card:last-child { animation-delay: 0.5s; }
+        
+        .menu-item {
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        
+        .menu-item:hover {
+            transform: translateY(-5px) scale(1.02);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        }
+        
+        .menu-item:active {
+            transform: scale(0.98);
+        }
+        
+        .btn {
+            transition: all 0.2s ease;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .btn:after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 5px;
+            height: 5px;
+            background: rgba(255,255,255,0.5);
+            opacity: 0;
+            border-radius: 100%;
+            transform: scale(1, 1) translate(-50%);
+            transform-origin: 50% 50%;
+        }
+        
+        .btn:focus:not(:active)::after {
+            animation: ripple 1s ease-out;
+        }
+        
+        @keyframes ripple {
+            0% {
+                transform: scale(0, 0);
+                opacity: 0.5;
+            }
+            20% {
+                transform: scale(25, 25);
+                opacity: 0.3;
+            }
+            100% {
+                opacity: 0;
+                transform: scale(40, 40);
+            }
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+        
+        .btn:active {
+            transform: translateY(0);
+        }
+        
+        .nav-item {
+            transition: all 0.3s ease;
+        }
+        
+        .nav-item:hover {
+            transform: translateX(5px);
+        }
+        
+        .nav-item.active {
+            animation: pulse 0.5s ease;
+        }
+        
+        .modal-content {
+            animation: scaleIn 0.3s ease-out;
+        }
+        
+        .notification {
+            animation: slideInRight 0.3s ease-out;
+        }
+        
+        .loading-spinner {
+            animation: rotate 1s linear infinite;
+        }
+        
+        .pulse {
+            animation: pulse 2s infinite;
+        }
+        
+        .shimmer {
+            background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+            background-size: 1000px 100%;
+            animation: shimmer 2s infinite;
+        }
+        
+        /* =============================================
+           ENHANCED MOBILE RESPONSIVENESS
+           ============================================= */
+        
+        /* Base mobile optimizations */
+        @media (max-width: 768px) {
+            /* Better touch targets */
+            .btn, .nav-item, .pin-btn, .category-btn, .menu-item {
+                min-height: 44px;
+                min-width: 44px;
+            }
+            
+            /* Adjust spacing for mobile */
+            .main-content {
+                padding: 10px;
+            }
+            
+            .top-bar {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 10px;
+                padding: 12px;
+            }
+            
+            .top-bar-actions {
+                width: 100%;
+                flex-wrap: wrap;
+                justify-content: space-between;
+            }
+            
+            .language-switcher {
+                margin-right: 0;
+                order: 1;
+            }
+            
+            .hardware-status {
+                margin-left: 0;
+                order: 2;
+            }
+            
+            .session-indicator {
+                order: 3;
+            }
+            
+            .date-time {
+                order: 4;
+                width: 100%;
+                text-align: center;
+            }
+            
+            .btn-primary {
+                order: 5;
+                width: 100%;
+                justify-content: center;
+            }
+            
+            /* Better sidebar for mobile */
+            .sidebar {
+                width: 70px;
+                transition: width 0.3s ease;
+            }
+            
+            .sidebar:hover, .sidebar:focus-within {
+                width: 200px;
+            }
+            
+            .sidebar .logo-text,
+            .sidebar .nav-item span,
+            .sidebar .user-details {
+                opacity: 0;
+                transition: opacity 0.2s ease;
+                pointer-events: none;
+            }
+            
+            .sidebar:hover .logo-text,
+            .sidebar:hover .nav-item span,
+            .sidebar:hover .user-details,
+            .sidebar:focus-within .logo-text,
+            .sidebar:focus-within .nav-item span,
+            .sidebar:focus-within .user-details {
+                opacity: 1;
+                pointer-events: auto;
+            }
+            
+            .main-content {
+                margin-left: 70px;
+            }
+            
+            /* Adjust grid layouts for mobile */
+            .kpi-grid {
+                grid-template-columns: repeat(2, 1fr);
+                gap: 10px;
+            }
+            
+            .charts-row {
+                grid-template-columns: 1fr;
+                gap: 15px;
+            }
+            
+            .bottom-grid {
+                grid-template-columns: 1fr;
+                gap: 15px;
+            }
+            
+            .pos-container {
+                grid-template-columns: 1fr;
+                height: auto;
+                gap: 15px;
+            }
+            
+            .pos-menu, .pos-cart {
+                max-height: 500px;
+            }
+            
+            .menu-grid {
+                grid-template-columns: repeat(2, 1fr);
+                gap: 10px;
+            }
+            
+            .settings-grid {
+                grid-template-columns: 1fr;
+                gap: 15px;
+            }
+            
+            /* Better modals on mobile */
+            .modal-content {
+                width: 95%;
+                margin: 10px;
+                max-height: 90vh;
+            }
+            
+            .modal-content.large {
+                width: 95%;
+            }
+            
+            .form-row {
+                flex-direction: column;
+                gap: 10px;
+            }
+            
+            .form-group.half, .form-group.third {
+                flex: 1;
+                width: 100%;
+            }
+            
+            /* Kitchen display grid */
+            .kitchen-grid {
+                grid-template-columns: 1fr;
+                gap: 10px;
+            }
+            
+            /* Inventory table scroll */
+            .inventory-table-container {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+            }
+            
+            .inventory-table {
+                min-width: 600px;
+            }
+            
+            /* Report filters */
+            .report-filters {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            
+            .filter-group {
+                width: 100%;
+            }
+            
+            .date-range {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            
+            .date-range input {
+                width: 100%;
+            }
+            
+            .report-actions {
+                margin-left: 0;
+                width: 100%;
+            }
+            
+            .report-actions .btn {
+                flex: 1;
+            }
+            
+            .chart-grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .export-options {
+                flex-wrap: wrap;
+            }
+            
+            .export-btn {
+                flex: 1;
+                min-width: 70px;
+                justify-content: center;
+            }
+            
+            /* Customer search */
+            .customer-search-input {
+                flex-direction: column;
+            }
+            
+            .customer-search-input button {
+                width: 100%;
+            }
+            
+            /* Payment modal on mobile */
+            .payment-methods {
+                grid-template-columns: 1fr;
+                gap: 5px;
+            }
+            
+            .tip-buttons {
+                flex-wrap: wrap;
+            }
+            
+            .tip-btn {
+                flex: 1 0 calc(50% - 5px);
+            }
+            
+            /* Startup screen */
+            .startup-container {
+                padding: 20px 15px;
+            }
+            
+            .setup-progress {
+                flex-wrap: wrap;
+                gap: 10px;
+            }
+            
+            .progress-step {
+                flex: 1;
+                min-width: 80px;
+            }
+            
+            .progress-line {
+                display: none;
+            }
+            
+            .setup-options {
+                grid-template-columns: 1fr;
+            }
+        }
+        
+        /* Small phones */
+        @media (max-width: 480px) {
+            .kpi-grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .menu-grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .sidebar {
+                width: 50px;
+            }
+            
+            .sidebar:hover, .sidebar:focus-within {
+                width: 180px;
+            }
+            
+            .main-content {
+                margin-left: 50px;
+            }
+            
+            .top-bar-actions {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            
+            .language-switcher {
+                justify-content: center;
+            }
+            
+            .hardware-status {
+                justify-content: center;
+            }
+            
+            .session-indicator {
+                justify-content: center;
+            }
+            
+            .stat-card-detailed {
+                padding: 12px;
+            }
+            
+            .stat-value {
+                font-size: 20px;
+            }
+            
+            .modal-footer {
+                flex-direction: column;
+                gap: 10px;
+            }
+            
+            .modal-footer .btn {
+                width: 100%;
+            }
+        }
+        
+        /* Tablet optimizations */
+        @media (min-width: 769px) and (max-width: 1024px) {
+            .kpi-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            
+            .menu-grid {
+                grid-template-columns: repeat(3, 1fr);
+            }
+            
+            .settings-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            
+            .kitchen-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            
+            .chart-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+        
+        /* Landscape mode on mobile */
+        @media (max-height: 600px) and (orientation: landscape) {
+            .modal-content {
+                max-height: 85vh;
+            }
+            
+            .pos-container {
+                height: calc(100vh - 100px);
+            }
+            
+            .startup-container {
+                padding: 15px;
+            }
+            
+            .setup-progress {
+                margin-bottom: 20px;
+            }
+        }
+        
+        /* Touch-friendly improvements */
+        @media (hover: none) and (pointer: coarse) {
+            /* Remove hover effects on touch devices */
+            .menu-item:hover {
+                transform: none;
+                box-shadow: none;
+            }
+            
+            .btn:hover {
+                transform: none;
+                box-shadow: none;
+            }
+            
+            .nav-item:hover {
+                transform: none;
+            }
+            
+            /* Add active states for touch */
+            .menu-item:active {
+                transform: scale(0.98);
+                background-color: #e9ecef;
+            }
+            
+            .btn:active {
+                transform: scale(0.98);
+            }
+            
+            .nav-item:active {
+                background: rgba(255,255,255,0.2);
+            }
+        }
+        
+        /* Loading states and skeleton screens */
+        .skeleton {
+            background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+            background-size: 1000px 100%;
+            animation: shimmer 2s infinite;
+            border-radius: 4px;
+            height: 20px;
+            margin-bottom: 10px;
+        }
+        
+        /* Smooth transitions for responsive changes */
+        .sidebar, .main-content, .kpi-grid, .menu-grid, .modal-content {
+            transition: all 0.3s ease;
+        }
+        
+        /* Improved scrollbars */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+        
+        ::-webkit-scrollbar-thumb {
+            background: var(--gray);
+            border-radius: 10px;
+        }
+        
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--primary);
+        }
+        
+        /* Better focus indicators for accessibility */
+        :focus {
+            outline: 2px solid var(--secondary);
+            outline-offset: 2px;
+        }
+        
+        :focus:not(:focus-visible) {
+            outline: none;
+        }
+        
+        :focus-visible {
+            outline: 2px solid var(--secondary);
+            outline-offset: 2px;
+        }
+
         .logo-preview-container {
             display: flex;
             flex-direction: column;
@@ -613,12 +1212,6 @@
             animation: pulse 1s infinite;
         }
         
-        @keyframes pulse {
-            0% { opacity: 1; }
-            50% { opacity: 0.7; }
-            100% { opacity: 1; }
-        }
-        
         .change-pin-btn {
             background: none;
             border: none;
@@ -739,7 +1332,7 @@
                         </label>
                         <input type="text" id="admin-full-name" class="form-control" 
                                placeholder="e.g., John Smith" 
-                               value="Admin"
+                               value=""  
                                autocomplete="off"
                                title="Enter the admin full name">
                     </div>
@@ -751,6 +1344,7 @@
                         </label>
                         <input type="email" id="admin-email" class="form-control" 
                                placeholder="e.g., admin@restaurant.com"
+                               value=""
                                autocomplete="off"
                                title="Enter admin email address (optional)">
                     </div>
@@ -766,7 +1360,7 @@
                                    maxlength="4" 
                                    pattern="\d*" 
                                    inputmode="numeric"
-                                   value="1234"
+                                   value=""
                                    title="Enter a 4-digit PIN">
                         </div>
                         
@@ -780,7 +1374,7 @@
                                    maxlength="4" 
                                    pattern="\d*" 
                                    inputmode="numeric"
-                                   value="1234"
+                                   value=""
                                    title="Confirm your 4-digit PIN">
                         </div>
                     </div>
@@ -806,7 +1400,7 @@
                         </label>
                         <input type="text" id="restaurant-name" class="form-control" 
                                placeholder="e.g., Sunset Eats" 
-                               value="Sagana Riverside Restaurant"
+                               value=""
                                title="Enter your restaurant name">
                     </div>
                     
@@ -817,7 +1411,7 @@
                         </label>
                         <input type="text" id="restaurant-address" class="form-control" 
                                placeholder="e.g., 123 Main Street"
-                               value="Next to Sagana Bridge, along Nairobi-Nyeri Highway"
+                               value=""
                                title="Enter your restaurant street address">
                     </div>
                     
@@ -829,7 +1423,7 @@
                             </label>
                             <input type="text" id="restaurant-city" class="form-control" 
                                    placeholder="e.g., Miami"
-                                   value="Sagana"
+                                   value=""
                                    title="Enter your city">
                         </div>
                         
@@ -840,7 +1434,7 @@
                             </label>
                             <input type="text" id="restaurant-state" class="form-control" 
                                    placeholder="e.g., FL"
-                                   value="Kirinyaga County"
+                                   value=""
                                    title="Enter your state or county">
                         </div>
                     </div>
@@ -853,7 +1447,7 @@
                             </label>
                             <input type="text" id="restaurant-zip" class="form-control" 
                                    placeholder="e.g., 33101"
-                                   value="10304"
+                                   value=""
                                    title="Enter your postal code">
                         </div>
                         
@@ -864,7 +1458,7 @@
                             </label>
                             <input type="tel" id="restaurant-phone" class="form-control" 
                                    placeholder="e.g., (305) 555-0123"
-                                   value="+254 712 345 678"
+                                   value=""
                                    title="Enter your restaurant phone number">
                         </div>
                     </div>
@@ -915,20 +1509,6 @@
                         </div>
                     </div>
                     
-                    <div class="setup-option-card" onclick="selectSetupOption('demo')" id="option-demo">
-                        <div class="option-icon">
-                            <i class="fas fa-rocket"></i>
-                        </div>
-                        <div class="option-content">
-                            <h3 data-i18n="loadDemo">Load Demo Data</h3>
-                            <p data-i18n="loadDemoDesc">Start with sample menu items and inventory to explore the system.</p>
-                        </div>
-                        <div class="option-radio">
-                            <input type="radio" name="setup-option" value="demo" id="setup-demo">
-                            <label for="setup-demo" class="sr-only" data-i18n="loadDemo">Load Demo Data</label>
-                        </div>
-                    </div>
-                    
                     <div class="setup-option-card" onclick="selectSetupOption('minimal')" id="option-minimal">
                         <div class="option-icon">
                             <i class="fas fa-leaf"></i>
@@ -952,7 +1532,7 @@
                     </div>
                     <div class="summary-item">
                         <span data-i18n="restaurant">Restaurant:</span>
-                        <span id="summary-restaurant">Sagana Riverside Restaurant</span>
+                        <span id="summary-restaurant"></span>
                     </div>
                     <div class="summary-item">
                         <span data-i18n="taxRate">Tax Rate:</span>
@@ -983,7 +1563,7 @@
                 <div class="login-logo" id="login-logo">
                     <i class="fas fa-utensils"></i>
                 </div>
-                <h2 id="login-restaurant-name">Sagana Riverside Restaurant</h2>
+                <h2 id="login-restaurant-name"></h2>
                 <p data-i18n="enterPIN">Enter your 4-digit PIN</p>
             </div>
             
@@ -1026,7 +1606,7 @@
                     <div class="logo-image" id="sidebar-logo">
                         <i class="fas fa-utensils"></i>
                     </div>
-                    <span class="logo-text" id="restaurant-name-display">Sagana Riverside Restaurant</span>
+                    <span class="logo-text" id="restaurant-name-display"></span>
                 </div>
                 
                 <nav class="nav-menu" aria-label="Main navigation">
@@ -1115,7 +1695,7 @@
                 <div id="overview-tab" class="tab-content active">
                     <div class="kpi-grid">
                         <div class="kpi-card">
-                            <div class="kpi-icon" aria-hidden="true"><i class="fas fa-dollar-sign"></i></div>
+                            <div class="kpi-icon" aria-hidden="true"><i class="fas fa-money-bill-wave"></i></div>
                             <div class="kpi-info">
                                 <div class="kpi-label" data-i18n="todaysSales">Today's Sales</div>
                                 <div class="kpi-value" id="today-sales">KSh 0.00</div>
