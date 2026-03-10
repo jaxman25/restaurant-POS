@@ -5645,7 +5645,7 @@ function checkInventoryWarnings() {
 }
 
 // =============================================
-// OVERVIEW DASHBOARD FUNCTIONS - FIXED
+// OVERVIEW DASHBOARD FUNCTIONS - COMPLETE FIX
 // =============================================
 
 async function updateDashboardMetrics() {
@@ -5753,10 +5753,6 @@ async function updateTopItems() {
                             existing.quantity += 1;
                             existing.revenue += parseFloat(item.price) || 0;
                         }
-                    } else {
-                        // Item not in menu - might be deleted or custom
-                        // You could handle this separately if needed
-                        console.log('Sale item not in menu:', item.name);
                     }
                 });
             }
@@ -5779,13 +5775,19 @@ async function updateTopItems() {
     
     let html = '';
     topItems.forEach((item, index) => {
-        // Find inventory item to check stock
-        const inventoryItem = inventoryItems.find(inv => 
-            inv.name && item.name && inv.name.toLowerCase() === item.name.toLowerCase()
-        );
-        
-        const stockWarning = (inventoryItem && inventoryItem.stock <= inventoryItem.reorder) ? 
-            ' <span class="warning-badge" style="color: #e74c3c; font-size: 11px;">(' + __('Low Stock') + ')</span>' : '';
+        // Check inventory for low stock warning
+        let stockWarning = '';
+        if (inventoryItems && inventoryItems.length > 0) {
+            const inventoryItem = inventoryItems.find(inv => 
+                inv.name && item.name && inv.name.toLowerCase() === item.name.toLowerCase()
+            );
+            
+            if (inventoryItem && inventoryItem.stock <= inventoryItem.reorder && inventoryItem.stock > 0) {
+                stockWarning = ' <span class="warning-badge" style="color: #e74c3c; font-size: 11px;">(' + __('Low Stock') + ')</span>';
+            } else if (inventoryItem && inventoryItem.stock <= 0) {
+                stockWarning = ' <span class="warning-badge" style="color: #e74c3c; font-size: 11px;">(' + __('Out of Stock') + ')</span>';
+            }
+        }
         
         html += '<tr>';
         html += '<td>';
@@ -5802,52 +5804,135 @@ async function updateTopItems() {
     tbody.innerHTML = html;
 }
 
-// Also update the sales data function to ensure proper storage
-function saveOrderToSalesHistory(order) {
-    let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
+function updateLowStockAlerts() {
+    const alertsDiv = document.getElementById('low-stock-alerts');
+    if (!alertsDiv) return;
     
-    // Format items with proper IDs and names
-    const formattedItems = order.items.map(item => ({
-        id: item.id,
-        name: item.name,
-        price: parseFloat(item.price) || 0,
-        category: item.category
-    }));
+    alertsDiv.innerHTML = '';
     
-    const saleRecord = {
-        id: order.id,
-        date: new Date().toLocaleDateString(),
-        hour: new Date().getHours(),
-        total: order.total,
-        subtotal: order.subtotal,
-        tax: order.tax,
-        discount: order.discount,
-        tip: order.tip,
-        items: formattedItems,
-        table: order.table,
-        paymentMethod: order.paymentMethod,
-        staff: order.staff,
-        customer: order.customer,
-        timestamp: new Date().toISOString(),
-        currency: order.currency
-    };
-    
-    salesData.push(saleRecord);
-    
-    // Keep only last 1000 sales
-    if (salesData.length > 1000) {
-        salesData = salesData.slice(-1000);
+    // If no inventory items, show message
+    if (!inventoryItems || inventoryItems.length === 0) {
+        alertsDiv.innerHTML = '<div class="alert alert-info">' + __('No Inventory Items') + '</div>';
+        return;
     }
     
-    localStorage.setItem('dailySales', JSON.stringify(salesData));
+    // Get low stock and out of stock items
+    const lowStock = inventoryItems.filter(item => item.stock > 0 && item.stock <= item.reorder);
+    const outOfStock = inventoryItems.filter(item => item.stock <= 0);
     
-    // Update displays
-    setTimeout(() => {
-        updateDashboardMetrics();
-        updateTopItems();
-        updateCharts();
-    }, 100);
+    if (lowStock.length === 0 && outOfStock.length === 0) {
+        alertsDiv.innerHTML = '<div class="alert alert-success">✅ ' + __('All Stock Good') + '</div>';
+        return;
+    }
+    
+    // Show out of stock items first (red alerts)
+    outOfStock.forEach(item => {
+        // Check if this item is on the menu
+        const isOnMenu = menuItems.some(menuItem => 
+            menuItem.name && menuItem.name.toLowerCase() === (item.name || '').toLowerCase()
+        );
+        const menuWarning = isOnMenu ? ' ⚠️ ' + __('On Menu') : '';
+        
+        const alertItem = document.createElement('div');
+        alertItem.className = 'alert alert-danger';
+        
+        let stockDisplay = item.stock;
+        if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
+            stockDisplay = parseFloat(item.stock).toFixed(1);
+        } else {
+            stockDisplay = Math.round(item.stock);
+        }
+        
+        let html = '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
+        html += '<i class="fas fa-exclamation-triangle" style="color: #e74c3c;"></i>';
+        html += '<div style="flex: 1;">';
+        html += '<strong>' + escapeHtml(item.name || __('Unnamed Item')) + '</strong>';
+        html += '<span style="color: #7f8c8d; margin-left: 5px;">- ' + __('Out of Stock') + '!' + menuWarning + '</span>';
+        html += '</div>';
+        
+        if (hasPermission('inventory')) {
+            html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">';
+            html += '<i class="fas fa-plus"></i> ' + __('Order Stock');
+            html += '</button>';
+        }
+        
+        html += '</div>';
+        alertItem.innerHTML = html;
+        alertsDiv.appendChild(alertItem);
+    });
+    
+    // Show low stock items (yellow alerts)
+    lowStock.forEach(item => {
+        const alertItem = document.createElement('div');
+        alertItem.className = 'alert alert-warning';
+        
+        let stockDisplay = item.stock;
+        if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
+            stockDisplay = parseFloat(item.stock).toFixed(1);
+        } else {
+            stockDisplay = Math.round(item.stock);
+        }
+        
+        let html = '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
+        html += '<i class="fas fa-exclamation-circle" style="color: #f39c12;"></i>';
+        html += '<div style="flex: 1;">';
+        html += '<strong>' + escapeHtml(item.name || __('Unnamed Item')) + '</strong>';
+        html += '<span style="color: #7f8c8d; margin-left: 5px;">- ' + __('Low Stock') + ': ' + stockDisplay + ' ' + (item.unit || '') + ' ' + __('remaining') + ' (' + __('Reorder at') + ': ' + item.reorder + ')</span>';
+        html += '</div>';
+        
+        if (hasPermission('inventory')) {
+            html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">';
+            html += '<i class="fas fa-plus"></i> ' + __('Order Stock');
+            html += '</button>';
+        }
+        
+        html += '</div>';
+        alertItem.innerHTML = html;
+        alertsDiv.appendChild(alertItem);
+    });
 }
+
+// Helper function to check inventory warnings (called from other parts of the system)
+function checkInventoryWarnings() {
+    if (!inventoryItems || !menuItems) return;
+    
+    const outOfStockMenuItems = menuItems.filter(menuItem => {
+        const inventoryItem = inventoryItems.find(invItem => 
+            invItem.name && invItem.name.toLowerCase() === (menuItem.name || '').toLowerCase()
+        );
+        return inventoryItem && inventoryItem.stock <= 0;
+    });
+    
+    if (outOfStockMenuItems.length > 0) {
+        const items = outOfStockMenuItems.map(i => i.name).join(', ');
+        showNotification( __('Out of Stock') + ': ' + items, 'error');
+    }
+    
+    const lowStockItems = inventoryItems.filter(item => 
+        item.stock > 0 && item.stock <= item.reorder && 
+        menuItems.some(menuItem => (menuItem.name || '').toLowerCase() === (item.name || '').toLowerCase())
+    );
+    
+    if (lowStockItems.length > 0) {
+        const items = lowStockItems.map(i => i.name).join(', ');
+        showNotification( __('Low Stock') + ': ' + items, 'warning');
+    }
+}
+
+// Make sure to call updateLowStockAlerts whenever inventory changes
+// Add this to your loadInventory function
+const originalLoadInventory = loadInventory;
+loadInventory = async function() {
+    await originalLoadInventory();
+    updateLowStockAlerts();
+};
+
+// Also update when receiving stock
+const originalReceiveStock = receiveStock;
+receiveStock = async function() {
+    await originalReceiveStock();
+    updateLowStockAlerts();
+};
 
 // =============================================
 // KITCHEN FUNCTIONS
