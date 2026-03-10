@@ -5645,7 +5645,7 @@ function checkInventoryWarnings() {
 }
 
 // =============================================
-// OVERVIEW DASHBOARD FUNCTIONS
+// OVERVIEW DASHBOARD FUNCTIONS - FIXED
 // =============================================
 
 async function updateDashboardMetrics() {
@@ -5687,57 +5687,99 @@ async function updateTopItems() {
     
     const salesData = await getSalesData();
     
+    // If no menu items, show message
+    if (!menuItems || menuItems.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3" class="loading">' + __('No Menu Items') + '</td></tr>';
+        return;
+    }
+    
+    // If no sales data, show empty state
     if (!salesData || salesData.length === 0) {
         tbody.innerHTML = '<tr><td colspan="3" class="loading">' + __('No Sales Data') + '</td></tr>';
         return;
     }
     
+    // Create a map to track sales by menu item ID
     const itemSales = new Map();
     
+    // Initialize all menu items with zero sales
+    menuItems.forEach(item => {
+        itemSales.set(item.id, {
+            id: item.id,
+            name: item.name,
+            category: item.category,
+            price: item.price,
+            quantity: 0,
+            revenue: 0
+        });
+    });
+    
+    // Process sales data
     salesData.forEach(sale => {
         if (sale.items) {
             let items = sale.items;
             
+            // Parse items if they're stored as string
             if (typeof items === 'string') {
                 try {
                     items = JSON.parse(items);
                 } catch (e) {
+                    console.error('Failed to parse sale items:', e);
                     return;
                 }
             }
             
             if (Array.isArray(items)) {
                 items.forEach(item => {
-                    const itemName = item.name;
-                    const itemPriceKES = item.price || 0;
+                    // Try to find matching menu item by name or ID
+                    let menuItem = null;
                     
-                    if (itemSales.has(itemName)) {
-                        const existing = itemSales.get(itemName);
-                        existing.quantity += 1;
-                        existing.revenue += itemPriceKES;
+                    // First try to find by ID if available
+                    if (item.id) {
+                        menuItem = menuItems.find(mi => mi.id === item.id);
+                    }
+                    
+                    // If not found by ID, try by name (case-insensitive)
+                    if (!menuItem && item.name) {
+                        menuItem = menuItems.find(mi => 
+                            mi.name.toLowerCase() === item.name.toLowerCase()
+                        );
+                    }
+                    
+                    if (menuItem) {
+                        // Update sales for this menu item
+                        const existing = itemSales.get(menuItem.id);
+                        if (existing) {
+                            existing.quantity += 1;
+                            existing.revenue += parseFloat(item.price) || 0;
+                        }
                     } else {
-                        itemSales.set(itemName, {
-                            name: itemName,
-                            quantity: 1,
-                            revenue: itemPriceKES
-                        });
+                        // Item not in menu - might be deleted or custom
+                        // You could handle this separately if needed
+                        console.log('Sale item not in menu:', item.name);
                     }
                 });
             }
         }
     });
     
-    const topItems = Array.from(itemSales.values())
-        .sort((a, b) => b.revenue - a.revenue)
-        .slice(0, 5);
+    // Convert map to array and filter out items with zero sales
+    const itemsWithSales = Array.from(itemSales.values())
+        .filter(item => item.quantity > 0)
+        .sort((a, b) => b.revenue - a.revenue);
     
-    if (topItems.length === 0) {
+    // If no items have sales, show message
+    if (itemsWithSales.length === 0) {
         tbody.innerHTML = '<tr><td colspan="3" class="loading">' + __('No Sales Data') + '</td></tr>';
         return;
     }
     
+    // Take top 5 items
+    const topItems = itemsWithSales.slice(0, 5);
+    
     let html = '';
     topItems.forEach((item, index) => {
+        // Find inventory item to check stock
         const inventoryItem = inventoryItems.find(inv => 
             inv.name && item.name && inv.name.toLowerCase() === item.name.toLowerCase()
         );
@@ -5750,7 +5792,7 @@ async function updateTopItems() {
         if (index === 0) html += '🥇 ';
         else if (index === 1) html += '🥈 ';
         else if (index === 2) html += '🥉 ';
-        html += '<strong>' + escapeHtml(item.name || __('Unknown Item')) + '</strong>' + stockWarning;
+        html += '<strong>' + escapeHtml(item.name) + '</strong>' + stockWarning;
         html += '</td>';
         html += '<td>' + (item.quantity || 0) + '</td>';
         html += '<td>' + formatPrice(item.revenue || 0) + '</td>';
@@ -5760,89 +5802,51 @@ async function updateTopItems() {
     tbody.innerHTML = html;
 }
 
-function updateLowStockAlerts() {
-    const alertsDiv = document.getElementById('low-stock-alerts');
-    if (!alertsDiv) return;
+// Also update the sales data function to ensure proper storage
+function saveOrderToSalesHistory(order) {
+    let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
     
-    alertsDiv.innerHTML = '';
+    // Format items with proper IDs and names
+    const formattedItems = order.items.map(item => ({
+        id: item.id,
+        name: item.name,
+        price: parseFloat(item.price) || 0,
+        category: item.category
+    }));
     
-    if (!inventoryItems || inventoryItems.length === 0) {
-        alertsDiv.innerHTML = '<div class="alert alert-info">' + __('No Inventory Items') + '</div>';
-        return;
+    const saleRecord = {
+        id: order.id,
+        date: new Date().toLocaleDateString(),
+        hour: new Date().getHours(),
+        total: order.total,
+        subtotal: order.subtotal,
+        tax: order.tax,
+        discount: order.discount,
+        tip: order.tip,
+        items: formattedItems,
+        table: order.table,
+        paymentMethod: order.paymentMethod,
+        staff: order.staff,
+        customer: order.customer,
+        timestamp: new Date().toISOString(),
+        currency: order.currency
+    };
+    
+    salesData.push(saleRecord);
+    
+    // Keep only last 1000 sales
+    if (salesData.length > 1000) {
+        salesData = salesData.slice(-1000);
     }
     
-    const lowStock = inventoryItems.filter(item => item.stock > 0 && item.stock <= item.reorder);
-    const outOfStock = inventoryItems.filter(item => item.stock <= 0);
+    localStorage.setItem('dailySales', JSON.stringify(salesData));
     
-    if (lowStock.length === 0 && outOfStock.length === 0) {
-        alertsDiv.innerHTML = '<div class="alert alert-success">✅ ' + __('All Stock Good') + '</div>';
-        return;
-    }
-    
-    // Show out of stock items first (red alerts)
-    outOfStock.forEach(item => {
-        const isOnMenu = menuItems.some(menuItem => 
-            menuItem.name && menuItem.name.toLowerCase() === item.name.toLowerCase()
-        );
-        const menuWarning = isOnMenu ? ' ⚠️ ' + __('On Menu') : '';
-        
-        const alertItem = document.createElement('div');
-        alertItem.className = 'alert alert-danger';
-        
-        let stockDisplay = item.stock;
-        if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
-            stockDisplay = parseFloat(item.stock).toFixed(1);
-        } else {
-            stockDisplay = Math.round(item.stock);
-        }
-        
-        let html = '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
-        html += '<i class="fas fa-exclamation-triangle" style="color: #e74c3c;"></i>';
-        html += '<div style="flex: 1;">';
-        html += '<strong>' + escapeHtml(item.name) + '</strong>';
-        html += '<span style="color: #7f8c8d; margin-left: 5px;">- ' + __('Out Of Stock') + '!' + menuWarning + '</span>';
-        html += '</div>';
-        
-        if (hasPermission('inventory')) {
-            html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">';
-            html += '<i class="fas fa-plus"></i> ' + __('Order Stock');
-            html += '</button>';
-        }
-        
-        html += '</div>';
-        alertItem.innerHTML = html;
-        alertsDiv.appendChild(alertItem);
-    });
-    
-    // Show low stock items (yellow alerts)
-    lowStock.forEach(item => {
-        const alertItem = document.createElement('div');
-        alertItem.className = 'alert alert-warning';
-        
-        let stockDisplay = item.stock;
-        if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
-            stockDisplay = parseFloat(item.stock).toFixed(1);
-        } else {
-            stockDisplay = Math.round(item.stock);
-        }
-        
-        let html = '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
-        html += '<i class="fas fa-exclamation-circle" style="color: #f39c12;"></i>';
-        html += '<div style="flex: 1;">';
-        html += '<strong>' + escapeHtml(item.name) + '</strong>';
-        html += '<span style="color: #7f8c8d; margin-left: 5px;">- ' + __('Low Stock Alert') + ': ' + stockDisplay + ' ' + item.unit + ' ' + __('Remaining') + ' (' + __('Reorder At') + ': ' + item.reorder + ')</span>';
-        html += '</div>';
-        
-        if (hasPermission('inventory')) {
-            html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">';
-            html += '<i class="fas fa-plus"></i> ' + __('Order Stock');
-            html += '</button>';
-        }
-        
-        html += '</div>';
-        alertItem.innerHTML = html;
-        alertsDiv.appendChild(alertItem);
-    });
+    // Update displays
+    setTimeout(() => {
+        updateDashboardMetrics();
+        updateTopItems();
+        updateCharts();
+    }, 100);
 }
 
 // =============================================
