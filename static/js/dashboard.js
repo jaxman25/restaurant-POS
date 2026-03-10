@@ -6476,7 +6476,7 @@ function updateCustomerPoints(customerId, pointsEarned, totalSpentKES) {
 }
 
 // =============================================
-// PAYMENT FUNCTIONS
+// PAYMENT FUNCTIONS - FIXED VERSION
 // =============================================
 
 function processPayment() {
@@ -6528,8 +6528,15 @@ function checkCartAgainstInventory() {
 }
 
 function updatePaymentModal() {
-    // Calculate subtotal in KES
-    const subtotalKES = cart.reduce((sum, item) => sum + item.price, 0);
+    // Calculate subtotal in KES - FIXED: Ensure all prices are numbers
+    const subtotalKES = cart.reduce((sum, item) => {
+        const price = parseFloat(item.price) || 0;
+        return sum + price;
+    }, 0);
+    
+    console.log("Cart items:", cart); // Debug
+    console.log("Subtotal KES:", subtotalKES); // Debug
+    
     const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
     
     // Calculate loyalty discount
@@ -6580,23 +6587,25 @@ function updatePaymentModal() {
         customerInfo.style.display = 'none';
     }
     
-    // Display items
+    // Display items - FIXED: Better item grouping and calculation
     const itemsDiv = document.getElementById('payment-items');
     if (itemsDiv) {
         // Group identical items for display
         const itemMap = new Map();
         cart.forEach(item => {
             const key = item.name;
+            const price = parseFloat(item.price) || 0;
+            
             if (itemMap.has(key)) {
                 const existing = itemMap.get(key);
                 existing.quantity += 1;
-                existing.total += item.price;
+                existing.total += price;
             } else {
                 itemMap.set(key, {
                     name: item.name,
-                    price: item.price,
+                    price: price,
                     quantity: 1,
-                    total: item.price
+                    total: price
                 });
             }
         });
@@ -6679,7 +6688,11 @@ function calculateChange() {
 }
 
 function addTip(percentage) {
-    const subtotalKES = cart.reduce((sum, item) => sum + item.price, 0);
+    const subtotalKES = cart.reduce((sum, item) => {
+        const price = parseFloat(item.price) || 0;
+        return sum + price;
+    }, 0);
+    
     const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
     
     // Apply discount first
@@ -6706,7 +6719,11 @@ function applyCustomTip() {
     const customTipDisplay = parseFloat(document.getElementById('custom-tip-amount').value) || 0;
     
     if (customTipDisplay > 0) {
-        const subtotalKES = cart.reduce((sum, item) => sum + item.price, 0);
+        const subtotalKES = cart.reduce((sum, item) => {
+            const price = parseFloat(item.price) || 0;
+            return sum + price;
+        }, 0);
+        
         const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
         
         // Apply discount first
@@ -6790,20 +6807,31 @@ async function completePayment() {
         return;
     }
     
-    // Convert displayed values back to KES for storage
-    const subtotalKES = parsePriceToKES(subtotalEl.textContent);
-    const taxKES = parsePriceToKES(taxEl.textContent);
-    const totalKES = parsePriceToKES(totalEl.textContent);
+    // Calculate subtotal directly from cart to ensure accuracy
+    const subtotalKES = cart.reduce((sum, item) => {
+        const price = parseFloat(item.price) || 0;
+        return sum + price;
+    }, 0);
+    
+    const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
     
     // Calculate discount and points
     const discountRate = calculateLoyaltyDiscount();
     const discountKES = subtotalKES * discountRate;
+    const discountedSubtotalKES = subtotalKES - discountKES;
+    const taxKES = discountedSubtotalKES * (taxRate / 100);
+    const totalKES = discountedSubtotalKES + taxKES + tipAmount;
     const pointsEarned = calculatePointsToEarn(subtotalKES);
     
     const order = {
         id: Date.now(),
         table: table,
-        items: [...cart],
+        items: cart.map(item => ({
+            id: item.id,
+            name: item.name,
+            price: parseFloat(item.price) || 0,
+            category: item.category
+        })),
         subtotal: subtotalKES, // Store in KES
         discount: discountKES, // Store in KES
         tax: taxKES, // Store in KES
