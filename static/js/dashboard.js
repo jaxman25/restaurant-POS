@@ -2940,17 +2940,17 @@ function nextStep() {
         const confirmPin = document.getElementById('admin-confirm-pin').value;
         
         if (!name) {
-            showNotification( __('enterAdminName'), 'error');
+            showNotification( __('Please Enter Admin Name'), 'error');
             return;
         }
         
         if (!pin || pin.length !== 4) {
-            showNotification( __('enter4DigitPIN'), 'error');
+            showNotification( __('Please enter a 4-digit PIN'), 'error');
             return;
         }
         
         if (pin !== confirmPin) {
-            showNotification( __('pinsDoNotMatch'), 'error');
+            showNotification( __('PINs Do Not Match'), 'error');
             return;
         }
         
@@ -2960,7 +2960,7 @@ function nextStep() {
     if (currentStep === 2) {
         const restaurantName = document.getElementById('restaurant-name').value.trim();
         if (!restaurantName) {
-            showNotification( __('enterRestaurantName'), 'error');
+            showNotification( __('Please Enter Restaurant Name'), 'error');
             return;
         }
         
@@ -2997,10 +2997,11 @@ function selectSetupOption(option) {
     
     const optionLabels = {
         'empty': __('startFresh'),
-        'demo': __('loadDemo'),
-        'minimal': __('minimalSetup')
     };
-    document.getElementById('summary-option').textContent = optionLabels[option];
+    
+    if (optionLabels[option]) {
+        document.getElementById('summary-option').textContent = optionLabels[option];
+    }
 }
 
 async function completeSetup() {
@@ -3112,6 +3113,56 @@ function setupActivityListeners() {
     });
 }
 
+// Add this new function to load restaurant info for login screen
+async function loadLoginScreenRestaurantInfo() {
+    try {
+        // Try API first
+        const response = await fetch(`${API_BASE}/api/restaurant/info`, {
+            credentials: 'include'
+        });
+        const info = await response.json();
+        
+        updateLoginScreenLogo(info);
+        
+    } catch (error) {
+        console.error('Failed to load restaurant info for login screen:', error);
+        
+        // Fallback to localStorage
+        const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
+        updateLoginScreenLogo(info);
+    }
+}
+
+// Add this helper function to update login screen logo
+function updateLoginScreenLogo(info) {
+    const loginLogo = document.querySelector('.login-logo');
+    if (!loginLogo) return;
+    
+    if (info.logo) {
+        loginLogo.innerHTML = `<img src="${info.logo}" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">`;
+    } else {
+        loginLogo.innerHTML = '<i class="fas fa-utensils"></i>';
+    }
+    
+    // Also update restaurant name if available
+    const loginRestaurantName = document.getElementById('login-restaurant-name');
+    if (loginRestaurantName && info.name) {
+        loginRestaurantName.textContent = info.name;
+    }
+}
+
+// Add this helper function to update sidebar logo
+function updateSidebarLogo(info) {
+    const sidebarLogo = document.getElementById('sidebar-logo');
+    if (!sidebarLogo) return;
+    
+    if (info.logo) {
+        sidebarLogo.innerHTML = `<img src="${info.logo}" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">`;
+    } else {
+        sidebarLogo.innerHTML = '<i class="fas fa-utensils"></i>';
+    }
+}
+
 async function login() {
     if (isLockedOut()) {
         clearPin();
@@ -3146,7 +3197,7 @@ async function login() {
             document.getElementById('current-staff-name').textContent = currentUser.name;
             
             applyPermissions();
-            loadRestaurantInfo();
+            await loadRestaurantInfo(); // Make sure to await this
             
             document.getElementById('login-screen').style.display = 'none';
             document.getElementById('dashboard').style.display = 'block';
@@ -3167,7 +3218,7 @@ async function login() {
             if (recordFailedAttempt()) {
                 clearPin();
             }
-            showNotification(data.error || __('invalidPIN'), 'error');
+            showNotification(data.error || __('Invalid PIN'), 'error');
             clearPin();
         }
     } catch (error) {
@@ -3200,7 +3251,7 @@ async function login() {
             document.getElementById('current-staff-name').textContent = foundUser.name;
             
             applyPermissions();
-            loadRestaurantInfo();
+            await loadRestaurantInfo(); // Make sure to await this
             
             document.getElementById('login-screen').style.display = 'none';
             document.getElementById('dashboard').style.display = 'block';
@@ -3216,12 +3267,6 @@ async function login() {
             clearPin();
             addAuditLog(currentUser.name, 'LOGIN', 'Successful login (offline mode)');
             showNotification( __('welcome') + ', ' + foundUser.name + '!', 'success');
-        } else {
-            if (recordFailedAttempt()) {
-                clearPin();
-            }
-            showNotification(__('invalidPIN'), 'error');
-            clearPin();
         }
     }
 }
@@ -3249,15 +3294,13 @@ async function logout() {
     currentUser = null;
     cart = [];
     selectedCustomer = null;
+    
+    // Load restaurant info for login screen BEFORE showing it
+    await loadLoginScreenRestaurantInfo();
+    
     document.getElementById('login-screen').style.display = 'flex';
     document.getElementById('dashboard').style.display = 'none';
     clearPin();
-    
-    document.getElementById('sidebar-logo').innerHTML = '<i class="fas fa-utensils"></i>';
-    const loginLogo = document.querySelector('.login-logo');
-    if (loginLogo) {
-        loginLogo.innerHTML = '<i class="fas fa-utensils"></i>';
-    }
 }
 
 // =============================================
@@ -3326,7 +3369,7 @@ function hasPermission(permission) {
 
 async function openUserManagement() {
     if (!hasPermission('manageUsers') && currentUser.role !== 'admin') {
-        showNotification( __('accessDenied'), 'error');
+        showNotification( __('Access Denied'), 'error');
         return;
     }
     
@@ -3345,13 +3388,13 @@ function updateRolePreview() {
     
     let badges = '';
     if (role === 'admin') {
-        badges = '<span class="permission-badge admin">👑 ' + __('adminFullAccess') + '</span>';
+        badges = '<span class="permission-badge admin"> ' + __('Admin Full Access') + '</span>';
     } else if (role === 'manager') {
-        badges = '<span class="permission-badge pos">🛒 ' + __('pos') + '</span><span class="permission-badge kitchen">👨‍🍳 ' + __('kitchen') + '</span><span class="permission-badge inventory">📦 ' + __('inventory') + '</span><span class="permission-badge reports">📊 ' + __('reports') + '</span>';
+        badges = '<span class="permission-badge pos"> ' + __('POS') + '</span><span class="permission-badge kitchen"> ' + __('Kitchen') + '</span><span class="permission-badge inventory"> ' + __('Inventory') + '</span><span class="permission-badge reports"> ' + __('Reports') + '</span>';
     } else if (role === 'cook') {
-        badges = '<span class="permission-badge kitchen">👨‍🍳 ' + __('kitchenOnly') + '</span>';
+        badges = '<span class="permission-badge kitchen"> ' + __('Kitchen Only') + '</span>';
     } else {
-        badges = '<span class="permission-badge pos">🛒 ' + __('posOnly') + '</span>';
+        badges = '<span class="permission-badge pos"> ' + __('POS Only') + '</span>';
     }
     
     preview.innerHTML = badges;
@@ -3390,7 +3433,7 @@ function renderUsersList(users) {
         html += '<div class="user-item-name">' + escapeHtml(user.name) + '</div>';
         html += '<div class="user-item-details">';
         html += '<span class="user-item-pin">' + __('pin') + ': ' + maskedPin + '</span>';
-        html += '<span class="user-item-role">' + (user.role === 'admin' ? __('admin') : user.role === 'manager' ? __('manager') : user.role === 'cook' ? __('cook') : __('staff')) + '</span>';
+        html += '<span class="user-item-role">' + (user.role === 'admin' ? __('admin') : user.role === 'manager' ? __('Manager') : user.role === 'cook' ? __('Cook') : __('Staff')) + '</span>';
         html += '</div>';
         html += '</div>';
         html += '<div class="user-item-actions">';
@@ -3398,7 +3441,7 @@ function renderUsersList(users) {
         if (user.id !== 1) {
             html += '<button class="btn-sm btn-danger" onclick="deleteUser(' + user.id + ')"><i class="fas fa-trash"></i></button>';
         } else {
-            html += '<span class="badge-success" style="padding:5px;">' + __('primaryAdmin') + '</span>';
+            html += '<span class="badge-success" style="padding:5px;">' + __('Primary Admin') + '</span>';
         }
         html += '</div>';
         html += '</div>';
@@ -3413,12 +3456,12 @@ async function addNewUser() {
     const role = document.getElementById('new-user-role').value;
     
     if (!name) {
-        showNotification( __('enterUserName'), 'error');
+        showNotification( __('Enter User Name'), 'error');
         return;
     }
     
     if (!pin || pin.length !== 4) {
-        showNotification( __('enter4DigitPIN'), 'error');
+        showNotification( __('Enter 4-Digit PIN'), 'error');
         return;
     }
     
@@ -3445,9 +3488,9 @@ async function addNewUser() {
             await loadUsersList();
             clearUserForm();
             addAuditLog(currentUser.name, 'CREATE', 'Created user: ' + name);
-            showNotification( __('userAdded') + ' ' + name, 'success');
+            showNotification( __('User Added') + ' ' + name, 'success');
         } else {
-            showNotification(data.error || __('failedToAddUser'), 'error');
+            showNotification(data.error || __('Failed To Add User'), 'error');
         }
     } catch (error) {
         console.error('Failed to add user:', error);
@@ -3464,7 +3507,7 @@ async function addNewUser() {
         }
         
         if (duplicateFound) {
-            showNotification( __('pinAlreadyExists'), 'error');
+            showNotification( __('PIN Already Exists'), 'error');
             return;
         }
         
@@ -3485,7 +3528,7 @@ async function addNewUser() {
         renderUsersList(users);
         clearUserForm();
         addAuditLog(currentUser.name, 'CREATE', 'Created user: ' + name + ' (offline mode)');
-        showNotification( __('userAdded') + ' ' + name, 'success');
+        showNotification( __('User Added') + ' ' + name, 'success');
     }
 }
 
@@ -3570,7 +3613,7 @@ async function saveUserChanges() {
     const role = document.getElementById('edit-user-role').value;
     
     if (!name) {
-        showNotification( __('enterUserName'), 'error');
+        showNotification( __('Enter User Name'), 'error');
         return;
     }
     
@@ -3583,7 +3626,7 @@ async function saveUserChanges() {
     
     if (pin) {
         if (pin.length !== 4) {
-            showNotification( __('pinMustBe4Digits'), 'error');
+            showNotification( __('PIN Must Be 4 Digits'), 'error');
             return;
         }
         // Hash the new PIN
@@ -3606,9 +3649,9 @@ async function saveUserChanges() {
             closeEditUserModal();
             await openUserManagement();
             addAuditLog(currentUser.name, 'UPDATE', 'Updated user: ' + name);
-            showNotification( __('userUpdated'), 'success');
+            showNotification( __('User Updated'), 'success');
         } else {
-            showNotification(data.error || __('failedToUpdateUser'), 'error');
+            showNotification(data.error || __('Failed To Update User'), 'error');
         }
     } catch (error) {
         console.error('Failed to update user:', error);
@@ -3622,7 +3665,7 @@ async function saveUserChanges() {
             // Check for duplicate PIN
             for (let i = 0; i < users.length; i++) {
                 if (i !== userIndex && await verifyPIN(pin, users[i].pin)) {
-                    showNotification( __('pinAlreadyExists'), 'error');
+                    showNotification( __('PIN Already Exists'), 'error');
                     return;
                 }
             }
@@ -3638,7 +3681,7 @@ async function saveUserChanges() {
         closeEditUserModal();
         await openUserManagement();
         addAuditLog(currentUser.name, 'UPDATE', 'Updated user: ' + name + ' (offline mode)');
-        showNotification( __('userUpdated'), 'success');
+        showNotification( __('User Updated'), 'success');
     }
 }
 
@@ -3661,9 +3704,9 @@ async function confirmDeleteUser() {
         if (data.success) {
             await loadUsersList();
             addAuditLog(currentUser.name, 'DELETE', 'Deleted user ID: ' + itemToDelete);
-            showNotification( __('userDeleted'), 'success');
+            showNotification( __('User Deleted'), 'success');
         } else {
-            showNotification(data.error || __('failedToDeleteUser'), 'error');
+            showNotification(data.error || __('Failed To Delete User'), 'error');
         }
     } catch (error) {
         console.error('Failed to delete user:', error);
@@ -3675,7 +3718,7 @@ async function confirmDeleteUser() {
         
         renderUsersList(updatedUsers);
         addAuditLog(currentUser.name, 'DELETE', 'Deleted user: ' + (deletedUser?.name || '') + ' (offline mode)');
-        showNotification( __('userDeleted'), 'success');
+        showNotification( __('User Deleted'), 'success');
     }
 }
 
@@ -3692,7 +3735,7 @@ function clearUserForm() {
 
 async function openRestaurantSettings() {
     if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('accessDenied'), 'error');
+        showNotification( __('Access Denied'), 'error');
         return;
     }
     
@@ -3786,9 +3829,9 @@ async function saveRestaurantSettings() {
             
             closeRestaurantSettingsModal();
             addAuditLog(currentUser.name, 'UPDATE', 'Updated restaurant information');
-            showNotification( __('restaurantInfoUpdated'), 'success');
+            showNotification( __('Restaurant Info Updated'), 'success');
         } else {
-            showNotification(data.error || __('failedToSaveSettings'), 'error');
+            showNotification(data.error || __('Failed To Save Settings'), 'error');
         }
     } catch (error) {
         console.error('Failed to save restaurant info:', error);
@@ -3802,7 +3845,7 @@ async function saveRestaurantSettings() {
         
         closeRestaurantSettingsModal();
         addAuditLog(currentUser.name, 'UPDATE', 'Updated restaurant information (offline mode)');
-        showNotification( __('restaurantInfoUpdated'), 'success');
+        showNotification( __('Restaurant Info Updated'), 'success');
     }
 }
 
@@ -3815,12 +3858,12 @@ function handleLogoUpload(event) {
     if (!file) return;
     
     if (file.size > 2 * 1024 * 1024) {
-        showNotification( __('logoTooLarge'), 'error');
+        showNotification( __('Logo Too Large'), 'error');
         return;
     }
     
     if (!file.type.match('image.*')) {
-        showNotification( __('pleaseSelectImage'), 'error');
+        showNotification( __('Please Select Image'), 'error');
         return;
     }
     
@@ -3939,7 +3982,7 @@ async function loadRestaurantInfo() {
 }
 
 // =============================================
-// MENU MANAGEMENT - COMPLETE WORKING VERSION
+// MENU MANAGEMENT 
 // =============================================
 
 // Make sure all functions are in global scope
@@ -4025,7 +4068,6 @@ function loadMenuItemsForDisplay() {
     })
     .catch(error => {
         console.log('Using localStorage (API error):', error);
-        // Already displaying from localStorage above
     });
 }
 
@@ -4224,7 +4266,7 @@ function escapeHtml(unsafe) {
 
 async function openTaxSettings() {
     if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('accessDenied'), 'error');
+        showNotification( __('Access Denied'), 'error');
         return;
     }
     
@@ -4275,7 +4317,7 @@ async function saveTaxSettings() {
             addAuditLog(currentUser.name, 'UPDATE', 'Updated tax rate');
             showNotification( __('taxRateUpdated'), 'success');
         } else {
-            showNotification(saveData.error || __('failedToSaveTaxRate'), 'error');
+            showNotification(saveData.error || __('Failed To Save Tax Rate'), 'error');
         }
     } catch (error) {
         console.error('Failed to save tax rate:', error);
@@ -4287,7 +4329,7 @@ async function saveTaxSettings() {
         document.getElementById('tax-rate-display').textContent = taxRate;
         closeTaxSettingsModal();
         addAuditLog(currentUser.name, 'UPDATE', 'Updated tax rate (offline mode)');
-        showNotification( __('taxRateUpdated'), 'success');
+        showNotification( __('Tax Rate Updated'), 'success');
     }
 }
 
@@ -4297,7 +4339,7 @@ async function saveTaxSettings() {
 
 function exportAllData() {
     if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('accessDenied'), 'error');
+        showNotification( __('Access Denied'), 'error');
         return;
     }
     
@@ -4325,7 +4367,7 @@ function exportAllData() {
     a.click();
     
     addAuditLog(currentUser.name, 'EXPORT', 'Exported all data');
-    showNotification( __('dataExported'), 'success');
+    showNotification( __('Data Exported'), 'success');
 }
 
 // =============================================
@@ -4766,7 +4808,7 @@ async function refreshData() {
     updateTopItems();
     
     updateLowStockAlerts();
-    showNotification( __('dataRefreshed'), 'success');
+    showNotification( __('Data Refreshed'), 'success');
 }
 
 // =============================================
@@ -4775,23 +4817,23 @@ async function refreshData() {
 
 function switchTab(tabName, event) {
     if (tabName === 'inventory' && !hasPermission('inventory')) {
-        showNotification( __('accessDenied'), 'error');
+        showNotification( __('Access Denied'), 'error');
         return;
     }
     if (tabName === 'reports' && !hasPermission('reports')) {
-        showNotification( __('accessDenied'), 'error');
+        showNotification( __('Access Denied'), 'error');
         return;
     }
     if (tabName === 'settings' && !hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('accessDenied'), 'error');
+        showNotification( __('Access Denied'), 'error');
         return;
     }
     if (tabName === 'kitchen' && !hasPermission('kitchen') && currentUser.role !== 'cook') {
-        showNotification( __('accessDenied'), 'error');
+        showNotification( __('Access Denied'), 'error');
         return;
     }
     if (tabName === 'pos' && !hasPermission('pos')) {
-        showNotification( __('accessDenied'), 'error');
+        showNotification( __('Access Denied'), 'error');
         return;
     }
     
@@ -4901,7 +4943,7 @@ function renderMenu() {
     }
     
     if (filtered.length === 0) {
-        grid.innerHTML = '<div class="loading">' + __('noMenuItemsFound') + '</div>';
+        grid.innerHTML = '<div class="loading">' + __('No Menu Items Found') + '</div>';
         return;
     }
     
@@ -4926,7 +4968,7 @@ function addToCart(itemId) {
         cart.push({...item});
         renderCart();
         document.getElementById('checkout-btn').disabled = false;
-        showNotification(escapeHtml(item.name) + ' ' + __('addedToCart'), 'success');
+        showNotification(escapeHtml(item.name) + ' ' + __('Added To Cart'), 'success');
     }
 }
 
@@ -4935,7 +4977,7 @@ function renderCart() {
     if (!cartDiv) return;
     
     if (cart.length === 0) {
-        cartDiv.innerHTML = '<div class="empty-cart">' + __('noItems') + '</div>';
+        cartDiv.innerHTML = '<div class="empty-cart">' + __('No Items In Cart') + '</div>';
         updateCartTotals();
         return;
     }
@@ -4987,7 +5029,7 @@ function removeFromCartByItemId(itemId) {
 
 function clearCart() {
     cart = [];
-    selectedCustomer = null; // Clear selected customer when cart is cleared
+    selectedCustomer = null;
     hideCustomerSelection();
     renderCart();
     document.getElementById('checkout-btn').disabled = true;
@@ -5089,7 +5131,7 @@ function renderInventory(items) {
     if (!tbody) return;
     
     if (!items || items.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="loading">' + __('noInventoryItems') + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" class="loading">' + __('No Inventory Items Found') + '</td></tr>';
         
         document.getElementById('total-inventory-value').textContent = formatPrice(0);
         document.getElementById('low-stock-count').textContent = '0';
@@ -5160,7 +5202,7 @@ function renderInventory(items) {
         );
         
         const warningIcon = (item.stock <= 0 && matchingMenuItem) ? 
-            '<span class="warning-icon" title="' + __('onMenuOutOfStock') + '">⚠️</span> ' : '';
+            '<span class="warning-icon" title="' + __('No Menu Item Found') + '">⚠️</span> ' : '';
         
         html += '<tr>';
         html += '<td>' + warningIcon + escapeHtml(item.name || __('unnamed')) + '</td>';
@@ -5195,11 +5237,11 @@ function populateInventoryDropdown() {
     if (!select) return;
     
     if (!inventoryItems.length) {
-        select.innerHTML = '<option value="">' + __('noItemsAvailable') + '</option>';
+        select.innerHTML = '<option value="">' + __('No Items Available') + '</option>';
         return;
     }
     
-    let options = '<option value="">' + __('selectItem') + '</option>';
+    let options = '<option value="">' + __('Select Item') + '</option>';
     inventoryItems.forEach(item => {
         let stockDisplay = item.stock;
         if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
@@ -5221,7 +5263,7 @@ function populateInventoryDropdown() {
 
 function showAddInventoryModal() {
     if (!hasPermission('inventory')) {
-        showNotification( __('accessDenied'), 'error');
+        showNotification( __('Access Denied'), 'error');
         return;
     }
     
@@ -5277,10 +5319,10 @@ function suggestInventoryItems() {
     if (suggestionsEl) {
         if (missingInventory.length > 0) {
             let html = '<h4 style="margin: 0 0 10px 0; color: #2c3e50; font-size: 14px;">';
-            html += '<i class="fas fa-lightbulb" style="color: #f39c12;"></i> ' + __('suggestedItems');
+            html += '<i class="fas fa-lightbulb" style="color: #f39c12;"></i> ' + __('Suggested Items');
             html += '</h4>';
             html += '<p style="margin: 0 0 10px 0; color: #2c3e50; font-size: 13px;">';
-            html += __('missingInventoryHint');
+            html += __('Missing Inventory Hint');
             html += '</p>';
             html += '<div style="display: flex; flex-wrap: wrap; gap: 8px;">';
             
@@ -5299,9 +5341,9 @@ function suggestInventoryItems() {
             suggestionsEl.innerHTML = html;
         } else {
             suggestionsEl.innerHTML = '<h4 style="margin: 0 0 5px 0; color: #27ae60; font-size: 14px;">' +
-                '<i class="fas fa-check-circle"></i> ' + __('allItemsTracked') + '</h4>' +
+                '<i class="fas fa-check-circle"></i> ' + __('All Items Tracked') + '</h4>' +
                 '<p style="margin: 0; color: #2c3e50; font-size: 13px;">' +
-                __('inventoryComplete') + '</p>';
+                __('Inventory Complete') + '</p>';
         }
     }
 }
@@ -5312,7 +5354,7 @@ function quickAddInventoryItem(name, unit, reorder, cost) {
     document.getElementById('new-item-reorder').value = reorder;
     document.getElementById('new-item-cost').value = cost.toFixed(2);
     
-    showNotification( __('readyToAdd') + ' ' + name, 'success');
+    showNotification( __('Ready To Add') + ' ' + name, 'success');
 }
 
 function closeAddInventoryModal() {
@@ -5335,17 +5377,17 @@ async function addInventoryItem() {
     const costKES = parseFloat(document.getElementById('new-item-cost').value);
     
     if (!name) {
-        showNotification( __('enterItemName'), 'error');
+        showNotification( __('Enter Item Name'), 'error');
         return;
     }
     
     if (isNaN(reorder) || reorder <= 0) {
-        showNotification( __('enterValidReorder'), 'error');
+        showNotification( __('Enter Valid Reorder Level'), 'error');
         return;
     }
     
     if (isNaN(costKES) || costKES <= 0) {
-        showNotification( __('enterValidCost'), 'error');
+        showNotification( __('Enter Valid Cost'), 'error');
         return;
     }
     
@@ -5373,15 +5415,15 @@ async function addInventoryItem() {
             const menuItem = menuItems.find(item => item.name.toLowerCase() === name.toLowerCase());
             if (menuItem) {
                 addAuditLog(currentUser.name, 'CREATE', 'Added inventory item: ' + name + ' (on menu)');
-                showNotification( __('itemAdded') + ' ' + name + '. ' + __('onMenuReminder'), 'success');
+                showNotification( __('Item Added') + ' ' + name + '. ' + __('New Menu Item Reminder'), 'success');
             } else {
                 addAuditLog(currentUser.name, 'CREATE', 'Added inventory item: ' + name);
-                showNotification( __('itemAdded') + ' ' + name, 'success');
+                showNotification( __('Item Added') + ' ' + name, 'success');
             }
             
             checkInventoryWarnings();
         } else {
-            showNotification(data.error || __('failedToAddItem'), 'error');
+            showNotification(data.error || __('Failed To Add Item'), 'error');
         }
     } catch (error) {
         console.error('Failed to add inventory item:', error);
@@ -5391,7 +5433,7 @@ async function addInventoryItem() {
         );
         
         if (existingItem) {
-            showNotification( __('itemExists') + ' "' + name + '"!', 'warning');
+            showNotification( __('Item Exists') + ' "' + name + '"!', 'warning');
             return;
         }
         
@@ -5417,10 +5459,10 @@ async function addInventoryItem() {
         const menuItem = menuItems.find(item => item.name.toLowerCase() === name.toLowerCase());
         if (menuItem) {
             addAuditLog(currentUser.name, 'CREATE', 'Added inventory item: ' + name + ' (on menu) (offline mode)');
-            showNotification( __('itemAdded') + ' ' + name + '. ' + __('onMenuReminder'), 'success');
+            showNotification( __('Item Added') + ' ' + name + '. ' + __('New Menu Item Reminder'), 'success');
         } else {
             addAuditLog(currentUser.name, 'CREATE', 'Added inventory item: ' + name + ' (offline mode)');
-            showNotification( __('itemAdded') + ' ' + name, 'success');
+            showNotification( __('Item Added') + ' ' + name, 'success');
         }
         
         checkInventoryWarnings();
@@ -5429,7 +5471,7 @@ async function addInventoryItem() {
 
 function showReceiveStockModal(itemId = null) {
     if (!hasPermission('inventory')) {
-        showNotification( __('accessDenied'), 'error');
+        showNotification( __('Access Denied'), 'error');
         return;
     }
     
@@ -5452,12 +5494,12 @@ async function receiveStock() {
     const quantity = parseFloat(document.getElementById('receive-quantity').value);
     
     if (!itemId) {
-        showNotification( __('selectItem'), 'error');
+        showNotification( __('Select Item'), 'error');
         return;
     }
     
     if (!quantity || quantity <= 0) {
-        showNotification( __('enterValidQuantity'), 'error');
+        showNotification( __('Enter Valid Quantity'), 'error');
         return;
     }
     
@@ -5478,9 +5520,9 @@ async function receiveStock() {
             closeReceiveStockModal();
             const item = inventoryItems.find(i => i.id == itemId);
             addAuditLog(currentUser.name, 'UPDATE', 'Received ' + quantity + ' ' + (item?.unit || '') + ' of ' + (item?.name || ''));
-            showNotification( __('received') + ' ' + quantity + ' ' + (item?.unit || '') + ' ' + __('of') + ' ' + (item?.name || ''), 'success');
+            showNotification( __('Received') + ' ' + quantity + ' ' + (item?.unit || '') + ' ' + __('of') + ' ' + (item?.name || ''), 'success');
         } else {
-            showNotification(data.error || __('failedToReceiveStock'), 'error');
+            showNotification(data.error || __('Failed To Receive Stock'), 'error');
         }
     } catch (error) {
         console.error('Failed to receive stock:', error);
@@ -5505,10 +5547,10 @@ async function receiveStock() {
             closeReceiveStockModal();
             
             addAuditLog(currentUser.name, 'UPDATE', 'Received ' + quantity + ' ' + item.unit + ' of ' + item.name + ' (offline mode)');
-            showNotification( __('received') + ' ' + quantity + ' ' + item.unit + ' ' + __('of') + ' ' + item.name, 'success');
+            showNotification( __('Received') + ' ' + quantity + ' ' + item.unit + ' ' + __('of') + ' ' + item.name, 'success');
             
             if (oldStock <= 0 && item.stock > 0) {
-                showNotification( __('backInStock') + ' ' + item.name + '!', 'success');
+                showNotification( __('Back In Stock') + ' ' + item.name + '!', 'success');
             }
         }
     }
@@ -5546,9 +5588,9 @@ async function confirmDeleteItem() {
         if (data.success) {
             await loadInventory();
             addAuditLog(currentUser.name, 'DELETE', 'Deleted inventory item ID: ' + itemToDelete);
-            showNotification( __('itemDeleted'), 'success');
+            showNotification( __('Item Deleted'), 'success');
         } else {
-            showNotification(data.error || __('failedToDeleteItem'), 'error');
+            showNotification(data.error || __('Failed To Delete Item'), 'error');
         }
     } catch (error) {
         console.error('Failed to delete inventory item via API:', error);
@@ -5565,13 +5607,13 @@ async function confirmDeleteItem() {
             const menuItem = menuItems.find(item => item.name.toLowerCase() === deletedItem.name.toLowerCase());
             if (menuItem) {
                 addAuditLog(currentUser.name, 'DELETE', 'Deleted inventory item: ' + deletedItem.name + ' (on menu) (offline mode)');
-                showNotification( __('warning') + ': ' + deletedItem.name + ' ' + __('onMenuRemoved'), 'warning');
+                showNotification( __('Warning') + ': ' + deletedItem.name + ' ' + __('Menu Item Removed'), 'warning');
             } else {
                 addAuditLog(currentUser.name, 'DELETE', 'Deleted inventory item: ' + deletedItem.name + ' (offline mode)');
-                showNotification( __('itemDeleted'), 'success');
+                showNotification( __('Item Deleted'), 'success');
             }
         } else {
-            showNotification( __('itemNotFound'), 'error');
+            showNotification( __('Item Not Found'), 'error');
         }
     }
 }
@@ -5588,7 +5630,7 @@ function checkInventoryWarnings() {
     
     if (outOfStockMenuItems.length > 0) {
         const items = outOfStockMenuItems.map(i => i.name).join(', ');
-        showNotification( __('outOfStockWarning') + ': ' + items, 'error');
+        showNotification( __('Out Of Stock Warning') + ': ' + items, 'error');
     }
     
     const lowStockItems = inventoryItems.filter(item => 
@@ -5598,7 +5640,7 @@ function checkInventoryWarnings() {
     
     if (lowStockItems.length > 0) {
         const items = lowStockItems.map(i => i.name).join(', ');
-        showNotification( __('lowStockWarning') + ': ' + items, 'warning');
+        showNotification( __('Low Stock Warning') + ': ' + items, 'warning');
     }
 }
 
@@ -5646,7 +5688,7 @@ async function updateTopItems() {
     const salesData = await getSalesData();
     
     if (!salesData || salesData.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="3" class="loading">' + __('noSalesData') + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="3" class="loading">' + __('No Sales Data') + '</td></tr>';
         return;
     }
     
@@ -5690,7 +5732,7 @@ async function updateTopItems() {
         .slice(0, 5);
     
     if (topItems.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="3" class="loading">' + __('noSalesData') + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="3" class="loading">' + __('No Sales Data') + '</td></tr>';
         return;
     }
     
@@ -5701,14 +5743,14 @@ async function updateTopItems() {
         );
         
         const stockWarning = (inventoryItem && inventoryItem.stock <= inventoryItem.reorder) ? 
-            ' <span class="warning-badge" style="color: #e74c3c; font-size: 11px;">(' + __('lowStock') + ')</span>' : '';
+            ' <span class="warning-badge" style="color: #e74c3c; font-size: 11px;">(' + __('Low Stock') + ')</span>' : '';
         
         html += '<tr>';
         html += '<td>';
         if (index === 0) html += '🥇 ';
         else if (index === 1) html += '🥈 ';
         else if (index === 2) html += '🥉 ';
-        html += '<strong>' + escapeHtml(item.name || __('unknown')) + '</strong>' + stockWarning;
+        html += '<strong>' + escapeHtml(item.name || __('Unknown Item')) + '</strong>' + stockWarning;
         html += '</td>';
         html += '<td>' + (item.quantity || 0) + '</td>';
         html += '<td>' + formatPrice(item.revenue || 0) + '</td>';
@@ -5725,7 +5767,7 @@ function updateLowStockAlerts() {
     alertsDiv.innerHTML = '';
     
     if (!inventoryItems || inventoryItems.length === 0) {
-        alertsDiv.innerHTML = '<div class="alert alert-info">' + __('noInventoryItems') + '</div>';
+        alertsDiv.innerHTML = '<div class="alert alert-info">' + __('No Inventory Items') + '</div>';
         return;
     }
     
@@ -5733,7 +5775,7 @@ function updateLowStockAlerts() {
     const outOfStock = inventoryItems.filter(item => item.stock <= 0);
     
     if (lowStock.length === 0 && outOfStock.length === 0) {
-        alertsDiv.innerHTML = '<div class="alert alert-success">✅ ' + __('allStockGood') + '</div>';
+        alertsDiv.innerHTML = '<div class="alert alert-success">✅ ' + __('All Stock Good') + '</div>';
         return;
     }
     
@@ -5742,7 +5784,7 @@ function updateLowStockAlerts() {
         const isOnMenu = menuItems.some(menuItem => 
             menuItem.name && menuItem.name.toLowerCase() === item.name.toLowerCase()
         );
-        const menuWarning = isOnMenu ? ' ⚠️ ' + __('onMenu') : '';
+        const menuWarning = isOnMenu ? ' ⚠️ ' + __('On Menu') : '';
         
         const alertItem = document.createElement('div');
         alertItem.className = 'alert alert-danger';
@@ -5758,12 +5800,12 @@ function updateLowStockAlerts() {
         html += '<i class="fas fa-exclamation-triangle" style="color: #e74c3c;"></i>';
         html += '<div style="flex: 1;">';
         html += '<strong>' + escapeHtml(item.name) + '</strong>';
-        html += '<span style="color: #7f8c8d; margin-left: 5px;">- ' + __('outOfStock') + '!' + menuWarning + '</span>';
+        html += '<span style="color: #7f8c8d; margin-left: 5px;">- ' + __('Out Of Stock') + '!' + menuWarning + '</span>';
         html += '</div>';
         
         if (hasPermission('inventory')) {
             html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">';
-            html += '<i class="fas fa-plus"></i> ' + __('order');
+            html += '<i class="fas fa-plus"></i> ' + __('Order Stock');
             html += '</button>';
         }
         
@@ -5788,12 +5830,12 @@ function updateLowStockAlerts() {
         html += '<i class="fas fa-exclamation-circle" style="color: #f39c12;"></i>';
         html += '<div style="flex: 1;">';
         html += '<strong>' + escapeHtml(item.name) + '</strong>';
-        html += '<span style="color: #7f8c8d; margin-left: 5px;">- ' + __('lowStockAlert') + ': ' + stockDisplay + ' ' + item.unit + ' ' + __('remaining') + ' (' + __('reorderAt') + ': ' + item.reorder + ')</span>';
+        html += '<span style="color: #7f8c8d; margin-left: 5px;">- ' + __('Low Stock Alert') + ': ' + stockDisplay + ' ' + item.unit + ' ' + __('Remaining') + ' (' + __('Reorder At') + ': ' + item.reorder + ')</span>';
         html += '</div>';
         
         if (hasPermission('inventory')) {
             html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">';
-            html += '<i class="fas fa-plus"></i> ' + __('order');
+            html += '<i class="fas fa-plus"></i> ' + __('Order Stock');
             html += '</button>';
         }
         
@@ -5945,7 +5987,7 @@ function updateKitchenBadges() {
 async function updateOrderStatus(orderId, newStatus) {
     const orderIndex = kitchenOrders.findIndex(o => o.id === orderId);
     if (orderIndex === -1) {
-        showNotification( __('orderNotFound'), 'error');
+        showNotification( __('Order Not Found'), 'error');
         return;
     }
     
@@ -5954,7 +5996,7 @@ async function updateOrderStatus(orderId, newStatus) {
     saveKitchenOrders();
     
     addAuditLog(currentUser.name, 'UPDATE', 'Updated kitchen order ' + orderId + ' to ' + newStatus);
-    showNotification( __('orderStatusUpdated') + ' ' + newStatus, 'success');
+    showNotification( __('Order Status Updated') + ' ' + newStatus, 'success');
     
     if (newStatus === 'ready') {
         setTimeout(() => {
@@ -6017,7 +6059,7 @@ function addOrderToKitchen(order) {
     saveKitchenOrders();
     
     addAuditLog(currentUser.name, 'CREATE', 'Sent order ' + order.id + ' to kitchen');
-    showNotification( __('orderSentToKitchen'), 'success');
+    showNotification( __('Order Sent To Kitchen'), 'success');
     
     // Auto-print kitchen ticket if enabled
     if (hardwareSettings.printer.autoPrintKitchen && hardwareSettings.printer.type !== 'none') {
@@ -6034,18 +6076,18 @@ function addOrderToKitchen(order) {
 
 async function clearCompletedOrders() {
     if (!hasPermission('reports') && !hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('accessDenied'), 'error');
+        showNotification( __('Access Denied'), 'error');
         return;
     }
     
     const completedOrders = kitchenOrders.filter(o => o.status === 'ready');
     
     if (completedOrders.length === 0) {
-        showNotification( __('noCompletedOrders'), 'info');
+        showNotification( __('No Completed Orders'), 'info');
         return;
     }
     
-    if (!confirm( __('confirmClearOrders').replace('{count}', completedOrders.length))) {
+    if (!confirm( __('Confirm Clear Orders').replace('{count}', completedOrders.length))) {
         return;
     }
     
@@ -6060,9 +6102,9 @@ async function clearCompletedOrders() {
         if (data.success) {
             await loadSavedKitchenOrders();
             addAuditLog(currentUser.name, 'DELETE', 'Cleared ' + completedOrders.length + ' completed orders');
-            showNotification( __('ordersCleared').replace('{count}', completedOrders.length), 'success');
+            showNotification( __('Orders Cleared').replace('{count}', completedOrders.length), 'success');
         } else {
-            showNotification(data.error || __('failedToClearOrders'), 'error');
+            showNotification(data.error || __('Failed To Clear Orders'), 'error');
         }
     } catch (error) {
         console.error('Failed to clear completed orders via API:', error);
@@ -6073,7 +6115,7 @@ async function clearCompletedOrders() {
         updateDashboardMetrics();
         
         addAuditLog(currentUser.name, 'DELETE', 'Cleared ' + completedOrders.length + ' completed orders (offline mode)');
-        showNotification( __('ordersCleared').replace('{count}', completedOrders.length), 'success');
+        showNotification( __('Orders Cleared').replace('{count}', completedOrders.length), 'success');
     }
 }
 
@@ -6095,7 +6137,7 @@ function saveCustomers() {
 // Open customer management modal (from settings)
 function openCustomerManagement() {
     if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('accessDenied'), 'error');
+        showNotification( __('Access Denied'), 'error');
         return;
     }
     
@@ -6113,7 +6155,7 @@ function renderCustomersTable() {
     if (!tbody) return;
     
     if (!customers || customers.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="loading">' + __('noCustomers') + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="loading">' + __('No Customers') + '</td></tr>';
         return;
     }
     
@@ -6155,7 +6197,7 @@ function searchManagementCustomers() {
     
     const tbody = document.getElementById('customers-table-body');
     if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="loading">' + __('noCustomersFound') + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="loading">' + __('No Customers Found') + '</td></tr>';
         return;
     }
     
@@ -6188,7 +6230,7 @@ function showAddCustomerModal() {
     document.getElementById('customer-email').value = '';
     document.getElementById('customer-birthday').value = '';
     document.getElementById('loyalty-points-group').style.display = 'none';
-    document.getElementById('customer-modal-title').textContent = __('addNewCustomer');
+    document.getElementById('customer-modal-title').textContent = __('Add New Customer');
     
     // If we're in POS, hide the customer management modal if it's open
     const managementModal = document.getElementById('customer-management-modal');
@@ -6211,7 +6253,7 @@ function editCustomer(customerId) {
     document.getElementById('customer-birthday').value = customer.birthday || '';
     document.getElementById('customer-points').value = customer.loyaltyPoints || 0;
     document.getElementById('loyalty-points-group').style.display = 'block';
-    document.getElementById('customer-modal-title').textContent = __('editCustomer');
+    document.getElementById('customer-modal-title').textContent = __('Edit Customer');
     
     // Close management modal if open
     const managementModal = document.getElementById('customer-management-modal');
@@ -6237,7 +6279,7 @@ function saveCustomer() {
     const points = parseInt(document.getElementById('customer-points').value) || 0;
     
     if (!name) {
-        showNotification( __('enterCustomerName'), 'error');
+        showNotification( __('Enter Customer Name'), 'error');
         return;
     }
     
@@ -6254,7 +6296,7 @@ function saveCustomer() {
             
             saveCustomers();
             addAuditLog(currentUser.name, 'UPDATE', 'Updated customer: ' + name);
-            showNotification( __('customerUpdated'), 'success');
+            showNotification( __('Customer Updated'), 'success');
         }
     } else {
         // Add new customer
@@ -6274,7 +6316,7 @@ function saveCustomer() {
         customers.push(newCustomer);
         saveCustomers();
         addAuditLog(currentUser.name, 'CREATE', 'Added customer: ' + name);
-        showNotification( __('customerAdded'), 'success');
+        showNotification( __('Customer Added'), 'success');
     }
     
     closeCustomerModal();
@@ -6315,7 +6357,7 @@ function confirmDeleteCustomer() {
     }
     
     addAuditLog(currentUser.name, 'DELETE', 'Deleted customer: ' + (deletedCustomer?.name || ''));
-    showNotification( __('customerDeleted'), 'success');
+    showNotification( __('Customer Deleted'), 'success');
 }
 
 // Toggle customer search in POS
@@ -6342,7 +6384,7 @@ function searchCustomers() {
         ).slice(0, 5);
         
         if (recent.length === 0) {
-            resultsDiv.innerHTML = '<div style="padding: 10px; text-align: center; color: #7f8c8d;">' + __('noCustomersYet') + '</div>';
+            resultsDiv.innerHTML = '<div style="padding: 10px; text-align: center; color: #7f8c8d;">' + __('No Customers Yet') + '</div>';
             return;
         }
         
@@ -6351,7 +6393,7 @@ function searchCustomers() {
             html += '<div class="customer-result-item" onclick="selectCustomer(' + customer.id + ')">';
             html += '<div class="customer-result-info">';
             html += '<span class="customer-result-name">' + escapeHtml(customer.name) + '</span>';
-            html += '<span class="customer-result-phone">' + (customer.phone || __('noPhone')) + '</span>';
+            html += '<span class="customer-result-phone">' + (customer.phone || __('No Phone')) + '</span>';
             html += '</div>';
             html += '<div class="customer-result-points">' + (customer.loyaltyPoints || 0) + ' pts</div>';
             html += '</div>';
@@ -6366,7 +6408,7 @@ function searchCustomers() {
     );
     
     if (filtered.length === 0) {
-        resultsDiv.innerHTML = '<div style="padding: 10px; text-align: center; color: #7f8c8d;">' + __('noCustomersFound') + '. <a href="#" onclick="showAddCustomerModal(); return false;">' + __('addNewCustomer') + '?</a></div>';
+        resultsDiv.innerHTML = '<div style="padding: 10px; text-align: center; color: #7f8c8d;">' + __('No Customers Found') + '. <a href="#" onclick="showAddCustomerModal(); return false;">' + __('Add New Customer') + '?</a></div>';
         return;
     }
     
@@ -6375,7 +6417,7 @@ function searchCustomers() {
         html += '<div class="customer-result-item" onclick="selectCustomer(' + customer.id + ')">';
         html += '<div class="customer-result-info">';
         html += '<span class="customer-result-name">' + escapeHtml(customer.name) + '</span>';
-        html += '<span class="customer-result-phone">' + (customer.phone || __('noPhone')) + '</span>';
+        html += '<span class="customer-result-phone">' + (customer.phone || __('No Phone')) + '</span>';
         html += '</div>';
         html += '<div class="customer-result-points">' + (customer.loyaltyPoints || 0) + ' pts</div>';
         html += '</div>';
@@ -6394,7 +6436,7 @@ function selectCustomer(customerId) {
     document.getElementById('customer-search-area').style.display = 'none';
     document.getElementById('selected-customer-badge').style.display = 'flex';
     document.getElementById('selected-customer-name-display').textContent = escapeHtml(customer.name);
-    document.getElementById('selected-customer-phone-display').textContent = customer.phone || __('noPhone');
+    document.getElementById('selected-customer-phone-display').textContent = customer.phone || __('No Phone');
     document.getElementById('selected-customer-points-display').textContent = (customer.loyaltyPoints || 0) + ' pts';
     
     // Show loyalty benefits
@@ -6403,7 +6445,7 @@ function selectCustomer(customerId) {
     // Update cart totals with discount
     updateCartTotals();
     
-    showNotification( __('customerSelected') + ' ' + customer.name, 'success');
+    showNotification( __('Customer Selected') + ' ' + customer.name, 'success');
 }
 
 // Remove selected customer
@@ -6411,7 +6453,7 @@ function removeCustomer() {
     selectedCustomer = null;
     hideCustomerSelection();
     updateCartTotals();
-    showNotification( __('customerRemoved'), 'info');
+    showNotification( __('Customer Removed'), 'info');
 }
 
 // Hide customer selection UI
@@ -6439,19 +6481,19 @@ function updateCustomerPoints(customerId, pointsEarned, totalSpentKES) {
 
 function processPayment() {
     if (!currentUser) {
-        showNotification( __('pleaseLogin'), 'error');
+        showNotification( __('Please Login'), 'error');
         return;
     }
     
     if (cart.length === 0) {
-        showNotification( __('cartEmpty'), 'error');
+        showNotification( __('Cart is Empty'), 'error');
         return;
     }
     
     const outOfStockItems = checkCartAgainstInventory();
     if (outOfStockItems.length > 0) {
         const items = outOfStockItems.join(', ');
-        if (!confirm( __('outOfStockWarning') + ': ' + items + '\n\n' + __('continueAnyway'))) {
+        if (!confirm( __('Warning: Out of Stock') + ': ' + items + '\n\n' + __('Continue Anyway'))) {
             return;
         }
     }
@@ -6692,7 +6734,7 @@ function validatePayment() {
         const tenderedKES = tenderedDisplay / exchangeRate;
         
         if (tenderedKES < totalKES - 0.01) { // Allow small rounding error
-            showNotification( __('insufficientAmount'), 'warning');
+            showNotification( __('Insufficient Amount'), 'warning');
             return false;
         }
     } else if (currentPaymentMethod === 'card') {
@@ -6705,17 +6747,17 @@ function validatePayment() {
         const cardNum = cardNumber.value.replace(/\s/g, '');
         
         if (cardNum.length < 15 || cardNum.length > 16) {
-            showNotification( __('invalidCardNumber'), 'warning');
+            showNotification( __('Invalid Card Number'), 'warning');
             return false;
         }
         
         if (!expiry.value.match(/^\d{2}\/\d{2}$/)) {
-            showNotification( __('invalidExpiry'), 'warning');
+            showNotification( __('Invalid Expiry Date'), 'warning');
             return false;
         }
         
         if (cvv.value.length < 3 || cvv.value.length > 4) {
-            showNotification( __('invalidCVV'), 'warning');
+            showNotification( __('Invalid CVV'), 'warning');
             return false;
         }
     } else if (currentPaymentMethod === 'gift') {
@@ -6723,7 +6765,7 @@ function validatePayment() {
         if (!giftNumber) return false;
         
         if (!giftNumber.value) {
-            showNotification( __('enterGiftCard'), 'warning');
+            showNotification( __('Enter Gift Card Number'), 'warning');
             return false;
         }
     }
@@ -6744,7 +6786,7 @@ async function completePayment() {
     const totalEl = document.getElementById('payment-total');
     
     if (!subtotalEl || !taxEl || !totalEl) {
-        showNotification( __('errorGettingAmounts'), 'error');
+        showNotification( __('Error Getting Amounts'), 'error');
         return;
     }
     
@@ -6792,12 +6834,12 @@ async function completePayment() {
             order.tendered = tenderedKES; // Store in KES
             order.change = changeKES; // Store in KES
             
-            showNotification( __('paymentReceived') + ' ' + formatPrice(tenderedKES * exchangeRate) + ', ' + __('changeDue') + ' ' + formatPrice(changeKES * exchangeRate), 'success');
+            showNotification( __('Payment Received') + ' ' + formatPrice(tenderedKES * exchangeRate) + ', ' + __('Change Due') + ' ' + formatPrice(changeKES * exchangeRate), 'success');
         }
     } else if (currentPaymentMethod === 'card') {
-        showNotification( __('cardApproved'), 'success');
+        showNotification( __('Card Approved'), 'success');
     } else if (currentPaymentMethod === 'gift') {
-        showNotification( __('giftApproved'), 'success');
+        showNotification( __('Gift Card Approved'), 'success');
     }
     
     closePaymentModal();
@@ -6912,19 +6954,19 @@ function printReceipt(order) {
     // Add customer info to receipt if available
     const customerHtml = order.customer ? `
         <div style="margin-bottom: 10px; padding: 5px; background: #f1c40f; color: #2c3e50; border-radius: 3px;">
-            <p><strong>👤 ${__('loyaltyCustomer')}:</strong> ${escapeHtml(order.customer.name)}</p>
-            <p><strong>⭐ ${__('pointsEarned')}:</strong> ${order.customer.pointsEarned}</p>
+            <p><strong>👤 ${__('Loyalty Customer')}:</strong> ${escapeHtml(order.customer.name)}</p>
+            <p><strong>⭐ ${__('Points Earned')}:</strong> ${order.customer.pointsEarned}</p>
         </div>
     ` : '';
     
     // Add currency info
     const currencyInfo = order.currency ? 
-        `<p><small>${__('displayedIn')} ${order.currency.code} (${__('rate')}: ${order.currency.rate.toFixed(4)})</small></p>` : '';
+        `<p><small>${__('Displayed In')} ${order.currency.code} (${__('rate')}: ${order.currency.rate.toFixed(4)})</small></p>` : '';
     
     const receiptContent = `
         <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
             <div style="text-align: center; margin-bottom: 20px;">
-                <h2 style="margin: 0; font-size: 24px;">🍔 ${escapeHtml(restaurant.name)}</h2>
+                <h2 style="margin: 0; font-size: 24px;">${escapeHtml(restaurant.name)}</h2>
                 <p style="margin: 5px 0; font-size: 12px;">${escapeHtml(restaurant.address)}</p>
                 <p style="margin: 5px 0; font-size: 12px;">${escapeHtml(restaurant.city)}</p>
                 <p style="margin: 5px 0; font-size: 12px;">${__('tel')}: ${escapeHtml(restaurant.phone)}</p>
@@ -6933,10 +6975,10 @@ function printReceipt(order) {
             </div>
             
             <div style="margin-bottom: 15px;">
-                <p><strong>${__('orderNumber')}:</strong> ${order.id}</p>
+                <p><strong>${__('Order Number')}:</strong> ${order.id}</p>
                 <p><strong>${escapeHtml(tableDisplay)}</strong></p>
-                <p><strong>${__('server')}:</strong> ${escapeHtml(order.staff)}</p>
-                <p><strong>${__('date')}:</strong> ${order.timestamp}</p>
+                <p><strong>${__('Server')}:</strong> ${escapeHtml(order.staff)}</p>
+                <p><strong>${__('Date')}:</strong> ${order.timestamp}</p>
             </div>
             
             ${customerHtml}
@@ -6962,12 +7004,12 @@ function printReceipt(order) {
             
             <div style="margin-bottom: 15px;">
                 <div style="display: flex; justify-content: space-between;">
-                    <span>${__('subtotal')}:</span>
+                    <span>${__('Subtotal')}:</span>
                     <span>${formatPrice(order.subtotal)}</span>
                 </div>
                 ${order.discount > 0 ? `
                     <div style="display: flex; justify-content: space-between; color: #27ae60;">
-                        <span>${__('loyaltyDiscount')}:</span>
+                        <span>${__('Loyalty Discount')}:</span>
                         <span>-${formatPrice(order.discount)}</span>
                     </div>
                 ` : ''}
@@ -6982,7 +7024,7 @@ function printReceipt(order) {
                     </div>
                 ` : ''}
                 <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 18px; margin-top: 10px; border-top: 1px solid #000; padding-top: 10px;">
-                    <span>${__('total')}:</span>
+                    <span>${__('Total')}:</span>
                     <span>${formatPrice(order.total)}</span>
                 </div>
             </div>
@@ -6990,18 +7032,18 @@ function printReceipt(order) {
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             
             <div style="margin-bottom: 15px;">
-                <p><strong>${__('paymentMethod')}:</strong> ${order.paymentMethod.toUpperCase()}</p>
+                <p><strong>${__('Payment Method')}:</strong> ${order.paymentMethod.toUpperCase()}</p>
                 ${order.tendered ? `
-                    <p><strong>${__('amountTendered')}:</strong> ${formatPrice(order.tendered)}</p>
-                    <p><strong>${__('changeDue')}:</strong> ${formatPrice(order.change)}</p>
+                    <p><strong>${__('Amount Tendered')}:</strong> ${formatPrice(order.tendered)}</p>
+                    <p><strong>${__('Change Due')}:</strong> ${formatPrice(order.change)}</p>
                 ` : ''}
             </div>
             
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             
             <div style="text-align: center; font-size: 12px;">
-                <p>${__('thankYou')}</p>
-                <p>${__('pleaseComeAgain')}</p>
+                <p>${__('Thank You')}</p>
+                <p>${__('Please Come Again')}</p>
                 <div style="margin-top: 10px;">******************</div>
             </div>
         </div>
@@ -7012,7 +7054,7 @@ function printReceipt(order) {
         printWindow.document.write(`
             <html>
                 <head>
-                    <title>${__('receipt')} - ${__('orderNumber')} ${order.id}</title>
+                    <title>${__('Receipt')} - ${__('Order Number')} ${order.id}</title>
                     <style>
                         body { margin: 0; padding: 20px; font-family: 'Courier New', monospace; }
                         @media print {
@@ -7035,7 +7077,7 @@ function printReceipt(order) {
         `);
         printWindow.document.close();
     } else {
-        showNotification( __('allowPopups'), 'warning');
+        showNotification( __('Allow Popups'), 'warning');
     }
 }
 
@@ -7080,28 +7122,28 @@ function printKitchenTicket(order) {
     const ticketContent = `
         <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
             <div style="text-align: center; margin-bottom: 20px;">
-                <h2 style="margin: 0; font-size: 24px;">👨‍🍳 ${__('kitchenTicket')} - ${escapeHtml(restaurant.name)}</h2>
+                <h2 style="margin: 0; font-size: 24px;">👨‍🍳 ${__('Kitchen Ticket')} - ${escapeHtml(restaurant.name)}</h2>
                 <div style="border-top: 2px solid #000; margin: 10px 0;"></div>
             </div>
             
             <div style="margin-bottom: 15px;">
-                <p><strong>${__('orderNumber')}:</strong> ${order.id}</p>
+                <p><strong>${__('Order Number')}:</strong> ${order.id}</p>
                 <p><strong>${escapeHtml(tableDisplay)}</strong></p>
-                <p><strong>${__('time')}:</strong> ${new Date().toLocaleTimeString()}</p>
-                <p><strong>${__('server')}:</strong> ${escapeHtml(order.staff || __('unknown'))}</p>
+                <p><strong>${__('Time')}:</strong> ${new Date().toLocaleTimeString()}</p>
+                <p><strong>${__('Server')}:</strong> ${escapeHtml(order.staff || __('unknown'))}</p>
             </div>
             
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             
             <div style="margin-bottom: 15px;">
-                <h3 style="margin: 0 0 10px 0;">${__('itemsToPrepare')}:</h3>
+                <h3 style="margin: 0 0 10px 0;">${__('Items to Prepare')}:</h3>
                 ${itemsHtml}
             </div>
             
             <div style="border-top: 2px solid #000; margin: 10px 0;"></div>
             
             <div style="text-align: center; font-size: 12px;">
-                <p>🔥 ${__('firesUp')} 🔥</p>
+                <p>🔥 ${__('Fire Up')} 🔥</p>
             </div>
         </div>
     `;
@@ -7111,7 +7153,7 @@ function printKitchenTicket(order) {
         printWindow.document.write(`
             <html>
                 <head>
-                    <title>${__('kitchenTicket')} - ${__('orderNumber')} ${order.id}</title>
+                    <title>${__('Kitchen Ticket')} - ${__('Order Number')} ${order.id}</title>
                     <style>
                         body { margin: 0; padding: 20px; font-family: 'Courier New', monospace; }
                         @media print {
@@ -7134,7 +7176,7 @@ function printKitchenTicket(order) {
         `);
         printWindow.document.close();
     } else {
-        showNotification( __('allowPopups'), 'warning');
+        showNotification( __('Allow Popups'), 'warning');
     }
 }
 
