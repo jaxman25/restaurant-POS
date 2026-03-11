@@ -1283,7 +1283,7 @@ function handleBarcodeScan(barcode) {
 }
 
 // =============================================
-// ENHANCED REPORTING FUNCTIONS - REAL DATA ONLY
+// ENHANCED REPORTING FUNCTIONS - FINAL FIXED VERSION
 // =============================================
 
 let reportCharts = {
@@ -1379,6 +1379,7 @@ async function generateReport() {
 // Load real report data from database
 async function loadReportData(type, startDate, endDate, groupBy) {
     const salesData = await getSalesData();
+    const customers = JSON.parse(localStorage.getItem('customers') || '[]');
     
     if (!salesData || salesData.length === 0) {
         return {
@@ -1386,6 +1387,7 @@ async function loadReportData(type, startDate, endDate, groupBy) {
             totalOrders: 0,
             avgOrderValue: 0,
             uniqueCustomers: 0,
+            totalCustomers: customers.length,
             salesData: [],
             categoryData: [],
             productData: []
@@ -1404,14 +1406,28 @@ async function loadReportData(type, startDate, endDate, groupBy) {
     });
     
     // Store filtered data for table display
-    reportData.data = filtered.map(sale => ({
-        date: sale.date || new Date(sale.timestamp).toLocaleDateString(),
-        order: `#${sale.id}`,
-        customer: sale.customer?.name || 'Walk-in',
-        items: Array.isArray(sale.items) ? sale.items.length : 0,
-        total: sale.total || 0,
-        payment: sale.paymentMethod || 'Cash'
-    }));
+    reportData.data = filtered.map(sale => {
+        // Find customer name from customers list if available
+        let customerName = 'Walk-in';
+        if (sale.customer && sale.customer.id) {
+            const customer = customers.find(c => c.id === sale.customer.id);
+            if (customer) {
+                customerName = customer.name;
+            } else if (sale.customer.name) {
+                customerName = sale.customer.name;
+            }
+        }
+        
+        return {
+            date: sale.date || new Date(sale.timestamp).toLocaleDateString(),
+            order: `#${sale.id}`,
+            customer: customerName,
+            customerId: sale.customer?.id || null,
+            items: Array.isArray(sale.items) ? sale.items.length : 0,
+            total: sale.total || 0,
+            payment: sale.paymentMethod || 'Cash'
+        };
+    });
     
     reportData.totalPages = Math.ceil(reportData.data.length / reportData.pageSize);
     reportData.currentPage = 1;
@@ -1420,19 +1436,29 @@ async function loadReportData(type, startDate, endDate, groupBy) {
     const totalSales = filtered.reduce((sum, sale) => sum + (sale.total || 0), 0);
     const totalOrders = filtered.length;
     const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
-    const uniqueCustomers = new Set(filtered.map(s => s.customer?.id).filter(id => id)).size;
+    
+    // Calculate unique customers from the filtered sales data
+    // This counts customers that made purchases in the selected period
+    const uniqueCustomerIds = new Set();
+    filtered.forEach(sale => {
+        if (sale.customer && sale.customer.id) {
+            uniqueCustomerIds.add(sale.customer.id);
+        }
+    });
+    const uniqueCustomers = uniqueCustomerIds.size;
     
     // Calculate category data
     const categoryRevenue = calculateCategoryRevenue(filtered);
     
-    // Calculate product data
-    const productRevenue = calculateProductRevenue(filtered);
+    // Calculate product data based on menu items only
+    const productRevenue = calculateProductRevenueFromMenu(filtered);
     
     return {
         totalSales,
         totalOrders,
         avgOrderValue,
         uniqueCustomers,
+        totalCustomers: customers.length, // Total customers in the system
         salesData: filtered,
         categoryData: categoryRevenue,
         productData: productRevenue
@@ -1472,23 +1498,24 @@ function calculateCategoryRevenue(salesData) {
                 items.forEach(item => {
                     const itemName = item.name?.toLowerCase() || '';
                     const category = itemCategoryMap[itemName] || 'Other';
+                    const price = parseFloat(item.price) || 0;
                     
                     if (categoryMap.has(category)) {
-                        categoryMap.set(category, categoryMap.get(category) + (item.price || 0));
+                        categoryMap.set(category, categoryMap.get(category) + price);
                     } else if (category === 'Other') {
                         // Auto-categorize based on name
                         if (itemName.includes('beer') || itemName.includes('soda') || 
                             itemName.includes('juice') || itemName.includes('chai') || 
                             itemName.includes('water')) {
-                            categoryMap.set('Drinks', categoryMap.get('Drinks') + (item.price || 0));
+                            categoryMap.set('Drinks', categoryMap.get('Drinks') + price);
                         } else if (itemName.includes('choma') || itemName.includes('biryani') || 
                                   itemName.includes('tilapia') || itemName.includes('steak')) {
-                            categoryMap.set('Mains', categoryMap.get('Mains') + (item.price || 0));
+                            categoryMap.set('Mains', categoryMap.get('Mains') + price);
                         } else if (itemName.includes('ugali') || itemName.includes('sukuma') || 
                                   itemName.includes('kachumbari') || itemName.includes('rice')) {
-                            categoryMap.set('Sides', categoryMap.get('Sides') + (item.price || 0));
+                            categoryMap.set('Sides', categoryMap.get('Sides') + price);
                         } else {
-                            categoryMap.set('Appetizers', categoryMap.get('Appetizers') + (item.price || 0));
+                            categoryMap.set('Appetizers', categoryMap.get('Appetizers') + price);
                         }
                     }
                 });
@@ -1502,10 +1529,21 @@ function calculateCategoryRevenue(salesData) {
     }));
 }
 
-// Calculate top products from real sales data
-function calculateProductRevenue(salesData) {
+// Calculate top products from menu items only
+function calculateProductRevenueFromMenu(salesData) {
     const productMap = new Map();
     
+    // Get all menu items
+    const menuItems = JSON.parse(localStorage.getItem('menuItems') || '[]');
+    
+    // Initialize all menu items with zero revenue
+    menuItems.forEach(item => {
+        if (item && item.name) {
+            productMap.set(item.name, 0);
+        }
+    });
+    
+    // Add revenue from sales data
     salesData.forEach(sale => {
         if (sale.items) {
             let items = sale.items;
@@ -1519,16 +1557,22 @@ function calculateProductRevenue(salesData) {
             
             if (Array.isArray(items)) {
                 items.forEach(item => {
-                    const name = item.name;
-                    const price = item.price || 0;
-                    productMap.set(name, (productMap.get(name) || 0) + price);
+                    const itemName = item.name;
+                    const price = parseFloat(item.price) || 0;
+                    
+                    // Only add to product map if it exists in menu
+                    if (productMap.has(itemName)) {
+                        productMap.set(itemName, productMap.get(itemName) + price);
+                    }
                 });
             }
         }
     });
     
+    // Convert to array and filter out zero revenue items
     return Array.from(productMap.entries())
         .map(([name, revenue]) => ({ name, revenue }))
+        .filter(item => item.revenue > 0)
         .sort((a, b) => b.revenue - a.revenue)
         .slice(0, 10); // Top 10 products
 }
@@ -1570,17 +1614,6 @@ function renderReportStats(data) {
     const statsDiv = document.getElementById('report-stats');
     if (!statsDiv) return;
     
-    // Calculate period-over-period changes (compare with previous period)
-    const previousPeriodStart = new Date(document.getElementById('start-date').value);
-    const previousPeriodEnd = new Date(document.getElementById('end-date').value);
-    const periodLength = previousPeriodEnd - previousPeriodStart;
-    
-    previousPeriodStart.setDate(previousPeriodStart.getDate() - 30);
-    previousPeriodEnd.setDate(previousPeriodEnd.getDate() - 30);
-    
-    // In a real implementation, you would fetch previous period data here
-    // For now, we'll just show the raw numbers without trends
-    
     const statsHtml = `
         <div class="stat-card-detailed primary">
             <div class="stat-label">Total Sales</div>
@@ -1600,7 +1633,7 @@ function renderReportStats(data) {
         <div class="stat-card-detailed">
             <div class="stat-label">Unique Customers</div>
             <div class="stat-value">${data.uniqueCustomers}</div>
-            <div class="stat-trend">loyalty members</div>
+            <div class="stat-trend">out of ${data.totalCustomers || 0} total customers</div>
         </div>
     `;
     
@@ -1673,109 +1706,95 @@ function renderReportCharts(data) {
                                 return formatPrice(value);
                             }
                         }
-                    },
-                    x: {
-                        ticks: {
-                            maxRotation: 45,
-                            minRotation: 45
-                        }
                     }
                 }
             }
         });
     }
     
-    // Products chart (Top selling products)
+    // Products chart (Top selling products) - based on menu items only
     const productsCtx = document.getElementById('productsChart')?.getContext('2d');
-    if (productsCtx && data.productData && data.productData.length > 0) {
+    if (productsCtx) {
         if (reportCharts.products) {
             reportCharts.products.destroy();
         }
         
-        const topProducts = data.productData.slice(0, 5); // Top 5 products
-        
-        reportCharts.products = new Chart(productsCtx, {
-            type: 'bar',
-            data: {
-                labels: topProducts.map(p => p.name),
-                datasets: [{
-                    label: 'Revenue',
-                    data: topProducts.map(p => p.revenue),
-                    backgroundColor: [
-                        '#3498db',
-                        '#27ae60',
-                        '#f39c12',
-                        '#e74c3c',
-                        '#9b59b6'
-                    ],
-                    borderRadius: 6
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: {
-                        display: false
-                    },
-                    tooltip: {
-                        callbacks: {
-                            label: function(context) {
-                                return `Revenue: ${formatPrice(context.raw)}`;
-                            }
-                        }
-                    }
+        if (data.productData && data.productData.length > 0) {
+            const topProducts = data.productData.slice(0, 5); // Top 5 products
+            
+            reportCharts.products = new Chart(productsCtx, {
+                type: 'bar',
+                data: {
+                    labels: topProducts.map(p => p.name),
+                    datasets: [{
+                        label: 'Revenue',
+                        data: topProducts.map(p => p.revenue),
+                        backgroundColor: [
+                            '#3498db',
+                            '#27ae60',
+                            '#f39c12',
+                            '#e74c3c',
+                            '#9b59b6'
+                        ],
+                        borderRadius: 6
+                    }]
                 },
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        ticks: {
-                            callback: function(value) {
-                                return formatPrice(value);
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return `Revenue: ${formatPrice(context.raw)}`;
+                                }
                             }
                         }
                     },
-                    x: {
-                        ticks: {
-                            maxRotation: 45,
-                            minRotation: 45
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            ticks: {
+                                callback: function(value) {
+                                    return formatPrice(value);
+                                }
+                            }
                         }
                     }
                 }
-            }
-        });
-    } else if (productsCtx) {
-        // Show empty state if no product data
-        if (reportCharts.products) {
-            reportCharts.products.destroy();
-        }
-        
-        reportCharts.products = new Chart(productsCtx, {
-            type: 'bar',
-            data: {
-                labels: ['No Data'],
-                datasets: [{
-                    label: 'Revenue',
-                    data: [0],
-                    backgroundColor: ['#bdc3c7'],
-                    borderRadius: 6
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: {
-                        display: false
-                    },
-                    title: {
-                        display: true,
-                        text: 'No sales data available',
-                        color: '#7f8c8d'
+            });
+        } else {
+            // Show empty state if no product data
+            reportCharts.products = new Chart(productsCtx, {
+                type: 'bar',
+                data: {
+                    labels: ['No Data'],
+                    datasets: [{
+                        label: 'Revenue',
+                        data: [0],
+                        backgroundColor: ['#bdc3c7'],
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        title: {
+                            display: true,
+                            text: 'No sales data available',
+                            color: '#7f8c8d'
+                        }
                     }
                 }
-            }
-        });
+            });
+        }
     }
 }
 
@@ -1863,196 +1882,434 @@ function goToPage(page) {
     renderReportTable();
 }
 
-// Export chart as image/PDF
+// Export chart as image/PDF - FIXED VERSION
 function exportChart(format, chartId) {
+    // Get the canvas element
     const canvas = document.getElementById(chartId);
-    if (!canvas) return;
+    
+    // Check if canvas exists
+    if (!canvas) {
+        console.error(`Canvas with id '${chartId}' not found`);
+        showNotification('Chart not found. Please generate a report first.', 'warning');
+        return;
+    }
+    
+    // Check if chart has data (not just empty)
+    const hasData = reportData.data && reportData.data.length > 0;
+    if (!hasData) {
+        showNotification('No data to export. Please generate a report with data first.', 'warning');
+        return;
+    }
     
     if (format === 'png') {
-        const link = document.createElement('a');
-        link.download = `${chartId}-${new Date().toISOString().split('T')[0]}.png`;
-        link.href = canvas.toDataURL('image/png');
-        link.click();
-        showNotification('Chart exported as PNG', 'success');
+        try {
+            // Create a temporary link to download the PNG
+            const link = document.createElement('a');
+            link.download = `${chartId}-${new Date().toISOString().split('T')[0]}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+            showNotification('Chart exported as PNG', 'success');
+        } catch (error) {
+            console.error('Error exporting PNG:', error);
+            showNotification('Error exporting chart as PNG', 'error');
+        }
+        
     } else if (format === 'pdf') {
-        const imgData = canvas.toDataURL('image/png');
-        const pdfWindow = window.open('', '_blank');
-        if (pdfWindow) {
-            pdfWindow.document.write(`
+        try {
+            // Get chart data URL
+            const imgData = canvas.toDataURL('image/png');
+            
+            // Create a printable window
+            const printWindow = window.open('', '_blank', 'width=800,height=600');
+            if (!printWindow) {
+                showNotification('Please allow pop-ups for this site', 'warning');
+                return;
+            }
+            
+            // Get chart title based on chartId
+            let chartTitle = '';
+            if (chartId === 'revenueChart') {
+                chartTitle = 'Revenue Over Time';
+            } else if (chartId === 'productsChart') {
+                chartTitle = 'Top Products';
+            } else {
+                chartTitle = chartId.replace('Chart', '').replace(/([A-Z])/g, ' $1').trim();
+            }
+            
+            // Get period information
+            const startDate = document.getElementById('start-date')?.value || 'N/A';
+            const endDate = document.getElementById('end-date')?.value || 'N/A';
+            
+            // Write printable HTML
+            printWindow.document.write(`
+                <!DOCTYPE html>
                 <html>
-                    <head>
-                        <title>Export Chart</title>
-                        <style>
-                            body { text-align: center; padding: 20px; }
-                            img { max-width: 100%; height: auto; }
-                            @media print {
-                                body { margin: 0; padding: 0; }
-                                button { display: none; }
-                            }
-                        </style>
-                    </head>
-                    <body>
-                        <img src="${imgData}" style="max-width: 100%;">
-                        <br><br>
-                        <button onclick="window.print()">Print / Save as PDF</button>
-                        <script>
-                            // Auto-print after load (optional)
-                            // window.onload = function() { setTimeout(() => window.print(), 500); }
-                        <\/script>
-                    </body>
+                <head>
+                    <title>${chartTitle} - ${startDate} to ${endDate}</title>
+                    <style>
+                        body {
+                            font-family: Arial, sans-serif;
+                            margin: 40px;
+                            text-align: center;
+                        }
+                        h1 {
+                            color: #2c3e50;
+                            border-bottom: 2px solid #3498db;
+                            padding-bottom: 10px;
+                            margin-bottom: 20px;
+                        }
+                        .chart-container {
+                            margin: 30px auto;
+                            max-width: 800px;
+                        }
+                        img {
+                            max-width: 100%;
+                            height: auto;
+                            border: 1px solid #ddd;
+                            border-radius: 8px;
+                            padding: 10px;
+                        }
+                        .info {
+                            color: #7f8c8d;
+                            margin: 20px 0;
+                            font-size: 14px;
+                        }
+                        .footer {
+                            margin-top: 40px;
+                            color: #7f8c8d;
+                            font-size: 12px;
+                            border-top: 1px dashed #bdc3c7;
+                            padding-top: 20px;
+                        }
+                        @media print {
+                            body { margin: 20px; }
+                            button { display: none; }
+                        }
+                    </style>
+                </head>
+                <body>
+                    <h1>${chartTitle}</h1>
+                    <div class="info">
+                        Period: ${startDate} to ${endDate}
+                    </div>
+                    <div class="chart-container">
+                        <img src="${imgData}" alt="${chartTitle}">
+                    </div>
+                    <div class="footer">
+                        Generated on: ${new Date().toLocaleString()}
+                    </div>
+                    <div style="margin-top: 30px;">
+                        <button onclick="window.print()" style="padding: 10px 20px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 10px;">
+                            <i class="fas fa-print"></i> Print Chart
+                        </button>
+                        <button onclick="window.close()" style="padding: 10px 20px; background: #e74c3c; color: white; border: none; border-radius: 4px; cursor: pointer;">
+                            <i class="fas fa-times"></i> Close
+                        </button>
+                    </div>
+                </body>
                 </html>
             `);
-            pdfWindow.document.close();
+            printWindow.document.close();
+            
+            showNotification('Chart ready for printing', 'success');
+            
+        } catch (error) {
+            console.error('Error exporting chart to PDF:', error);
+            showNotification('Error exporting chart. Please try PNG format instead.', 'error');
         }
-        showNotification('Chart ready for PDF export', 'success');
     }
 }
 
-// Export data in various formats
+// Export data in various formats - FIXED VERSION
 function exportData(format) {
     const data = reportData.data;
     
     if (!data || data.length === 0) {
-        showNotification('No data to export', 'warning');
+        showNotification('No data to export. Please generate a report with data first.', 'warning');
         return;
     }
     
-    const filename = `report-${new Date().toISOString().split('T')[0]}`;
+    // Get date range for filename
+    const startDate = document.getElementById('start-date')?.value || 'start';
+    const endDate = document.getElementById('end-date')?.value || 'end';
+    const filename = `report-${startDate}-to-${endDate}`.replace(/\//g, '-');
     
     if (format === 'csv') {
-        // Convert to CSV
-        const headers = ['Date', 'Order #', 'Customer', 'Items', 'Total', 'Payment'];
-        const csvRows = [];
-        csvRows.push(headers.join(','));
-        
-        data.forEach(row => {
-            const values = [
-                row.date || '',
-                row.order || '',
-                `"${(row.customer || '').replace(/"/g, '""')}"`, // Escape quotes in CSV
-                row.items || 0,
-                (row.total || 0).toFixed(2),
-                row.payment || ''
-            ];
-            csvRows.push(values.join(','));
-        });
-        
-        const csvString = csvRows.join('\n');
-        const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${filename}.csv`;
-        a.click();
-        URL.revokeObjectURL(url);
-        
-        showNotification('Data exported as CSV', 'success');
+        try {
+            // Convert to CSV
+            const headers = ['Date', 'Order #', 'Customer', 'Items', 'Total', 'Payment'];
+            const csvRows = [];
+            csvRows.push(headers.join(','));
+            
+            data.forEach(row => {
+                const values = [
+                    row.date || '',
+                    row.order || '',
+                    `"${(row.customer || 'Walk-in').replace(/"/g, '""')}"`, // Escape quotes in CSV
+                    row.items || 0,
+                    (row.total || 0).toFixed(2),
+                    row.payment || 'Cash'
+                ];
+                csvRows.push(values.join(','));
+            });
+            
+            const csvString = csvRows.join('\n');
+            const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${filename}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            
+            showNotification('Data exported as CSV', 'success');
+        } catch (error) {
+            console.error('Error exporting CSV:', error);
+            showNotification('Error exporting data as CSV', 'error');
+        }
         
     } else if (format === 'excel') {
-        // Create HTML table for Excel
-        let html = '<html><head><meta charset="utf-8"><title>Report</title>';
-        html += '<style>td,th{padding:6px;border:1px solid #ddd;} th{background:#34495e;color:white;}</style>';
-        html += '</head><body>';
-        html += '<h2>Sales Report</h2>';
-        html += '<p>Generated on: ' + new Date().toLocaleString() + '</p>';
-        html += '<table border="1" cellspacing="0">';
-        html += '<tr><th>Date</th><th>Order #</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th></tr>';
-        
-        data.forEach(row => {
-            html += `<tr>
-                <td>${row.date || ''}</td>
-                <td>${row.order || ''}</td>
-                <td>${row.customer || ''}</td>
-                <td align="center">${row.items || 0}</td>
-                <td align="right">${formatPrice(row.total || 0)}</td>
-                <td>${row.payment || ''}</td>
+        try {
+            // Create HTML table for Excel
+            let html = '<html><head><meta charset="utf-8"><title>Sales Report</title>';
+            html += '<style>';
+            html += 'td,th{padding:8px;border:1px solid #ddd;}';
+            html += 'th{background:#34495e;color:white;font-weight:bold;}';
+            html += 'tr:nth-child(even){background:#f8f9fa;}';
+            html += '.total-row{font-weight:bold;background:#ecf0f1;}';
+            html += '</style>';
+            html += '</head><body>';
+            html += '<h2>Sales Report</h2>';
+            html += `<p>Period: ${startDate} to ${endDate}</p>`;
+            html += `<p>Generated on: ${new Date().toLocaleString()}</p>`;
+            html += '<table border="1" cellspacing="0" cellpadding="5">';
+            html += '<tr><th>Date</th><th>Order #</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th></tr>';
+            
+            let totalSum = 0;
+            data.forEach(row => {
+                totalSum += row.total || 0;
+                html += `<tr>
+                    <td>${row.date || ''}</td>
+                    <td>${row.order || ''}</td>
+                    <td>${row.customer || 'Walk-in'}</td>
+                    <td align="center">${row.items || 0}</td>
+                    <td align="right">${formatPrice(row.total || 0)}</td>
+                    <td>${row.payment || 'Cash'}</td>
+                </tr>`;
+            });
+            
+            // Add total row
+            html += `<tr class="total-row">
+                <td colspan="4" align="right"><strong>Total:</strong></td>
+                <td align="right"><strong>${formatPrice(totalSum)}</strong></td>
+                <td></td>
             </tr>`;
-        });
+            
+            html += '</table>';
+            html += `<p><em>${data.length} orders total</em></p>`;
+            html += '</body></html>';
+            
+            const blob = new Blob([html], { type: 'application/vnd.ms-excel' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${filename}.xls`;
+            a.click();
+            URL.revokeObjectURL(url);
+            
+            showNotification('Data exported as Excel', 'success');
+        } catch (error) {
+            console.error('Error exporting Excel:', error);
+            showNotification('Error exporting data as Excel', 'error');
+        }
         
-        html += '</table></body></html>';
-        
-        const blob = new Blob([html], { type: 'application/vnd.ms-excel' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${filename}.xls`;
-        a.click();
-        URL.revokeObjectURL(url);
-        
-        showNotification('Data exported as Excel', 'success');
-        
-    } else if (format === 'pdf') {
-        // Print-friendly version
-        const printWindow = window.open('', '_blank');
-        if (printWindow) {
+    } else if (format === 'pdf' || format === 'print') {
+        try {
+            // Print-friendly version
+            const printWindow = window.open('', '_blank', 'width=1000,height=700');
+            if (!printWindow) {
+                showNotification('Please allow pop-ups for this site', 'warning');
+                return;
+            }
+            
+            // Calculate totals
+            let totalSum = 0;
             let tableRows = '';
             data.forEach(row => {
+                totalSum += row.total || 0;
                 tableRows += `
                     <tr>
-                        <td>${row.date || ''}</td>
-                        <td>${row.order || ''}</td>
-                        <td>${row.customer || ''}</td>
+                        <td>${row.date || 'N/A'}</td>
+                        <td>${row.order || 'N/A'}</td>
+                        <td>${escapeHtml(row.customer || 'Walk-in')}</td>
                         <td class="text-center">${row.items || 0}</td>
                         <td class="text-right">${formatPrice(row.total || 0)}</td>
-                        <td>${row.payment || ''}</td>
+                        <td>${row.payment || 'Cash'}</td>
                     </tr>
                 `;
             });
             
+            // Get report type for title
+            const reportType = document.getElementById('report-type')?.value || 'sales';
+            const reportTypeText = reportType.charAt(0).toUpperCase() + reportType.slice(1) + ' Report';
+            
             printWindow.document.write(`
+                <!DOCTYPE html>
                 <html>
-                    <head>
-                        <title>Sales Report</title>
-                        <style>
-                            body { font-family: Arial, sans-serif; margin: 40px; }
-                            h1 { color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 10px; }
-                            .header { margin-bottom: 30px; color: #7f8c8d; }
-                            table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-                            th { background: #34495e; color: white; padding: 12px; text-align: left; }
-                            td { padding: 10px; border-bottom: 1px solid #ecf0f1; }
-                            tr:nth-child(even) { background: #f8f9fa; }
-                            .text-right { text-align: right; }
-                            .text-center { text-align: center; }
-                            .footer { margin-top: 40px; text-align: center; color: #7f8c8d; font-size: 12px; border-top: 1px dashed #bdc3c7; padding-top: 20px; }
-                            @media print {
-                                body { margin: 20px; }
-                                .no-print { display: none; }
-                            }
-                        </style>
-                    </head>
-                    <body>
-                        <h1>Sales Report</h1>
-                        <div class="header">
-                            <p>Period: ${document.getElementById('start-date').value} to ${document.getElementById('end-date').value}</p>
-                            <p>Generated on: ${new Date().toLocaleString()}</p>
+                <head>
+                    <title>${reportTypeText} - ${startDate} to ${endDate}</title>
+                    <style>
+                        body {
+                            font-family: Arial, sans-serif;
+                            margin: 40px;
+                            color: #2c3e50;
+                        }
+                        h1 {
+                            color: #2c3e50;
+                            border-bottom: 2px solid #3498db;
+                            padding-bottom: 10px;
+                        }
+                        .header {
+                            margin-bottom: 30px;
+                            color: #7f8c8d;
+                            line-height: 1.6;
+                        }
+                        .summary-cards {
+                            display: flex;
+                            gap: 20px;
+                            margin-bottom: 30px;
+                            flex-wrap: wrap;
+                        }
+                        .card {
+                            background: #f8f9fa;
+                            border-left: 4px solid #3498db;
+                            padding: 15px 20px;
+                            border-radius: 8px;
+                            min-width: 150px;
+                        }
+                        .card.primary { border-left-color: #3498db; }
+                        .card.success { border-left-color: #27ae60; }
+                        .card.warning { border-left-color: #f39c12; }
+                        .card .label {
+                            font-size: 12px;
+                            color: #7f8c8d;
+                            margin-bottom: 5px;
+                        }
+                        .card .value {
+                            font-size: 24px;
+                            font-weight: bold;
+                            color: #2c3e50;
+                        }
+                        table {
+                            width: 100%;
+                            border-collapse: collapse;
+                            margin-top: 20px;
+                            font-size: 14px;
+                        }
+                        th {
+                            background: #34495e;
+                            color: white;
+                            padding: 12px;
+                            text-align: left;
+                            font-weight: 600;
+                        }
+                        td {
+                            padding: 10px 12px;
+                            border-bottom: 1px solid #ecf0f1;
+                        }
+                        tr:nth-child(even) {
+                            background: #f8f9fa;
+                        }
+                        tr:hover {
+                            background: #f0f0f0;
+                        }
+                        .text-right {
+                            text-align: right;
+                        }
+                        .text-center {
+                            text-align: center;
+                        }
+                        .total-row {
+                            font-weight: bold;
+                            background: #ecf0f1 !important;
+                        }
+                        .footer {
+                            margin-top: 40px;
+                            text-align: center;
+                            color: #7f8c8d;
+                            font-size: 12px;
+                            border-top: 1px dashed #bdc3c7;
+                            padding-top: 20px;
+                        }
+                        @media print {
+                            body { margin: 20px; }
+                            .no-print { display: none; }
+                        }
+                    </style>
+                </head>
+                <body>
+                    <h1>${reportTypeText}</h1>
+                    <div class="header">
+                        <p><strong>Period:</strong> ${startDate} to ${endDate}</p>
+                        <p><strong>Generated on:</strong> ${new Date().toLocaleString()}</p>
+                        <p><strong>Total Orders:</strong> ${data.length}</p>
+                    </div>
+                    
+                    <div class="summary-cards">
+                        <div class="card primary">
+                            <div class="label">Total Sales</div>
+                            <div class="value">${formatPrice(totalSum)}</div>
                         </div>
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Date</th>
-                                    <th>Order #</th>
-                                    <th>Customer</th>
-                                    <th>Items</th>
-                                    <th class="text-right">Total</th>
-                                    <th>Payment</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                ${tableRows}
-                            </tbody>
-                        </table>
-                        <div class="footer">
-                            <p>Thank you for using Restaurant POS System</p>
+                        <div class="card success">
+                            <div class="label">Average Order</div>
+                            <div class="value">${formatPrice(totalSum / data.length)}</div>
                         </div>
-                        <div class="no-print" style="text-align: center; margin-top: 20px;">
-                            <button onclick="window.print()">Print Report</button>
-                        </div>
-                    </body>
+                    </div>
+                    
+                    <h3>Detailed Orders</h3>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Order #</th>
+                                <th>Customer</th>
+                                <th>Items</th>
+                                <th class="text-right">Total</th>
+                                <th>Payment</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${tableRows}
+                            <tr class="total-row">
+                                <td colspan="4" class="text-right"><strong>Grand Total:</strong></td>
+                                <td class="text-right"><strong>${formatPrice(totalSum)}</strong></td>
+                                <td></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    
+                    <div class="footer">
+                        <p>Thank you for using Restaurant POS System</p>
+                    </div>
+                    
+                    <div class="no-print" style="text-align: center; margin-top: 30px;">
+                        <button onclick="window.print()" style="padding: 10px 20px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 10px;">
+                            <i class="fas fa-print"></i> Print Report
+                        </button>
+                        <button onclick="window.close()" style="padding: 10px 20px; background: #e74c3c; color: white; border: none; border-radius: 4px; cursor: pointer;">
+                            <i class="fas fa-times"></i> Close
+                        </button>
+                    </div>
+                </body>
                 </html>
             `);
             printWindow.document.close();
+            
+            showNotification('Report ready for printing', 'success');
+        } catch (error) {
+            console.error('Error printing report:', error);
+            showNotification('Error preparing report for printing', 'error');
         }
-        showNotification('Report ready for printing', 'success');
     }
 }
 
@@ -4959,13 +5216,20 @@ function renderMenu() {
 }
 
 // =============================================
-// CART FUNCTIONS
+// CART FUNCTIONS - FIXED NaN ISSUE
 // =============================================
 
 function addToCart(itemId) {
     const item = menuItems.find(i => i.id === itemId);
     if (item) {
-        cart.push({...item});
+        // Ensure price is a number
+        const itemToAdd = {
+            id: item.id,
+            name: item.name,
+            price: parseFloat(item.price) || 0,
+            category: item.category
+        };
+        cart.push(itemToAdd);
         renderCart();
         document.getElementById('checkout-btn').disabled = false;
         showNotification(escapeHtml(item.name) + ' ' + __('Added To Cart'), 'success');
@@ -4986,12 +5250,16 @@ function renderCart() {
     const itemMap = new Map();
     cart.forEach(item => {
         const key = `${item.id}-${item.name}`;
+        const price = parseFloat(item.price) || 0;
+        
         if (itemMap.has(key)) {
             const existing = itemMap.get(key);
             existing.quantity += 1;
         } else {
             itemMap.set(key, {
-                ...item,
+                id: item.id,
+                name: item.name,
+                price: price,
                 quantity: 1
             });
         }
@@ -5001,11 +5269,12 @@ function renderCart() {
     
     let html = '';
     groupedCart.forEach(item => {
+        const itemTotal = item.price * item.quantity;
         html += '<div class="cart-item">';
         html += '<div class="cart-item-info">';
         html += '<div class="cart-item-name">' + escapeHtml(item.name) + (item.quantity > 1 ? ' (x' + item.quantity + ')' : '') + '</div>';
         html += '</div>';
-        html += '<div class="cart-item-price">' + formatPrice(item.price * item.quantity) + '</div>';
+        html += '<div class="cart-item-price">' + formatPrice(itemTotal) + '</div>';
         html += '<div class="cart-item-actions">';
         html += '<button onclick="removeFromCartByItemId(' + item.id + ')"><i class="fas fa-trash"></i></button>';
         html += '</div>';
@@ -5064,11 +5333,16 @@ function getCustomerTier(points) {
 }
 
 function updateCartTotals() {
-    const subtotalKES = cart.reduce((sum, item) => sum + item.price, 0);
+    // Ensure all prices are numbers
+    const subtotalKES = cart.reduce((sum, item) => {
+        const price = parseFloat(item.price) || 0;
+        return sum + price;
+    }, 0);
+    
     const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
     
     // Calculate loyalty discount
-    loyaltyDiscount = 0;
+    let loyaltyDiscount = 0;
     const discountRate = calculateLoyaltyDiscount();
     if (discountRate > 0) {
         loyaltyDiscount = subtotalKES * discountRate;
@@ -5079,28 +5353,44 @@ function updateCartTotals() {
     const totalKES = discountedSubtotalKES + taxKES;
     
     // Calculate points to earn
-    pointsEarned = calculatePointsToEarn(subtotalKES);
+    const pointsEarned = calculatePointsToEarn(subtotalKES);
     
     // Update display with converted prices
-    document.getElementById('cart-subtotal').textContent = formatPrice(subtotalKES);
-    
-    const discountRow = document.getElementById('discount-row');
-    if (loyaltyDiscount > 0) {
-        discountRow.style.display = 'flex';
-        document.getElementById('cart-discount').textContent = '-' + formatPrice(loyaltyDiscount);
-    } else {
-        discountRow.style.display = 'none';
+    const cartSubtotal = document.getElementById('cart-subtotal');
+    if (cartSubtotal) {
+        cartSubtotal.textContent = formatPrice(subtotalKES);
     }
     
-    document.getElementById('cart-tax').textContent = formatPrice(taxKES);
-    document.getElementById('cart-total').textContent = formatPrice(totalKES);
+    const discountRow = document.getElementById('discount-row');
+    const cartDiscount = document.getElementById('cart-discount');
+    if (discountRow && cartDiscount) {
+        if (loyaltyDiscount > 0) {
+            discountRow.style.display = 'flex';
+            cartDiscount.textContent = '-' + formatPrice(loyaltyDiscount);
+        } else {
+            discountRow.style.display = 'none';
+        }
+    }
+    
+    const cartTax = document.getElementById('cart-tax');
+    if (cartTax) {
+        cartTax.textContent = formatPrice(taxKES);
+    }
+    
+    const cartTotal = document.getElementById('cart-total');
+    if (cartTotal) {
+        cartTotal.textContent = formatPrice(totalKES);
+    }
     
     const pointsRow = document.getElementById('points-to-earn-row');
-    if (selectedCustomer && pointsEarned > 0) {
-        pointsRow.style.display = 'flex';
-        document.getElementById('points-to-earn').textContent = pointsEarned;
-    } else {
-        pointsRow.style.display = 'none';
+    const pointsSpan = document.getElementById('points-to-earn');
+    if (pointsRow && pointsSpan) {
+        if (selectedCustomer && pointsEarned > 0) {
+            pointsRow.style.display = 'flex';
+            pointsSpan.textContent = pointsEarned;
+        } else {
+            pointsRow.style.display = 'none';
+        }
     }
 }
 
@@ -5932,7 +6222,7 @@ const originalReceiveStock = receiveStock;
 receiveStock = async function() {
     await originalReceiveStock();
     updateLowStockAlerts();
-};
+};  
 
 // =============================================
 // KITCHEN FUNCTIONS
@@ -6024,12 +6314,12 @@ function renderKitchenOrders() {
                 html += '<div class="kitchen-order-item">' + (item.quantity || 1) + 'x ' + escapeHtml(item.name || __('unknown')) + '</div>';
             });
         } else {
-            html += '<div class="kitchen-order-item">' + __('noItems') + '</div>';
+            html += '<div class="kitchen-order-item">' + __('No Items') + '</div>';
         }
         
         html += '</div>';
         html += '<div class="kitchen-order-footer">';
-        html += '<i class="fas fa-user"></i> ' + __('takenBy') + ': ' + escapeHtml(order.created_by || __('unknown'));
+        html += '<i class="fas fa-user"></i> ' + __('Taken By') + ': ' + escapeHtml(order.created_by || __('unknown'));
         html += '</div>';
         html += '<div class="kitchen-order-actions">';
         
@@ -6425,7 +6715,7 @@ function saveCustomer() {
 function deleteCustomer(customerId) {
     itemToDelete = customerId;
     deleteCallback = confirmDeleteCustomer;
-    document.getElementById('delete-message').textContent = __('confirmDeleteCustomer');
+    document.getElementById('delete-message').textContent = __('Confirm Delete Customer');
     document.getElementById('delete-confirm-modal').style.display = 'flex';
 }
 
@@ -7298,7 +7588,7 @@ function printKitchenTicket(order) {
 }
 
 // =============================================
-// INVENTORY UPDATE FUNCTIONS
+// INVENTORY FUNCTIONS
 // =============================================
 
 function updateInventoryFromOrder(order) {
