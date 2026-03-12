@@ -3400,3 +3400,515 @@ body {
     width: auto;
     margin-right: 5px;
 }
+
+/* Branch Permission Fields Styling */
+.branch-permissions-section {
+    margin: 20px 0;
+    padding: 15px;
+    background: #f8f9fa;
+    border-radius: 8px;
+    border-left: 4px solid #3498db;
+}
+
+.branch-permissions-section h4 {
+    margin: 0 0 15px 0;
+    color: #2c3e50;
+    font-size: 14px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.branch-permissions-section h4 i {
+    color: #3498db;
+}
+
+.permission-checkboxes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.permission-checkbox-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: white;
+    border: 1px solid #e0e0e0;
+    border-radius: 6px;
+    transition: all 0.3s;
+}
+
+.permission-checkbox-item:hover {
+    background: #ebf5ff;
+    border-color: #3498db;
+}
+
+.permission-checkbox-item input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+    accent-color: #3498db;
+}
+
+.permission-checkbox-item label {
+    cursor: pointer;
+    font-size: 13px;
+    color: #2c3e50;
+    flex: 1;
+}
+
+.permission-badge {
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: #ecf0f1;
+    color: #7f8c8d;
+}
+
+.permission-badge.admin {
+    background: #e74c3c;
+    color: white;
+}
+
+.permission-badge.manager {
+    background: #f39c12;
+    color: white;
+}
+
+.permission-badge.staff {
+    background: #3498db;
+    color: white;
+}
+
+.branch-select-wrapper {
+    margin-top: 15px;
+}
+
+.branch-select-wrapper label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #2c3e50;
+}
+
+.branch-multi-select {
+    width: 100%;
+    padding: 8px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    font-size: 13px;
+    min-height: 100px;
+    background: white;
+    cursor: pointer;
+}
+
+.branch-multi-select option {
+    padding: 8px 12px;
+    border-bottom: 1px solid #f0f0f0;
+}
+
+.branch-multi-select option:checked {
+    background: #3498db linear-gradient(0deg, #3498db 0%, #3498db 100%);
+    color: white;
+}
+
+.branch-multi-select option:hover {
+    background: #f0f0f0;
+}
+
+.branch-select-hint {
+    font-size: 11px;
+    color: #7f8c8d;
+    margin-top: 5px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.branch-select-hint i {
+    color: #3498db;
+    font-size: 12px;
+}
+
+/* Selected branches summary */
+.selected-branches-summary {
+    margin-top: 10px;
+    padding: 10px;
+    background: #ebf5ff;
+    border-radius: 6px;
+    font-size: 12px;
+    color: #2c3e50;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.selected-branches-summary .branch-tag {
+    background: white;
+    padding: 4px 10px;
+    border-radius: 16px;
+    font-size: 11px;
+    border: 1px solid #3498db;
+    color: #3498db;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.selected-branches-summary .branch-tag i {
+    font-size: 10px;
+    cursor: pointer;
+    color: #e74c3c;
+}
+
+.selected-branches-summary .branch-tag i:hover {
+    color: #c0392b;
+}
+
+/* Permission info tooltip */
+.permission-info-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #ecf0f1;
+    color: #7f8c8d;
+    font-size: 11px;
+    cursor: help;
+    margin-left: 5px;
+    transition: all 0.3s;
+}
+
+.permission-info-icon:hover {
+    background: #3498db;
+    color: white;
+}
+
+/* Role-based permission presets */
+.role-preset-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 16px;
+    font-size: 11px;
+    background: #f0f0f0;
+    color: #2c3e50;
+    margin-right: 8px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: all 0.3s;
+    border: 1px solid transparent;
+}
+
+.role-preset-badge:hover {
+    background: #e0e0e0;
+    border-color: #3498db;
+}
+
+.role-preset-badge.admin {
+    background: #e74c3c;
+    color: white;
+}
+
+.role-preset-badge.manager {
+    background: #f39c12;
+    color: white;
+}
+
+.role-preset-badge.cook {
+    background: #27ae60;
+    color: white;
+}
+
+.role-preset-badge.staff {
+    background: #3498db;
+    color: white;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    .permission-checkboxes {
+        grid-template-columns: 1fr;
+    }
+    
+    .permission-checkbox-item {
+        padding: 10px;
+    }
+    
+    .selected-branches-summary {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}
+
+/* Main container for branch permissions */
+.branch-permissions-container {
+    margin: 20px 0;
+    padding: 15px;
+    background: #f8f9fa;
+    border-radius: 8px;
+    border: 1px solid #e0e0e0;
+}
+
+.branch-permissions-container h4 {
+    margin: 0 0 15px 0;
+    color: #2c3e50;
+    font-size: 15px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #e0e0e0;
+}
+
+.branch-permissions-container h4 i {
+    color: #3498db;
+    font-size: 16px;
+}
+
+/* Permission checkboxes grid */
+.permission-checkboxes {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+/* Individual checkbox items */
+.permission-checkbox-item {
+    display: flex;
+    align-items: center;
+    padding: 10px 15px;
+    background: white;
+    border: 1px solid #e0e0e0;
+    border-radius: 6px;
+    transition: all 0.2s ease;
+}
+
+.permission-checkbox-item:hover {
+    background: #f0f7ff;
+    border-color: #3498db;
+    transform: translateX(2px);
+}
+
+/* Custom checkbox styling */
+.permission-checkbox-item input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    margin-right: 12px;
+    cursor: pointer;
+    accent-color: #3498db;
+}
+
+/* Checkbox label */
+.permission-checkbox-item label {
+    flex: 1;
+    cursor: pointer;
+    font-size: 14px;
+    color: #2c3e50;
+    font-weight: 500;
+}
+
+/* Permission description text */
+.permission-description {
+    font-size: 12px;
+    color: #7f8c8d;
+    margin-left: 30px;
+    margin-top: -5px;
+    margin-bottom: 5px;
+    padding-left: 15px;
+    border-left: 2px solid #ecf0f1;
+}
+
+/* Assigned branches section */
+.assigned-branches-section {
+    margin-top: 20px;
+}
+
+.assigned-branches-section label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    color: #2c3e50;
+}
+
+.assigned-branches-section label i {
+    color: #3498db;
+    margin-right: 5px;
+}
+
+/* Branch multi-select styling */
+.branch-multi-select {
+    width: 100%;
+    min-height: 100px;
+    padding: 10px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    font-size: 13px;
+    background: white;
+    cursor: pointer;
+}
+
+.branch-multi-select option {
+    padding: 8px 12px;
+    border-bottom: 1px solid #f0f0f0;
+}
+
+.branch-multi-select option:checked {
+    background: linear-gradient(0deg, #3498db 0%, #3498db 100%);
+    color: white;
+}
+
+.branch-multi-select option:hover {
+    background: #f0f0f0;
+}
+
+/* Hint text */
+.select-hint {
+    font-size: 12px;
+    color: #7f8c8d;
+    margin-top: 8px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.select-hint i {
+    color: #3498db;
+    font-size: 12px;
+}
+
+/* Selected branches display */
+.selected-branches-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 10px;
+    background: #f0f7ff;
+    border-radius: 6px;
+}
+
+.branch-tag {
+    background: white;
+    padding: 5px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    border: 1px solid #3498db;
+    color: #3498db;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.branch-tag i {
+    font-size: 10px;
+    color: #e74c3c;
+    cursor: pointer;
+    opacity: 0.7;
+}
+
+.branch-tag i:hover {
+    opacity: 1;
+}
+
+/* Permission badges */
+.permission-badge {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 12px;
+    background: #ecf0f1;
+    color: #7f8c8d;
+    margin-left: 10px;
+    white-space: nowrap;
+}
+
+.permission-badge.admin {
+    background: #e74c3c;
+    color: white;
+}
+
+.permission-badge.manager {
+    background: #f39c12;
+    color: white;
+}
+
+.permission-badge.staff {
+    background: #3498db;
+    color: white;
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+    .permission-checkbox-item {
+        padding: 12px;
+    }
+    
+    .permission-checkbox-item label {
+        font-size: 13px;
+    }
+    
+    .branch-tag {
+        padding: 4px 10px;
+        font-size: 11px;
+    }
+}
+
+/* Animation for checkbox hover */
+@keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(52, 152, 219, 0.3); }
+    70% { box-shadow: 0 0 0 5px rgba(52, 152, 219, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(52, 152, 219, 0); }
+}
+
+.permission-checkbox-item:focus-within {
+    animation: pulse 1s ease-in-out;
+}
+
+/* Additional Branch Management Styles */
+.branch-item.current {
+    border-left: 4px solid #27ae60;
+    background: #f0f9f0;
+}
+
+.badge-info {
+    background: #3498db;
+    color: white;
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+.branch-actions .btn-sm {
+    padding: 5px 8px;
+    font-size: 11px;
+    min-width: 30px;
+}
+
+.btn-sm.btn-danger {
+    background: #ffebee;
+    color: #e74c3c;
+    border: 1px solid #ffcdd2;
+}
+
+.btn-sm.btn-danger:hover {
+    background: #e74c3c;
+    color: white;
+}
+
+/* Animation for modal transitions */
+.modal-content {
+    animation: scaleIn 0.3s ease-out;
+}

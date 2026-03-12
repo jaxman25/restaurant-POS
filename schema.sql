@@ -136,6 +136,16 @@ CREATE TABLE kitchen_orders (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Make sure status column exists with proper constraints
+ALTER TABLE kitchen_orders 
+ALTER COLUMN status SET DEFAULT 'new',
+ALTER COLUMN status SET NOT NULL;
+
+-- Add check constraint if desired
+ALTER TABLE kitchen_orders 
+ADD CONSTRAINT kitchen_orders_status_check 
+CHECK (status IN ('new', 'preparing', 'ready', 'completed'));
+
 -- =============================================
 -- DAILY SALES TABLE
 -- =============================================

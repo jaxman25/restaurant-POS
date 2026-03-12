@@ -490,6 +490,68 @@ def delete_user(user_id):
     except Exception as e:
         print(f"❌ Delete user error: {e}")
         return jsonify({'success': False, 'error': str(e)}), 500
+    
+@app.route('/api/users/<int:user_id>/reset-pin', methods=['POST'])
+@login_required
+@permission_required('manageUsers')
+def reset_user_pin(user_id):
+    """Reset another user's PIN (admin/manager only)"""
+    try:
+        data = request.json
+        new_pin = data.get('pin')
+        
+        print(f"🔵 POST /api/users/{user_id}/reset-pin called")
+        
+        # Validate PIN
+        if not new_pin or len(new_pin) != 4 or not new_pin.isdigit():
+            return jsonify({'success': False, 'error': 'PIN must be exactly 4 digits'}), 400
+        
+        # Don't allow resetting own PIN here (should use change-pin endpoint)
+        if user_id == session['user_id']:
+            return jsonify({'success': False, 'error': 'Use Change PIN to reset your own PIN'}), 400
+        
+        # Don't allow resetting primary admin (ID 1) unless you're also admin
+        if user_id == 1 and session['user_role'] != 'admin':
+            return jsonify({'success': False, 'error': 'Only admin can reset primary admin PIN'}), 403
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Check if user exists
+            cur.execute("SELECT id, name FROM users WHERE id = %s", (user_id,))
+            user = cur.fetchone()
+            if not user:
+                return jsonify({'success': False, 'error': 'User not found'}), 404
+            
+            # Hash the new PIN
+            new_hash = hash_pin(new_pin)
+            
+            # Check if PIN already exists
+            cur.execute("SELECT id FROM users WHERE pin_hash = %s AND id != %s", (new_hash, user_id))
+            if cur.fetchone():
+                return jsonify({'success': False, 'error': 'PIN already in use by another user'}), 400
+            
+            # Update the user's PIN
+            cur.execute("UPDATE users SET pin_hash = %s WHERE id = %s", (new_hash, user_id))
+            conn.commit()
+            
+            cur.close()
+            conn.close()
+            
+            print(f"✅ PIN reset for user {user['name']} (ID: {user_id})")
+            return jsonify({'success': True, 'message': f'PIN reset for {user["name"]}'})
+            
+        except Exception as e:
+            print(f"❌ Error resetting PIN: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Reset PIN error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 # =============================================
 # RESTAURANT INFO API
@@ -946,6 +1008,7 @@ def update_order_status(order_id):
         print(f"❌ Update order status error: {e}")
         return jsonify({'success': False, 'error': str(e)}), 500
 
+
 @app.route('/api/kitchen-orders/completed', methods=['DELETE'])
 @login_required
 @permission_required('reports')
@@ -960,16 +1023,96 @@ def clear_completed_orders():
         
         try:
             cur = conn.cursor()
-            cur.execute("DELETE FROM kitchen_orders WHERE status = 'ready'")
+            
+            # Delete orders with status 'ready', 'completed', or 'done'
+            cur.execute("""
+                DELETE FROM kitchen_orders 
+                WHERE status IN ('ready', 'completed', 'done')
+                RETURNING id
+            """)
+            
+            deleted_count = cur.rowcount
+            deleted_ids = [row['id'] for row in cur.fetchall()]
+            
             conn.commit()
             cur.close()
             conn.close()
             
-            print(f"✅ Completed orders cleared")
-            return jsonify({'success': True})
+            print(f"✅ Deleted {deleted_count} completed orders: {deleted_ids}")
+            
+            return jsonify({
+                'success': True, 
+                'deleted_count': deleted_count,
+                'deleted_ids': deleted_ids,
+                'message': f'Cleared {deleted_count} completed orders'
+            })
             
         except Exception as e:
             print(f"❌ Error clearing completed orders: {e}")
+            if conn:
+                conn.rollback()
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Clear completed orders error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    """Clear completed kitchen orders"""
+    try:
+        print(f"🔵 DELETE /api/kitchen-orders/completed called")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # First, check what status values exist in the table
+            cur.execute("SELECT DISTINCT status FROM kitchen_orders")
+            statuses = cur.fetchall()
+            print(f"📊 Available status values: {[s['status'] for s in statuses]}")
+            
+            # Count how many orders will be affected
+            cur.execute("SELECT COUNT(*) as count FROM kitchen_orders WHERE status = 'ready'")
+            ready_count = cur.fetchone()['count']
+            print(f"📊 Found {ready_count} orders with status 'ready'")
+            
+            # Also check for other possible status values
+            cur.execute("SELECT COUNT(*) as count FROM kitchen_orders WHERE status = 'completed'")
+            completed_count = cur.fetchone()['count']
+            print(f"📊 Found {completed_count} orders with status 'completed'")
+            
+            cur.execute("SELECT COUNT(*) as count FROM kitchen_orders WHERE status = 'done'")
+            done_count = cur.fetchone()['count']
+            print(f"📊 Found {done_count} orders with status 'done'")
+            
+            # Try to delete with multiple possible status values
+            cur.execute("""
+                DELETE FROM kitchen_orders 
+                WHERE status IN ('ready', 'completed', 'done')
+            """)
+            
+            deleted_count = cur.rowcount
+            conn.commit()
+            
+            print(f"✅ Deleted {deleted_count} completed orders")
+            
+            # Also update localStorage version in frontend
+            # (This will be handled by the frontend after successful response)
+            
+            cur.close()
+            conn.close()
+            
+            return jsonify({
+                'success': True, 
+                'deleted_count': deleted_count,
+                'message': f'Cleared {deleted_count} completed orders'
+            })
+            
+        except Exception as e:
+            print(f"❌ Error clearing completed orders: {e}")
+            # Rollback in case of error
+            conn.rollback()
             return jsonify({'success': False, 'error': str(e)}), 500
             
     except Exception as e:

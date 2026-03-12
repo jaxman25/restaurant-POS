@@ -416,7 +416,7 @@
                                 <option value="">Select Branch</option>
                             </select>
                         </div>
-                        
+
                         <!-- Hardware Status Indicators -->
                         <div class="hardware-status">
                             <div class="printer-status disconnected" id="printer-status">
@@ -628,8 +628,8 @@
                                 <option value="6"><span data-i18n="table">Table</span> 6</option>
                                 <option value="7"><span data-i18n="table">Table</span> 7</option>
                                 <option value="8"><span data-i18n="table">Table</span> 8</option>
-                                <option value="takeout">🥡 <span data-i18n="takeout">Takeout</span></option>
-                                <option value="delivery">🛵 <span data-i18n="delivery">Delivery</span></option>
+                                <option value="takeout"><span data-i18n="takeout">Takeout</span></option>
+                                <option value="delivery"><span data-i18n="delivery">Delivery</span></option>
                             </select>
                             
                             <div class="cart-items" id="cart-items" aria-label="Shopping cart items">
@@ -858,7 +858,7 @@
                 <!-- Settings Tab -->
                 <div id="settings-tab" class="tab-content">
                     <div class="settings-header">
-                        <h2 data-i18n="systemSettings">⚙️ System Settings</h2>
+                        <h2 data-i18n="systemSettings">System Settings</h2>
                     </div>
                     
                     <div class="settings-grid">
@@ -1004,12 +1004,10 @@
                             </div>
                             <div class="settings-card-body">
                                 <p>Manage multiple restaurant branches. Switch between branches and set default branch.</p>
-        
-                                <div class="branch-list" id="branch-list"></div>
-        
-                                <div class="branch-actions" style="margin-top: 20px; display: flex; gap: 10px;">
-                                    <button class="btn btn-primary" onclick="showAddBranchModal()">
-                                        <i class="fas fa-plus"></i> Add New Branch
+
+                                <div class="branch-actions" style="margin-top: 20px; display: flex; gap: 10px; flex-wrap: wrap;">
+                                    <button class="btn btn-primary" onclick="showViewBranchesModal()">
+                                        <i class="fas fa-eye"></i> View Branches
                                     </button>
                                     <button class="btn btn-secondary" onclick="loadBranches()">
                                         <i class="fas fa-sync-alt"></i> Refresh
@@ -1017,7 +1015,6 @@
                                 </div>
                             </div>
                         </div>
-                        
                         <!-- Backup & Restore Card -->
                         <div class="settings-card">
                             <div class="settings-card-header">
@@ -1041,13 +1038,14 @@
     <div id="user-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="user-management-title">
         <div class="modal-content large">
             <div class="modal-header modal-header-blue">
-                <h3 id="user-management-title">👥 <span data-i18n="userManagement">User Management</span></h3>
+                <h3 id="user-management-title"><span data-i18n="userManagement">User Management</span></h3>
                 <button class="close" onclick="closeUserManagementModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
                 <!-- Add New User Form -->
                 <div class="user-management-section">
                     <h4 data-i18n="addNewUser">Add New User</h4>
+                
                     <div class="form-row">
                         <div class="form-group half">
                             <label for="new-user-name" data-i18n="fullName">Full Name</label>
@@ -1058,6 +1056,7 @@
                             <input type="password" id="new-user-pin" class="form-control" maxlength="4" placeholder="****" title="Enter a 4-digit PIN">
                         </div>
                     </div>
+                    
                     <div class="form-row">
                         <div class="form-group half">
                             <label for="new-user-role" data-i18n="role">Role</label>
@@ -1075,7 +1074,61 @@
                             </div>
                         </div>
                     </div>
-                    <button class="btn btn-primary" onclick="addNewUser()">
+
+                    <!-- Role Preset Badges -->
+                    <div style="margin-bottom: 15px;">
+                        <span class="role-preset-badge admin" onclick="setRolePreset('admin')">Admin</span>
+                        <span class="role-preset-badge manager" onclick="setRolePreset('manager')">Manager</span>
+                        <span class="role-preset-badge cook" onclick="setRolePreset('cook')">Cook</span>
+                        <span class="role-preset-badge staff" onclick="setRolePreset('staff')">Staff</span>
+                    </div>
+
+                    <!-- Branch Permissions Section -->
+                    <div class="branch-permissions-container">
+                        <h4>
+                            <i class="fas fa-code-branch"></i> Branch Permissions
+                        </h4>
+
+                        <!-- Permission Checkboxes -->
+                        <div class="permission-checkboxes">
+                            <div class="permission-checkbox-item">
+                                <input type="checkbox" id="new-user-view-all-branches">
+                                <label for="new-user-view-all-branches">Can view all branches</label>
+                                <span class="permission-badge admin">Admin</span>
+                            </div>
+
+                            <div class="permission-checkbox-item">
+                                <input type="checkbox" id="new-user-switch-branch">
+                                <label for="new-user-switch-branch">Can switch between branches</label>
+                                <span class="permission-badge manager">Manager+</span>
+                            </div>
+
+                            <div class="permission-checkbox-item">
+                                <input type="checkbox" id="new-user-manage-branches">
+                                <label for="new-user-manage-branches">Can manage branches (add/edit/delete)</label>
+                                <span class="permission-badge admin">Admin only</span>
+                            </div>
+                        </div>
+
+                        <!-- Assigned Branches -->
+                        <div class="assigned-branches-section">
+                            <label>
+                                <i class="fas fa-building"></i> Assigned Branches
+                            </label>
+                            <select id="new-user-assigned-branches" class="branch-multi-select" multiple size="4">
+                                <!-- Branches will be loaded dynamically -->
+                            </select>
+                            <div class="select-hint">
+                                <i class="fas fa-info-circle"></i> Hold Ctrl/Cmd to select multiple branches
+                            </div>
+                        </div>
+
+                        <!-- Selected Branches Tags (will be populated by JS) -->
+                        <div class="selected-branches-list" id="new-user-selected-branches" style="display: none;"></div>
+                    </div>
+
+                    <!-- Add User Button -->
+                    <button class="btn btn-primary" onclick="addNewUser()" style="margin-top: 20px;">
                         <i class="fas fa-user-plus" aria-hidden="true"></i> <span data-i18n="addUser">Add User</span>
                     </button>
                 </div>
@@ -1100,19 +1153,22 @@
     <div id="edit-user-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="edit-user-title">
         <div class="modal-content" style="max-width: 500px;">
             <div class="modal-header modal-header-orange">
-                <h3 id="edit-user-title">✏️ <span data-i18n="editUser">Edit User</span></h3>
+                <h3 id="edit-user-title"><span data-i18n="editUser">Edit User</span></h3>
                 <button class="close" onclick="closeEditUserModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
                 <input type="hidden" id="edit-user-id">
+                
                 <div class="form-group">
                     <label for="edit-user-name" data-i18n="fullName">Full Name</label>
                     <input type="text" id="edit-user-name" class="form-control" title="Edit user's full name">
                 </div>
+                
                 <div class="form-group">
                     <label for="edit-user-pin" data-i18n="pinLeaveBlank">PIN (leave blank to keep current)</label>
                     <input type="password" id="edit-user-pin" class="form-control" maxlength="4" placeholder="****" title="Enter a new 4-digit PIN or leave blank">
                 </div>
+                
                 <div class="form-group">
                     <label for="edit-user-role" data-i18n="role">Role</label>
                     <select id="edit-user-role" class="form-control" title="Select user role">
@@ -1122,6 +1178,59 @@
                         <option value="admin" data-i18n="admin">Admin - Full Access</option>
                     </select>
                 </div>
+
+                <!-- Role Preset Badges for Edit -->
+                <div style="margin-bottom: 15px;">
+                    <span class="role-preset-badge admin" onclick="setEditRolePreset('admin')">Admin</span>
+                    <span class="role-preset-badge manager" onclick="setEditRolePreset('manager')">Manager</span>
+                    <span class="role-preset-badge cook" onclick="setEditRolePreset('cook')">Cook</span>
+                    <span class="role-preset-badge staff" onclick="setEditRolePreset('staff')">Staff</span>
+                </div>
+
+                <!-- Branch Permissions Section for Edit -->
+                <div class="branch-permissions-container">
+                    <h4>
+                        <i class="fas fa-code-branch"></i> Branch Permissions
+                    </h4>
+
+                    <!-- Permission Checkboxes -->
+                    <div class="permission-checkboxes">
+                        <div class="permission-checkbox-item">
+                            <input type="checkbox" id="edit-user-view-all-branches">
+                            <label for="edit-user-view-all-branches">Can view all branches</label>
+                            <span class="permission-badge admin">Admin</span>
+                        </div>
+
+                        <div class="permission-checkbox-item">
+                            <input type="checkbox" id="edit-user-switch-branch">
+                            <label for="edit-user-switch-branch">Can switch between branches</label>
+                            <span class="permission-badge manager">Manager+</span>
+                        </div>
+
+                        <div class="permission-checkbox-item">
+                            <input type="checkbox" id="edit-user-manage-branches">
+                            <label for="edit-user-manage-branches">Can manage branches (add/edit/delete)</label>
+                            <span class="permission-badge admin">Admin only</span>
+                        </div>
+                    </div>
+
+                    <!-- Assigned Branches -->
+                    <div class="assigned-branches-section">
+                        <label>
+                            <i class="fas fa-building"></i> Assigned Branches
+                        </label>
+                        <select id="edit-user-assigned-branches" class="branch-multi-select" multiple size="4">
+                            <!-- Branches will be loaded dynamically -->
+                        </select>
+                        <div class="select-hint">
+                            <i class="fas fa-info-circle"></i> Hold Ctrl/Cmd to select multiple branches
+                        </div>
+                    </div>
+
+                    <!-- Selected Branches Tags (will be populated by JS) -->
+                    <div class="selected-branches-list" id="edit-user-selected-branches" style="display: none;"></div>
+                </div>
+
             </div>
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closeEditUserModal()"><span data-i18n="cancel">Cancel</span></button>
@@ -1134,7 +1243,7 @@
     <div id="restaurant-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="restaurant-settings-title">
         <div class="modal-content" style="max-width: 550px;">
             <div class="modal-header modal-header-green">
-                <h3 id="restaurant-settings-title">🏢 <span data-i18n="restaurantInformation">Restaurant Information</span></h3>
+                <h3 id="restaurant-settings-title"><span data-i18n="restaurantInformation">Restaurant Information</span></h3>
                 <button class="close" onclick="closeRestaurantSettingsModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1204,7 +1313,7 @@
     <div id="menu-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="menu-management-title">
         <div class="modal-content" style="max-width: 600px;">
             <div class="modal-header modal-header-brown">
-                <h3 id="menu-management-title">📋 <span data-i18n="menuManagement">Menu Management</span></h3>
+                <h3 id="menu-management-title"><span data-i18n="menuManagement">Menu Management</span></h3>
                 <button class="close" onclick="closeMenuManagementModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1253,7 +1362,7 @@
     <div id="tax-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="tax-settings-title">
         <div class="modal-content" style="max-width: 400px;">
             <div class="modal-header modal-header-purple">
-                <h3 id="tax-settings-title">💰 <span data-i18n="taxSettings">Tax Settings</span></h3>
+                <h3 id="tax-settings-title"><span data-i18n="taxSettings">Tax Settings</span></h3>
                 <button class="close" onclick="closeTaxSettingsModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1274,7 +1383,7 @@
     <div id="currency-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="currency-settings-title">
         <div class="modal-content" style="max-width: 450px;">
             <div class="modal-header modal-header-brown">
-                <h3 id="currency-settings-title">💰 <span data-i18n="currencySettings">Currency Settings</span></h3>
+                <h3 id="currency-settings-title"><span data-i18n="currencySettings">Currency Settings</span></h3>
                 <button class="close" onclick="closeCurrencySettingsModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1323,7 +1432,7 @@
     <div id="language-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="language-settings-title">
         <div class="modal-content" style="max-width: 500px;">
             <div class="modal-header modal-header-blue">
-                <h3 id="language-settings-title">🌐 <span data-i18n="languageSettings">Language Settings</span></h3>
+                <h3 id="language-settings-title"><span data-i18n="languageSettings">Language Settings</span></h3>
                 <button class="close" onclick="closeLanguageSettingsModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1380,7 +1489,7 @@
     <div id="hardware-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="hardware-settings-title">
         <div class="modal-content" style="max-width: 600px;">
             <div class="modal-header modal-header-dark">
-                <h3 id="hardware-settings-title">🖨️ <span data-i18n="hardwareSettings">Hardware Settings</span></h3>
+                <h3 id="hardware-settings-title"><span data-i18n="hardwareSettings">Hardware Settings</span></h3>
                 <button class="close" onclick="closeHardwareSettingsModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1517,7 +1626,7 @@
     <div id="customer-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-modal-title">
         <div class="modal-content" style="max-width: 500px;">
             <div class="modal-header modal-header-gold">
-                <h3 id="customer-modal-title">👤 <span data-i18n="addNewCustomer">Add New Customer</span></h3>
+                <h3 id="customer-modal-title"><span data-i18n="addNewCustomer">Add New Customer</span></h3>
                 <button class="close" onclick="closeCustomerModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1555,7 +1664,7 @@
     <div id="customer-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-management-title">
         <div class="modal-content large"  style=" max-width: 1100px; width: 90%;">
             <div class="modal-header modal-header-gold">
-                <h3 id="customer-management-title">👥 <span data-i18n="customerManagement">Customer Management</span></h3>
+                <h3 id="customer-management-title"><span data-i18n="customerManagement">Customer Management</span></h3>
                 <button class="close" onclick="closeCustomerManagementModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1597,7 +1706,7 @@
     <div id="add-inventory-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="add-inventory-title">
         <div class="modal-content">
             <div class="modal-header modal-header-green">
-                <h3 id="add-inventory-title">📦 <span data-i18n="addInventoryItem">Add Inventory Item</span></h3>
+                <h3 id="add-inventory-title"><span data-i18n="addInventoryItem">Add Inventory Item</span></h3>
                 <button class="close" onclick="closeAddInventoryModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1644,7 +1753,7 @@
     <div id="receive-stock-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="receive-stock-title">
         <div class="modal-content">
             <div class="modal-header modal-header-blue">
-                <h3 id="receive-stock-title">📥 <span data-i18n="receiveStock">Receive Stock</span></h3>
+                <h3 id="receive-stock-title"><span data-i18n="receiveStock">Receive Stock</span></h3>
                 <button class="close" onclick="closeReceiveStockModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1671,7 +1780,7 @@
     <div id="delete-confirm-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title">
         <div class="modal-content" style="max-width: 400px;">
             <div class="modal-header modal-header-red">
-                <h3 id="delete-confirm-title">⚠️ <span data-i18n="confirmDelete">Confirm Delete</span></h3>
+                <h3 id="delete-confirm-title"><span data-i18n="confirmDelete">Confirm Delete</span></h3>
                 <button class="close" onclick="closeDeleteModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1826,7 +1935,7 @@
     <div id="security-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="security-settings-title">
         <div class="modal-content" style="max-width: 500px;">
             <div class="modal-header modal-header-dark">
-                <h3 id="security-settings-title">🔒 <span data-i18n="securitySettings">Security Settings</span></h3>
+                <h3 id="security-settings-title"><span data-i18n="securitySettings">Security Settings</span></h3>
                 <button class="close" onclick="closeSecuritySettingsModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1872,7 +1981,7 @@
     <div id="audit-log-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="audit-log-title">
         <div class="modal-content audit-log-modal">
             <div class="modal-header modal-header-dark">
-                <h3 id="audit-log-title">📋 <span data-i18n="auditLogs">Audit Logs</span></h3>
+                <h3 id="audit-log-title"><span data-i18n="auditLogs">Audit Logs</span></h3>
                 <button class="close" onclick="closeAuditLogModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1907,7 +2016,7 @@
     <div id="change-pin-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="change-pin-title">
         <div class="modal-content" style="max-width: 400px;">
             <div class="modal-header modal-header-orange">
-                <h3 id="change-pin-title">🔑 <span data-i18n="changePIN">Change PIN</span></h3>
+                <h3 id="change-pin-title"><span data-i18n="changePIN">Change PIN</span></h3>
                 <button class="close" onclick="closeChangePinModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -1927,6 +2036,97 @@
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closeChangePinModal()"><span data-i18n="cancel">Cancel</span></button>
                 <button class="btn btn-primary" onclick="changePIN()"><span data-i18n="updatePIN">Update PIN</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Branch Modal (Popup Section) -->
+    <div id="add-branch-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="add-branch-title">
+        <div class="modal-content" style="max-width: 550px;">
+            <div class="modal-header modal-header-blue">
+                <h3 id="add-branch-title"><i class="fas fa-plus-circle"></i> Add New Branch</h3>
+                <button class="close" onclick="closeAddBranchModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="branch-name"><i class="fas fa-store"></i> Branch Name *</label>
+                    <input type="text" id="branch-name" class="form-control" placeholder="e.g., Sunset Eats - Sagana" required>
+                </div>
+                
+                <div class="form-group">
+                    <label for="branch-code"><i class="fas fa-tag"></i> Branch Code *</label>
+                    <input type="text" id="branch-code" class="form-control" placeholder="e.g., SGN-001" required>
+                    <small class="input-hint">Unique identifier for the branch</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="branch-address"><i class="fas fa-map-marker-alt"></i> Address *</label>
+                    <input type="text" id="branch-address" class="form-control" placeholder="e.g., Next to Sagana Bridge, along Nairobi-Nyeri Highway" required>
+                </div>
+                
+                <div class="form-row">
+                    <div class="form-group half">
+                        <label for="branch-phone"><i class="fas fa-phone"></i> Phone *</label>
+                        <input type="tel" id="branch-phone" class="form-control" placeholder="e.g., 0746712306" required>
+                    </div>
+                    
+                    <div class="form-group half">
+                        <label for="branch-email"><i class="fas fa-envelope"></i> Email *</label>
+                        <input type="email" id="branch-email" class="form-control" placeholder="e.g., sagana@sunseteats.com" required>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="branch-manager"><i class="fas fa-user-tie"></i> Manager Name *</label>
+                    <input type="text" id="branch-manager" class="form-control" placeholder="e.g., John Doe" required>
+                </div>
+                
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="branch-is-default">
+                        <span>Set as default branch</span>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeAddBranchModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="saveNewBranch()">
+                    <i class="fas fa-save"></i> Save Branch
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- View Branches Modal -->
+    <div id="view-branches-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="view-branches-title">
+        <div class="modal-content large" style="max-width: 800px;">
+            <div class="modal-header modal-header-blue">
+                <h3 id="view-branches-title"><i class="fas fa-code-branch"></i> Manage Branches</h3>
+                <button class="close" onclick="closeViewBranchesModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <!-- Header with Add Button -->
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                    <h4 style="margin: 0;">All Branches</h4>
+                    <button class="btn btn-primary" onclick="showAddBranchFromViewModal()">
+                        <i class="fas fa-plus"></i> Add New Branch
+                    </button>
+                </div>
+                
+                <!-- Branch List Container - Will be populated dynamically -->
+                <div class="branch-list" id="view-branches-list" style="max-height: 500px; overflow-y: auto;">
+                    <!-- Branches will be loaded here by JavaScript -->
+                    <div class="empty-state" id="view-branches-empty">
+                        <i class="fas fa-store" style="font-size: 48px; margin-bottom: 15px; opacity: 0.5;"></i>
+                        <p>No branches found. Click "Add New Branch" to create one.</p>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="refreshViewBranches()">
+                    <i class="fas fa-sync-alt"></i> Refresh
+                </button>
+                <button class="btn btn-primary" onclick="closeViewBranchesModal()">Close</button>
             </div>
         </div>
     </div>
