@@ -2634,6 +2634,358 @@ def restore_inventory_transactions_logic(transactions):
         return {'success': False, 'error': str(e)}
 
 # =============================================
+# BRANCH MANAGEMENT API
+# =============================================
+
+@app.route('/api/branches', methods=['GET'])
+@login_required
+def get_branches():
+    """Get all branches"""
+    try:
+        print("🔵 GET /api/branches called")
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed', 'branches': []}), 500
+        
+        cur = conn.cursor()
+        
+        # Get current branch from session
+        current_branch_id = session.get('branch_id')
+        
+        cur.execute("""
+            SELECT *, 
+                   (id = %s) as is_current 
+            FROM branches 
+            ORDER BY is_default DESC, name
+        """, (current_branch_id,))
+        
+        branches = cur.fetchall()
+        cur.close()
+        conn.close()
+        
+        print(f"✅ Found {len(branches)} branches")
+        return jsonify({'success': True, 'branches': branches})
+        
+    except Exception as e:
+        print(f"❌ Error getting branches: {e}")
+        return jsonify({'success': False, 'error': str(e), 'branches': []}), 500
+
+@app.route('/api/branches', methods=['POST'])
+@login_required
+@permission_required('settings')
+def create_branch():
+    """Create a new branch"""
+    try:
+        data = request.json
+        print(f"🔵 POST /api/branches with data: {data}")
+        
+        # Validate required fields
+        if not data.get('name'):
+            return jsonify({'success': False, 'error': 'Branch name is required'}), 400
+        
+        if not data.get('code'):
+            return jsonify({'success': False, 'error': 'Branch code is required'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Check if branch code already exists
+            cur.execute("SELECT id FROM branches WHERE code = %s", (data['code'],))
+            if cur.fetchone():
+                return jsonify({'success': False, 'error': 'Branch code already exists'}), 400
+            
+            # If setting as default, remove default from others
+            if data.get('is_default'):
+                cur.execute("UPDATE branches SET is_default = FALSE")
+            
+            cur.execute("""
+                INSERT INTO branches (name, code, address, phone, email, manager, is_default, settings)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                RETURNING id
+            """, (
+                data['name'],
+                data['code'],
+                data.get('address'),
+                data.get('phone'),
+                data.get('email'),
+                data.get('manager'),
+                data.get('is_default', False),
+                json.dumps(data.get('settings', {}))
+            ))
+            
+            branch_id = cur.fetchone()['id']
+            
+            # If this is the first branch, set it as current
+            cur.execute("SELECT COUNT(*) as count FROM branches")
+            count = cur.fetchone()['count']
+            if count == 1:
+                session['branch_id'] = branch_id
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Branch created with ID: {branch_id}")
+            return jsonify({'success': True, 'id': branch_id})
+            
+        except Exception as e:
+            print(f"❌ Error creating branch: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Create branch error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/branches/<int:branch_id>', methods=['PUT'])
+@login_required
+@permission_required('settings')
+def update_branch(branch_id):
+    """Update a branch"""
+    try:
+        data = request.json
+        print(f"🔵 PUT /api/branches/{branch_id} with data: {data}")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Check if branch exists
+            cur.execute("SELECT id FROM branches WHERE id = %s", (branch_id,))
+            if not cur.fetchone():
+                return jsonify({'success': False, 'error': 'Branch not found'}), 404
+            
+            # Check if code already exists (if code is being changed)
+            if 'code' in data:
+                cur.execute("SELECT id FROM branches WHERE code = %s AND id != %s", (data['code'], branch_id))
+                if cur.fetchone():
+                    return jsonify({'success': False, 'error': 'Branch code already exists'}), 400
+            
+            # If setting as default, remove default from others
+            if data.get('is_default'):
+                cur.execute("UPDATE branches SET is_default = FALSE")
+            
+            update_fields = []
+            params = []
+            
+            updateable_fields = ['name', 'code', 'address', 'phone', 'email', 'manager', 'is_default']
+            for field in updateable_fields:
+                if field in data:
+                    update_fields.append(f"{field} = %s")
+                    params.append(data[field])
+            
+            if 'settings' in data:
+                update_fields.append("settings = %s::jsonb")
+                params.append(json.dumps(data['settings']))
+            
+            if not update_fields:
+                return jsonify({'success': False, 'error': 'No fields to update'}), 400
+            
+            update_fields.append("updated_at = CURRENT_TIMESTAMP")
+            params.append(branch_id)
+            
+            query = f"UPDATE branches SET {', '.join(update_fields)} WHERE id = %s"
+            print(f"📝 Query: {query}")
+            
+            cur.execute(query, params)
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Branch {branch_id} updated successfully")
+            return jsonify({'success': True})
+            
+        except Exception as e:
+            print(f"❌ Error updating branch: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Update branch error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/branches/<int:branch_id>', methods=['DELETE'])
+@login_required
+@permission_required('settings')
+def delete_branch(branch_id):
+    """Delete a branch"""
+    try:
+        print(f"🔵 DELETE /api/branches/{branch_id} called")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Check if this is the last branch
+            cur.execute("SELECT COUNT(*) as count FROM branches")
+            count = cur.fetchone()['count']
+            if count <= 1:
+                return jsonify({'success': False, 'error': 'Cannot delete the only branch'}), 400
+            
+            # Get branch info before deleting
+            cur.execute("SELECT name, is_default FROM branches WHERE id = %s", (branch_id,))
+            branch = cur.fetchone()
+            if not branch:
+                return jsonify({'success': False, 'error': 'Branch not found'}), 404
+            
+            # Delete the branch
+            cur.execute("DELETE FROM branches WHERE id = %s", (branch_id,))
+            
+            # If this was the current branch, switch to default or first branch
+            if session.get('branch_id') == branch_id:
+                cur.execute("SELECT id FROM branches WHERE is_default = TRUE LIMIT 1")
+                default = cur.fetchone()
+                if default:
+                    session['branch_id'] = default['id']
+                else:
+                    cur.execute("SELECT id FROM branches ORDER BY id LIMIT 1")
+                    first = cur.fetchone()
+                    session['branch_id'] = first['id'] if first else None
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Branch {branch_id} deleted successfully")
+            return jsonify({'success': True})
+            
+        except Exception as e:
+            print(f"❌ Error deleting branch: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Delete branch error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/branches/<int:branch_id>/switch', methods=['POST'])
+@login_required
+def switch_branch(branch_id):
+    """Switch current branch"""
+    try:
+        print(f"🔵 POST /api/branches/{branch_id}/switch called")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Check if branch exists
+            cur.execute("SELECT id, name FROM branches WHERE id = %s", (branch_id,))
+            branch = cur.fetchone()
+            if not branch:
+                return jsonify({'success': False, 'error': 'Branch not found'}), 404
+            
+            # Update session
+            session['branch_id'] = branch_id
+            
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Switched to branch: {branch['name']} (ID: {branch_id})")
+            return jsonify({
+                'success': True, 
+                'branch': {
+                    'id': branch['id'],
+                    'name': branch['name']
+                }
+            })
+            
+        except Exception as e:
+            print(f"❌ Error switching branch: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Switch branch error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/branches/current', methods=['GET'])
+@login_required
+def get_current_branch():
+    """Get current branch"""
+    try:
+        print("🔵 GET /api/branches/current called")
+        
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 404
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT id, name, code, address, phone, email, manager, is_default FROM branches WHERE id = %s", (branch_id,))
+            branch = cur.fetchone()
+            cur.close()
+            conn.close()
+            
+            if not branch:
+                return jsonify({'success': False, 'error': 'Branch not found'}), 404
+            
+            return jsonify({'success': True, 'branch': branch})
+            
+        except Exception as e:
+            print(f"❌ Error getting current branch: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Get current branch error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/branches/<int:branch_id>/set-default', methods=['POST'])
+@login_required
+@permission_required('settings')
+def set_default_branch(branch_id):
+    """Set a branch as default"""
+    try:
+        print(f"🔵 POST /api/branches/{branch_id}/set-default called")
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        try:
+            cur = conn.cursor()
+            
+            # Check if branch exists
+            cur.execute("SELECT id, name FROM branches WHERE id = %s", (branch_id,))
+            branch = cur.fetchone()
+            if not branch:
+                return jsonify({'success': False, 'error': 'Branch not found'}), 404
+            
+            # Remove default from all branches
+            cur.execute("UPDATE branches SET is_default = FALSE")
+            
+            # Set new default
+            cur.execute("UPDATE branches SET is_default = TRUE WHERE id = %s", (branch_id,))
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            
+            print(f"✅ Branch {branch_id} set as default")
+            return jsonify({'success': True})
+            
+        except Exception as e:
+            print(f"❌ Error setting default branch: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
+    except Exception as e:
+        print(f"❌ Set default branch error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+# =============================================
 # CATCH-ALL ROUTE - THIS MUST BE LAST
 # =============================================
 

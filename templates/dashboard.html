@@ -409,6 +409,13 @@
                             <button class="lang-btn" onclick="switchLanguage('sw')" id="lang-sw">SW</button>
                             <button class="lang-btn" onclick="switchLanguage('fr')" id="lang-fr">FR</button>
                         </div>
+
+                        <!-- Branch Selector -->
+                        <div class="branch-selector-container" id="branch-selector-container" style="display: none;">
+                            <select id="branch-selector" class="branch-selector" onchange="handleBranchChange(this.value)">
+                                <option value="">Select Branch</option>
+                            </select>
+                        </div>
                         
                         <!-- Hardware Status Indicators -->
                         <div class="hardware-status">
@@ -986,6 +993,28 @@
                                 <button class="btn btn-primary" onclick="openSecuritySettings()">
                                     <i class="fas fa-lock" aria-hidden="true"></i> <span data-i18n="securitySettings">Security Settings</span>
                                 </button>
+                            </div>
+                        </div>
+
+                        <!-- Branch Management Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-code-branch"></i>
+                                <h3>Branch Management</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p>Manage multiple restaurant branches. Switch between branches and set default branch.</p>
+        
+                                <div class="branch-list" id="branch-list"></div>
+        
+                                <div class="branch-actions" style="margin-top: 20px; display: flex; gap: 10px;">
+                                    <button class="btn btn-primary" onclick="showAddBranchModal()">
+                                        <i class="fas fa-plus"></i> Add New Branch
+                                    </button>
+                                    <button class="btn btn-secondary" onclick="loadBranches()">
+                                        <i class="fas fa-sync-alt"></i> Refresh
+                                    </button>
+                                </div>
                             </div>
                         </div>
                         

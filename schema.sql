@@ -13,6 +13,8 @@ DROP TABLE IF EXISTS kitchen_orders CASCADE;
 DROP TABLE IF EXISTS recipe_ingredients CASCADE;
 DROP TABLE IF EXISTS inventory_items CASCADE;
 DROP TABLE IF EXISTS menu_items CASCADE;
+DROP TABLE IF EXISTS customers CASCADE;
+DROP TABLE IF EXISTS branches CASCADE;
 DROP TABLE IF EXISTS restaurant_info CASCADE;
 DROP TABLE IF EXISTS users CASCADE;
 
@@ -22,7 +24,7 @@ DROP TABLE IF EXISTS users CASCADE;
 CREATE TABLE users (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
-    pin_hash VARCHAR(64) UNIQUE NOT NULL,  -- Changed from pin to pin_hash
+    pin_hash VARCHAR(64) UNIQUE NOT NULL,
     email VARCHAR(255),
     role VARCHAR(50) NOT NULL DEFAULT 'staff',
     permissions JSONB NOT NULL DEFAULT '{
@@ -33,8 +35,35 @@ CREATE TABLE users (
         "settings": false,
         "manageUsers": false
     }'::jsonb,
+    branch_id INTEGER,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- =============================================
+-- BRANCHES TABLE
+-- =============================================
+CREATE TABLE IF NOT EXISTS branches (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    code VARCHAR(50) UNIQUE NOT NULL,
+    address TEXT,
+    phone VARCHAR(50),
+    email VARCHAR(255),
+    manager VARCHAR(255),
+    is_default BOOLEAN DEFAULT FALSE,
+    settings JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Insert default branch if none exists
+INSERT INTO branches (name, code, address, is_default) 
+SELECT 'Main Branch', 'MAIN', '123 Main Street', TRUE
+WHERE NOT EXISTS (SELECT 1 FROM branches);
+
+-- Create indexes
+CREATE INDEX IF NOT EXISTS idx_branches_code ON branches(code);
+CREATE INDEX IF NOT EXISTS idx_branches_default ON branches(is_default);
 
 -- =============================================
 -- RESTAURANT INFO TABLE
@@ -49,6 +78,7 @@ CREATE TABLE restaurant_info (
     phone VARCHAR(50),
     tax_rate DECIMAL(5,2) DEFAULT 16.0,
     logo TEXT,
+    branch_id INTEGER REFERENCES branches(id),
     CONSTRAINT single_row CHECK (id = 1)
 );
 
@@ -59,7 +89,9 @@ CREATE TABLE menu_items (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     price DECIMAL(10,2) NOT NULL,
-    category VARCHAR(50) NOT NULL CHECK (category IN ('Mains', 'Sides', 'Drinks', 'Appetizers', 'Desserts'))
+    category VARCHAR(50) NOT NULL CHECK (category IN ('Mains', 'Sides', 'Drinks', 'Appetizers', 'Desserts')),
+    branch_id INTEGER REFERENCES branches(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- =============================================
@@ -67,12 +99,14 @@ CREATE TABLE menu_items (
 -- =============================================
 CREATE TABLE inventory_items (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(255) NOT NULL UNIQUE,
+    name VARCHAR(255) NOT NULL,
     stock DECIMAL(10,2) NOT NULL DEFAULT 0,
     unit VARCHAR(50) NOT NULL DEFAULT 'each',
     reorder INTEGER NOT NULL DEFAULT 10,
     cost DECIMAL(10,2),
-    status VARCHAR(20) DEFAULT 'out'
+    status VARCHAR(20) DEFAULT 'out',
+    branch_id INTEGER REFERENCES branches(id),
+    UNIQUE(name, branch_id)
 );
 
 -- =============================================
@@ -84,6 +118,7 @@ CREATE TABLE recipe_ingredients (
     inventory_item_name VARCHAR(255) NOT NULL,
     quantity DECIMAL(10,2) NOT NULL,
     unit VARCHAR(50),
+    branch_id INTEGER REFERENCES branches(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -97,6 +132,7 @@ CREATE TABLE kitchen_orders (
     status VARCHAR(20) NOT NULL CHECK (status IN ('new', 'preparing', 'ready')),
     created_by VARCHAR(255),
     items JSONB NOT NULL,
+    branch_id INTEGER REFERENCES branches(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -116,6 +152,7 @@ CREATE TABLE daily_sales (
     tendered DECIMAL(10,2),
     change DECIMAL(10,2),
     timestamp VARCHAR(50),
+    branch_id INTEGER REFERENCES branches(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -131,11 +168,12 @@ CREATE TABLE inventory_transactions (
     order_id BIGINT,
     timestamp VARCHAR(50),
     staff VARCHAR(255),
+    branch_id INTEGER REFERENCES branches(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- =============================================
--- CUSTOMERS TABLE (NEW)
+-- CUSTOMERS TABLE
 -- =============================================
 CREATE TABLE customers (
     id BIGINT PRIMARY KEY,
@@ -146,18 +184,62 @@ CREATE TABLE customers (
     loyalty_points INTEGER DEFAULT 0,
     total_spent DECIMAL(10,2) DEFAULT 0,
     visit_count INTEGER DEFAULT 0,
+    branch_id INTEGER REFERENCES branches(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- =============================================
+-- AUDIT LOGS TABLE
+-- =============================================
+CREATE TABLE audit_logs (
+    id BIGINT PRIMARY KEY,
+    timestamp VARCHAR(50),
+    username VARCHAR(100),
+    action VARCHAR(50),
+    details TEXT,
+    ip VARCHAR(50),
+    branch_id INTEGER REFERENCES branches(id)
+);
+
+-- =============================================
+-- HARDWARE SETTINGS TABLE
+-- =============================================
+CREATE TABLE hardware_settings (
+    id INTEGER PRIMARY KEY DEFAULT 1,
+    settings JSONB,
+    branch_id INTEGER REFERENCES branches(id),
+    CONSTRAINT unique_branch_hardware UNIQUE(branch_id)
+);
+
+-- =============================================
+-- CURRENCY SETTINGS TABLE
+-- =============================================
+CREATE TABLE currency_settings (
+    id INTEGER PRIMARY KEY DEFAULT 1,
+    symbol VARCHAR(10),
+    code VARCHAR(3),
+    rate DECIMAL(10, 4),
+    branch_id INTEGER REFERENCES branches(id),
+    CONSTRAINT unique_branch_currency UNIQUE(branch_id)
 );
 
 -- =============================================
 -- CREATE INDEXES FOR PERFORMANCE
 -- =============================================
 CREATE INDEX idx_users_pin_hash ON users(pin_hash);
+CREATE INDEX idx_users_branch ON users(branch_id);
+CREATE INDEX idx_branches_code ON branches(code);
+CREATE INDEX idx_branches_default ON branches(is_default);
+CREATE INDEX idx_menu_items_branch ON menu_items(branch_id);
 CREATE INDEX idx_menu_items_category ON menu_items(category);
+CREATE INDEX idx_inventory_branch ON inventory_items(branch_id);
 CREATE INDEX idx_inventory_status ON inventory_items(status);
+CREATE INDEX idx_kitchen_orders_branch ON kitchen_orders(branch_id);
 CREATE INDEX idx_kitchen_orders_status ON kitchen_orders(status);
+CREATE INDEX idx_daily_sales_branch ON daily_sales(branch_id);
 CREATE INDEX idx_daily_sales_date ON daily_sales(date);
+CREATE INDEX idx_customers_branch ON customers(branch_id);
 CREATE INDEX idx_customers_phone ON customers(phone);
 CREATE INDEX idx_customers_points ON customers(loyalty_points);
 
@@ -202,14 +284,37 @@ CREATE TRIGGER trigger_update_customer_timestamp
     EXECUTE FUNCTION update_customer_timestamp();
 
 -- =============================================
+-- CREATE TRIGGER FOR BRANCH UPDATED_AT
+-- =============================================
+CREATE OR REPLACE FUNCTION update_branch_timestamp()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = CURRENT_TIMESTAMP;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trigger_update_branch_timestamp ON branches;
+CREATE TRIGGER trigger_update_branch_timestamp
+    BEFORE UPDATE ON branches
+    FOR EACH ROW
+    EXECUTE FUNCTION update_branch_timestamp();
+
+-- =============================================
+-- INSERT DEFAULT BRANCH
+-- =============================================
+INSERT INTO branches (name, code, address, is_default)
+VALUES ('Main Branch', 'MAIN', '123 Main Street', TRUE)
+ON CONFLICT (code) DO NOTHING;
+
+-- =============================================
 -- PRINT COMPLETION MESSAGE
 -- =============================================
 DO $$
 BEGIN
     RAISE NOTICE '----------------------------------------';
     RAISE NOTICE 'Database schema created successfully!';
-    RAISE NOTICE 'Tables: users, restaurant_info, menu_items,';
-    RAISE NOTICE '         inventory_items, kitchen_orders,';
-    RAISE NOTICE '         daily_sales, customers';
+    RAISE NOTICE 'Tables: users, branches, restaurant_info, menu_items,';
+    RAISE NOTICE '         inventory_items, kitchen_orders, daily_sales, customers';
     RAISE NOTICE '----------------------------------------';
 END $$;
