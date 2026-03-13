@@ -3426,6 +3426,7 @@ function updateSidebarLogo(info) {
     }
 }
 
+// LOGIN FUNCTION - UPDATED
 async function login() {
     if (isLockedOut()) {
         clearPin();
@@ -3460,7 +3461,10 @@ async function login() {
             document.getElementById('current-staff-name').textContent = currentUser.name;
             
             applyPermissions();
-            await loadRestaurantInfo(); // Make sure to await this
+            await loadRestaurantInfo();
+            
+            // INITIALIZE BRANCHES AFTER LOGIN
+            await initBranches();
             
             document.getElementById('login-screen').style.display = 'none';
             document.getElementById('dashboard').style.display = 'block';
@@ -3514,7 +3518,10 @@ async function login() {
             document.getElementById('current-staff-name').textContent = foundUser.name;
             
             applyPermissions();
-            await loadRestaurantInfo(); // Make sure to await this
+            await loadRestaurantInfo();
+            
+            // INITIALIZE BRANCHES AFTER LOGIN (OFFLINE MODE)
+            await initBranches();
             
             document.getElementById('login-screen').style.display = 'none';
             document.getElementById('dashboard').style.display = 'block';
@@ -6314,14 +6321,14 @@ function renderInventory(items) {
         if (!item) return;
         
         let statusClass = 'badge-success';
-        let statusText = __('ok');
+        let statusText = __('In Stock');
         
         if (item.stock <= 0) {
             statusClass = 'badge-danger';
-            statusText = __('outOfStock');
+            statusText = __('Out Of Stock');
         } else if (item.stock <= item.reorder) {
             statusClass = 'badge-warning';
-            statusText = __('lowStock');
+            statusText = __('Low Stock');
         }
         
         let stockDisplay = item.stock;
@@ -6354,7 +6361,7 @@ function renderInventory(items) {
         );
         
         const warningIcon = (item.stock <= 0 && matchingMenuItem) ? 
-            '<span class="warning-icon" title="' + __('No Menu Item Found') + '">⚠️</span> ' : '';
+            '<span class="warning-icon" title="' + __('No Menu Item Found') + '"><i class="fas fa-exclamation-triangle"></i></span> ' : '';
         
         html += '<tr>';
         html += '<td>' + warningIcon + escapeHtml(item.name || __('unnamed')) + '</td>';
@@ -6365,7 +6372,7 @@ function renderInventory(items) {
         
         if (hasPermission('inventory')) {
             html += '<div class="action-buttons">';
-            html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">' + __('receive') + '</button>';
+            html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">' + __('Receive') + '</button>';
             html += '<button class="delete-btn" onclick="showDeleteModal(' + item.id + ')"><i class="fas fa-trash"></i></button>';
             html += '</div>';
         } else {
@@ -6402,12 +6409,12 @@ function populateInventoryDropdown() {
             stockDisplay = Math.round(item.stock);
         }
         
-        const stockStatus = item.stock <= 0 ? __('outOfStock') : 
-                           (item.stock <= item.reorder ? __('low') : '');
+        const stockStatus = item.stock <= 0 ? __('Out Of Stock') : 
+                           (item.stock <= item.reorder ? __('Low Stock') : '');
         
         const statusText = stockStatus ? ` [${stockStatus}]` : '';
         
-        options += `<option value="${item.id}">${escapeHtml(item.name)} (${__('current')}: ${stockDisplay} ${item.unit})${statusText}</option>`;
+        options += `<option value="${item.id}">${escapeHtml(item.name)} (${__('Current')}: ${stockDisplay} ${item.unit})${statusText}</option>`;
     });
     
     select.innerHTML = options;
@@ -6479,7 +6486,7 @@ function suggestInventoryItems() {
             html += '<div style="display: flex; flex-wrap: wrap; gap: 8px;">';
             
             missingInventory.slice(0, 5).forEach(item => {
-                const suggestedCost = item.price * 0.3; // 30% of menu price as estimated cost
+                const suggestedCost = item.price * 0.3; 
                 html += '<button class="btn-sm btn-secondary" onclick="quickAddInventoryItem(\'' + escapeHtml(item.name) + '\', \'kg\', 10, ' + suggestedCost.toFixed(2) + ')">';
                 html += '<i class="fas fa-plus"></i> ' + escapeHtml(item.name);
                 html += '</button>';
@@ -6597,7 +6604,7 @@ async function addInventoryItem() {
             stock: 0,
             unit: unit,
             reorder: reorder,
-            cost: costKES, // Store in KES
+            cost: costKES, 
             status: 'out'
         };
         
@@ -6711,7 +6718,7 @@ async function receiveStock() {
 function showDeleteModal(itemId) {
     itemToDelete = itemId;
     deleteCallback = confirmDeleteItem;
-    document.getElementById('delete-message').textContent = __('confirmDeleteInventory');
+    document.getElementById('delete-message').textContent = __('Confirm Delete Inventory');
     document.getElementById('delete-confirm-modal').style.display = 'flex';
 }
 
@@ -6973,7 +6980,7 @@ function updateLowStockAlerts() {
     const outOfStock = inventoryItems.filter(item => item.stock <= 0);
     
     if (lowStock.length === 0 && outOfStock.length === 0) {
-        alertsDiv.innerHTML = '<div class="alert alert-success">✅ ' + __('All Stock Good') + '</div>';
+        alertsDiv.innerHTML = '<div class="alert alert-success"><i class="fas fa-check-square"></i> ' + __('All Stock Good') + '</div>';
         return;
     }
     
@@ -6983,7 +6990,7 @@ function updateLowStockAlerts() {
         const isOnMenu = menuItems.some(menuItem => 
             menuItem.name && menuItem.name.toLowerCase() === (item.name || '').toLowerCase()
         );
-        const menuWarning = isOnMenu ? ' ⚠️ ' + __('On Menu') : '';
+        const menuWarning = isOnMenu ? ' <i class="fas fa-tag" style="color: #3498db; margin-right: 5px; margin-left: 5px;"></i> ' + __('On Menu') : '';
         
         const alertItem = document.createElement('div');
         alertItem.className = 'alert alert-danger';
@@ -8835,19 +8842,15 @@ function updateCategoryChart() {
 }
 
 // =============================================
-// BRANCH MANAGEMENT FUNCTIONS - FIXED
+// BRANCH MANAGEMENT FUNCTIONS - COMPLETE FIX
 // =============================================
-
 let branches = [];
 let currentBranch = null;
 
-// Save branches to localStorage as fallback
-function saveBranchesToLocal() {
-    localStorage.setItem('branches', JSON.stringify(branches));
-}
-
-// Load branches from API/localStorage
+// LOAD BRANCHES FROM API/LOCALSTORAGE
 async function loadBranches() {
+    console.log("🔵 Loading branches...");
+    
     try {
         const response = await fetch('/api/branches', {
             credentials: 'include'
@@ -8856,75 +8859,247 @@ async function loadBranches() {
         
         if (data.success) {
             branches = data.branches || [];
+            console.log(`✅ Loaded ${branches.length} branches from API`);
             
-            // Find current branch
+            // Find current branch from session
             currentBranch = branches.find(b => b.is_current) || 
                            branches.find(b => b.is_default) || 
                            (branches.length > 0 ? branches[0] : null);
             
+            // Save to localStorage as backup
+            localStorage.setItem('branches', JSON.stringify(branches));
+            if (currentBranch) {
+                localStorage.setItem('currentBranch', JSON.stringify(currentBranch));
+            }
+            
+            // Update ALL UI components immediately
             updateBranchSelector();
             renderBranchesList();
-            console.log(`✅ Loaded ${branches.length} branches`);
+            renderViewBranchesList();
+            updateBranchPermissions();
+            
+            console.log(`✅ Current branch: ${currentBranch?.name || 'None'}`);
         } else {
             console.error('Failed to load branches:', data.error);
-            branches = [];
+            loadBranchesFromLocal();
         }
     } catch (error) {
         console.error('Error loading branches:', error);
-        // Try to load from localStorage as fallback
-        const saved = localStorage.getItem('branches');
-        if (saved) {
-            try {
-                branches = JSON.parse(saved);
-                currentBranch = branches.find(b => b.is_current) || 
-                               branches.find(b => b.is_default) || 
-                               (branches.length > 0 ? branches[0] : null);
-                updateBranchSelector();
-                renderBranchesList();
-            } catch (e) {
-                branches = [];
-            }
-        } else {
-            branches = [];
-        }
+        loadBranchesFromLocal();
     }
     
     return branches;
 }
 
-// Update branch selector in header
+// FALLBACK: LOAD BRANCHES FROM LOCALSTORAGE
+function loadBranchesFromLocal() {
+    console.log("🔵 Loading branches from localStorage fallback");
+    
+    const saved = localStorage.getItem('branches');
+    if (saved) {
+        try {
+            branches = JSON.parse(saved);
+            const savedCurrent = localStorage.getItem('currentBranch');
+            currentBranch = savedCurrent ? JSON.parse(savedCurrent) : 
+                           (branches.find(b => b.is_default) || branches[0] || null);
+            
+            console.log(`✅ Loaded ${branches.length} branches from localStorage`);
+            
+            // Update ALL UI components immediately
+            updateBranchSelector();
+            renderBranchesList();
+            renderViewBranchesList();
+            updateBranchPermissions();
+        } catch (e) {
+            console.error('Error parsing branches from localStorage:', e);
+            branches = [];
+            currentBranch = null;
+        }
+    } else {
+        console.log("ℹ️ No branches found in localStorage");
+        branches = [];
+        currentBranch = null;
+        
+        // Update UI to show no branches
+        updateBranchSelector();
+        renderBranchesList();
+        renderViewBranchesList();
+    }
+}
+
+// SAVE BRANCHES TO LOCALSTORAGE
+function saveBranchesToLocal() {
+    localStorage.setItem('branches', JSON.stringify(branches));
+    if (currentBranch) {
+        localStorage.setItem('currentBranch', JSON.stringify(currentBranch));
+    }
+    console.log("✅ Branches saved to localStorage");
+}
+
+// UPDATE BRANCH SELECTOR IN HEADER - WITH PERMISSIONS & PERSISTENCE
 function updateBranchSelector() {
     const selector = document.getElementById('branch-selector');
-    if (!selector) return;
+    const container = document.getElementById('branch-selector-container');
     
-    if (!branches || branches.length === 0) {
-        selector.innerHTML = '<option value="">No Branches</option>';
-        const container = document.getElementById('branch-selector-container');
-        if (container) container.style.display = 'none';
+    if (!selector) {
+        console.warn("⚠️ Branch selector element not found");
         return;
     }
     
+    // CHECK USER PERMISSIONS
+    const canViewAllBranches = currentUser?.branchPermissions?.viewAllBranches || 
+                               currentUser?.role === 'admin';
+    const canSwitchBranch = currentUser?.branchPermissions?.canSwitchBranch || 
+                            currentUser?.role === 'admin' || 
+                            currentUser?.role === 'manager';
+    
+    // Get user's assigned branches
+    const assignedBranches = currentUser?.branchPermissions?.assignedBranches || [];
+    
+    // Filter branches based on user permissions
+    let visibleBranches = branches;
+    if (!canViewAllBranches && assignedBranches.length > 0) {
+        visibleBranches = branches.filter(b => assignedBranches.includes(b.id.toString()));
+    }
+    
+    // HIDE SELECTOR IF USER CAN'T VIEW/ACCESS BRANCHES
+    if (!visibleBranches || visibleBranches.length === 0) {
+        if (container) container.style.display = 'none';
+        selector.innerHTML = '<option value="">No Branches Available</option>';
+        console.log("ℹ️ Branch selector hidden: user has no branch access");
+        return;
+    }
+    
+    // DETERMINE WHICH BRANCH SHOULD BE SELECTED
+    let selectedBranchId = null;
+    
+    // Priority 1: Current branch from session (already logged in)
+    if (currentBranch && visibleBranches.some(b => b.id === currentBranch.id)) {
+        selectedBranchId = currentBranch.id;
+        console.log(`📌 Using session current branch: ${currentBranch.name}`);
+    }
+    
+    // Priority 2: Last selected branch from localStorage (previous login)
+    if (!selectedBranchId) {
+        const lastBranchId = localStorage.getItem('lastSelectedBranch');
+        if (lastBranchId && visibleBranches.some(b => b.id == lastBranchId)) {
+            selectedBranchId = parseInt(lastBranchId);
+            console.log(`📌 Using last selected branch from storage`);
+        }
+    }
+    
+    // Priority 3: Default branch
+    if (!selectedBranchId) {
+        const defaultBranch = visibleBranches.find(b => b.is_default);
+        if (defaultBranch) {
+            selectedBranchId = defaultBranch.id;
+            console.log(`📌 Using default branch`);
+        }
+    }
+    
+    // Priority 4: First available branch
+    if (!selectedBranchId && visibleBranches.length > 0) {
+        selectedBranchId = visibleBranches[0].id;
+        console.log(`📌 Using first available branch`);
+    }
+    
+    // BUILD SELECTOR OPTIONS
     let options = '';
-    branches.forEach(branch => {
-        const selected = currentBranch && currentBranch.id === branch.id ? 'selected' : '';
+    
+    // Add a disabled option if user cannot switch branches
+    if (!canSwitchBranch) {
+        options = '<option value="" disabled>Branch selection locked</option>';
+    }
+    
+    // Add all visible branches
+    visibleBranches.forEach(branch => {
+        const isSelected = branch.id === selectedBranchId;
         const defaultStar = branch.is_default ? ' ★' : '';
-        const currentTag = branch.is_current ? ' (Current)' : '';
-        options += `<option value="${branch.id}" ${selected}>${escapeHtml(branch.name)}${defaultStar}${currentTag}</option>`;
+        const selected = isSelected ? 'selected' : '';
+        const disabled = !canSwitchBranch ? 'disabled' : '';
+        
+        options += `<option value="${branch.id}" ${selected} ${disabled}>${escapeHtml(branch.name)}${defaultStar}</option>`;
     });
     
     selector.innerHTML = options;
-    const container = document.getElementById('branch-selector-container');
-    if (container) container.style.display = 'flex';
+    
+    // UPDATE CURRENT BRANCH IF NEEDED
+    if (selectedBranchId) {
+        // Find the selected branch
+        const newCurrentBranch = branches.find(b => b.id === selectedBranchId);
+        
+        // Update currentBranch if it's different
+        if (!currentBranch || currentBranch.id !== selectedBranchId) {
+            currentBranch = newCurrentBranch;
+            // Save to localStorage for next login
+            localStorage.setItem('lastSelectedBranch', selectedBranchId);
+            console.log(`✅ Current branch set to: ${currentBranch?.name}`);
+        }
+    }
+    
+    // SHOW/HIDE CONTAINER BASED ON SWITCHING PERMISSION
+    if (container) {
+        container.style.display = 'flex';
+        
+        // If user can't switch branches, make it look like a label
+        if (!canSwitchBranch) {
+            selector.style.pointerEvents = 'none';
+            selector.style.backgroundColor = '#f5f5f5';
+            selector.style.opacity = '0.8';
+        } else {
+            selector.style.pointerEvents = 'auto';
+            selector.style.backgroundColor = '';
+            selector.style.opacity = '1';
+        }
+    }
+    
+    console.log(`✅ Branch selector updated with ${visibleBranches.length} branches, selected: ${currentBranch?.name}`);
 }
 
-// Handle branch change from selector
+// HANDLE BRANCH CHANGE - WITH PERMISSION CHECK
 async function handleBranchChange(branchId) {
     if (!branchId) return;
+    
+    // VERIFY USER HAS PERMISSION TO SWITCH
+    const canSwitchBranch = currentUser?.branchPermissions?.canSwitchBranch || 
+                            currentUser?.role === 'admin' || 
+                            currentUser?.role === 'manager';
+    
+    if (!canSwitchBranch) {
+        showNotification('You do not have permission to switch branches', 'error');
+        // Reset selector to previous value
+        if (currentBranch) {
+            document.getElementById('branch-selector').value = currentBranch.id;
+        }
+        return;
+    }
     
     const selectedBranch = branches.find(b => b.id == branchId);
     if (!selectedBranch) return;
     
-    // Show loading notification
+    // VERIFY USER HAS ACCESS TO THIS BRANCH
+    const canViewAllBranches = currentUser?.branchPermissions?.viewAllBranches || 
+                               currentUser?.role === 'admin';
+    const assignedBranches = currentUser?.branchPermissions?.assignedBranches || [];
+    
+    if (!canViewAllBranches && assignedBranches.length > 0) {
+        if (!assignedBranches.includes(branchId.toString())) {
+            showNotification('You do not have access to this branch', 'error');
+            // Reset selector to previous value
+            if (currentBranch) {
+                document.getElementById('branch-selector').value = currentBranch.id;
+            }
+            return;
+        }
+    }
+    
+    // Don't switch if already on this branch
+    if (currentBranch && currentBranch.id == branchId) {
+        console.log(`ℹ️ Already on ${selectedBranch.name} branch`);
+        return;
+    }
+    
+    console.log(`🔄 Switching to branch: ${selectedBranch.name} (ID: ${branchId})`);
     showNotification(`Switching to ${selectedBranch.name} branch...`, 'info');
     
     try {
@@ -8939,26 +9114,28 @@ async function handleBranchChange(branchId) {
         const data = await response.json();
         
         if (data.success) {
+            // Update current branch
             currentBranch = data.branch;
+            
+            // Save to localStorage for next login
+            localStorage.setItem('lastSelectedBranch', branchId);
             
             // Update branches array with new current status
             branches = branches.map(b => ({
                 ...b,
-                is_current: b.id === branchId
+                is_current: b.id == branchId
             }));
             
-            // Save to localStorage as fallback
+            // Save to localStorage
             saveBranchesToLocal();
             
             // Update all UI components
             updateBranchSelector();
             renderBranchesList();
+            renderViewBranchesList();
+            updateBranchPermissions();
             
-            // If view modal is open, update it
-            if (document.getElementById('view-branches-modal').style.display === 'flex') {
-                renderViewBranchesList();
-            }
-            
+            console.log(`✅ Switched to branch: ${currentBranch.name}`);
             showNotification(`✅ Switched to ${currentBranch.name} branch`, 'success');
             
             // Reload branch-specific data
@@ -8968,234 +9145,85 @@ async function handleBranchChange(branchId) {
             await loadSavedKitchenOrders();
             await updateDashboardMetrics();
             
-            addAuditLog(currentUser.name, 'BRANCH_SWITCH', `Switched to branch: ${currentBranch.name}`);
+            if (typeof addAuditLog === 'function') {
+                addAuditLog(currentUser?.name, 'BRANCH_SWITCH', `Switched to branch: ${currentBranch.name}`);
+            }
         } else {
+            console.error("❌ API error:", data.error);
             showNotification(data.error || 'Failed to switch branch', 'error');
+            // Reset selector to previous value
+            if (currentBranch) {
+                document.getElementById('branch-selector').value = currentBranch.id;
+            }
         }
     } catch (error) {
-        console.error('Error switching branch:', error);
-        
-        // Fallback: update locally
-        branches = branches.map(b => ({
-            ...b,
-            is_current: b.id == branchId
-        }));
-        
-        currentBranch = selectedBranch;
-        
-        // Save to localStorage
-        saveBranchesToLocal();
-        
-        // Update UI
-        updateBranchSelector();
-        renderBranchesList();
-        
-        // If view modal is open, update it
-        if (document.getElementById('view-branches-modal').style.display === 'flex') {
-            renderViewBranchesList();
+        console.error('❌ Error switching branch:', error);
+        showNotification('Error switching branch', 'error');
+        // Reset selector to previous value
+        if (currentBranch) {
+            document.getElementById('branch-selector').value = currentBranch.id;
         }
-        
-        showNotification(`Switched to ${selectedBranch.name} branch (offline mode)`, 'success');
-        
-        addAuditLog(currentUser.name, 'BRANCH_SWITCH', `Switched to branch: ${selectedBranch.name} (offline mode)`);
     }
 }
 
-// Show view branches modal
-function showViewBranchesModal() {
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification('Access denied', 'error');
-        return;
+// UPDATE BRANCH PERMISSIONS IN USER MANAGEMENT
+function updateBranchPermissions() {
+    console.log("🔄 Updating branch permissions in user management");
+    
+    // Update new user modal branch select
+    const newUserSelect = document.getElementById('new-user-assigned-branches');
+    if (newUserSelect) {
+        updateBranchSelect(newUserSelect, 'new');
     }
     
-    // Load branches first
-    loadBranches().then(() => {
-        renderViewBranchesList();
-        document.getElementById('view-branches-modal').style.display = 'flex';
-    });
+    // Update edit user modal branch select
+    const editUserSelect = document.getElementById('edit-user-assigned-branches');
+    if (editUserSelect) {
+        updateBranchSelect(editUserSelect, 'edit');
+    }
 }
 
-function closeViewBranchesModal() {
-    document.getElementById('view-branches-modal').style.display = 'none';
-}
-
-// Render branches list in the view modal with instant switching
-function renderViewBranchesList() {
-    const container = document.getElementById('view-branches-list');
-    if (!container) return;
+// UPDATE INDIVIDUAL BRANCH SELECT
+function updateBranchSelect(selectElement, type) {
+    if (!selectElement) return;
     
     if (!branches || branches.length === 0) {
-        container.innerHTML = '<div class="empty-state">No branches found. Click "Add New Branch" to create one.</div>';
+        selectElement.innerHTML = '<option value="">No branches available</option>';
+        selectElement.disabled = true;
         return;
     }
     
-    let html = '';
+    // Save currently selected values
+    const selectedValues = Array.from(selectElement.selectedOptions).map(opt => opt.value);
+    
+    // Build new options
+    let options = '';
     branches.forEach(branch => {
-        // Check if this branch is the current one
-        const isCurrent = currentBranch && currentBranch.id === branch.id;
-        const defaultBadge = branch.is_default ? '<span class="badge-success">Default</span>' : '';
-        const currentBadge = isCurrent ? '<span class="badge-info">Current</span>' : '';
-        
-        // Add 'current' class to the branch item if it's the current branch
-        const currentClass = isCurrent ? 'current' : '';
-        
-        html += `
-            <div class="branch-item ${currentClass}" id="branch-item-${branch.id}">
-                <div class="branch-info">
-                    <div class="branch-header">
-                        <strong class="branch-name">${escapeHtml(branch.name)}</strong>
-                        <span class="branch-code">${escapeHtml(branch.code)}</span>
-                        ${defaultBadge}
-                        ${currentBadge}
-                    </div>
-                    <div class="branch-details">
-                        ${branch.address ? `<div><i class="fas fa-map-marker-alt"></i> ${escapeHtml(branch.address)}</div>` : ''}
-                        ${branch.phone ? `<div><i class="fas fa-phone"></i> ${escapeHtml(branch.phone)}</div>` : ''}
-                        ${branch.email ? `<div><i class="fas fa-envelope"></i> ${escapeHtml(branch.email)}</div>` : ''}
-                        ${branch.manager ? `<div><i class="fas fa-user-tie"></i> Manager: ${escapeHtml(branch.manager)}</div>` : ''}
-                    </div>
-                </div>
-                <div class="branch-actions">
-                    ${!isCurrent ? `
-                        <button class="btn-sm btn-primary" onclick="switchBranchInView(${branch.id})" title="Switch to this branch">
-                            <i class="fas fa-code-branch"></i> Switch
-                        </button>
-                    ` : `
-                        <span class="current-branch-indicator">
-                            <i class="fas fa-check-circle" style="color: #27ae60;"></i> Currently Active
-                        </span>
-                    `}
-                    ${!branch.is_default ? `
-                        <button class="btn-sm btn-success" onclick="setDefaultBranch(${branch.id})" title="Set as Default">
-                            <i class="fas fa-star"></i>
-                        </button>
-                    ` : ''}
-                    <button class="btn-sm btn-warning" onclick="editBranch(${branch.id})" title="Edit Branch">
-                        <i class="fas fa-edit"></i>
-                    </button>
-                    ${!branch.is_default && !isCurrent ? `
-                        <button class="btn-sm btn-danger" onclick="deleteBranch(${branch.id})" title="Delete Branch">
-                            <i class="fas fa-trash"></i>
-                        </button>
-                    ` : ''}
-                </div>
-            </div>
-        `;
+        const selected = selectedValues.includes(branch.id.toString()) ? 'selected' : '';
+        options += `<option value="${branch.id}" ${selected}>${escapeHtml(branch.name)} (${escapeHtml(branch.code)})</option>`;
     });
     
-    container.innerHTML = html;
+    selectElement.innerHTML = options;
+    selectElement.disabled = false;
+    
+    // Update the selected branches display
+    if (type) {
+        updateSelectedBranchesDisplay(type);
+    }
+    
+    console.log(`✅ Branch select updated with ${branches.length} options`);
 }
 
-// Switch branch directly from the view modal with INSTANT UI update
-async function switchBranchInView(branchId) {
-    const branch = branches.find(b => b.id === branchId);
-    if (!branch) return;
-    
-    // If already on this branch, just show message and return
-    if (currentBranch && currentBranch.id === branchId) {
-        showNotification(`Already on ${branch.name} branch`, 'info');
-        return;
-    }
-    
-    // Find and disable the button that was clicked
-    const buttons = document.querySelectorAll(`button[onclick="switchBranchInView(${branchId})"]`);
-    let switchBtn = null;
-    let originalText = '';
-    
-    if (buttons.length > 0) {
-        switchBtn = buttons[0];
-        originalText = switchBtn.innerHTML;
-        switchBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Switching...';
-        switchBtn.disabled = true;
-    }
-    
-    try {
-        // Try API first
-        const response = await fetch(`/api/branches/${branchId}/switch`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            credentials: 'include'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            // Update current branch
-            currentBranch = data.branch;
-            
-            // Update all branches list with the new current status
-            branches = branches.map(b => ({
-                ...b,
-                is_current: b.id === branchId
-            }));
-            
-            // Save to localStorage
-            saveBranchesToLocal();
-            
-            // INSTANT UI UPDATE - re-render the view list immediately
-            renderViewBranchesList();
-            
-            // Also update other UI components
-            updateBranchSelector();
-            renderBranchesList();
-            
-            showNotification(`✅ Switched to ${branch.name} branch`, 'success');
-            
-            // Reload branch-specific data in background
-            loadMenuItems();
-            loadInventory();
-            loadCustomers();
-            loadSavedKitchenOrders();
-            updateDashboardMetrics();
-            
-            addAuditLog(currentUser.name, 'BRANCH_SWITCH', `Switched to branch: ${branch.name}`);
-        } else {
-            showNotification(data.error || 'Failed to switch branch', 'error');
-        }
-    } catch (error) {
-        console.error('Error switching branch:', error);
-        
-        // Fallback to local update
-        // Update current branch
-        currentBranch = branch;
-        
-        // Update all branches with new current status
-        branches = branches.map(b => ({
-            ...b,
-            is_current: b.id === branchId
-        }));
-        
-        // Save to localStorage
-        saveBranchesToLocal();
-        
-        // INSTANT UI UPDATE - re-render the view list immediately
-        renderViewBranchesList();
-        
-        // Update other UI components
-        updateBranchSelector();
-        renderBranchesList();
-        
-        showNotification(`Switched to ${branch.name} branch (offline mode)`, 'success');
-        
-        addAuditLog(currentUser.name, 'BRANCH_SWITCH', `Switched to branch: ${branch.name} (offline mode)`);
-    } finally {
-        // Restore button if it exists
-        if (switchBtn) {
-            switchBtn.innerHTML = originalText;
-            switchBtn.disabled = false;
-        }
-    }
-}
-
-// Render branches list in settings card
+// RENDER BRANCHES LIST IN SETTINGS CARD
 function renderBranchesList() {
     const container = document.getElementById('branch-list');
-    if (!container) return;
+    if (!container) {
+        console.warn("⚠️ Branch list container not found");
+        return;
+    }
     
     if (!branches || branches.length === 0) {
-        container.innerHTML = '<div class="empty-state">No branches added yet. Click "Add New Branch" to create one.</div>';
+        container.innerHTML = '<div class="empty-state"><i class="fas fa-store"></i><p>No branches added yet. Click "Add New Branch" to create one.</p></div>';
         return;
     }
     
@@ -9235,23 +9263,227 @@ function renderBranchesList() {
                     <button class="btn-sm btn-primary" onclick="editBranch(${branch.id})">
                         <i class="fas fa-edit"></i>
                     </button>
-                    <button class="btn-sm btn-danger" onclick="deleteBranch(${branch.id})">
-                        <i class="fas fa-trash"></i>
-                    </button>
+                    ${!branch.is_default && !isCurrent ? `
+                        <button class="btn-sm btn-danger" onclick="deleteBranch(${branch.id})">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    ` : ''}
                 </div>
             </div>
         `;
     });
     
     container.innerHTML = html;
+    console.log(`✅ Branches list rendered with ${branches.length} items`);
 }
 
-// Show add branch modal
-function showAddBranchModal() {
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
+// SHOW VIEW BRANCHES MODAL
+function showViewBranchesModal() {
+    if (!hasPermission('settings') && currentUser?.role !== 'admin') {
         showNotification('Access denied', 'error');
         return;
     }
+    
+    console.log("🔵 Opening view branches modal");
+    
+    // Load fresh data first, then render
+    loadBranches().then(() => {
+        renderViewBranchesList();
+        document.getElementById('view-branches-modal').style.display = 'flex';
+    });
+}
+
+// CLOSE VIEW BRANCHES MODAL
+function closeViewBranchesModal() {
+    document.getElementById('view-branches-modal').style.display = 'none';
+}
+
+// RENDER BRANCHES LIST IN VIEW MODAL
+function renderViewBranchesList() {
+    const container = document.getElementById('view-branches-list');
+    if (!container) {
+        console.warn("⚠️ View branches list container not found");
+        return;
+    }
+    
+    const modal = document.getElementById('view-branches-modal');
+    const isModalOpen = modal && modal.style.display === 'flex';
+    
+    if (!branches || branches.length === 0) {
+        container.innerHTML = '<div class="empty-state"><i class="fas fa-store"></i><p>No branches found. Click "Add New Branch" to create one.</p></div>';
+        return;
+    }
+    
+    let html = '';
+    branches.forEach(branch => {
+        const isCurrent = currentBranch && currentBranch.id === branch.id;
+        const defaultBadge = branch.is_default ? '<span class="badge-success">Default</span>' : '';
+        const currentBadge = isCurrent ? '<span class="badge-info">Current</span>' : '';
+        const currentClass = isCurrent ? 'current' : '';
+        
+        html += `
+            <div class="branch-item ${currentClass}" id="branch-item-${branch.id}">
+                <div class="branch-info">
+                    <div class="branch-header">
+                        <strong class="branch-name">${escapeHtml(branch.name)}</strong>
+                        <span class="branch-code">${escapeHtml(branch.code)}</span>
+                        ${defaultBadge}
+                        ${currentBadge}
+                    </div>
+                    <div class="branch-details">
+                        ${branch.address ? `<div><i class="fas fa-map-marker-alt"></i> ${escapeHtml(branch.address)}</div>` : ''}
+                        ${branch.phone ? `<div><i class="fas fa-phone"></i> ${escapeHtml(branch.phone)}</div>` : ''}
+                        ${branch.email ? `<div><i class="fas fa-envelope"></i> ${escapeHtml(branch.email)}</div>` : ''}
+                        ${branch.manager ? `<div><i class="fas fa-user-tie"></i> Manager: ${escapeHtml(branch.manager)}</div>` : ''}
+                    </div>
+                </div>
+                <div class="branch-actions">
+                    ${!isCurrent ? `
+                        <button class="btn-sm btn-primary" onclick="switchBranchInView(${branch.id})" title="Switch to this branch">
+                            <i class="fas fa-code-branch"></i> Switch
+                        </button>
+                    ` : `
+                        <span class="current-branch-indicator">
+                            <i class="fas fa-check-circle"></i> Currently Active
+                        </span>
+                    `}
+                    ${!branch.is_default ? `
+                        <button class="btn-sm btn-success" onclick="setDefaultBranch(${branch.id})" title="Set as Default">
+                            <i class="fas fa-star"></i>
+                        </button>
+                    ` : ''}
+                    <button class="btn-sm btn-warning" onclick="editBranch(${branch.id})" title="Edit Branch">
+                        <i class="fas fa-edit"></i>
+                    </button>
+                    ${!branch.is_default && !isCurrent ? `
+                        <button class="btn-sm btn-danger" onclick="deleteBranch(${branch.id})" title="Delete Branch">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    ` : ''}
+                </div>
+            </div>
+        `;
+    });
+    
+    container.innerHTML = html;
+    
+    // If modal is open, keep it open with updated content
+    if (isModalOpen) {
+        console.log("✅ View branches list updated while modal open");
+    }
+}
+
+// SWITCH BRANCH FROM VIEW MODAL
+async function switchBranchInView(branchId) {
+    const branch = branches.find(b => b.id === branchId);
+    if (!branch) return;
+    
+    if (currentBranch && currentBranch.id === branchId) {
+        showNotification(`Already on ${branch.name} branch`, 'info');
+        return;
+    }
+    
+    console.log(`🔄 Switching to branch: ${branch.name} from view modal`);
+    
+    // Find and disable the button
+    const buttons = document.querySelectorAll(`button[onclick="switchBranchInView(${branchId})"]`);
+    let switchBtn = null;
+    let originalText = '';
+    
+    if (buttons.length > 0) {
+        switchBtn = buttons[0];
+        originalText = switchBtn.innerHTML;
+        switchBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Switching...';
+        switchBtn.disabled = true;
+    }
+    
+    try {
+        // Try API first
+        const response = await fetch(`/api/branches/${branchId}/switch`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            credentials: 'include'
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            // Update current branch
+            currentBranch = data.branch;
+            
+            // Update all branches list with new current status
+            branches = branches.map(b => ({
+                ...b,
+                is_current: b.id === branchId
+            }));
+            
+            // Save to localStorage
+            saveBranchesToLocal();
+            
+            // IMMEDIATELY UPDATE ALL UI COMPONENTS
+            renderViewBranchesList();    // Updates the open modal
+            updateBranchSelector();      // Updates header dropdown
+            renderBranchesList();         // Updates settings card
+            updateBranchPermissions();    // Updates user management
+            
+            console.log(`✅ Switched to branch: ${branch.name}`);
+            showNotification(`✅ Switched to ${branch.name} branch`, 'success');
+            
+            // Reload branch-specific data
+            loadMenuItems();
+            loadInventory();
+            loadCustomers();
+            loadSavedKitchenOrders();
+            updateDashboardMetrics();
+            
+            if (typeof addAuditLog === 'function') {
+                addAuditLog(currentUser?.name, 'BRANCH_SWITCH', `Switched to branch: ${branch.name}`);
+            }
+        } else {
+            showNotification(data.error || 'Failed to switch branch', 'error');
+        }
+    } catch (error) {
+        console.error('Error switching branch:', error);
+        
+        // OFFLINE FALLBACK
+        currentBranch = branch;
+        branches = branches.map(b => ({
+            ...b,
+            is_current: b.id === branchId
+        }));
+        
+        saveBranchesToLocal();
+        
+        // IMMEDIATELY UPDATE ALL UI COMPONENTS
+        renderViewBranchesList();
+        updateBranchSelector();
+        renderBranchesList();
+        updateBranchPermissions();
+        
+        showNotification(`Switched to ${branch.name} branch (offline mode)`, 'success');
+        
+        if (typeof addAuditLog === 'function') {
+            addAuditLog(currentUser?.name, 'BRANCH_SWITCH', `Switched to branch: ${branch.name} (offline mode)`);
+        }
+    } finally {
+        // Restore button
+        if (switchBtn) {
+            switchBtn.innerHTML = originalText;
+            switchBtn.disabled = false;
+        }
+    }
+}
+
+// SHOW ADD BRANCH MODAL
+function showAddBranchModal() {
+    if (!hasPermission('settings') && currentUser?.role !== 'admin') {
+        showNotification('Access denied', 'error');
+        return;
+    }
+    
+    console.log("🔵 Opening add branch modal");
     
     // Clear form
     document.getElementById('branch-name').value = '';
@@ -9265,11 +9497,12 @@ function showAddBranchModal() {
     document.getElementById('add-branch-modal').style.display = 'flex';
 }
 
+// CLOSE ADD BRANCH MODAL
 function closeAddBranchModal() {
     document.getElementById('add-branch-modal').style.display = 'none';
 }
 
-// Show add branch from view modal
+// SHOW ADD BRANCH FROM VIEW MODAL
 function showAddBranchFromViewModal() {
     closeViewBranchesModal();
     setTimeout(() => {
@@ -9277,7 +9510,7 @@ function showAddBranchFromViewModal() {
     }, 300);
 }
 
-// Save new branch
+// SAVE NEW BRANCH
 async function saveNewBranch() {
     const name = document.getElementById('branch-name').value.trim();
     const code = document.getElementById('branch-code').value.trim().toUpperCase();
@@ -9297,6 +9530,8 @@ async function saveNewBranch() {
         return;
     }
     
+    console.log(`🔄 Creating new branch: ${name} (${code})`);
+    
     const branchData = {
         name,
         code,
@@ -9306,6 +9541,12 @@ async function saveNewBranch() {
         manager,
         is_default: isDefault
     };
+    
+    // Show loading on button
+    const saveBtn = document.querySelector('#add-branch-modal .btn-primary');
+    const originalText = saveBtn.innerHTML;
+    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+    saveBtn.disabled = true;
     
     try {
         const response = await fetch('/api/branches', {
@@ -9320,26 +9561,25 @@ async function saveNewBranch() {
         const data = await response.json();
         
         if (data.success) {
+            // Reload all branches
             await loadBranches();
+            
             closeAddBranchModal();
             
-            // Update UI
-            renderBranchesList();
-            
-            // If view modal is open, update it too
-            if (document.getElementById('view-branches-modal').style.display === 'flex') {
-                renderViewBranchesList();
-            }
-            
-            addAuditLog(currentUser.name, 'CREATE', `Added branch: ${name}`);
+            // UI already updated by loadBranches()
+            console.log(`✅ Branch added successfully: ${name}`);
             showNotification('Branch added successfully', 'success');
+            
+            if (typeof addAuditLog === 'function') {
+                addAuditLog(currentUser?.name, 'CREATE', `Added branch: ${name}`);
+            }
         } else {
             showNotification(data.error || 'Failed to add branch', 'error');
         }
     } catch (error) {
         console.error('Error adding branch:', error);
         
-        // Fallback to localStorage
+        // OFFLINE FALLBACK
         const newBranch = {
             id: Date.now(),
             ...branchData,
@@ -9354,132 +9594,50 @@ async function saveNewBranch() {
         branches.push(newBranch);
         saveBranchesToLocal();
         
+        // If this is the first branch, set it as current
+        if (branches.length === 1) {
+            currentBranch = newBranch;
+            newBranch.is_current = true;
+        }
+        
         closeAddBranchModal();
+        
+        // IMMEDIATELY UPDATE ALL UI COMPONENTS
+        updateBranchSelector();
         renderBranchesList();
+        renderViewBranchesList();
+        updateBranchPermissions();
         
-        if (document.getElementById('view-branches-modal').style.display === 'flex') {
-            renderViewBranchesList();
-        }
-        
-        addAuditLog(currentUser.name, 'CREATE', `Added branch: ${name} (offline mode)`);
         showNotification('Branch added successfully (offline mode)', 'success');
+        
+        if (typeof addAuditLog === 'function') {
+            addAuditLog(currentUser?.name, 'CREATE', `Added branch: ${name} (offline mode)`);
+        }
+    } finally {
+        saveBtn.innerHTML = originalText;
+        saveBtn.disabled = false;
     }
 }
 
-// Edit branch
-async function editBranch(branchId) {
-    const branch = branches.find(b => b.id === branchId);
-    if (!branch) return;
-    
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification('Access denied', 'error');
-        return;
-    }
-    
-    // For simplicity, we'll use prompt for now
-    // In a real app, you'd have an edit modal
-    const newName = prompt('Edit branch name:', branch.name);
-    if (newName && newName !== branch.name) {
-        try {
-            const response = await fetch(`/api/branches/${branchId}`, {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                credentials: 'include',
-                body: JSON.stringify({ ...branch, name: newName })
-            });
-            
-            const data = await response.json();
-            
-            if (data.success) {
-                await loadBranches();
-                renderBranchesList();
-                if (document.getElementById('view-branches-modal').style.display === 'flex') {
-                    renderViewBranchesList();
-                }
-                showNotification('Branch updated', 'success');
-            }
-        } catch (error) {
-            console.error('Error updating branch:', error);
-            branch.name = newName;
-            saveBranchesToLocal();
-            renderBranchesList();
-            if (document.getElementById('view-branches-modal').style.display === 'flex') {
-                renderViewBranchesList();
-            }
-            showNotification('Branch updated (offline mode)', 'success');
-        }
-    }
+// REFRESH VIEW BRANCHES
+function refreshViewBranches() {
+    console.log("🔄 Refreshing branches view");
+    loadBranches().then(() => {
+        showNotification('Branches refreshed', 'success');
+    });
 }
 
-// Delete branch
-async function deleteBranch(branchId) {
-    const branch = branches.find(b => b.id === branchId);
-    if (!branch) return;
-    
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification('Access denied', 'error');
-        return;
-    }
-    
-    if (branch.is_current) {
-        showNotification('Cannot delete the currently active branch. Switch to another branch first.', 'warning');
-        return;
-    }
-    
-    if (branches.length === 1) {
-        showNotification('Cannot delete the only branch', 'warning');
-        return;
-    }
-    
-    if (!confirm(`Are you sure you want to delete "${branch.name}"?`)) {
-        return;
-    }
-    
-    try {
-        const response = await fetch(`/api/branches/${branchId}`, {
-            method: 'DELETE',
-            credentials: 'include'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            await loadBranches();
-            renderBranchesList();
-            if (document.getElementById('view-branches-modal').style.display === 'flex') {
-                renderViewBranchesList();
-            }
-            addAuditLog(currentUser.name, 'DELETE', `Deleted branch: ${branch.name}`);
-            showNotification('Branch deleted', 'success');
-        }
-    } catch (error) {
-        console.error('Error deleting branch:', error);
-        
-        // Fallback to localStorage
-        branches = branches.filter(b => b.id !== branchId);
-        saveBranchesToLocal();
-        
-        renderBranchesList();
-        if (document.getElementById('view-branches-modal').style.display === 'flex') {
-            renderViewBranchesList();
-        }
-        
-        addAuditLog(currentUser.name, 'DELETE', `Deleted branch: ${branch.name} (offline mode)`);
-        showNotification('Branch deleted (offline mode)', 'success');
-    }
-}
-
-// Set default branch
+// SET DEFAULT BRANCH
 async function setDefaultBranch(branchId) {
     const branch = branches.find(b => b.id === branchId);
     if (!branch) return;
     
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
+    if (!hasPermission('settings') && currentUser?.role !== 'admin') {
         showNotification('Access denied', 'error');
         return;
     }
+    
+    console.log(`🔄 Setting default branch: ${branch.name}`);
     
     try {
         const response = await fetch(`/api/branches/${branchId}/set-default`, {
@@ -9490,119 +9648,69 @@ async function setDefaultBranch(branchId) {
         const data = await response.json();
         
         if (data.success) {
-            await loadBranches();
-            renderBranchesList();
-            if (document.getElementById('view-branches-modal').style.display === 'flex') {
-                renderViewBranchesList();
-            }
-            addAuditLog(currentUser.name, 'UPDATE', `Set default branch: ${branch.name}`);
+            await loadBranches(); // This will update all UI
+            
             showNotification(`${branch.name} set as default branch`, 'success');
+            
+            if (typeof addAuditLog === 'function') {
+                addAuditLog(currentUser?.name, 'UPDATE', `Set default branch: ${branch.name}`);
+            }
+        } else {
+            showNotification(data.error || 'Failed to set default branch', 'error');
         }
     } catch (error) {
         console.error('Error setting default branch:', error);
         
-        // Fallback to localStorage
+        // OFFLINE FALLBACK
         branches.forEach(b => {
             b.is_default = (b.id === branchId);
         });
         saveBranchesToLocal();
         
+        // IMMEDIATELY UPDATE ALL UI COMPONENTS
+        updateBranchSelector();
         renderBranchesList();
-        if (document.getElementById('view-branches-modal').style.display === 'flex') {
-            renderViewBranchesList();
-        }
+        renderViewBranchesList();
         
-        addAuditLog(currentUser.name, 'UPDATE', `Set default branch: ${branch.name} (offline mode)`);
         showNotification(`${branch.name} set as default branch (offline mode)`, 'success');
+        
+        if (typeof addAuditLog === 'function') {
+            addAuditLog(currentUser?.name, 'UPDATE', `Set default branch: ${branch.name} (offline mode)`);
+        }
     }
 }
 
-// Refresh view branches
-function refreshViewBranches() {
-    loadBranches().then(() => {
-        renderViewBranchesList();
-        showNotification('Branches refreshed', 'success');
-    });
-}
-
-// Initialize branches on login
+// INITIALIZE BRANCHES ON LOGIN
 async function initBranches() {
+    console.log("🔵 Initializing branches...");
     await loadBranches();
-}
-
-// Add CSS for branch styles if not already present
-function addBranchStyles() {
-    const styleId = 'branch-styles';
-    if (document.getElementById(styleId)) return;
     
-    const style = document.createElement('style');
-    style.id = styleId;
-    style.textContent = `
-        .current-branch-indicator {
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            padding: 5px 10px;
-            background: #e8f5e9;
-            color: #27ae60;
-            border-radius: 20px;
-            font-size: 12px;
-            font-weight: 500;
-            border: 1px solid #27ae60;
-        }
+    // If no branches, create a default one automatically
+    if (!branches || branches.length === 0) {
+        console.log("ℹ️ No branches found, creating default branch");
+        const restaurantInfo = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
+        const defaultBranch = {
+            id: 1,
+            name: restaurantInfo.name || 'Main Branch',
+            code: 'MAIN-001',
+            address: restaurantInfo.address || '',
+            phone: restaurantInfo.phone || '',
+            email: '',
+            manager: '',
+            is_default: true,
+            is_current: true
+        };
         
-        .current-branch-indicator i {
-            font-size: 14px;
-        }
+        branches = [defaultBranch];
+        saveBranchesToLocal();
+        currentBranch = defaultBranch;
         
-        .branch-item.current {
-            border-left: 4px solid #27ae60;
-            background: linear-gradient(to right, #f0f9f0, #ffffff);
-            box-shadow: 0 2px 8px rgba(39, 174, 96, 0.1);
-        }
-        
-        .branch-item.current .branch-name {
-            color: #27ae60;
-            font-weight: 700;
-        }
-        
-        .branch-actions {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-            flex-wrap: wrap;
-        }
-        
-        .btn-sm.btn-warning {
-            background: #f39c12;
-            color: white;
-            border: none;
-            padding: 5px 10px;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 12px;
-        }
-        
-        .btn-sm.btn-warning:hover {
-            background: #e67e22;
-        }
-        
-        .badge-info {
-            background: #3498db;
-            color: white;
-            padding: 2px 8px;
-            border-radius: 12px;
-            font-size: 11px;
-            font-weight: 500;
-        }
-    `;
-    document.head.appendChild(style);
+        // Update UI
+        updateBranchSelector();
+        renderBranchesList();
+        console.log("✅ Default branch created");
+    }
 }
-
-// Call this on initialization
-document.addEventListener('DOMContentLoaded', function() {
-    addBranchStyles();
-});
 
 // =============================================
 // UTILITY FUNCTIONS
