@@ -3434,7 +3434,7 @@ async function login() {
     }
     
     if (currentPin.length !== 4) {
-        showNotification( __('enter4DigitPIN'), 'error');
+        showNotification( __('Enter 4 Digit PIN'), 'error');
         return;
     }
     
