@@ -4385,6 +4385,7 @@ function deleteUser(userId) {
     document.getElementById('delete-confirm-modal').style.display = 'flex';
 }
 
+// Confirm delete user - WITH DATABASE SYNC
 async function confirmDeleteUser() {
     try {
         const response = await fetch(`/api/users/${itemToDelete}`, {
@@ -4405,13 +4406,16 @@ async function confirmDeleteUser() {
     } catch (error) {
         console.error('Failed to delete user:', error);
         
-        // Delete from localStorage
-        users = users.filter(u => u.id !== itemToDelete);
-        saveUsersToLocal();
-        
-        renderUsersList(users);
-        addAuditLog(currentUser.name, 'DELETE', `Deleted user ID: ${itemToDelete} (offline mode)`);
-        showNotification('User deleted successfully (offline mode)', 'success');
+        if (confirm('Server error. Delete locally only? (Will sync when connection returns)')) {
+            const deletedUser = users.find(u => u.id === itemToDelete);
+            users = users.filter(u => u.id !== itemToDelete);
+            saveUsersToLocal();
+            addToPendingSync('delete', 'user', { id: itemToDelete, name: deletedUser?.name });
+            
+            renderUsersList(users);
+            addAuditLog(currentUser.name, 'DELETE', `Deleted user: ${deletedUser?.name} (offline mode - pending sync)`);
+            showNotification('User deleted locally. Will sync when connection returns.', 'warning');
+        }
     }
 }
 
@@ -5337,42 +5341,69 @@ window.addMenuItem = function() {
 };
 
 // Delete menu item
-window.deleteMenuItem = function(id) {
+// Delete menu item - WITH DATABASE SYNC
+window.deleteMenuItem = async function(id) {
     console.log("🔵 Deleting item:", id);
     
-    if (!confirm('Are you sure you want to delete this item?')) {
+    if (!confirm('Are you sure you want to delete this item? This will also remove it from all orders and receipts.')) {
         return;
     }
     
-    // Try API first
-    fetch(`/api/menu-items/${id}`, {
-        method: 'DELETE',
-        credentials: 'include'
-    })
-    .then(response => response.json())
-    .then(data => {
+    // Show loading state
+    const deleteBtn = document.querySelector(`button[onclick="deleteMenuItem(${id})"]`);
+    let originalText = '';
+    if (deleteBtn) {
+        originalText = deleteBtn.innerHTML;
+        deleteBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Deleting...';
+        deleteBtn.disabled = true;
+    }
+    
+    try {
+        const response = await fetch(`/api/menu-items/${id}`, {
+            method: 'DELETE',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' }
+        });
+        
+        const data = await response.json();
+        
         if (data.success) {
-            console.log("✅ Item deleted successfully");
+            // Update global array
+            menuItems = menuItems.filter(i => i.id !== id);
+            localStorage.setItem('menuItems', JSON.stringify(menuItems));
+            
+            // Refresh displays
             loadMenuItemsForDisplay();
-            showNotification('Item deleted', 'success');
+            filterMenu('all');
+            renderMenu();
+            
+            addAuditLog(currentUser.name, 'DELETE', `Deleted menu item ID: ${id}`);
+            showNotification('Item deleted successfully', 'success');
+            console.log(`✅ Menu item ${id} deleted from database`);
         } else {
-            throw new Error(data.error || 'Failed to delete');
+            showNotification(data.error || 'Failed to delete item', 'error');
         }
-    })
-    .catch(error => {
-        console.log('API failed, deleting from localStorage:', error);
+    } catch (error) {
+        console.error('API delete failed:', error);
         
-        // Delete from localStorage
-        let items = JSON.parse(localStorage.getItem('menuItems') || '[]');
-        items = items.filter(i => i.id !== id);
-        localStorage.setItem('menuItems', JSON.stringify(items));
-        
-        // Update display
-        displayMenuItems(items);
-        menuItems = items;
-        
-        showNotification('Item deleted (offline mode)', 'success');
-    });
+        if (confirm('Server error. Delete locally only? (Will sync when connection returns)')) {
+            menuItems = menuItems.filter(i => i.id !== id);
+            localStorage.setItem('menuItems', JSON.stringify(menuItems));
+            addToPendingSync('delete', 'menu-item', { id: id });
+            
+            loadMenuItemsForDisplay();
+            filterMenu('all');
+            renderMenu();
+            
+            addAuditLog(currentUser.name, 'DELETE', `Deleted menu item ID: ${id} (offline mode - pending sync)`);
+            showNotification('Item deleted locally. Will sync when connection returns.', 'warning');
+        }
+    } finally {
+        if (deleteBtn) {
+            deleteBtn.innerHTML = originalText;
+            deleteBtn.disabled = false;
+        }
+    }
 };
 
 // Helper function to escape HTML
@@ -6735,6 +6766,7 @@ function confirmDelete() {
     closeDeleteModal();
 }
 
+// Confirm delete inventory item - WITH DATABASE SYNC
 async function confirmDeleteItem() {
     try {
         const response = await fetch(`${API_BASE}/api/inventory/${itemToDelete}`, {
@@ -6745,11 +6777,17 @@ async function confirmDeleteItem() {
         const data = await response.json();
         
         if (data.success) {
-            await loadInventory();
-            addAuditLog(currentUser.name, 'DELETE', 'Deleted inventory item ID: ' + itemToDelete);
-            showNotification( __('Item Deleted'), 'success');
+            const deletedItem = inventoryItems.find(i => i.id === itemToDelete);
+            inventoryItems = inventoryItems.filter(i => i.id !== itemToDelete);
+            localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
+            
+            renderInventory(inventoryItems);
+            populateInventoryDropdown();
+            
+            addAuditLog(currentUser.name, 'DELETE', `Deleted inventory item: ${deletedItem?.name || 'ID: ' + itemToDelete}`);
+            showNotification('Item deleted successfully', 'success');
         } else {
-            showNotification(data.error || __('Failed To Delete Item'), 'error');
+            showNotification(data.error || 'Failed to delete item', 'error');
         }
     } catch (error) {
         console.error('Failed to delete inventory item via API:', error);
@@ -6757,22 +6795,19 @@ async function confirmDeleteItem() {
         const deletedItem = inventoryItems.find(i => i.id === itemToDelete);
         
         if (deletedItem) {
-            inventoryItems = inventoryItems.filter(i => i.id !== itemToDelete);
-            localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
-            
-            renderInventory(inventoryItems);
-            populateInventoryDropdown();
-            
-            const menuItem = menuItems.find(item => item.name.toLowerCase() === deletedItem.name.toLowerCase());
-            if (menuItem) {
-                addAuditLog(currentUser.name, 'DELETE', 'Deleted inventory item: ' + deletedItem.name + ' (on menu) (offline mode)');
-                showNotification( __('Warning') + ': ' + deletedItem.name + ' ' + __('Menu Item Removed'), 'warning');
-            } else {
-                addAuditLog(currentUser.name, 'DELETE', 'Deleted inventory item: ' + deletedItem.name + ' (offline mode)');
-                showNotification( __('Item Deleted'), 'success');
+            if (confirm('Server error. Delete locally only? (Will sync when connection returns)')) {
+                inventoryItems = inventoryItems.filter(i => i.id !== itemToDelete);
+                localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
+                addToPendingSync('delete', 'inventory-item', { id: itemToDelete, name: deletedItem.name });
+                
+                renderInventory(inventoryItems);
+                populateInventoryDropdown();
+                
+                addAuditLog(currentUser.name, 'DELETE', `Deleted inventory item: ${deletedItem.name} (offline mode - pending sync)`);
+                showNotification('Item deleted locally. Will sync when connection returns.', 'warning');
             }
         } else {
-            showNotification( __('Item Not Found'), 'error');
+            showNotification('Item not found', 'error');
         }
     }
 }
@@ -7671,24 +7706,57 @@ function deleteCustomer(customerId) {
     document.getElementById('delete-confirm-modal').style.display = 'flex';
 }
 
+// Confirm delete customer - WITH DATABASE SYNC
 function confirmDeleteCustomer() {
     const deletedCustomer = customers.find(c => c.id === itemToDelete);
-    customers = customers.filter(c => c.id !== itemToDelete);
-    saveCustomers();
     
-    // If this customer was selected, clear selection
-    if (selectedCustomer && selectedCustomer.id === itemToDelete) {
-        selectedCustomer = null;
-        hideCustomerSelection();
-    }
-    
-    // Refresh management table if it was open
-    if (document.getElementById('customer-management-modal').style.display === 'flex') {
-        renderCustomersTable();
-    }
-    
-    addAuditLog(currentUser.name, 'DELETE', 'Deleted customer: ' + (deletedCustomer?.name || ''));
-    showNotification( __('Customer Deleted'), 'success');
+    // Try API first
+    fetch(`/api/customers/${itemToDelete}`, {
+        method: 'DELETE',
+        credentials: 'include'
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            customers = customers.filter(c => c.id !== itemToDelete);
+            saveCustomers();
+            
+            if (selectedCustomer && selectedCustomer.id === itemToDelete) {
+                selectedCustomer = null;
+                hideCustomerSelection();
+            }
+            
+            if (document.getElementById('customer-management-modal').style.display === 'flex') {
+                renderCustomersTable();
+            }
+            
+            addAuditLog(currentUser.name, 'DELETE', `Deleted customer: ${deletedCustomer?.name || ''}`);
+            showNotification('Customer deleted successfully', 'success');
+        } else {
+            showNotification(data.error || 'Failed to delete customer', 'error');
+        }
+    })
+    .catch(error => {
+        console.error('API delete failed:', error);
+        
+        if (confirm('Server error. Delete locally only? (Will sync when connection returns)')) {
+            customers = customers.filter(c => c.id !== itemToDelete);
+            saveCustomers();
+            addToPendingSync('delete', 'customer', { id: itemToDelete, name: deletedCustomer?.name });
+            
+            if (selectedCustomer && selectedCustomer.id === itemToDelete) {
+                selectedCustomer = null;
+                hideCustomerSelection();
+            }
+            
+            if (document.getElementById('customer-management-modal').style.display === 'flex') {
+                renderCustomersTable();
+            }
+            
+            addAuditLog(currentUser.name, 'DELETE', `Deleted customer: ${deletedCustomer?.name} (offline mode - pending sync)`);
+            showNotification('Customer deleted locally. Will sync when connection returns.', 'warning');
+        }
+    });
 }
 
 // Toggle customer search in POS
@@ -10248,3 +10316,129 @@ window.openMenuManagement = window.openMenuManagement || function() {
 window.closeMenuManagementModal = window.closeMenuManagementModal || function() {
     document.getElementById('menu-management-modal').style.display = 'none';
 };
+
+// =============================================
+// SYNC QUEUE SYSTEM FOR OFFLINE DELETIONS
+// =============================================
+
+let pendingSyncQueue = [];
+
+function loadPendingSyncQueue() {
+    const saved = localStorage.getItem('pendingSyncQueue');
+    if (saved) {
+        try {
+            pendingSyncQueue = JSON.parse(saved);
+            console.log(`📦 Loaded ${pendingSyncQueue.length} pending sync items`);
+        } catch (e) {
+            console.error('Error loading sync queue:', e);
+            pendingSyncQueue = [];
+        }
+    }
+}
+
+function savePendingSyncQueue() {
+    localStorage.setItem('pendingSyncQueue', JSON.stringify(pendingSyncQueue));
+}
+
+function addToPendingSync(action, entityType, data) {
+    pendingSyncQueue.push({
+        id: Date.now() + Math.random(),
+        action: action,
+        entityType: entityType,
+        data: data,
+        timestamp: new Date().toISOString(),
+        retryCount: 0
+    });
+    savePendingSyncQueue();
+    checkAndSyncQueue();
+}
+
+async function checkAndSyncQueue() {
+    if (pendingSyncQueue.length === 0) return;
+    
+    try {
+        const response = await fetch('/api/health', {
+            method: 'GET',
+            credentials: 'include',
+            signal: AbortSignal.timeout(5000)
+        });
+        
+        if (response.ok) {
+            await processSyncQueue();
+        }
+    } catch (error) {
+        console.log("⚠️ Offline, sync queue pending");
+    }
+}
+
+async function processSyncQueue() {
+    if (pendingSyncQueue.length === 0) return;
+    
+    const queueToProcess = [...pendingSyncQueue];
+    let processedCount = 0;
+    
+    for (const item of queueToProcess) {
+        try {
+            let success = false;
+            
+            switch (item.entityType) {
+                case 'menu-item':
+                    if (item.action === 'delete') {
+                        const res = await fetch(`/api/menu-items/${item.data.id}`, { method: 'DELETE', credentials: 'include' });
+                        const data = await res.json();
+                        success = data.success;
+                    }
+                    break;
+                case 'user':
+                    if (item.action === 'delete') {
+                        const res = await fetch(`/api/users/${item.data.id}`, { method: 'DELETE', credentials: 'include' });
+                        const data = await res.json();
+                        success = data.success;
+                    }
+                    break;
+                case 'inventory-item':
+                    if (item.action === 'delete') {
+                        const res = await fetch(`/api/inventory/${item.data.id}`, { method: 'DELETE', credentials: 'include' });
+                        const data = await res.json();
+                        success = data.success;
+                    }
+                    break;
+                case 'customer':
+                    if (item.action === 'delete') {
+                        const res = await fetch(`/api/customers/${item.data.id}`, { method: 'DELETE', credentials: 'include' });
+                        const data = await res.json();
+                        success = data.success;
+                    }
+                    break;
+            }
+            
+            if (success) {
+                pendingSyncQueue = pendingSyncQueue.filter(i => i.id !== item.id);
+                processedCount++;
+                console.log(`✅ Synced: ${item.action} ${item.entityType}`);
+            } else {
+                item.retryCount++;
+                if (item.retryCount >= 5) {
+                    console.error(`❌ Failed to sync after 5 attempts: ${item.action} ${item.entityType}`);
+                    pendingSyncQueue = pendingSyncQueue.filter(i => i.id !== item.id);
+                }
+            }
+        } catch (error) {
+            console.error(`Error processing sync item:`, error);
+            item.retryCount++;
+            if (item.retryCount >= 5) {
+                pendingSyncQueue = pendingSyncQueue.filter(i => i.id !== item.id);
+            }
+        }
+    }
+    
+    savePendingSyncQueue();
+    if (processedCount > 0) {
+        showNotification(`Synced ${processedCount} offline changes to server`, 'success');
+    }
+}
+
+// Initialize sync queue on load
+document.addEventListener('DOMContentLoaded', function() {
+    loadPendingSyncQueue();
+});

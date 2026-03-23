@@ -3129,6 +3129,15 @@ def set_default_branch(branch_id):
         return jsonify({'success': False, 'error': str(e)}), 500
 
 # =============================================
+# HEALTH CHECK API - FOR SYNC QUEUE
+# =============================================
+
+@app.route('/api/health', methods=['GET'])
+def health_check():
+    """Simple health check endpoint to verify connection"""
+    return jsonify({'success': True, 'status': 'online', 'timestamp': datetime.now().isoformat()})
+
+# =============================================
 # CATCH-ALL ROUTE - THIS MUST BE LAST
 # =============================================
 
