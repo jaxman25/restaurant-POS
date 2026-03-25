@@ -318,6 +318,57 @@ VALUES ('Main Branch', 'MAIN', '123 Main Street', TRUE)
 ON CONFLICT (code) DO NOTHING;
 
 -- =============================================
+-- FOREIGN KEY CONSTRAINTS
+-- =============================================
+
+-- Users to branches
+ALTER TABLE users 
+ADD CONSTRAINT fk_users_branch 
+FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+
+-- Menu items to branches
+ALTER TABLE menu_items 
+ADD CONSTRAINT fk_menu_items_branch 
+FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+
+-- Inventory items to branches
+ALTER TABLE inventory_items 
+ADD CONSTRAINT fk_inventory_items_branch 
+FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+
+-- Recipe ingredients to branches
+ALTER TABLE recipe_ingredients 
+ADD CONSTRAINT fk_recipe_ingredients_branch 
+FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+
+-- Kitchen orders to branches
+ALTER TABLE kitchen_orders 
+ADD CONSTRAINT fk_kitchen_orders_branch 
+FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+
+-- Daily sales to branches
+ALTER TABLE daily_sales 
+ADD CONSTRAINT fk_daily_sales_branch 
+FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+
+-- Customers to branches
+ALTER TABLE customers 
+ADD CONSTRAINT fk_customers_branch 
+FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+
+-- =============================================
+-- INDEXES FOR PERFORMANCE
+-- =============================================
+
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+CREATE INDEX IF NOT EXISTS idx_menu_items_category ON menu_items(category);
+CREATE INDEX IF NOT EXISTS idx_daily_sales_date ON daily_sales(date);
+CREATE INDEX IF NOT EXISTS idx_daily_sales_date_hour ON daily_sales(date, hour);
+CREATE INDEX IF NOT EXISTS idx_kitchen_orders_created_at ON kitchen_orders(created_at);
+CREATE INDEX IF NOT EXISTS idx_inventory_items_status ON inventory_items(status);
+CREATE INDEX IF NOT EXISTS idx_customers_loyalty_points ON customers(loyalty_points);
+
+-- =============================================
 -- PRINT COMPLETION MESSAGE
 -- =============================================
 DO $$

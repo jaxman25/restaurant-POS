@@ -15,6 +15,10 @@ let tipAmount = 0;
 let inventoryTransactions = [];
 let itemToDelete = null;
 let deleteCallback = null;
+let hourlyChart = null;
+let categoryChart = null;
+let revenueChart = null;
+let productsChart = null;
 
 // Currency state
 let currencySymbol = 'KSh';
@@ -6042,25 +6046,67 @@ function switchTab(tabName, event) {
 // =============================================
 
 async function loadMenuItems() {
+    console.log('🔵 Loading menu items...');
+    
     try {
         const response = await fetch(`${API_BASE}/api/menu-items`, {
-            credentials: 'include'
+            credentials: 'include',
+            headers: {
+                'Cache-Control': 'no-cache'
+            }
         });
+        
+        // Check if response is ok
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
         const data = await response.json();
         
-        if (data.items && data.items.length > 0) {
-            menuItems = data.items;
-        } else {
-            const saved = localStorage.getItem('menuItems');
-            menuItems = saved ? JSON.parse(saved) : [];
+        // Validate data structure
+        if (data.success === false) {
+            throw new Error(data.error || 'API returned error');
         }
+        
+        if (data.items && Array.isArray(data.items) && data.items.length > 0) {
+            menuItems = data.items;
+            console.log(`✅ Loaded ${menuItems.length} menu items from API`);
+            localStorage.setItem('menuItems', JSON.stringify(menuItems));
+        } else {
+            console.log('No menu items from API, checking localStorage');
+            // Fallback to localStorage
+            const saved = localStorage.getItem('menuItems');
+            if (saved) {
+                menuItems = JSON.parse(saved);
+                console.log(`✅ Loaded ${menuItems.length} menu items from localStorage`);
+            } else {
+                menuItems = [];
+                console.log('No menu items found anywhere');
+            }
+        }
+        
+        // Update the display
+        filterMenu('all');
+        
     } catch (error) {
         console.error('Failed to load menu items:', error);
+        showNotification('Failed to load menu items. Using cached data.', 'warning');
+        
+        // Fallback to localStorage
         const saved = localStorage.getItem('menuItems');
-        menuItems = saved ? JSON.parse(saved) : [];
+        if (saved) {
+            try {
+                menuItems = JSON.parse(saved);
+                filterMenu('all');
+                console.log(`✅ Using ${menuItems.length} menu items from cache`);
+            } catch (e) {
+                console.error('Failed to parse cached menu items:', e);
+                menuItems = [];
+            }
+        } else {
+            menuItems = [];
+        }
     }
-    
-    filterMenu('all');
 }
 
 function filterMenu(category, event) {
@@ -6186,14 +6232,16 @@ function renderCart() {
 }
 
 function removeFromCartByItemId(itemId) {
-    for (let i = cart.length - 1; i >= 0; i--) {
-        if (cart[i].id === itemId) {
-            cart.splice(i, 1);
-            break;
-        }
+    // Find the item in cart
+    const itemIndex = cart.findIndex(item => item.id === itemId);
+    
+    if (itemIndex !== -1) {
+        const itemName = cart[itemIndex].name;
+        cart.splice(itemIndex, 1); // Remove the item
+        renderCart();
+        document.getElementById('checkout-btn').disabled = cart.length === 0;
+        showNotification(`${itemName} removed from cart`, 'info');
     }
-    renderCart();
-    document.getElementById('checkout-btn').disabled = cart.length === 0;
 }
 
 function clearCart() {
@@ -8711,10 +8759,27 @@ function saveOrderToSalesHistory(order) {
 // CHART FUNCTIONS
 // =============================================
 
+// REPLACE the updateCharts function:
 function updateCharts() {
+    console.log('Updating charts...');
+    
+    // Use setTimeout to ensure DOM is ready
     setTimeout(() => {
-        updateHourlyChart();
-        updateCategoryChart();
+        try {
+            if (hourlyChart) {
+                updateHourlyChart();
+            } else {
+                console.log('Hourly chart not initialized yet');
+            }
+            
+            if (categoryChart) {
+                updateCategoryChart();
+            } else {
+                console.log('Category chart not initialized yet');
+            }
+        } catch (error) {
+            console.error('Error updating charts:', error);
+        }
     }, 100);
 }
 
