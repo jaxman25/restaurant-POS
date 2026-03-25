@@ -434,8 +434,8 @@
                             <span id="session-timer">30:00</span>
                         </div>
                         <div class="date-time" id="current-datetime" aria-live="polite"></div>
-                        <button class="btn btn-primary" onclick="refreshData()">
-                            <i class="fas fa-sync-alt" aria-hidden="true"></i> <span data-i18n="refresh">Refresh</span>
+                        <button class="btn btn-primary" onclick="autoSyncAllData()">
+                            <i class="fas fa-sync-alt"></i> <span data-i18n="refresh">Refresh</span>
                         </button>
                     </div>
                 </div>
@@ -2125,6 +2125,65 @@
                     <i class="fas fa-sync-alt"></i> Refresh
                 </button>
                 <button class="btn btn-primary" onclick="closeViewBranchesModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Branch Modal -->
+    <div id="edit-branch-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="edit-branch-title">
+        <div class="modal-content" style="max-width: 550px;">
+            <div class="modal-header modal-header-orange">
+                <h3 id="edit-branch-title"><i class="fas fa-edit"></i> Edit Branch</h3>
+                <button class="close" onclick="closeEditBranchModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="edit-branch-id">
+            
+                <div class="form-group">
+                    <label for="edit-branch-name"><i class="fas fa-store"></i> Branch Name *</label>
+                    <input type="text" id="edit-branch-name" class="form-control" placeholder="e.g., Sunset Eats - Sagana" required>
+                </div>
+            
+                <div class="form-group">
+                    <label for="edit-branch-code"><i class="fas fa-tag"></i> Branch Code *</label>
+                    <input type="text" id="edit-branch-code" class="form-control" placeholder="e.g., SGN-001" required>
+                    <small class="input-hint">Unique identifier for the branch</small>
+                </div>
+            
+                <div class="form-group">
+                    <label for="edit-branch-address"><i class="fas fa-map-marker-alt"></i> Address</label>
+                    <input type="text" id="edit-branch-address" class="form-control" placeholder="e.g., Next to Sagana Bridge">
+                </div>
+            
+                <div class="form-row">
+                    <div class="form-group half">
+                        <label for="edit-branch-phone"><i class="fas fa-phone"></i> Phone</label>
+                        <input type="tel" id="edit-branch-phone" class="form-control" placeholder="e.g., 0746712306">
+                    </div>
+                
+                    <div class="form-group half">
+                        <label for="edit-branch-email"><i class="fas fa-envelope"></i> Email</label>
+                        <input type="email" id="edit-branch-email" class="form-control" placeholder="e.g., sagana@sunseteats.com">
+                    </div>
+                </div>
+            
+                <div class="form-group">
+                    <label for="edit-branch-manager"><i class="fas fa-user-tie"></i> Manager Name</label>
+                    <input type="text" id="edit-branch-manager" class="form-control" placeholder="e.g., John Doe">
+                </div>
+            
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="edit-branch-is-default">
+                     <span>Set as default branch</span>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeEditBranchModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="saveEditBranch()">
+                    <i class="fas fa-save"></i> Save Changes
+                </button>
             </div>
         </div>
     </div>

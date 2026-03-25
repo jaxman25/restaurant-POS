@@ -182,6 +182,14 @@ CREATE TABLE inventory_transactions (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Drop existing foreign key
+ALTER TABLE inventory_transactions DROP CONSTRAINT inventory_transactions_item_id_fkey;
+
+-- Add new one with CASCADE
+ALTER TABLE inventory_transactions 
+ADD CONSTRAINT inventory_transactions_item_id_fkey 
+FOREIGN KEY (item_id) REFERENCES inventory_items(id) ON DELETE CASCADE;
+
 -- =============================================
 -- CUSTOMERS TABLE
 -- =============================================
