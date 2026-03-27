@@ -6,6 +6,7 @@
     <title>Restaurant POS System</title>
     <link rel="stylesheet" href="/static/css/dashboard.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
     <style>
@@ -788,10 +789,10 @@
                                 <h3>
                                     <span data-i18n="revenueOverTime">Revenue Over Time</span>
                                     <div class="export-options">
-                                        <button class="export-btn pdf" onclick="exportChart('pdf', 'revenue-chart')" title="Export as PDF">
+                                        <button class="export-btn pdf" onclick="exportChart('pdf', 'revenueChart')" title="Export as PDF">
                                             <i class="fas fa-file-pdf"></i>
                                         </button>
-                                        <button class="export-btn png" onclick="exportChart('png', 'revenue-chart')" title="Export as PNG">
+                                        <button class="export-btn png" onclick="exportChart('png', 'revenueChart')" title="Export as PNG">
                                             <i class="fas fa-file-image"></i>
                                         </button>
                                     </div>
@@ -805,10 +806,10 @@
                                 <h3>
                                     <span data-i18n="topProducts">Top Products</span>
                                     <div class="export-options">
-                                        <button class="export-btn pdf" onclick="exportChart('pdf', 'products-chart')">
+                                        <button class="export-btn pdf" onclick="exportChart('pdf', 'productsChart')">
                                             <i class="fas fa-file-pdf"></i>
                                         </button>
-                                        <button class="export-btn png" onclick="exportChart('png', 'products-chart')">
+                                        <button class="export-btn png" onclick="exportChart('png', 'productsChart')">
                                             <i class="fas fa-file-image"></i>
                                         </button>
                                     </div>

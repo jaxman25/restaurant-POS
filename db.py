@@ -28,5 +28,7 @@ def test_connection():
         print("❌ Database connection failed")
         return False
 
-# Export the functions for use in app.py
-__all__ = ['get_db_connection', 'release_db_connection', 'get_db', 'test_connection']
+from db_connection import get_db_connection, release_db_connection, get_db, close_all_connections
+
+# Export the functions
+__all__ = ['get_db_connection', 'release_db_connection', 'get_db', 'test_connection', 'close_all_connections']

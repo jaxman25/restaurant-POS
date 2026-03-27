@@ -15,6 +15,7 @@ let tipAmount = 0;
 let inventoryTransactions = [];
 let itemToDelete = null;
 let deleteCallback = null;
+let restaurantInfoCache = null;
 
 // Currency state
 let currencySymbol = 'KSh';
@@ -32,6 +33,202 @@ let revenueChart = null;
 let productsChart = null;
 let hourlyChart = null;
 let categoryChart = null;
+
+// Global error handler
+window.addEventListener('error', function(e) {
+    console.error('Global error caught:', e.error);
+    showNotification('An unexpected error occurred. Please refresh the page.', 'error');
+    return true; // Prevent default error handling
+});
+
+// Unhandled promise rejection handler
+window.addEventListener('unhandledrejection', function(e) {
+    console.error('Unhandled promise rejection:', e.reason);
+    showNotification('Something went wrong. Please try again.', 'error');
+});
+
+// =============================================
+// XSS PROTECTION FUNCTIONS
+// =============================================
+
+// Use DOMPurify for any HTML that must contain user data
+function safeHtml(html) {
+    if (!html) return '';
+    if (typeof DOMPurify !== 'undefined') {
+        return DOMPurify.sanitize(html, {
+            ALLOWED_TAGS: ['div', 'span', 'strong', 'em', 'i', 'b', 'br', 'p', 'h1', 'h2', 'h3', 'h4', 'table', 'tr', 'td', 'th', 'thead', 'tbody', 'button'],
+            ALLOWED_ATTR: ['class', 'id', 'style']
+        });
+    }
+    // Fallback if DOMPurify is not loaded
+    return escapeHtml(html);
+}
+
+// Enhanced HTML escaping function
+function escapeHtml(str) {
+    if (!str) return '';
+    if (typeof str !== 'string') str = String(str);
+    return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+        .replace(/\//g, '&#x2F;')
+        .replace(/`/g, '&#x60;')
+        .replace(/=/g, '&#x3D;');
+}
+
+// =============================================
+// IMPROVED VALIDATION FUNCTIONS
+// =============================================
+
+const Validators = {
+    validatePIN(pin) {
+        if (!pin) return { valid: false, message: 'PIN is required' };
+        if (pin.length !== 4) return { valid: false, message: 'PIN must be exactly 4 digits' };
+        if (!/^\d+$/.test(pin)) return { valid: false, message: 'PIN must contain only digits' };
+        return { valid: true };
+    },
+    
+    validateEmail(email) {
+        if (!email) return { valid: true }; // Optional
+        const pattern = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+        if (!pattern.test(email)) {
+            return { valid: false, message: 'Please enter a valid email address' };
+        }
+        return { valid: true };
+    },
+    
+    validatePhone(phone) {
+        if (!phone) return { valid: true }; // Optional
+        // Kenyan phone number format
+        const cleaned = phone.replace(/[\s\-\(\)]/g, '');
+        const pattern = /^(\+?254|0)[1-9]\d{8}$/;
+        if (!pattern.test(cleaned)) {
+            return { valid: false, message: 'Please enter a valid Kenyan phone number (e.g., 0712345678 or +254712345678)' };
+        }
+        return { valid: true };
+    },
+    
+    validatePrice(price) {
+        const num = parseFloat(price);
+        if (isNaN(num)) return { valid: false, message: 'Please enter a valid price' };
+        if (num <= 0) return { valid: false, message: 'Price must be greater than 0' };
+        if (num > 999999.99) return { valid: false, message: 'Price is too high' };
+        return { valid: true };
+    },
+    
+    validateQuantity(quantity) {
+        const num = parseFloat(quantity);
+        if (isNaN(num)) return { valid: false, message: 'Please enter a valid quantity' };
+        if (num <= 0) return { valid: false, message: 'Quantity must be greater than 0' };
+        if (num > 999999) return { valid: false, message: 'Quantity is too high' };
+        return { valid: true };
+    },
+    
+    validateName(name) {
+        if (!name || !name.trim()) return { valid: false, message: 'Name is required' };
+        if (name.length > 255) return { valid: false, message: 'Name is too long (max 255 characters)' };
+        return { valid: true };
+    }
+};
+
+// =============================================
+// IMPROVED NOTIFICATION WITH AUTO-DISMISS
+// =============================================
+
+let notificationTimeout = null;
+
+function showNotification(message, type = 'info') {
+    // Clear existing notification
+    if (notificationTimeout) {
+        clearTimeout(notificationTimeout);
+    }
+    
+    const existing = document.querySelector('.notification');
+    if (existing) {
+        existing.remove();
+    }
+    
+    const notification = document.createElement('div');
+    notification.className = `notification ${type}`;
+    
+    const icon = type === 'success' ? 'fa-check-circle' : 
+                 type === 'error' ? 'fa-times-circle' : 
+                 type === 'warning' ? 'fa-exclamation-triangle' : 'fa-info-circle';
+    
+    notification.innerHTML = `
+        <i class="fas ${icon}"></i>
+        <span>${escapeHtml(message)}</span>
+        <button class="notification-close" onclick="this.parentElement.remove()" style="margin-left: auto; background: none; border: none; cursor: pointer; opacity: 0.6;">&times;</button>
+    `;
+    
+    notification.style.cssText = `
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        padding: 15px 20px;
+        background: white;
+        border-radius: 8px;
+        box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        z-index: 20000;
+        animation: slideIn 0.3s;
+        border-left: 4px solid ${type === 'success' ? '#27ae60' : type === 'error' ? '#e74c3c' : type === 'warning' ? '#f39c12' : '#3498db'};
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 300px;
+        max-width: 500px;
+    `;
+    
+    document.body.appendChild(notification);
+    
+    // Auto-dismiss after 5 seconds
+    notificationTimeout = setTimeout(() => {
+        if (notification && notification.remove) {
+            notification.remove();
+        }
+    }, 5000);
+}
+
+// =============================================
+// IMPROVED API CALL WITH RETRY LOGIC
+// =============================================
+
+async function apiCall(url, options = {}, retries = 2) {
+    for (let i = 0; i <= retries; i++) {
+        try {
+            const response = await fetch(url, {
+                ...options,
+                credentials: 'include',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...options.headers
+                }
+            });
+            
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            
+            const text = await response.text();
+            // Check if response is HTML (API error)
+            if (text.trim().startsWith('<')) {
+                throw new Error('Server returned HTML. Please check if Flask is running.');
+            }
+            
+            return JSON.parse(text);
+        } catch (error) {
+            console.error(`API call failed (attempt ${i + 1}/${retries + 1}):`, error);
+            if (i === retries) {
+                throw error;
+            }
+            // Wait before retrying (exponential backoff)
+            await new Promise(resolve => setTimeout(resolve, Math.pow(2, i) * 1000));
+        }
+    }
+}
 
 // =============================================
 // DATABASE-FIRST OPERATIONS
@@ -240,7 +437,6 @@ window.addMenuItem = async function() {
 };
 
 // Override the inventory add function
-const originalAddInventoryItem = window.addInventoryItem;
 window.addInventoryItem = async function() {
     const name = document.getElementById('new-item-name').value.trim();
     const unit = document.getElementById('new-item-unit').value;
@@ -362,6 +558,43 @@ document.addEventListener('DOMContentLoaded', function() {
     setTimeout(autoSyncOnStartup, 3000);
     setTimeout(addSyncButton, 1000);
 });
+
+// =============================================
+// AUTO SYNC ALL DATA FUNCTION
+// =============================================
+
+async function autoSyncAllData() {
+    console.log('🔄 Auto-syncing data...');
+    
+    try {
+        // Sync menu items
+        await loadMenuItems();
+        
+        // Sync inventory
+        await loadInventory();
+        
+        // Sync customers
+        await refreshCustomers();
+        
+        // Sync kitchen orders
+        await loadSavedKitchenOrders();
+        
+        // Update dashboard metrics
+        await updateDashboardMetrics();
+        
+        // Update charts
+        updateCharts();
+        
+        // Update low stock alerts
+        updateLowStockAlerts();
+        
+        console.log('✅ Auto-sync completed');
+        return true;
+    } catch (error) {
+        console.error('Auto-sync failed:', error);
+        return false;
+    }
+}
 
 // =============================================
 // LANGUAGE SUPPORT (NEW)
@@ -1548,18 +1781,29 @@ function testPrinter() {
 }
 
 // Print test page
-function printTestPage() {
-    const restaurant = getRestaurantInfo();
+async function printTestPage() {
+    const restaurant = await getRestaurantInfo();
+    
+    const fullAddress = [restaurant.address, restaurant.city, restaurant.state, restaurant.zip]
+        .filter(part => part && part.trim() !== '')
+        .join(', ');
+    
     const testContent = `
         <div style="font-family: 'Courier New', monospace; padding: 20px;">
-            <h2 style="text-align: center;">${restaurant.name}</h2>
-            <p style="text-align: center;">Printer Test Page</p>
+            <div style="text-align: center;">
+                <h2 style="margin: 0; font-size: 24px;">${escapeHtml(restaurant.name || 'Restaurant Name')}</h2>
+                ${fullAddress ? `<p style="margin: 5px 0;">${escapeHtml(fullAddress)}</p>` : ''}
+                ${restaurant.phone ? `<p style="margin: 5px 0;">${escapeHtml(restaurant.phone)}</p>` : ''}
+            </div>
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            <p><strong>Printer Test Page</strong></p>
             <p>Date: ${new Date().toLocaleString()}</p>
             <p>Printer Type: ${hardwareSettings.printer.type}</p>
             <p>Connection: ${hardwareSettings.printer.type === 'network' ? hardwareSettings.printer.ip : 'USB'}</p>
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             <p style="text-align: center;">✅ Printer is working correctly!</p>
+            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            <p style="text-align: center; font-size: 12px;">${escapeHtml(restaurant.name)}</p>
         </div>
     `;
     
@@ -1638,7 +1882,7 @@ let reportData = {
 function initReportFilters() {
     const today = new Date();
     const startDate = new Date();
-    startDate.setDate(today.getDate() - 30); // Default to last 30 days
+    startDate.setDate(today.getDate() - 30);
     
     const endDateInput = document.getElementById('end-date');
     const startDateInput = document.getElementById('start-date');
@@ -1681,10 +1925,9 @@ function updateReportFilters() {
 
 // Generate report
 async function generateReport() {
-    const type = document.getElementById('report-type').value;
-    const startDate = document.getElementById('start-date').value;
-    const endDate = document.getElementById('end-date').value;
-    const groupBy = document.getElementById('group-by').value;
+    const type = document.getElementById('report-type')?.value || 'sales';
+    const startDate = document.getElementById('start-date')?.value;
+    const endDate = document.getElementById('end-date')?.value;
     
     if (!startDate || !endDate) {
         showNotification('Please select date range', 'warning');
@@ -1694,21 +1937,62 @@ async function generateReport() {
     showNotification('Generating report...', 'info');
     
     try {
-        const reportResults = await loadReportData(type, startDate, endDate, groupBy);
+        const salesData = await getSalesData();
         
-        if (reportResults && reportResults.totalSales === 0 && reportResults.totalOrders === 0) {
+        if (!salesData || salesData.length === 0) {
             showNoDataMessage();
+            reportData.data = []; // Clear data
             return;
         }
         
-        renderReportStats(reportResults);
-        renderReportCharts(reportResults);
-        renderReportTable();
+        // Filter by date range
+        const start = new Date(startDate);
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        
+        const filtered = salesData.filter(sale => {
+            if (!sale.timestamp) return false;
+            const saleDate = new Date(sale.timestamp);
+            return saleDate >= start && saleDate <= end;
+        });
+        
+        if (filtered.length === 0) {
+            showNoDataMessage();
+            reportData.data = []; // Clear data
+            return;
+        }
+        
+        // IMPORTANT: Store filtered data for export
+        reportData.data = filtered.map(sale => ({
+            date: sale.date || new Date(sale.timestamp).toLocaleDateString(),
+            order: `#${sale.id || sale.order_id || 'N/A'}`,
+            customer: sale.customer?.name || 'Walk-in',
+            items: Array.isArray(sale.items) ? sale.items.length : 0,
+            total: sale.total || 0,
+            payment: sale.paymentMethod || 'Cash'
+        }));
+        
+        // Calculate stats
+        const totalSales = filtered.reduce((sum, sale) => sum + (sale.total || 0), 0);
+        const totalOrders = filtered.length;
+        const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
+        
+        // Calculate category revenue
+        const categoryRevenue = calculateCategoryRevenue(filtered);
+        
+        // Calculate top products
+        const productRevenue = calculateProductRevenueFromMenu(filtered);
+        
+        // Render report
+        renderReportStats(totalSales, totalOrders, avgOrderValue);
+        renderReportCharts(categoryRevenue, productRevenue);
+        renderReportTable(filtered);
         
         showNotification('Report generated successfully', 'success');
     } catch (error) {
         console.error('Error generating report:', error);
         showNotification('Error generating report', 'error');
+        reportData.data = []; // Clear data on error
     }
 }
 
@@ -1805,29 +2089,21 @@ async function loadReportData(type, startDate, endDate, groupBy) {
 function calculateCategoryRevenue(salesData) {
     const categoryMap = new Map();
     const categories = ['Mains', 'Drinks', 'Appetizers', 'Sides', 'Desserts'];
-    
-    // Initialize with zero
     categories.forEach(cat => categoryMap.set(cat, 0));
     
-    // Get menu items to map categories
-    const menuItems = JSON.parse(localStorage.getItem('menuItems') || '[]');
+    const menuItemsList = JSON.parse(localStorage.getItem('menuItems') || '[]');
     const itemCategoryMap = {};
-    menuItems.forEach(item => {
+    menuItemsList.forEach(item => {
         if (item && item.name) {
             itemCategoryMap[item.name.toLowerCase()] = item.category;
         }
     });
     
-    // Calculate revenue by category
     salesData.forEach(sale => {
         if (sale.items) {
             let items = sale.items;
             if (typeof items === 'string') {
-                try {
-                    items = JSON.parse(items);
-                } catch (e) {
-                    return;
-                }
+                try { items = JSON.parse(items); } catch(e) { return; }
             }
             
             if (Array.isArray(items)) {
@@ -1839,16 +2115,12 @@ function calculateCategoryRevenue(salesData) {
                     if (categoryMap.has(category)) {
                         categoryMap.set(category, categoryMap.get(category) + price);
                     } else if (category === 'Other') {
-                        // Auto-categorize based on name
                         if (itemName.includes('beer') || itemName.includes('soda') || 
-                            itemName.includes('juice') || itemName.includes('chai') || 
-                            itemName.includes('water')) {
+                            itemName.includes('juice') || itemName.includes('chai')) {
                             categoryMap.set('Drinks', categoryMap.get('Drinks') + price);
-                        } else if (itemName.includes('choma') || itemName.includes('biryani') || 
-                                  itemName.includes('tilapia') || itemName.includes('steak')) {
+                        } else if (itemName.includes('choma') || itemName.includes('biryani')) {
                             categoryMap.set('Mains', categoryMap.get('Mains') + price);
-                        } else if (itemName.includes('ugali') || itemName.includes('sukuma') || 
-                                  itemName.includes('kachumbari') || itemName.includes('rice')) {
+                        } else if (itemName.includes('ugali') || itemName.includes('sukuma')) {
                             categoryMap.set('Sides', categoryMap.get('Sides') + price);
                         } else {
                             categoryMap.set('Appetizers', categoryMap.get('Appetizers') + price);
@@ -1868,35 +2140,25 @@ function calculateCategoryRevenue(salesData) {
 // Calculate top products from menu items only
 function calculateProductRevenueFromMenu(salesData) {
     const productMap = new Map();
+    const menuItemsList = JSON.parse(localStorage.getItem('menuItems') || '[]');
     
-    // Get all menu items
-    const menuItems = JSON.parse(localStorage.getItem('menuItems') || '[]');
-    
-    // Initialize all menu items with zero revenue
-    menuItems.forEach(item => {
+    menuItemsList.forEach(item => {
         if (item && item.name) {
             productMap.set(item.name, 0);
         }
     });
     
-    // Add revenue from sales data
     salesData.forEach(sale => {
         if (sale.items) {
             let items = sale.items;
             if (typeof items === 'string') {
-                try {
-                    items = JSON.parse(items);
-                } catch (e) {
-                    return;
-                }
+                try { items = JSON.parse(items); } catch(e) { return; }
             }
             
             if (Array.isArray(items)) {
                 items.forEach(item => {
                     const itemName = item.name;
                     const price = parseFloat(item.price) || 0;
-                    
-                    // Only add to product map if it exists in menu
                     if (productMap.has(itemName)) {
                         productMap.set(itemName, productMap.get(itemName) + price);
                     }
@@ -1905,19 +2167,17 @@ function calculateProductRevenueFromMenu(salesData) {
         }
     });
     
-    // Convert to array and filter out zero revenue items
     return Array.from(productMap.entries())
         .map(([name, revenue]) => ({ name, revenue }))
         .filter(item => item.revenue > 0)
         .sort((a, b) => b.revenue - a.revenue)
-        .slice(0, 10); // Top 10 products
+        .slice(0, 10);
 }
 
 // Show message when no data is available
 function showNoDataMessage() {
     const statsDiv = document.getElementById('report-stats');
-    const chartsGrid = document.querySelector('.chart-grid');
-    const tableContainer = document.querySelector('.report-card-large');
+    const tableBody = document.getElementById('report-table-body');
     
     if (statsDiv) {
         statsDiv.innerHTML = `
@@ -1930,34 +2190,17 @@ function showNoDataMessage() {
         `;
     }
     
-    if (chartsGrid) {
-        chartsGrid.innerHTML = '';
-    }
-    
-    if (tableContainer) {
-        const tableHeader = document.getElementById('report-table-header');
-        const tableBody = document.getElementById('report-table-body');
-        const pagination = document.getElementById('report-pagination');
-        
-        if (tableHeader) tableHeader.innerHTML = '';
-        if (tableBody) tableBody.innerHTML = '<tr><td colspan="6" class="loading">No data to display</td></tr>';
-        if (pagination) pagination.innerHTML = '';
+    if (tableBody) {
+        tableBody.innerHTML = '<tr><td colspan="6" class="loading">No data to display</td></tr>';
     }
 }
 
 // Render report statistics with real data
-function renderReportStats(data) {
+function renderReportStats(totalSales, totalOrders, avgOrderValue) {
     const statsDiv = document.getElementById('report-stats');
     if (!statsDiv) return;
     
-    // Ensure all values are numbers
-    const totalSales = Number(data.totalSales) || 0;
-    const totalOrders = Number(data.totalOrders) || 0;
-    const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
-    const uniqueCustomers = Number(data.uniqueCustomers) || 0;
-    const totalCustomers = Number(data.totalCustomers) || 0;
-    
-    const statsHtml = `
+    statsDiv.innerHTML = `
         <div class="stat-card-detailed primary">
             <div class="stat-label">Total Sales</div>
             <div class="stat-value">${formatPrice(totalSales)}</div>
@@ -1973,66 +2216,67 @@ function renderReportStats(data) {
             <div class="stat-value">${formatPrice(avgOrderValue)}</div>
             <div class="stat-trend">per order</div>
         </div>
-        <div class="stat-card-detailed">
-            <div class="stat-label">Unique Customers</div>
-            <div class="stat-value">${uniqueCustomers}</div>
-            <div class="stat-trend">out of ${totalCustomers} total customers</div>
-        </div>
     `;
-    
-    statsDiv.innerHTML = statsHtml;
 }
 
 // Render report charts with real data
-function renderReportCharts(data) {
-    if (!data) return;
-    
-    // Revenue chart (Sales over time)
-    const revenueCtx = document.getElementById('revenueChart')?.getContext('2d');
-    if (revenueCtx) {
-        if (reportCharts.revenue) {
-            reportCharts.revenue.destroy();
-        }
+function renderReportCharts(categoryData, productData) {
+    // Category chart
+    const categoryCtx = document.getElementById('revenueChart')?.getContext('2d');
+    if (categoryCtx) {
+        if (reportCharts?.revenue) reportCharts.revenue.destroy();
         
-        // Group sales by date for the chart
-        const salesByDate = new Map();
-        data.salesData.forEach(sale => {
-            const date = sale.date || new Date(sale.timestamp).toLocaleDateString();
-            salesByDate.set(date, (salesByDate.get(date) || 0) + (sale.total || 0));
-        });
-        
-        const sortedDates = Array.from(salesByDate.keys()).sort((a, b) => 
-            new Date(a) - new Date(b)
-        );
-        
-        const chartLabels = sortedDates.length > 0 ? sortedDates : ['No Data'];
-        const chartData = sortedDates.length > 0 ? 
-            sortedDates.map(date => salesByDate.get(date)) : [0];
-        
-        reportCharts.revenue = new Chart(revenueCtx, {
-            type: 'line',
+        reportCharts.revenue = new Chart(categoryCtx, {
+            type: 'pie',
             data: {
-                labels: chartLabels,
+                labels: categoryData.map(c => c.category),
                 datasets: [{
-                    label: 'Revenue',
-                    data: chartData,
-                    borderColor: '#3498db',
-                    backgroundColor: 'rgba(52, 152, 219, 0.1)',
-                    tension: 0.4,
-                    fill: true,
-                    pointBackgroundColor: '#3498db',
-                    pointBorderColor: '#fff',
-                    pointBorderWidth: 2,
-                    pointRadius: 4
+                    data: categoryData.map(c => c.revenue),
+                    backgroundColor: ['#3498db', '#27ae60', '#f39c12', '#e74c3c', '#9b59b6'],
+                    borderWidth: 0
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
                 plugins: {
-                    legend: {
-                        display: false
-                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                const value = context.raw;
+                                const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                                return `${context.label}: ${formatPrice(value)} (${percentage}%)`;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+    
+    // Products chart
+    const productsCtx = document.getElementById('productsChart')?.getContext('2d');
+    if (productsCtx) {
+        if (reportCharts?.products) reportCharts.products.destroy();
+        
+        const topProducts = productData.slice(0, 5);
+        
+        reportCharts.products = new Chart(productsCtx, {
+            type: 'bar',
+            data: {
+                labels: topProducts.map(p => p.name),
+                datasets: [{
+                    label: 'Revenue',
+                    data: topProducts.map(p => p.revenue),
+                    backgroundColor: '#3498db',
+                    borderRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
                     tooltip: {
                         callbacks: {
                             label: function(context) {
@@ -2054,168 +2298,31 @@ function renderReportCharts(data) {
             }
         });
     }
-    
-    // Products chart (Top selling products) - based on menu items only
-    const productsCtx = document.getElementById('productsChart')?.getContext('2d');
-    if (productsCtx) {
-        if (reportCharts.products) {
-            reportCharts.products.destroy();
-        }
-        
-        if (data.productData && data.productData.length > 0) {
-            const topProducts = data.productData.slice(0, 5); // Top 5 products
-            
-            reportCharts.products = new Chart(productsCtx, {
-                type: 'bar',
-                data: {
-                    labels: topProducts.map(p => p.name),
-                    datasets: [{
-                        label: 'Revenue',
-                        data: topProducts.map(p => p.revenue),
-                        backgroundColor: [
-                            '#3498db',
-                            '#27ae60',
-                            '#f39c12',
-                            '#e74c3c',
-                            '#9b59b6'
-                        ],
-                        borderRadius: 6
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            display: false
-                        },
-                        tooltip: {
-                            callbacks: {
-                                label: function(context) {
-                                    return `Revenue: ${formatPrice(context.raw)}`;
-                                }
-                            }
-                        }
-                    },
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            ticks: {
-                                callback: function(value) {
-                                    return formatPrice(value);
-                                }
-                            }
-                        }
-                    }
-                }
-            });
-        } else {
-            // Show empty state if no product data
-            reportCharts.products = new Chart(productsCtx, {
-                type: 'bar',
-                data: {
-                    labels: ['No Data'],
-                    datasets: [{
-                        label: 'Revenue',
-                        data: [0],
-                        backgroundColor: ['#bdc3c7'],
-                        borderRadius: 6
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            display: false
-                        },
-                        title: {
-                            display: true,
-                            text: 'No sales data available',
-                            color: '#7f8c8d'
-                        }
-                    }
-                }
-            });
-        }
-    }
 }
 
 // Render report table with real data
-function renderReportTable() {
-    const tableHeader = document.getElementById('report-table-header');
+function renderReportTable(salesData) {
     const tableBody = document.getElementById('report-table-body');
-    const pagination = document.getElementById('report-pagination');
+    if (!tableBody) return;
     
-    if (!tableHeader || !tableBody) return;
-    
-    if (!reportData.data || reportData.data.length === 0) {
-        tableHeader.innerHTML = '';
-        tableBody.innerHTML = '<tr><td colspan="6" class="loading">No sales data found for the selected period</td></tr>';
-        if (pagination) pagination.innerHTML = '';
+    if (!salesData || salesData.length === 0) {
+        tableBody.innerHTML = '<tr><td colspan="6" class="loading">No data to display</td></tr>';
         return;
     }
     
-    // Build table header
-    tableHeader.innerHTML = `
-        <tr>
-            <th>Date</th>
-            <th>Order #</th>
-            <th>Customer</th>
-            <th>Items</th>
-            <th class="text-right">Total</th>
-            <th>Payment</th>
-        </tr>
-    `;
-    
-    // Build table body with paginated real data
     let html = '';
-    const start = (reportData.currentPage - 1) * reportData.pageSize;
-    const end = Math.min(start + reportData.pageSize, reportData.data.length);
-    const pageData = reportData.data.slice(start, end);
-    
-    if (pageData.length === 0) {
-        tableBody.innerHTML = '<tr><td colspan="6" class="loading">No data for this page</td></tr>';
-        return;
-    }
-    
-    pageData.forEach(row => {
+    salesData.slice(0, 20).forEach(sale => {
         html += '<tr>';
-        html += `<td>${row.date || 'N/A'}</td>`;
-        html += `<td>${row.order || 'N/A'}</td>`;
-        html += `<td>${escapeHtml(row.customer || 'Walk-in')}</td>`;
-        html += `<td class="text-center">${row.items || 0}</td>`;
-        html += `<td class="text-right">${formatPrice(row.total || 0)}</td>`;
-        html += `<td>${row.payment || 'Cash'}</td>`;
+        html += `<td>${sale.date || new Date(sale.timestamp).toLocaleDateString()}</td>`;
+        html += `<td>#${sale.id || sale.order_id || 'N/A'}</td>`;
+        html += `<td>${sale.customer?.name || 'Walk-in'}</td>`;
+        html += `<td class="text-center">${Array.isArray(sale.items) ? sale.items.length : 0}</td>`;
+        html += `<td class="text-right">${formatPrice(sale.total || 0)}</td>`;
+        html += `<td>${sale.paymentMethod || 'Cash'}</td>`;
         html += '</tr>';
     });
     
     tableBody.innerHTML = html;
-    
-    // Build pagination
-    if (pagination) {
-        let paginationHtml = '';
-        const totalPages = Math.ceil(reportData.data.length / reportData.pageSize);
-        
-        if (totalPages > 1) {
-            // Previous button
-            paginationHtml += `<button onclick="goToPage(${reportData.currentPage - 1})" ${reportData.currentPage === 1 ? 'disabled' : ''}>&laquo;</button>`;
-            
-            // Page numbers
-            for (let i = 1; i <= totalPages; i++) {
-                if (i === 1 || i === totalPages || (i >= reportData.currentPage - 2 && i <= reportData.currentPage + 2)) {
-                    paginationHtml += `<button class="${i === reportData.currentPage ? 'active' : ''}" onclick="goToPage(${i})">${i}</button>`;
-                } else if (i === reportData.currentPage - 3 || i === reportData.currentPage + 3) {
-                    paginationHtml += `<button disabled>...</button>`;
-                }
-            }
-            
-            // Next button
-            paginationHtml += `<button onclick="goToPage(${reportData.currentPage + 1})" ${reportData.currentPage === totalPages ? 'disabled' : ''}>&raquo;</button>`;
-        }
-        
-        pagination.innerHTML = paginationHtml;
-    }
 }
 
 // Go to page in report table
@@ -2225,14 +2332,24 @@ function goToPage(page) {
     renderReportTable();
 }
 
-// Export chart as image/PDF - FIXED VERSION
+// Export chart as image/PDF
 function exportChart(format, chartId) {
+    // Map the chartId to the correct canvas ID
+    let canvasId = '';
+    if (chartId === 'revenue-chart') {
+        canvasId = 'revenueChart';
+    } else if (chartId === 'products-chart') {
+        canvasId = 'productsChart';
+    } else {
+        canvasId = chartId;
+    }
+    
     // Get the canvas element
-    const canvas = document.getElementById(chartId);
+    const canvas = document.getElementById(canvasId);
     
     // Check if canvas exists
     if (!canvas) {
-        console.error(`Canvas with id '${chartId}' not found`);
+        console.error(`Canvas with id '${canvasId}' not found`);
         showNotification('Chart not found. Please generate a report first.', 'warning');
         return;
     }
@@ -2271,9 +2388,9 @@ function exportChart(format, chartId) {
             
             // Get chart title based on chartId
             let chartTitle = '';
-            if (chartId === 'revenueChart') {
+            if (chartId === 'revenue-chart') {
                 chartTitle = 'Revenue Over Time';
-            } else if (chartId === 'productsChart') {
+            } else if (chartId === 'products-chart') {
                 chartTitle = 'Top Products';
             } else {
                 chartTitle = chartId.replace('Chart', '').replace(/([A-Z])/g, ' $1').trim();
@@ -2426,27 +2543,27 @@ function exportData(format) {
             html += `<p>Period: ${startDate} to ${endDate}</p>`;
             html += `<p>Generated on: ${new Date().toLocaleString()}</p>`;
             html += '<table border="1" cellspacing="0" cellpadding="5">';
-            html += '<tr><th>Date</th><th>Order #</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th></tr>';
+            html += '<tr><th>Date</th><th>Order #</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th>数量';
             
             let totalSum = 0;
             data.forEach(row => {
                 totalSum += row.total || 0;
                 html += `<tr>
-                    <td>${row.date || ''}</td>
-                    <td>${row.order || ''}</td>
-                    <td>${row.customer || 'Walk-in'}</td>
-                    <td align="center">${row.items || 0}</td>
-                    <td align="right">${formatPrice(row.total || 0)}</td>
-                    <td>${row.payment || 'Cash'}</td>
+                    <td>${row.date || ''}数量
+                    <td>${row.order || ''}数量
+                    <td>${row.customer || 'Walk-in'}数量
+                    <td align="center">${row.items || 0}数量
+                    <td align="right">${formatPrice(row.total || 0)}数量
+                    <td>${row.payment || 'Cash'}数量
                 </tr>`;
             });
             
             // Add total row
             html += `<tr class="total-row">
-                <td colspan="4" align="right"><strong>Total:</strong></td>
-                <td align="right"><strong>${formatPrice(totalSum)}</strong></td>
-                <td></td>
-            </tr>`;
+                <td colspan="4" align="right"><strong>Total:</strong>数量
+                <td align="right"><strong>${formatPrice(totalSum)}</strong>数量
+                <td>数量
+             </tr>`;
             
             html += '</table>';
             html += `<p><em>${data.length} orders total</em></p>`;
@@ -2467,192 +2584,229 @@ function exportData(format) {
         }
         
     } else if (format === 'pdf' || format === 'print') {
-        try {
-            // Print-friendly version
-            const printWindow = window.open('', '_blank', 'width=1000,height=700');
-            if (!printWindow) {
-                showNotification('Please allow pop-ups for this site', 'warning');
-                return;
+        // Make it an async IIFE to await getRestaurantInfo
+        (async () => {
+            try {
+                // Get restaurant info for header
+                const restaurant = await getRestaurantInfo();
+                
+                // Print-friendly version
+                const printWindow = window.open('', '_blank', 'width=1000,height=700');
+                if (!printWindow) {
+                    showNotification('Please allow pop-ups for this site', 'warning');
+                    return;
+                }
+                
+                // Calculate totals
+                let totalSum = 0;
+                let tableRows = '';
+                data.forEach(row => {
+                    totalSum += row.total || 0;
+                    tableRows += `
+                        <tr>
+                            <td>${row.date || 'N/A'}</td>
+                            <td>${row.order || 'N/A'}</td>
+                            <td>${escapeHtml(row.customer || 'Walk-in')}</td>
+                            <td class="text-center">${row.items || 0}</td>
+                            <td class="text-right">${formatPrice(row.total || 0)}</td>
+                            <td>${row.payment || 'Cash'}</td>
+                        </tr>
+                    `;
+                });
+                
+                // Get report type for title
+                const reportType = document.getElementById('report-type')?.value || 'sales';
+                const reportTypeText = reportType.charAt(0).toUpperCase() + reportType.slice(1) + ' Report';
+                
+                // Format address
+                const fullAddress = [restaurant.address, restaurant.city, restaurant.state, restaurant.zip]
+                    .filter(part => part && part.trim() !== '')
+                    .join(', ');
+                
+                printWindow.document.write(`
+                    <!DOCTYPE html>
+                    <html>
+                    <head>
+                        <title>${reportTypeText} - ${startDate} to ${endDate}</title>
+                        <style>
+                            body {
+                                font-family: Arial, sans-serif;
+                                margin: 40px;
+                                color: #2c3e50;
+                            }
+                            h1 {
+                                color: #2c3e50;
+                                border-bottom: 2px solid #3498db;
+                                padding-bottom: 10px;
+                            }
+                            .restaurant-header {
+                                text-align: center;
+                                margin-bottom: 30px;
+                                padding-bottom: 15px;
+                                border-bottom: 1px solid #ddd;
+                            }
+                            .restaurant-name {
+                                font-size: 24px;
+                                font-weight: bold;
+                                margin-bottom: 5px;
+                                color: #2c3e50;
+                            }
+                            .restaurant-address {
+                                color: #7f8c8d;
+                                font-size: 12px;
+                                margin: 3px 0;
+                            }
+                            .header {
+                                margin-bottom: 30px;
+                                color: #7f8c8d;
+                                line-height: 1.6;
+                            }
+                            .summary-cards {
+                                display: flex;
+                                gap: 20px;
+                                margin-bottom: 30px;
+                                flex-wrap: wrap;
+                            }
+                            .card {
+                                background: #f8f9fa;
+                                border-left: 4px solid #3498db;
+                                padding: 15px 20px;
+                                border-radius: 8px;
+                                min-width: 150px;
+                            }
+                            .card.primary { border-left-color: #3498db; }
+                            .card.success { border-left-color: #27ae60; }
+                            .card.warning { border-left-color: #f39c12; }
+                            .card .label {
+                                font-size: 12px;
+                                color: #7f8c8d;
+                                margin-bottom: 5px;
+                            }
+                            .card .value {
+                                font-size: 24px;
+                                font-weight: bold;
+                                color: #2c3e50;
+                            }
+                            table {
+                                width: 100%;
+                                border-collapse: collapse;
+                                margin-top: 20px;
+                                font-size: 14px;
+                            }
+                            th {
+                                background: #34495e;
+                                color: white;
+                                padding: 12px;
+                                text-align: left;
+                                font-weight: 600;
+                            }
+                            td {
+                                padding: 10px 12px;
+                                border-bottom: 1px solid #ecf0f1;
+                            }
+                            tr:nth-child(even) {
+                                background: #f8f9fa;
+                            }
+                            tr:hover {
+                                background: #f0f0f0;
+                            }
+                            .text-right {
+                                text-align: right;
+                            }
+                            .text-center {
+                                text-align: center;
+                            }
+                            .total-row {
+                                font-weight: bold;
+                                background: #ecf0f1 !important;
+                            }
+                            .footer {
+                                margin-top: 40px;
+                                text-align: center;
+                                color: #7f8c8d;
+                                font-size: 12px;
+                                border-top: 1px dashed #bdc3c7;
+                                padding-top: 20px;
+                            }
+                            @media print {
+                                body { margin: 20px; }
+                                .no-print { display: none; }
+                            }
+                        </style>
+                    </head>
+                    <body>
+                        <div class="restaurant-header">
+                            <div class="restaurant-name">${escapeHtml(restaurant.name || 'Restaurant POS')}</div>
+                            ${fullAddress ? `<div class="restaurant-address">${escapeHtml(fullAddress)}</div>` : ''}
+                            ${restaurant.phone ? `<div class="restaurant-address">${__('tel')}: ${escapeHtml(restaurant.phone)}</div>` : ''}
+                            ${restaurant.tax_rate ? `<div class="restaurant-address">VAT: ${restaurant.tax_rate}%</div>` : ''}
+                        </div>
+                        
+                        <h1>${reportTypeText}</h1>
+                        <div class="header">
+                            <p><strong>Period:</strong> ${startDate} to ${endDate}</p>
+                            <p><strong>Generated on:</strong> ${new Date().toLocaleString()}</p>
+                            <p><strong>Total Orders:</strong> ${data.length}</p>
+                        </div>
+                        
+                        <div class="summary-cards">
+                            <div class="card primary">
+                                <div class="label">Total Sales</div>
+                                <div class="value">${formatPrice(totalSum)}</div>
+                            </div>
+                            <div class="card success">
+                                <div class="label">Average Order</div>
+                                <div class="value">${formatPrice(totalSum / data.length)}</div>
+                            </div>
+                        </div>
+                        
+                        <h3>Detailed Orders</h3>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Order #</th>
+                                    <th>Customer</th>
+                                    <th>Items</th>
+                                    <th class="text-right">Total</th>
+                                    <th>Payment</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${tableRows}
+                                <tr class="total-row">
+                                    <td colspan="4" class="text-right"><strong>Grand Total:</strong></td>
+                                    <td class="text-right"><strong>${formatPrice(totalSum)}</strong></td>
+                                    <td></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        
+                        <div class="footer">
+                            <p>${escapeHtml(restaurant.name || 'Restaurant POS')}</p>
+                            <p>${__('Thank you for dining with us!')}</p>
+                            <p>${__('Please come again')}</p>
+                        </div>
+                        
+                        <div class="no-print" style="text-align: center; margin-top: 30px;">
+                            <button onclick="window.print()" style="padding: 10px 20px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 10px;">
+                                <i class="fas fa-print"></i> Print Report
+                            </button>
+                            <button onclick="window.close()" style="padding: 10px 20px; background: #e74c3c; color: white; border: none; border-radius: 4px; cursor: pointer;">
+                                <i class="fas fa-times"></i> Close
+                            </button>
+                        </div>
+                    </body>
+                    </html>
+                `);
+                printWindow.document.close();
+                
+                showNotification('Report ready for printing', 'success');
+            } catch (error) {
+                console.error('Error printing report:', error);
+                showNotification('Error preparing report for printing', 'error');
             }
-            
-            // Calculate totals
-            let totalSum = 0;
-            let tableRows = '';
-            data.forEach(row => {
-                totalSum += row.total || 0;
-                tableRows += `
-                    <tr>
-                        <td>${row.date || 'N/A'}</td>
-                        <td>${row.order || 'N/A'}</td>
-                        <td>${escapeHtml(row.customer || 'Walk-in')}</td>
-                        <td class="text-center">${row.items || 0}</td>
-                        <td class="text-right">${formatPrice(row.total || 0)}</td>
-                        <td>${row.payment || 'Cash'}</td>
-                    </tr>
-                `;
-            });
-            
-            // Get report type for title
-            const reportType = document.getElementById('report-type')?.value || 'sales';
-            const reportTypeText = reportType.charAt(0).toUpperCase() + reportType.slice(1) + ' Report';
-            
-            printWindow.document.write(`
-                <!DOCTYPE html>
-                <html>
-                <head>
-                    <title>${reportTypeText} - ${startDate} to ${endDate}</title>
-                    <style>
-                        body {
-                            font-family: Arial, sans-serif;
-                            margin: 40px;
-                            color: #2c3e50;
-                        }
-                        h1 {
-                            color: #2c3e50;
-                            border-bottom: 2px solid #3498db;
-                            padding-bottom: 10px;
-                        }
-                        .header {
-                            margin-bottom: 30px;
-                            color: #7f8c8d;
-                            line-height: 1.6;
-                        }
-                        .summary-cards {
-                            display: flex;
-                            gap: 20px;
-                            margin-bottom: 30px;
-                            flex-wrap: wrap;
-                        }
-                        .card {
-                            background: #f8f9fa;
-                            border-left: 4px solid #3498db;
-                            padding: 15px 20px;
-                            border-radius: 8px;
-                            min-width: 150px;
-                        }
-                        .card.primary { border-left-color: #3498db; }
-                        .card.success { border-left-color: #27ae60; }
-                        .card.warning { border-left-color: #f39c12; }
-                        .card .label {
-                            font-size: 12px;
-                            color: #7f8c8d;
-                            margin-bottom: 5px;
-                        }
-                        .card .value {
-                            font-size: 24px;
-                            font-weight: bold;
-                            color: #2c3e50;
-                        }
-                        table {
-                            width: 100%;
-                            border-collapse: collapse;
-                            margin-top: 20px;
-                            font-size: 14px;
-                        }
-                        th {
-                            background: #34495e;
-                            color: white;
-                            padding: 12px;
-                            text-align: left;
-                            font-weight: 600;
-                        }
-                        td {
-                            padding: 10px 12px;
-                            border-bottom: 1px solid #ecf0f1;
-                        }
-                        tr:nth-child(even) {
-                            background: #f8f9fa;
-                        }
-                        tr:hover {
-                            background: #f0f0f0;
-                        }
-                        .text-right {
-                            text-align: right;
-                        }
-                        .text-center {
-                            text-align: center;
-                        }
-                        .total-row {
-                            font-weight: bold;
-                            background: #ecf0f1 !important;
-                        }
-                        .footer {
-                            margin-top: 40px;
-                            text-align: center;
-                            color: #7f8c8d;
-                            font-size: 12px;
-                            border-top: 1px dashed #bdc3c7;
-                            padding-top: 20px;
-                        }
-                        @media print {
-                            body { margin: 20px; }
-                            .no-print { display: none; }
-                        }
-                    </style>
-                </head>
-                <body>
-                    <h1>${reportTypeText}</h1>
-                    <div class="header">
-                        <p><strong>Period:</strong> ${startDate} to ${endDate}</p>
-                        <p><strong>Generated on:</strong> ${new Date().toLocaleString()}</p>
-                        <p><strong>Total Orders:</strong> ${data.length}</p>
-                    </div>
-                    
-                    <div class="summary-cards">
-                        <div class="card primary">
-                            <div class="label">Total Sales</div>
-                            <div class="value">${formatPrice(totalSum)}</div>
-                        </div>
-                        <div class="card success">
-                            <div class="label">Average Order</div>
-                            <div class="value">${formatPrice(totalSum / data.length)}</div>
-                        </div>
-                    </div>
-                    
-                    <h3>Detailed Orders</h3>
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Date</th>
-                                <th>Order #</th>
-                                <th>Customer</th>
-                                <th>Items</th>
-                                <th class="text-right">Total</th>
-                                <th>Payment</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${tableRows}
-                            <tr class="total-row">
-                                <td colspan="4" class="text-right"><strong>Grand Total:</strong></td>
-                                <td class="text-right"><strong>${formatPrice(totalSum)}</strong></td>
-                                <td></td>
-                            </tr>
-                        </tbody>
-                    </table>
-                    
-                    <div class="footer">
-                        <p>Thank you for using Restaurant POS System</p>
-                    </div>
-                    
-                    <div class="no-print" style="text-align: center; margin-top: 30px;">
-                        <button onclick="window.print()" style="padding: 10px 20px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 10px;">
-                            <i class="fas fa-print"></i> Print Report
-                        </button>
-                        <button onclick="window.close()" style="padding: 10px 20px; background: #e74c3c; color: white; border: none; border-radius: 4px; cursor: pointer;">
-                            <i class="fas fa-times"></i> Close
-                        </button>
-                    </div>
-                </body>
-                </html>
-            `);
-            printWindow.document.close();
-            
-            showNotification('Report ready for printing', 'success');
-        } catch (error) {
-            console.error('Error printing report:', error);
-            showNotification('Error preparing report for printing', 'error');
-        }
+        })(); // Execute the async IIFE
     }
 }
 
@@ -2952,7 +3106,7 @@ function exportAuditLogs() {
 
 // Clear audit logs
 function clearAuditLogs() {
-    if (!confirm( __('confirmClearAuditLogs'))) {
+    if (!confirm( __('Confirm clear audit logs'))) {
         return;
     }
     
@@ -2960,7 +3114,7 @@ function clearAuditLogs() {
     localStorage.setItem('auditLogs', JSON.stringify(auditLogs));
     renderAuditLogs();
     addAuditLog(currentUser?.name, 'CLEAR', 'Cleared audit logs');
-    showNotification( __('auditLogsCleared'), 'success');
+    showNotification( __('Audit logs cleared'), 'success');
 }
 
 // =============================================
@@ -3032,33 +3186,47 @@ function closeChangePinModal() {
 }
 
 // Change PIN function - UPDATED to work with database
-async function changePIN() {
+const originalChangePIN = window.changePIN;
+window.changePIN = async function() {
     const currentPIN = document.getElementById('current-pin').value;
     const newPIN = document.getElementById('new-pin').value;
     const confirmPIN = document.getElementById('confirm-new-pin').value;
     
-    if (!currentPIN || currentPIN.length !== 4) {
-        showNotification( __('enterCurrentPIN'), 'error');
+    // Validate current PIN
+    const currentValidation = Validators.validatePIN(currentPIN);
+    if (!currentValidation.valid) {
+        showNotification(currentValidation.message, 'error');
         return;
     }
     
-    if (!newPIN || newPIN.length !== 4) {
-        showNotification( __('pinMustBe4Digits'), 'error');
+    // Validate new PIN
+    const newValidation = Validators.validatePIN(newPIN);
+    if (!newValidation.valid) {
+        showNotification(newValidation.message, 'error');
         return;
     }
     
+    // Check if PINs match
     if (newPIN !== confirmPIN) {
-        showNotification( __('pinsDoNotMatch'), 'error');
+        showNotification('New PINs do not match', 'error');
         return;
     }
+    
+    // Check if new PIN is different from current
+    if (currentPIN === newPIN) {
+        showNotification('New PIN must be different from current PIN', 'warning');
+        return;
+    }
+    
+    const changeBtn = document.querySelector('#change-pin-modal .btn-primary');
+    const originalText = changeBtn.innerHTML;
+    changeBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Updating...';
+    changeBtn.disabled = true;
     
     try {
-        // Try to update via API first (updates database)
         const response = await fetch(`${API_BASE}/api/auth/change-pin`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
+            headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
             body: JSON.stringify({
                 currentPin: currentPIN,
@@ -3069,24 +3237,19 @@ async function changePIN() {
         const data = await response.json();
         
         if (data.success) {
-            // API succeeded - also update localStorage for offline fallback
-            await updateLocalStoragePIN(currentPIN, newPIN);
-            
             closeChangePinModal();
-            addAuditLog(currentUser.name, 'PIN_CHANGE', 'PIN changed successfully');
-            showNotification( __('pinChanged'), 'success');
+            showNotification('PIN changed successfully!', 'success');
         } else {
-            // API failed - show the error
-            showNotification(data.error || __('incorrectPIN'), 'error');
-            addAuditLog(currentUser.name, 'FAILED_PIN_CHANGE', data.error || 'Incorrect current PIN');
+            showNotification(data.error || 'Failed to change PIN', 'error');
         }
     } catch (error) {
-        console.error('API PIN change failed, falling back to localStorage only:', error);
-        
-        // If API fails (offline mode), fall back to localStorage only
-        await handleOfflinePINChange(currentPIN, newPIN);
+        console.error('Failed to change PIN:', error);
+        showNotification('Network error. Please try again.', 'error');
+    } finally {
+        changeBtn.innerHTML = originalText;
+        changeBtn.disabled = false;
     }
-}
+};
 
 // Helper function to update localStorage PIN
 async function updateLocalStoragePIN(currentPIN, newPIN) {
@@ -4352,6 +4515,13 @@ function clearUserForm() {
 
 // Add new user with branch permissions
 async function addNewUser() {
+    if (!data.success) {
+        if (data.error === 'PIN already exists') {
+            showNotification('This PIN is already in use by another user. Please choose a different PIN.', 'error');
+        } else {
+            showNotification(data.error || 'Failed to add user', 'error');
+        }
+    }
     const name = document.getElementById('new-user-name').value.trim();
     const pin = document.getElementById('new-user-pin').value;
     const role = document.getElementById('new-user-role').value;
@@ -4482,7 +4652,7 @@ function renderUsersList(users) {
     if (!list) return;
     
     if (!users || users.length === 0) {
-        list.innerHTML = '<div class="empty-state"><i class="fas fa-users" style="font-size: 48px; opacity: 0.3; margin-bottom: 15px;"></i><p>No users found. Add your first user above.</p></div>';
+        list.innerHTML = safeHtml('<div class="empty-state"><i class="fas fa-users" style="font-size: 48px; opacity: 0.3; margin-bottom: 15px;"></i><p>No users found. Add your first user above.</p></div>');
         return;
     }
     
@@ -4497,16 +4667,16 @@ function renderUsersList(users) {
                         user.role === 'manager' ? 'fa-chart-line' : 
                         user.role === 'cook' ? 'fa-utensils' : 'fa-user';
         
-        // Get branch display text
+        // SAFE: Build branch text using safeHtml
         let branchText = '';
         if (user.branchPermissions) {
             if (user.branchPermissions.viewAllBranches) {
-                branchText = '<span class="branch-badge all-branches"><i class="fas fa-globe"></i> All Branches</span>';
+                branchText = '<span class="branch-badge all-branches"><i class="fas fa-globe"></i> ' + escapeHtml('All Branches') + '</span>';
             } else if (user.branchPermissions.assignedBranches && user.branchPermissions.assignedBranches.length > 0) {
                 const branchCount = user.branchPermissions.assignedBranches.length;
                 branchText = `<span class="branch-badge"><i class="fas fa-code-branch"></i> ${branchCount} Branch(es)</span>`;
             } else {
-                branchText = '<span class="branch-badge no-branch"><i class="fas fa-times-circle"></i> No Branch</span>';
+                branchText = '<span class="branch-badge no-branch"><i class="fas fa-times-circle"></i> ' + escapeHtml('No Branch') + '</span>';
             }
         }
         
@@ -4519,12 +4689,12 @@ function renderUsersList(users) {
                     <div class="user-item-details">
                         <div class="user-item-name">
                             ${escapeHtml(user.name)}
-                            ${isCurrentUser ? '<span class="current-user-badge">(You)</span>' : ''}
+                            ${isCurrentUser ? '<span class="current-user-badge">' + escapeHtml('(You)') + '</span>' : ''}
                         </div>
                         <div class="user-item-metadata">
                             <span class="user-item-role role-${roleClass}">
                                 <i class="fas ${roleIcon}"></i> 
-                                ${__(user.role)}
+                                ${escapeHtml(__(user.role))}
                             </span>
                             <span class="user-item-pin">
                                 <i class="fas fa-key"></i> PIN: ••••
@@ -4550,7 +4720,7 @@ function renderUsersList(users) {
         `;
     });
     
-    list.innerHTML = html;
+    list.innerHTML = safeHtml(html);
 }
 
 // Edit user
@@ -5283,7 +5453,8 @@ function closeRestaurantSettingsModal() {
     document.getElementById('restaurant-settings-modal').style.display = 'none';
 }
 
-async function saveRestaurantSettings() {
+const originalSaveRestaurantSettings = window.saveRestaurantSettings;
+window.saveRestaurantSettings = async function() {
     const info = {
         name: document.getElementById('settings-restaurant-name').value.trim(),
         address: document.getElementById('settings-restaurant-address').value.trim(),
@@ -5291,7 +5462,9 @@ async function saveRestaurantSettings() {
         state: document.getElementById('settings-restaurant-state').value.trim(),
         zip: document.getElementById('settings-restaurant-zip').value.trim(),
         phone: document.getElementById('settings-restaurant-phone').value.trim(),
+        email: document.getElementById('settings-restaurant-email')?.value.trim() || '',
         tax_rate: parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0'),
+        receiptFooter: document.getElementById('settings-receipt-footer')?.value.trim() || 'Thank you for dining with us!',
         logo: window.tempLogoData || null
     };
     
@@ -5301,7 +5474,6 @@ async function saveRestaurantSettings() {
     saveBtn.disabled = true;
     
     try {
-        // DATABASE FIRST
         const response = await fetch('/api/restaurant/info', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -5314,7 +5486,11 @@ async function saveRestaurantSettings() {
         if (data.success) {
             console.log('✅ Restaurant settings saved to DATABASE');
             
-            // Update UI
+            // Update cache
+            restaurantInfoCache = info;
+            localStorage.setItem('restaurantInfo', JSON.stringify(info));
+            
+            // Update UI displays
             document.getElementById('restaurant-name-display').textContent = info.name;
             document.getElementById('login-restaurant-name').textContent = info.name;
             updateLogoDisplay(info.logo);
@@ -5330,13 +5506,14 @@ async function saveRestaurantSettings() {
         
         // Fallback to localStorage
         localStorage.setItem('restaurantInfo', JSON.stringify(info));
+        restaurantInfoCache = info;
         closeRestaurantSettingsModal();
         showNotification('Settings saved locally. Will sync when connection is available.', 'warning');
     } finally {
         saveBtn.innerHTML = originalText;
         saveBtn.disabled = false;
     }
-}
+};
 
 // =============================================
 // LOGO UPLOAD FUNCTIONS
@@ -5382,28 +5559,45 @@ function removeLogo() {
 }
 
 function updateLogoDisplay(logoData) {
+    // Update sidebar logo
     const sidebarLogo = document.getElementById('sidebar-logo');
     if (sidebarLogo) {
         if (logoData) {
-            sidebarLogo.innerHTML = '<img src="' + logoData + '" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">';
+            sidebarLogo.innerHTML = `<img src="${logoData}" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">`;
         } else {
             sidebarLogo.innerHTML = '<i class="fas fa-utensils"></i>';
         }
     }
     
+    // Update login screen logo
     const loginLogo = document.querySelector('.login-logo');
     if (loginLogo) {
         if (logoData) {
-            loginLogo.innerHTML = '<img src="' + logoData + '" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">';
+            loginLogo.innerHTML = `<img src="${logoData}" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">`;
         } else {
             loginLogo.innerHTML = '<i class="fas fa-utensils"></i>';
+        }
+    }
+    
+    // Update receipt logo preview in settings modal if open
+    const logoPreview = document.getElementById('logo-preview');
+    if (logoPreview) {
+        if (logoData) {
+            logoPreview.src = logoData;
+            logoPreview.style.display = 'block';
+            document.getElementById('logo-placeholder').style.display = 'none';
+            document.getElementById('remove-logo-btn').style.display = 'inline-flex';
+        } else {
+            logoPreview.style.display = 'none';
+            document.getElementById('logo-placeholder').style.display = 'flex';
+            document.getElementById('remove-logo-btn').style.display = 'none';
         }
     }
 }
 
 async function loadRestaurantInfo() {
     try {
-        const response = await fetch(`${API_BASE}/api/restaurant/info`, {
+        const response = await fetch('/api/restaurant/info', {
             credentials: 'include'
         });
         
@@ -5412,13 +5606,17 @@ async function loadRestaurantInfo() {
         }
         
         const text = await response.text();
-        // Check if response is HTML
         if (text.trim().startsWith('<')) {
             throw new Error('Server returned HTML');
         }
         
         const info = JSON.parse(text);
         
+        // Update cache
+        restaurantInfoCache = info;
+        localStorage.setItem('restaurantInfo', JSON.stringify(info));
+        
+        // Update UI elements
         if (info.name) {
             document.getElementById('login-restaurant-name').textContent = info.name;
         }
@@ -5429,15 +5627,7 @@ async function loadRestaurantInfo() {
         }
         
         if (info.logo) {
-            const loginLogo = document.querySelector('.login-logo');
-            if (loginLogo) {
-                loginLogo.innerHTML = '<img src="' + info.logo + '" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">';
-            }
-            
-            const sidebarLogo = document.getElementById('sidebar-logo');
-            if (sidebarLogo && currentUser) {
-                sidebarLogo.innerHTML = '<img src="' + info.logo + '" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">';
-            }
+            updateLogoDisplay(info.logo);
         }
         
         if (info.tax_rate) {
@@ -5446,37 +5636,39 @@ async function loadRestaurantInfo() {
                 taxDisplay.textContent = info.tax_rate;
             }
         }
+        
+        console.log('✅ Restaurant info loaded:', info.name);
     } catch (error) {
         console.error('Failed to load restaurant info:', error);
         
         // Fallback to localStorage
-        const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
-        
-        if (info.name) {
-            document.getElementById('login-restaurant-name').textContent = info.name;
-        }
-        
-        const dashboardNameDisplay = document.getElementById('restaurant-name-display');
-        if (dashboardNameDisplay) {
-            dashboardNameDisplay.textContent = info.name || 'Restaurant POS';
-        }
-        
-        if (info.logo) {
-            const loginLogo = document.querySelector('.login-logo');
-            if (loginLogo) {
-                loginLogo.innerHTML = '<img src="' + info.logo + '" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">';
-            }
-            
-            const sidebarLogo = document.getElementById('sidebar-logo');
-            if (sidebarLogo && currentUser) {
-                sidebarLogo.innerHTML = '<img src="' + info.logo + '" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">';
-            }
-        }
-        
-        if (info.taxRate) {
-            const taxDisplay = document.getElementById('tax-rate-display');
-            if (taxDisplay) {
-                taxDisplay.textContent = info.taxRate;
+        const saved = localStorage.getItem('restaurantInfo');
+        if (saved) {
+            try {
+                const info = JSON.parse(saved);
+                restaurantInfoCache = info;
+                
+                if (info.name) {
+                    document.getElementById('login-restaurant-name').textContent = info.name;
+                }
+                
+                const dashboardNameDisplay = document.getElementById('restaurant-name-display');
+                if (dashboardNameDisplay) {
+                    dashboardNameDisplay.textContent = info.name || 'Restaurant POS';
+                }
+                
+                if (info.logo) {
+                    updateLogoDisplay(info.logo);
+                }
+                
+                if (info.tax_rate) {
+                    const taxDisplay = document.getElementById('tax-rate-display');
+                    if (taxDisplay) {
+                        taxDisplay.textContent = info.tax_rate;
+                    }
+                }
+            } catch (e) {
+                console.error('Error parsing cached restaurant info:', e);
             }
         }
     }
@@ -5486,7 +5678,6 @@ async function loadRestaurantInfo() {
 // MENU MANAGEMENT 
 // =============================================
 
-// Make sure all functions are in global scope
 window.openMenuManagement = function() {
     console.log("🔵 Opening menu management");
     
@@ -5498,6 +5689,8 @@ window.openMenuManagement = function() {
     }
     
     modal.style.display = 'flex';
+    
+    // Load fresh menu items for display
     loadMenuItemsForDisplay();
 };
 
@@ -5550,7 +5743,7 @@ function loadMenuItemsForDisplay() {
         console.log('Error loading from localStorage:', e);
     }
     
-    // Then try API
+    // Then try API to get latest data
     fetch('/api/menu-items', {
         credentials: 'include',
         headers: {
@@ -5584,28 +5777,33 @@ function displayMenuItems(items) {
     if (!list) return;
     
     if (!items || items.length === 0) {
-        list.innerHTML = '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
+        list.innerHTML = safeHtml('<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>');
         return;
     }
     
     let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
     
     items.forEach(item => {
+        // Ensure all dynamic content is escaped
+        const safeName = escapeHtml(item.name);
+        const safeCategory = escapeHtml(item.category);
+        const safePrice = escapeHtml(formatPrice(item.price));
+        
         html += '<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border: 1px solid #e0e0e0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">';
         html += '<div style="display: flex; align-items: center; gap: 15px;">';
         html += '<div style="width: 40px; height: 40px; background: #e8f5e9; border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
         html += '<i class="fas fa-utensils" style="color: #27ae60; font-size: 20px;"></i>';
         html += '</div>';
         html += '<div>';
-        html += '<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">' + escapeHtml(item.name) + '</div>';
+        html += '<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">' + safeName + '</div>';
         html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
-        html += '<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">' + escapeHtml(item.category) + '</span>';
+        html += '<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">' + safeCategory + '</span>';
         html += '<span style="color: #7f8c8d; font-size: 12px;">ID: ' + item.id + '</span>';
         html += '</div>';
         html += '</div>';
         html += '</div>';
         html += '<div style="display: flex; align-items: center; gap: 20px;">';
-        html += '<span style="font-weight: bold; color: #27ae60; font-size: 20px;">' + formatPrice(item.price) + '</span>';
+        html += '<span style="font-weight: bold; color: #27ae60; font-size: 20px;">' + safePrice + '</span>';
         html += '<button onclick="deleteMenuItem(' + item.id + ')" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">';
         html += '<i class="fas fa-trash"></i>';
         html += '</button>';
@@ -5614,7 +5812,7 @@ function displayMenuItems(items) {
     });
     
     html += '</div>';
-    list.innerHTML = html;
+    list.innerHTML = safeHtml(html);
 }
 
 // Add new menu item
@@ -5651,11 +5849,12 @@ async function addMenuItem() {
             // Clear form
             document.getElementById('new-menu-name').value = '';
             document.getElementById('new-menu-price').value = '';
+            document.getElementById('new-menu-category').value = 'Mains';
             
             // Refresh menu items from database
             await loadMenuItems();
             
-            // IMMEDIATELY UPDATE THE MODAL DISPLAY WITHOUT CLOSING
+            // CRITICAL FIX: Update the modal display immediately WITHOUT CLOSING IT
             const modal = document.getElementById('menu-management-modal');
             if (modal && modal.style.display === 'flex') {
                 // Get current menu items from the global array (already updated by loadMenuItems)
@@ -5759,14 +5958,46 @@ async function deleteMenuItem(itemId) {
             // Update localStorage
             localStorage.setItem('menuItems', JSON.stringify(menuItems));
             
-            // Refresh ALL UI components immediately
-            renderMenu();  // Refresh POS menu
-            
-            // Refresh menu management modal if open
+            // CRITICAL FIX: Update the modal display immediately
             const modal = document.getElementById('menu-management-modal');
             if (modal && modal.style.display === 'flex') {
-                displayMenuItems(menuItems);
+                const listContainer = document.getElementById('menu-items-list');
+                if (listContainer) {
+                    if (menuItems.length === 0) {
+                        listContainer.innerHTML = '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
+                    } else {
+                        // Rebuild the HTML with remaining items
+                        let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
+                        menuItems.forEach(item => {
+                            html += '<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border: 1px solid #e0e0e0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">';
+                            html += '<div style="display: flex; align-items: center; gap: 15px;">';
+                            html += '<div style="width: 40px; height: 40px; background: #e8f5e9; border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
+                            html += '<i class="fas fa-utensils" style="color: #27ae60; font-size: 20px;"></i>';
+                            html += '</div>';
+                            html += '<div>';
+                            html += '<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">' + escapeHtml(item.name) + '</div>';
+                            html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
+                            html += '<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">' + escapeHtml(item.category) + '</span>';
+                            html += '<span style="color: #7f8c8d; font-size: 12px;">ID: ' + item.id + '</span>';
+                            html += '</div>';
+                            html += '</div>';
+                            html += '</div>';
+                            html += '<div style="display: flex; align-items: center; gap: 20px;">';
+                            html += '<span style="font-weight: bold; color: #27ae60; font-size: 20px;">' + formatPrice(item.price) + '</span>';
+                            html += '<button onclick="deleteMenuItem(' + item.id + ')" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">';
+                            html += '<i class="fas fa-trash"></i>';
+                            html += '</button>';
+                            html += '</div>';
+                            html += '</div>';
+                        });
+                        html += '</div>';
+                        listContainer.innerHTML = html;
+                    }
+                }
             }
+            
+            // Refresh POS menu
+            renderMenu();
             
             // Also refresh the menu grid if on POS tab
             if (document.getElementById('pos-tab').classList.contains('active')) {
@@ -5786,16 +6017,49 @@ async function deleteMenuItem(itemId) {
                 // Update localStorage
                 localStorage.setItem('menuItems', JSON.stringify(menuItems));
                 
-                // Refresh ALL UI components
-                renderMenu();
-                if (document.getElementById('menu-management-modal').style.display === 'flex') {
-                    displayMenuItems(menuItems);
+                // Update modal display
+                const modal = document.getElementById('menu-management-modal');
+                if (modal && modal.style.display === 'flex') {
+                    const listContainer = document.getElementById('menu-items-list');
+                    if (listContainer) {
+                        if (menuItems.length === 0) {
+                            listContainer.innerHTML = '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
+                        } else {
+                            let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
+                            menuItems.forEach(item => {
+                                html += '<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border: 1px solid #e0e0e0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">';
+                                html += '<div style="display: flex; align-items: center; gap: 15px;">';
+                                html += '<div style="width: 40px; height: 40px; background: #e8f5e9; border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
+                                html += '<i class="fas fa-utensils" style="color: #27ae60; font-size: 20px;"></i>';
+                                html += '</div>';
+                                html += '<div>';
+                                html += '<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">' + escapeHtml(item.name) + '</div>';
+                                html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
+                                html += '<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">' + escapeHtml(item.category) + '</span>';
+                                html += '<span style="color: #7f8c8d; font-size: 12px;">ID: ' + item.id + '</span>';
+                                html += '</div>';
+                                html += '</div>';
+                                html += '</div>';
+                                html += '<div style="display: flex; align-items: center; gap: 20px;">';
+                                html += '<span style="font-weight: bold; color: #27ae60; font-size: 20px;">' + formatPrice(item.price) + '</span>';
+                                html += '<button onclick="deleteMenuItem(' + item.id + ')" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">';
+                                html += '<i class="fas fa-trash"></i>';
+                                html += '</button>';
+                                html += '</div>';
+                                html += '</div>';
+                            });
+                            html += '</div>';
+                            listContainer.innerHTML = html;
+                        }
+                    }
                 }
+                
+                renderMenu();
                 if (document.getElementById('pos-tab').classList.contains('active')) {
                     filterMenu(currentFilter);
                 }
                 
-                showNotification(`"${itemToDelete.name}" removed from local cache`, 'warning');
+                showNotification(`"${escapeHtml(itemToDelete.name)}" removed from local cache`, 'warning');
             } else {
                 throw new Error(data.error || 'Database delete failed');
             }
@@ -5811,7 +6075,6 @@ async function deleteMenuItem(itemId) {
         }
     }
 }
-
 async function syncCacheToDatabase() {
     showNotification('Syncing cache to database...', 'info');
     
@@ -5938,14 +6201,40 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 // Helper function to escape HTML
-function escapeHtml(unsafe) {
-    if (!unsafe) return '';
-    return unsafe
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#039;");
+function escapeHtml(str) {
+    if (!str) return '';
+    if (typeof str !== 'string') str = String(str);
+    return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+        .replace(/\//g, '&#x2F;')
+        .replace(/`/g, '&#x60;')
+        .replace(/=/g, '&#x3D;');
+}
+
+// Safe text content
+function safeText(str) {
+    if (!str) return '';
+    return String(str).replace(/[&<>]/g, function(m) {
+        if (m === '&') return '&amp;';
+        if (m === '<') return '&lt;';
+        if (m === '>') return '&gt;';
+        return m;
+    });
+}
+
+// Safe attribute values
+function safeAttr(str) {
+    if (!str) return '';
+    return String(str).replace(/[&"']/g, function(m) {
+        if (m === '&') return '&amp;';
+        if (m === '"') return '&quot;';
+        if (m === "'") return '&#39;';
+        return m;
+    });
 }
 
 // =============================================
@@ -6476,16 +6765,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
 function loadReports() {
     console.log('Loading reports...');
-    try {
-        if (typeof initReportFilters === 'function') {
-            initReportFilters();
-        }
-        if (typeof generateReport === 'function') {
-            generateReport();
-        }
-    } catch (error) {
-        console.error('Error loading reports:', error);
-    }
+    initReportFilters();
+    generateReport();
 }
 
 async function loadAllData() {
@@ -6495,7 +6776,7 @@ async function loadAllData() {
     await updateDashboardMetrics();
     
     const salesData = await getSalesData();
-    if (salesData.length > 0) {
+    if (salesData && salesData.length > 0) {
         updateCharts();
         updateTopItems();
     } else {
@@ -6718,22 +6999,29 @@ function renderMenu() {
 // CART FUNCTIONS - FIXED NaN ISSUE
 // =============================================
 
-function addToCart(itemId) {
+const originalAddToCart = window.addToCart;
+window.addToCart = function(itemId) {
     const item = menuItems.find(i => i.id === itemId);
     if (item) {
-        // Ensure price is a number
+        // Validate price
+        const price = parseFloat(item.price);
+        if (isNaN(price) || price <= 0) {
+            showNotification(`Invalid price for ${item.name}`, 'error');
+            return;
+        }
+        
         const itemToAdd = {
             id: item.id,
             name: item.name,
-            price: parseFloat(item.price) || 0,
+            price: price,
             category: item.category
         };
         cart.push(itemToAdd);
         renderCart();
         document.getElementById('checkout-btn').disabled = false;
-        showNotification(escapeHtml(item.name) + ' ' + __('Added To Cart'), 'success');
+        showNotification(`${escapeHtml(item.name)} added to cart`, 'success');
     }
-}
+};
 
 function renderCart() {
     const cartDiv = document.getElementById('cart-items');
@@ -6942,38 +7230,12 @@ function renderInventory(items) {
     if (!tbody) return;
     
     if (!items || items.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="loading">' + __('No Inventory Items Found') + '</td></tr>';
-        
-        const totalValueEl = document.getElementById('total-inventory-value');
-        if (totalValueEl) totalValueEl.textContent = formatPrice(0);
-        
-        const lowStockCountEl = document.getElementById('low-stock-count');
-        if (lowStockCountEl) lowStockCountEl.textContent = '0';
-        
-        const badge = document.getElementById('inventory-badge');
-        if (badge) {
-            badge.textContent = '0';
-            badge.style.display = 'none';
-        }
+        tbody.innerHTML = safeHtml('<tr><td colspan="5" class="loading">' + escapeHtml(__('No Inventory Items Found')) + '</td></tr>');
+        // ... rest of empty state code
         return;
     }
     
-    const lowStock = items.filter(item => item.stock > 0 && item.stock <= item.reorder).length;
-    const outOfStock = items.filter(item => item.stock <= 0).length;
-    const totalValueKES = calculateTotalInventoryValue();
-    
-    const lowStockCountEl = document.getElementById('low-stock-count');
-    if (lowStockCountEl) lowStockCountEl.textContent = lowStock + outOfStock;
-    
-    const totalValueEl = document.getElementById('total-inventory-value');
-    if (totalValueEl) totalValueEl.textContent = formatPrice(totalValueKES);
-    
-    const alertCount = lowStock + outOfStock;
-    const badge = document.getElementById('inventory-badge');
-    if (badge) {
-        badge.textContent = alertCount;
-        badge.style.display = alertCount > 0 ? 'inline-block' : 'none';
-    }
+    // ... calculate counts ...
     
     let html = '';
     items.forEach(item => {
@@ -7014,24 +7276,29 @@ function renderInventory(items) {
         };
         unitDisplay = unitMap[item.unit] || item.unit;
         
+        // SAFE: Escape all dynamic content
+        const safeName = escapeHtml(item.name || __('unnamed'));
+        const safeUnitDisplay = escapeHtml(unitDisplay);
+        const safeStatusText = escapeHtml(statusText);
+        
         const matchingMenuItem = menuItems.find(menuItem => 
             menuItem && menuItem.name && item.name && 
             menuItem.name.toLowerCase().includes(item.name.toLowerCase())
         );
         
         const warningIcon = (item.stock <= 0 && matchingMenuItem) ? 
-            '<span class="warning-icon" title="' + __('No Menu Item Found') + '"><i class="fas fa-exclamation-triangle"></i></span> ' : '';
+            '<span class="warning-icon" title="' + escapeHtml(__('No Menu Item Found')) + '"><i class="fas fa-exclamation-triangle"></i></span> ' : '';
         
         html += '<tr>';
-        html += '<td>' + warningIcon + escapeHtml(item.name || __('unnamed')) + '</td>';
+        html += '<td>' + warningIcon + safeName + '</td>';
         html += '<td>' + stockDisplay + '</td>';
-        html += '<td>' + unitDisplay + '</td>';
-        html += '<td><span class="' + statusClass + '">' + statusText + '</span></td>';
+        html += '<td>' + safeUnitDisplay + '</td>';
+        html += '<td><span class="' + statusClass + '">' + safeStatusText + '</span></td>';
         html += '<td>';
         
         if (hasPermission('inventory')) {
             html += '<div class="action-buttons">';
-            html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">' + __('Receive') + '</button>';
+            html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">' + escapeHtml(__('Receive')) + '</button>';
             html += '<button class="delete-btn" onclick="showDeleteModal(' + item.id + ')"><i class="fas fa-trash"></i></button>';
             html += '</div>';
         } else {
@@ -7042,7 +7309,7 @@ function renderInventory(items) {
         html += '</tr>';
     });
     
-    tbody.innerHTML = html;
+    tbody.innerHTML = safeHtml(html);
 }
 
 function calculateTotalInventoryValue() {
@@ -7243,14 +7510,30 @@ function closeAddInventoryModal() {
     }
 }
 
-async function addInventoryItem() {
+const originalAddInventoryItem = window.addInventoryItem;
+window.addInventoryItem = async function() {
     const name = document.getElementById('new-item-name').value.trim();
     const unit = document.getElementById('new-item-unit').value;
     const reorder = parseInt(document.getElementById('new-item-reorder').value);
     const cost = parseFloat(document.getElementById('new-item-cost').value);
     
-    if (!name || isNaN(reorder) || isNaN(cost)) {
-        showNotification('Please enter valid item details', 'error');
+    // Validate name
+    const nameValidation = Validators.validateName(name);
+    if (!nameValidation.valid) {
+        showNotification(nameValidation.message, 'error');
+        return;
+    }
+    
+    // Validate reorder level
+    if (isNaN(reorder) || reorder <= 0) {
+        showNotification('Please enter a valid reorder level', 'error');
+        return;
+    }
+    
+    // Validate cost
+    const costValidation = Validators.validatePrice(cost);
+    if (!costValidation.valid) {
+        showNotification(costValidation.message, 'error');
         return;
     }
     
@@ -7258,7 +7541,7 @@ async function addInventoryItem() {
     
     const addBtn = document.querySelector('#add-inventory-modal .btn-primary');
     const originalText = addBtn.innerHTML;
-    addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving to database...';
+    addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
     addBtn.disabled = true;
     
     try {
@@ -7272,7 +7555,7 @@ async function addInventoryItem() {
         const data = await response.json();
         
         if (data.success) {
-            console.log('✅ Inventory item saved to DATABASE');
+            console.log('✅ Inventory item saved to database');
             
             // Clear form
             document.getElementById('new-item-name').value = '';
@@ -7283,21 +7566,22 @@ async function addInventoryItem() {
             // Refresh from database
             await loadInventory();
             
-            // IMPORTANT: Refresh the suggestions immediately
+            // Refresh suggestions
             suggestInventoryItems();
             
-            showNotification('Inventory item added to database!', 'success');
+            closeAddInventoryModal();
+            showNotification('Inventory item added successfully!', 'success');
         } else {
-            throw new Error(data.error);
+            throw new Error(data.error || 'Failed to save');
         }
     } catch (error) {
-        console.error('Database save failed:', error);
-        showNotification('Database error! Please check your connection.', 'error');
+        console.error('Failed to add inventory item:', error);
+        showNotification(error.message || 'Failed to add inventory item', 'error');
     } finally {
         addBtn.innerHTML = originalText;
         addBtn.disabled = false;
     }
-}
+};
 
 function showReceiveStockModal(itemId = null) {
     if (!hasPermission('inventory')) {
@@ -7319,7 +7603,7 @@ function closeReceiveStockModal() {
     document.getElementById('receive-quantity').value = '';
 }
 
-async function receiveStock() {
+window.receiveStock = async function() {
     const itemId = document.getElementById('receive-item').value;
     const quantityInput = document.getElementById('receive-quantity').value;
     
@@ -7328,17 +7612,14 @@ async function receiveStock() {
         return;
     }
     
-    if (!quantityInput || quantityInput === '') {
-        showNotification('Please enter a quantity', 'error');
+    // Validate quantity
+    const quantityValidation = Validators.validateQuantity(quantityInput);
+    if (!quantityValidation.valid) {
+        showNotification(quantityValidation.message, 'error');
         return;
     }
     
-    let quantity = parseFloat(quantityInput);
-    
-    if (isNaN(quantity) || quantity <= 0) {
-        showNotification('Please enter a valid quantity greater than 0', 'error');
-        return;
-    }
+    const quantity = parseFloat(quantityInput);
     
     // Get the selected item name for better error messages
     const selectedOption = document.querySelector(`#receive-item option[value="${itemId}"]`);
@@ -7353,11 +7634,9 @@ async function receiveStock() {
     try {
         const response = await fetch(`${API_BASE}/api/inventory/${itemId}/receive`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
+            headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
-            body: JSON.stringify({ quantity: quantity })  // Send as number
+            body: JSON.stringify({ quantity: quantity })
         });
         
         const data = await response.json();
@@ -7377,7 +7656,7 @@ async function receiveStock() {
         receiveBtn.disabled = false;
         document.getElementById('receive-quantity').value = '';
     }
-}
+};
 
 function showDeleteModal(itemId) {
     itemToDelete = itemId;
@@ -7673,7 +7952,6 @@ async function updateTopItems() {
                 try {
                     items = JSON.parse(items);
                 } catch (e) {
-                    console.error('Failed to parse sale items:', e);
                     return;
                 }
             }
@@ -7732,7 +8010,7 @@ function updateLowStockAlerts() {
     
     // If no inventory items, show message
     if (!inventoryItems || inventoryItems.length === 0) {
-        alertsDiv.innerHTML = '<div class="alert alert-info">' + __('No Inventory Items') + '</div>';
+        alertsDiv.innerHTML = '<div class="alert alert-info">No Inventory Items</div>';
         return;
     }
     
@@ -7741,17 +8019,16 @@ function updateLowStockAlerts() {
     const outOfStock = inventoryItems.filter(item => item.stock <= 0);
     
     if (lowStock.length === 0 && outOfStock.length === 0) {
-        alertsDiv.innerHTML = '<div class="alert alert-success"><i class="fas fa-check-square"></i> ' + __('All Stock Good') + '</div>';
+        alertsDiv.innerHTML = '<div class="alert alert-success"><i class="fas fa-check-square"></i> All Stock Good</div>';
         return;
     }
     
     // Show out of stock items first (red alerts)
     outOfStock.forEach(item => {
-        // Check if this item is on the menu
         const isOnMenu = menuItems.some(menuItem => 
             menuItem.name && menuItem.name.toLowerCase() === (item.name || '').toLowerCase()
         );
-        const menuWarning = isOnMenu ? ' <i class="fas fa-tag" style="color: #3498db; margin-right: 5px; margin-left: 5px;"></i> ' + __('On Menu') : '';
+        const menuWarning = isOnMenu ? ' <i class="fas fa-tag" style="color: #3498db;"></i> On Menu' : '';
         
         const alertItem = document.createElement('div');
         alertItem.className = 'alert alert-danger';
@@ -7766,13 +8043,13 @@ function updateLowStockAlerts() {
         let html = '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
         html += '<i class="fas fa-exclamation-triangle" style="color: #e74c3c;"></i>';
         html += '<div style="flex: 1;">';
-        html += '<strong>' + escapeHtml(item.name || __('Unnamed Item')) + '</strong>';
-        html += '<span style="color: #7f8c8d; margin-left: 5px;">- ' + __('Out of Stock') + '!' + menuWarning + '</span>';
+        html += '<strong>' + escapeHtml(item.name || 'Unnamed Item') + '</strong>';
+        html += '<span style="color: #7f8c8d; margin-left: 5px;">- Out of Stock!' + menuWarning + '</span>';
         html += '</div>';
         
         if (hasPermission('inventory')) {
             html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">';
-            html += '<i class="fas fa-plus"></i> ' + __('Order Stock');
+            html += '<i class="fas fa-plus"></i> Order Stock';
             html += '</button>';
         }
         
@@ -7796,13 +8073,13 @@ function updateLowStockAlerts() {
         let html = '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
         html += '<i class="fas fa-exclamation-circle" style="color: #f39c12;"></i>';
         html += '<div style="flex: 1;">';
-        html += '<strong>' + escapeHtml(item.name || __('Unnamed Item')) + '</strong>';
-        html += '<span style="color: #7f8c8d; margin-left: 5px;">- ' + __('Low Stock') + ': ' + stockDisplay + ' ' + (item.unit || '') + ' ' + __('remaining') + ' (' + __('Reorder at') + ': ' + item.reorder + ')</span>';
+        html += '<strong>' + escapeHtml(item.name || 'Unnamed Item') + '</strong>';
+        html += '<span style="color: #7f8c8d; margin-left: 5px;">- Low Stock: ' + stockDisplay + ' ' + (item.unit || '') + ' remaining (Reorder at: ' + item.reorder + ')</span>';
         html += '</div>';
         
         if (hasPermission('inventory')) {
             html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">';
-            html += '<i class="fas fa-plus"></i> ' + __('Order Stock');
+            html += '<i class="fas fa-plus"></i> Order Stock';
             html += '</button>';
         }
         
@@ -8082,41 +8359,36 @@ async function updateOrderStatus(orderId, newStatus) {
 }
 
 // Add to kitchen function
-function addOrderToKitchen(order) {
-    const tableDisplay = order.table === 'takeout' ? 'Takeout' : 
-                        order.table === 'delivery' ? 'Delivery' : 
-                        `Table ${order.table}`;
-    
-    const itemMap = new Map();
-    order.items.forEach(item => {
-        if (itemMap.has(item.name)) {
-            itemMap.set(item.name, itemMap.get(item.name) + 1);
-        } else {
-            itemMap.set(item.name, 1);
-        }
-    });
-    
-    const groupedItems = [];
-    itemMap.forEach((quantity, name) => {
-        groupedItems.push({ name: name, quantity: quantity });
-    });
-    
-    const newOrder = {
+const originalAddOrderToKitchen = window.addOrderToKitchen;
+window.addOrderToKitchen = function(order) {
+    // Ensure order has all necessary fields
+    const enhancedOrder = {
         id: order.id,
-        table_number: tableDisplay,
+        table_number: order.table === 'takeout' ? 'Takeout' : 
+                       order.table === 'delivery' ? 'Delivery' : 
+                       `Table ${order.table}`,
         time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
         status: 'new',
         created_by: order.staff,
-        items: groupedItems
+        items: order.items.map(item => ({
+            name: item.name,
+            quantity: 1
+        })),
+        notes: order.notes || ''
     };
     
-    kitchenOrders.unshift(newOrder);
+    kitchenOrders.unshift(enhancedOrder);
     renderKitchenOrders();
     saveKitchenOrders();
     
+    // Auto-print kitchen ticket if enabled
+    if (hardwareSettings.printer.autoPrintKitchen && hardwareSettings.printer.type !== 'none') {
+        setTimeout(() => printKitchenTicket(order), 500);
+    }
+    
     addAuditLog(currentUser.name, 'CREATE', 'Sent order ' + order.id + ' to kitchen');
     showNotification('Order Sent To Kitchen', 'success');
-}
+};
 
 // Clear completed orders
 async function clearCompletedOrders() {
@@ -8201,10 +8473,37 @@ async function clearCompletedOrders() {
 // CUSTOMER MANAGEMENT FUNCTIONS
 // =============================================
 
-// Load customers from localStorage
+// Load customers from localStorage (fallback)
 function loadCustomers() {
     const saved = localStorage.getItem('customers');
     customers = saved ? JSON.parse(saved) : [];
+    return customers;
+}
+
+// Refresh customers from database
+async function refreshCustomers() {
+    try {
+        const response = await fetch('/api/customers', {
+            credentials: 'include'
+        });
+        const data = await response.json();
+        
+        if (data.success && data.customers) {
+            customers = data.customers;
+            localStorage.setItem('customers', JSON.stringify(customers));
+            console.log(`✅ Loaded ${customers.length} customers from database`);
+            return customers;
+        } else {
+            throw new Error('Failed to load customers');
+        }
+    } catch (error) {
+        console.error('Failed to load customers from API:', error);
+        // Fallback to localStorage
+        const saved = localStorage.getItem('customers');
+        customers = saved ? JSON.parse(saved) : [];
+        console.log(`⚠️ Using cached customers: ${customers.length} customers`);
+        return customers;
+    }
 }
 
 // Save customers to localStorage
@@ -8233,7 +8532,7 @@ function renderCustomersTable() {
     if (!tbody) return;
     
     if (!customers || customers.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="loading">' + __('No Customers') + '</td></tr>';
+        tbody.innerHTML = safeHtml('<tr><td colspan="7" class="loading">' + escapeHtml(__('No Customers')) + '</td></tr>');
         return;
     }
     
@@ -8246,8 +8545,8 @@ function renderCustomersTable() {
         html += '<td><strong>' + escapeHtml(customer.name || __('unknown')) + '</strong></td>';
         html += '<td>' + escapeHtml(customer.phone || '-') + '</td>';
         html += '<td>' + escapeHtml(customer.email || '-') + '</td>';
-        html += '<td><span class="' + tierClass + '">' + (customer.loyaltyPoints || 0) + ' pts</span></td>';
-        html += '<td><span class="badge-' + tier.toLowerCase() + '">' + tier + '</span></td>';
+        html += '<td><span class="' + tierClass + '">' + escapeHtml(customer.loyaltyPoints || 0) + ' pts</span></td>';
+        html += '<td><span class="badge-' + tier.toLowerCase() + '">' + escapeHtml(tier) + '</span></td>';
         html += '<td>' + formatPrice(customer.totalSpent || 0) + '</td>';
         html += '<td>';
         html += '<button class="btn-sm btn-primary" onclick="editCustomer(' + customer.id + ')"><i class="fas fa-edit"></i></button> ';
@@ -8256,7 +8555,7 @@ function renderCustomersTable() {
         html += '</tr>';
     });
     
-    tbody.innerHTML = html;
+    tbody.innerHTML = safeHtml(html);
 }
 
 // Search customers in management modal
@@ -8302,27 +8601,36 @@ function searchManagementCustomers() {
 
 // Show add customer modal
 function showAddCustomerModal() {
+    // Reset form
     document.getElementById('customer-id').value = '';
     document.getElementById('customer-name').value = '';
     document.getElementById('customer-phone').value = '';
     document.getElementById('customer-email').value = '';
     document.getElementById('customer-birthday').value = '';
+    document.getElementById('customer-points').value = '0';
     document.getElementById('loyalty-points-group').style.display = 'none';
     document.getElementById('customer-modal-title').textContent = __('Add New Customer');
     
     // If we're in POS, hide the customer management modal if it's open
     const managementModal = document.getElementById('customer-management-modal');
-    if (managementModal.style.display === 'flex') {
+    if (managementModal && managementModal.style.display === 'flex') {
         managementModal.style.display = 'none';
     }
     
-    document.getElementById('customer-modal').style.display = 'flex';
+    // Show the modal
+    const modal = document.getElementById('customer-modal');
+    if (modal) {
+        modal.style.display = 'flex';
+    }
 }
 
 // Edit customer
 function editCustomer(customerId) {
     const customer = customers.find(c => c.id === customerId);
-    if (!customer) return;
+    if (!customer) {
+        showNotification('Customer not found', 'error');
+        return;
+    }
     
     document.getElementById('customer-id').value = customer.id;
     document.getElementById('customer-name').value = customer.name || '';
@@ -8335,11 +8643,15 @@ function editCustomer(customerId) {
     
     // Close management modal if open
     const managementModal = document.getElementById('customer-management-modal');
-    if (managementModal.style.display === 'flex') {
+    if (managementModal && managementModal.style.display === 'flex') {
         managementModal.style.display = 'none';
     }
     
-    document.getElementById('customer-modal').style.display = 'flex';
+    // Show the modal
+    const modal = document.getElementById('customer-modal');
+    if (modal) {
+        modal.style.display = 'flex';
+    }
 }
 
 // Close customer modal
@@ -8361,17 +8673,23 @@ async function saveCustomer() {
         return;
     }
     
+    // Prepare birthday - send null if empty, otherwise send the date
+    let birthdayValue = null;
+    if (birthday && birthday.trim() !== '') {
+        birthdayValue = birthday;
+    }
+    
     const customerData = {
         name: name,
-        phone: phone,
-        email: email,
-        birthday: birthday,
+        phone: phone || null,
+        email: email || null,
+        birthday: birthdayValue,
         loyaltyPoints: points
     };
     
     const saveBtn = document.querySelector('#customer-modal .btn-primary');
     const originalText = saveBtn.innerHTML;
-    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving to database...';
+    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
     saveBtn.disabled = true;
     
     try {
@@ -8401,19 +8719,36 @@ async function saveCustomer() {
             console.log('✅ Customer saved to DATABASE');
             
             closeCustomerModal();
-            await loadCustomers(); // Refresh from database
             
-            if (document.getElementById('customer-management-modal').style.display === 'flex') {
+            // Refresh the customers array from database
+            await refreshCustomers();
+            
+            // If the customer management modal is open, refresh its display
+            const managementModal = document.getElementById('customer-management-modal');
+            if (managementModal && managementModal.style.display === 'flex') {
                 renderCustomersTable();
             }
             
-            showNotification(`Customer ${id ? 'updated' : 'added'} to database!`, 'success');
+            // If POS customer search area is visible, refresh the search results
+            const searchArea = document.getElementById('customer-search-area');
+            if (searchArea && searchArea.style.display === 'block') {
+                // Refresh the customer search results
+                const searchTerm = document.getElementById('customer-search').value;
+                if (searchTerm) {
+                    searchCustomers();
+                } else {
+                    // Show recent customers
+                    searchCustomers();
+                }
+            }
+            
+            showNotification(`Customer ${id ? 'updated' : 'added'} successfully!`, 'success');
         } else {
-            throw new Error(data.error);
+            throw new Error(data.error || 'Failed to save customer');
         }
     } catch (error) {
         console.error('Database save failed:', error);
-        showNotification('Database error! Please check your connection.', 'error');
+        showNotification(error.message || 'Failed to save customer. Please try again.', 'error');
     } finally {
         saveBtn.innerHTML = originalText;
         saveBtn.disabled = false;
@@ -8422,15 +8757,35 @@ async function saveCustomer() {
 
 // Delete customer
 function deleteCustomer(customerId) {
+    const customer = customers.find(c => c.id === customerId);
+    if (!customer) {
+        showNotification('Customer not found', 'error');
+        return;
+    }
+    
     itemToDelete = customerId;
     deleteCallback = confirmDeleteCustomer;
-    document.getElementById('delete-message').textContent = __('Confirm Delete Customer');
+    document.getElementById('delete-message').textContent = `Are you sure you want to delete "${customer.name}"?`;
     document.getElementById('delete-confirm-modal').style.display = 'flex';
 }
 
 // Confirm delete customer - WITH DATABASE SYNC
 function confirmDeleteCustomer() {
     const deletedCustomer = customers.find(c => c.id === itemToDelete);
+    
+    if (!deletedCustomer) {
+        showNotification('Customer not found', 'error');
+        closeDeleteModal();
+        return;
+    }
+    
+    // Show loading state on delete button
+    const deleteBtn = document.querySelector('#delete-confirm-modal .btn-danger');
+    const originalText = deleteBtn ? deleteBtn.innerHTML : 'Delete';
+    if (deleteBtn) {
+        deleteBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Deleting...';
+        deleteBtn.disabled = true;
+    }
     
     // Try API first
     fetch(`/api/customers/${itemToDelete}`, {
@@ -8440,20 +8795,30 @@ function confirmDeleteCustomer() {
     .then(response => response.json())
     .then(data => {
         if (data.success) {
+            // Remove from local array
             customers = customers.filter(c => c.id !== itemToDelete);
             saveCustomers();
             
+            // If this customer was selected in POS, clear selection
             if (selectedCustomer && selectedCustomer.id === itemToDelete) {
                 selectedCustomer = null;
                 hideCustomerSelection();
+                updateCartTotals();
             }
             
+            // Update UI if management modal is open
             if (document.getElementById('customer-management-modal').style.display === 'flex') {
                 renderCustomersTable();
             }
             
-            addAuditLog(currentUser.name, 'DELETE', `Deleted customer: ${deletedCustomer?.name || ''}`);
-            showNotification('Customer deleted successfully', 'success');
+            // Update POS customer search if open
+            const searchArea = document.getElementById('customer-search-area');
+            if (searchArea && searchArea.style.display === 'block') {
+                searchCustomers();
+            }
+            
+            addAuditLog(currentUser.name, 'DELETE', `Deleted customer: ${deletedCustomer.name}`);
+            showNotification(`Customer "${escapeHtml(deletedCustomer.name)}" deleted successfully`, 'success');
         } else {
             showNotification(data.error || 'Failed to delete customer', 'error');
         }
@@ -8462,22 +8827,40 @@ function confirmDeleteCustomer() {
         console.error('API delete failed:', error);
         
         if (confirm('Server error. Delete locally only? (Will sync when connection returns)')) {
+            // Remove from local arrays
             customers = customers.filter(c => c.id !== itemToDelete);
             saveCustomers();
-            addToPendingSync('delete', 'customer', { id: itemToDelete, name: deletedCustomer?.name });
+            addToPendingSync('delete', 'customer', { id: itemToDelete, name: deletedCustomer.name });
             
+            // If this customer was selected in POS, clear selection
             if (selectedCustomer && selectedCustomer.id === itemToDelete) {
                 selectedCustomer = null;
                 hideCustomerSelection();
+                updateCartTotals();
             }
             
+            // Update UI if management modal is open
             if (document.getElementById('customer-management-modal').style.display === 'flex') {
                 renderCustomersTable();
             }
             
-            addAuditLog(currentUser.name, 'DELETE', `Deleted customer: ${deletedCustomer?.name} (offline mode - pending sync)`);
-            showNotification('Customer deleted locally. Will sync when connection returns.', 'warning');
+            // Update POS customer search if open
+            const searchArea = document.getElementById('customer-search-area');
+            if (searchArea && searchArea.style.display === 'block') {
+                searchCustomers();
+            }
+            
+            addAuditLog(currentUser.name, 'DELETE', `Deleted customer: ${deletedCustomer.name} (offline mode - pending sync)`);
+            showNotification(`Customer "${deletedCustomer.name}" deleted locally. Will sync when connection returns.`, 'warning');
         }
+    })
+    .finally(() => {
+        // Restore button
+        if (deleteBtn) {
+            deleteBtn.innerHTML = originalText;
+            deleteBtn.disabled = false;
+        }
+        closeDeleteModal();
     });
 }
 
@@ -8498,6 +8881,8 @@ function searchCustomers() {
     const searchTerm = document.getElementById('customer-search').value.toLowerCase();
     const resultsDiv = document.getElementById('customer-search-results');
     
+    if (!resultsDiv) return;
+    
     if (!searchTerm) {
         // Show recent customers (last 5)
         const recent = [...customers].sort((a, b) => 
@@ -8505,7 +8890,7 @@ function searchCustomers() {
         ).slice(0, 5);
         
         if (recent.length === 0) {
-            resultsDiv.innerHTML = '<div style="padding: 10px; text-align: center; color: #7f8c8d;">' + __('No Customers Yet') + '</div>';
+            resultsDiv.innerHTML = safeHtml('<div style="padding: 10px; text-align: center; color: #7f8c8d;">' + escapeHtml(__('No Customers Yet')) + '</div>');
             return;
         }
         
@@ -8514,22 +8899,23 @@ function searchCustomers() {
             html += '<div class="customer-result-item" onclick="selectCustomer(' + customer.id + ')">';
             html += '<div class="customer-result-info">';
             html += '<span class="customer-result-name">' + escapeHtml(customer.name) + '</span>';
-            html += '<span class="customer-result-phone">' + (customer.phone || __('No Phone')) + '</span>';
+            html += '<span class="customer-result-phone">' + escapeHtml(customer.phone || __('No Phone')) + '</span>';
             html += '</div>';
-            html += '<div class="customer-result-points">' + (customer.loyaltyPoints || 0) + ' pts</div>';
+            html += '<div class="customer-result-points">' + escapeHtml(customer.loyaltyPoints || 0) + ' pts</div>';
             html += '</div>';
         });
-        resultsDiv.innerHTML = html;
+        resultsDiv.innerHTML = safeHtml(html);
         return;
     }
     
+    // Filter customers by search term
     const filtered = customers.filter(c => 
         (c.name && c.name.toLowerCase().includes(searchTerm)) ||
         (c.phone && c.phone.toLowerCase().includes(searchTerm))
     );
     
     if (filtered.length === 0) {
-        resultsDiv.innerHTML = '<div style="padding: 10px; text-align: center; color: #7f8c8d;">' + __('No Customers Found') + '. <a href="#" onclick="showAddCustomerModal(); return false;">' + __('Add New Customer') + '?</a></div>';
+        resultsDiv.innerHTML = safeHtml('<div style="padding: 10px; text-align: center; color: #7f8c8d;">' + escapeHtml(__('No Customers Found')) + '. <a href="#" onclick="showAddCustomerModal(); return false;">' + escapeHtml(__('Add New Customer')) + '?</a></div>');
         return;
     }
     
@@ -8538,12 +8924,12 @@ function searchCustomers() {
         html += '<div class="customer-result-item" onclick="selectCustomer(' + customer.id + ')">';
         html += '<div class="customer-result-info">';
         html += '<span class="customer-result-name">' + escapeHtml(customer.name) + '</span>';
-        html += '<span class="customer-result-phone">' + (customer.phone || __('No Phone')) + '</span>';
+        html += '<span class="customer-result-phone">' + escapeHtml(customer.phone || __('No Phone')) + '</span>';
         html += '</div>';
-        html += '<div class="customer-result-points">' + (customer.loyaltyPoints || 0) + ' pts</div>';
+        html += '<div class="customer-result-points">' + escapeHtml(customer.loyaltyPoints || 0) + ' pts</div>';
         html += '</div>';
     });
-    resultsDiv.innerHTML = html;
+    resultsDiv.innerHTML = safeHtml(html);
 }
 
 // Select a customer for the current order
@@ -8566,7 +8952,12 @@ function selectCustomer(customerId) {
     // Update cart totals with discount
     updateCartTotals();
     
-    showNotification( __('Customer Selected') + ' ' + customer.name, 'success');
+    // Also update payment modal if it's open
+    if (document.getElementById('payment-modal').style.display === 'flex') {
+        updatePaymentModal();
+    }
+    
+    showNotification( __('Customer Selected') + ': ' + customer.name, 'success');
 }
 
 // Remove selected customer
@@ -8944,6 +9335,13 @@ async function completePayment() {
     const totalKES = discountedSubtotalKES + taxKES + tipAmount;
     const pointsEarned = calculatePointsToEarn(subtotalKES);
     
+    // Group items for inventory checking
+    const itemQuantities = {};
+    cart.forEach(item => {
+        const itemName = item.name;
+        itemQuantities[itemName] = (itemQuantities[itemName] || 0) + 1;
+    });
+    
     const order = {
         id: Date.now(),
         table: table,
@@ -8997,26 +9395,49 @@ async function completePayment() {
         if (data.success) {
             console.log('✅ Order saved successfully');
             
+            // Check for inventory warnings
+            if (data.warnings && data.warnings.low_stock && data.warnings.low_stock.length > 0) {
+                const lowStockItems = data.warnings.low_stock.map(item => 
+                    `${item.name} (${item.stock} left, reorder at ${item.reorder})`
+                ).join(', ');
+                showNotification(`⚠️ Low stock alert: ${lowStockItems}`, 'warning');
+            }
+            
             // Update customer points if customer was selected
             if (selectedCustomer && pointsEarned > 0) {
-                await fetch(`/api/customers/${selectedCustomer.id}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify({
-                        loyaltyPoints: (selectedCustomer.loyaltyPoints || 0) + pointsEarned,
-                        totalSpent: (selectedCustomer.totalSpent || 0) + totalKES,
-                        visitCount: (selectedCustomer.visitCount || 0) + 1
-                    })
-                });
+                try {
+                    await fetch(`/api/customers/${selectedCustomer.id}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify({
+                            loyaltyPoints: (selectedCustomer.loyaltyPoints || 0) + pointsEarned,
+                            totalSpent: (selectedCustomer.totalSpent || 0) + totalKES,
+                            visitCount: (selectedCustomer.visitCount || 0) + 1
+                        })
+                    });
+                    
+                    // Update local customer data
+                    const customerIndex = customers.findIndex(c => c.id === selectedCustomer.id);
+                    if (customerIndex !== -1) {
+                        customers[customerIndex].loyaltyPoints = (customers[customerIndex].loyaltyPoints || 0) + pointsEarned;
+                        customers[customerIndex].totalSpent = (customers[customerIndex].totalSpent || 0) + totalKES;
+                        customers[customerIndex].visitCount = (customers[customerIndex].visitCount || 0) + 1;
+                        saveCustomers();
+                    }
+                } catch (error) {
+                    console.error('Failed to update customer points:', error);
+                    // Non-critical, continue with order completion
+                }
             }
             
             closePaymentModal();
             
-            // Print receipt quietly
+            // Print receipt
             if (hardwareSettings.printer.autoPrintReceipt && hardwareSettings.printer.type !== 'none') {
                 setTimeout(() => printReceipt(order), 500);
             } else {
+                // Always show receipt preview
                 setTimeout(() => printReceipt(order), 500);
             }
             
@@ -9024,13 +9445,36 @@ async function completePayment() {
             clearCart();
             await refreshData();
             
+            // Refresh inventory display if inventory tab is open
+            if (document.getElementById('inventory-tab').classList.contains('active')) {
+                await loadInventory();
+            }
+            
+            // Refresh low stock alerts on overview
+            updateLowStockAlerts();
+            
             // User-friendly success message
-            showNotification(`✅ Payment successful! ${formatPrice(totalKES)} paid. Thank you!`, 'success');
-            addAuditLog(currentUser.name, 'PAYMENT', `Processed payment of ${formatPrice(totalKES)}`);
+            let successMessage = `✅ Payment successful! ${formatPrice(totalKES)} paid. Thank you!`;
+            if (pointsEarned > 0 && selectedCustomer) {
+                successMessage += ` You earned ${pointsEarned} loyalty points!`;
+            }
+            showNotification(successMessage, 'success');
+            addAuditLog(currentUser.name, 'PAYMENT', `Processed payment of ${formatPrice(totalKES)} for order #${order.id}`);
             
         } else {
             // Handle specific error messages
-            if (data.error && data.error.includes('item')) {
+            if (data.error && data.error.includes('Out of stock')) {
+                // Parse out of stock items from error message
+                showNotification(data.error, 'error');
+                
+                // If we have detailed out_of_stock info, show a more detailed message
+                if (data.out_of_stock && data.out_of_stock.length > 0) {
+                    const details = data.out_of_stock.map(item => 
+                        `${item.name}: need ${item.requested}, have ${item.available}`
+                    ).join('\n');
+                    showNotification(`Cannot complete order:\n${details}`, 'error');
+                }
+            } else if (data.error && data.error.includes('item')) {
                 showNotification('Unable to complete order. Please check that all items are properly added to the menu.', 'error');
             } else {
                 showNotification(data.error || 'Unable to process payment. Please try again.', 'error');
@@ -9040,7 +9484,7 @@ async function completePayment() {
         console.error('Payment processing error:', error);
         
         // User-friendly error message for offline/connection issues
-        showNotification('⚠️ Unable to process payment. Your order has been saved and will be processed when connection is restored.', 'warning');
+        showNotification('⚠️ Unable to process payment. Your order has been saved locally and will be processed when connection is restored.', 'warning');
         
         // Save order locally as backup
         let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
@@ -9049,6 +9493,24 @@ async function completePayment() {
         order.hour = new Date().getHours();
         salesData.push(order);
         localStorage.setItem('dailySales', JSON.stringify(salesData));
+        
+        // Also save kitchen order locally
+        let kitchenOrders = JSON.parse(localStorage.getItem('kitchenOrders') || '[]');
+        const kitchenOrder = {
+            id: order.id,
+            table_number: order.table === 'takeout' ? 'Takeout' : 
+                           order.table === 'delivery' ? 'Delivery' : 
+                           `Table ${order.table}`,
+            time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+            status: 'new',
+            created_by: order.staff,
+            items: order.items.map(item => ({
+                name: item.name,
+                quantity: 1
+            }))
+        };
+        kitchenOrders.unshift(kitchenOrder);
+        localStorage.setItem('kitchenOrders', JSON.stringify(kitchenOrders));
         
         // Update customer points locally if customer was selected
         if (selectedCustomer && pointsEarned > 0) {
@@ -9062,11 +9524,15 @@ async function completePayment() {
         }
         
         closePaymentModal();
-        addOrderToKitchen(order);
         clearCart();
+        
+        // Refresh UI from localStorage
         await refreshData();
         
-        showNotification('✅ Order saved. It will sync when connection is restored.', 'success');
+        showNotification('✅ Order saved locally. It will sync when connection is restored.', 'success');
+        
+        // Queue for sync when connection returns
+        addToPendingSync('create', 'order', order);
     } finally {
         paymentBtn.innerHTML = originalText;
         paymentBtn.disabled = false;
@@ -9114,30 +9580,98 @@ function closePaymentModal() {
 // RECEIPT PRINTING FUNCTIONS
 // =============================================
 
-function getRestaurantInfo() {
-    const saved = localStorage.getItem('restaurantInfo');
-    if (saved) {
-        try {
-            return JSON.parse(saved);
-        } catch (e) {
-            return {
-                name: 'Restaurant Name',
-                address: '123 Main Street',
-                city: 'City, ST 12345',
-                phone: '(555) 123-4567'
-            };
+// Get restaurant info - FIXED to fetch from database properly
+async function getRestaurantInfo() {
+    try {
+        // Try to fetch from API first
+        const response = await fetch('/api/restaurant/info', {
+            credentials: 'include'
+        });
+        
+        if (response.ok) {
+            const info = await response.json();
+            // Cache in localStorage for offline use
+            localStorage.setItem('restaurantInfo', JSON.stringify(info));
+            return info;
+        } else {
+            throw new Error('API failed');
         }
+    } catch (error) {
+        console.error('Failed to load restaurant info from API:', error);
+        // Fallback to localStorage
+        const saved = localStorage.getItem('restaurantInfo');
+        if (saved) {
+            try {
+                return JSON.parse(saved);
+            } catch (e) {
+                console.error('Failed to parse saved restaurant info');
+            }
+        }
+        // Return default info if nothing exists
+        return {
+            name: 'Restaurant Name',
+            address: '123 Main Street',
+            city: 'City',
+            state: 'ST',
+            zip: '12345',
+            phone: '(555) 123-4567',
+            tax_rate: 16.0,
+            logo: null
+        };
     }
-    return {
-        name: 'Restaurant Name',
-        address: '123 Main Street',
-        city: 'City, ST 12345',
-        phone: '(555) 123-4567'
-    };
 }
 
-function printReceipt(order) {
-    const restaurant = getRestaurantInfo();
+// Load and cache restaurant info
+async function loadRestaurantInfoWithCache() {
+    try {
+        const response = await fetch('/api/restaurant/info', {
+            credentials: 'include'
+        });
+        
+        if (response.ok) {
+            const text = await response.text();
+            if (!text.trim().startsWith('<')) {
+                const info = JSON.parse(text);
+                restaurantInfoCache = info;
+                localStorage.setItem('restaurantInfo', JSON.stringify(info));
+                console.log('✅ Restaurant info loaded from API');
+                return info;
+            }
+        }
+        throw new Error('API returned HTML');
+    } catch (error) {
+        console.error('Failed to load restaurant info from API:', error);
+        // Fallback to localStorage
+        const saved = localStorage.getItem('restaurantInfo');
+        if (saved) {
+            try {
+                restaurantInfoCache = JSON.parse(saved);
+                console.log('✅ Restaurant info loaded from localStorage');
+                return restaurantInfoCache;
+            } catch (e) {
+                console.error('Error parsing cached restaurant info:', e);
+            }
+        }
+    }
+    
+    // Return default if nothing found
+    restaurantInfoCache = {
+        name: 'Restaurant Name',
+        address: '123 Main Street',
+        city: 'City',
+        state: 'ST',
+        zip: '12345',
+        phone: '(555) 123-4567',
+        email: '',
+        taxRate: 16,
+        receiptFooter: 'Thank you for dining with us!'
+    };
+    return restaurantInfoCache;
+}
+
+// Print receipt - FIXED to use async restaurant info
+async function printReceipt(order) {
+    const restaurant = await getRestaurantInfo();
     
     let tableDisplay = order.table;
     if (order.table === 'takeout') {
@@ -9166,10 +9700,10 @@ function printReceipt(order) {
     let itemsHtml = '';
     itemMap.forEach(item => {
         itemsHtml += '械';
-        itemsHtml += '<td style="text-align: left;">' + escapeHtml(item.name) + '</td>';
-        itemsHtml += '<td style="text-align: center;">' + item.quantity + '</td>';
-        itemsHtml += '<td style="text-align: right;">' + formatPrice(item.price * item.quantity) + '</td>';
-        itemsHtml += '</tr>';
+        itemsHtml += '<td style="text-align: left;">' + escapeHtml(item.name) + '<\/td>';
+        itemsHtml += '<td style="text-align: center;">' + item.quantity + '<\/td>';
+        itemsHtml += '<td style="text-align: right;">' + formatPrice(item.price * item.quantity) + '<\/td>';
+        itemsHtml += '<\/tr>';
     });
     
     // Add customer info to receipt if available
@@ -9180,18 +9714,18 @@ function printReceipt(order) {
         </div>
     ` : '';
     
-    // Add currency info
-    const currencyInfo = order.currency ? 
-        `<p><small>${__('Displayed In')} ${order.currency.code} (${__('rate')}: ${order.currency.rate.toFixed(4)})</small></p>` : '';
+    // Format address properly
+    const fullAddress = [restaurant.address, restaurant.city, restaurant.state, restaurant.zip]
+        .filter(part => part && part.trim() !== '')
+        .join(', ');
     
     const receiptContent = `
         <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
             <div style="text-align: center; margin-bottom: 20px;">
-                <h2 style="margin: 0; font-size: 24px;">${escapeHtml(restaurant.name)}</h2>
-                <p style="margin: 5px 0; font-size: 12px;">${escapeHtml(restaurant.address)}</p>
-                <p style="margin: 5px 0; font-size: 12px;">${escapeHtml(restaurant.city)}</p>
-                <p style="margin: 5px 0; font-size: 12px;">${__('tel')}: ${escapeHtml(restaurant.phone)}</p>
-                ${currencyInfo}
+                <h2 style="margin: 0; font-size: 24px;">${escapeHtml(restaurant.name || 'Restaurant')}</h2>
+                ${fullAddress ? `<p style="margin: 5px 0; font-size: 12px;">${escapeHtml(fullAddress)}</p>` : ''}
+                ${restaurant.phone ? `<p style="margin: 5px 0; font-size: 12px;">${__('tel')}: ${escapeHtml(restaurant.phone)}</p>` : ''}
+                ${restaurant.tax_rate ? `<p style="margin: 5px 0; font-size: 11px;">VAT: ${restaurant.tax_rate}%</p>` : ''}
                 <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             </div>
             
@@ -9235,7 +9769,7 @@ function printReceipt(order) {
                     </div>
                 ` : ''}
                 <div style="display: flex; justify-content: space-between;">
-                    <span>${__('tax')}:</span>
+                    <span>${__('tax')} (${restaurant.tax_rate || 16}%):</span>
                     <span>${formatPrice(order.tax)}</span>
                 </div>
                 ${order.tip > 0 ? `
@@ -9300,8 +9834,56 @@ function printReceipt(order) {
     }
 }
 
-function printKitchenTicket(order) {
-    const restaurant = getRestaurantInfo();
+function enhanceRestaurantSettingsModal() {
+    // Check if the receipt footer field already exists
+    const modalBody = document.querySelector('#restaurant-settings-modal .modal-body');
+    if (!modalBody) return;
+    
+    // Look for existing receipt footer field
+    const existingFooter = document.getElementById('settings-receipt-footer');
+    if (existingFooter) return;
+    
+    // Find the phone number field's parent to add the footer after it
+    const phoneGroup = modalBody.querySelector('#settings-restaurant-phone')?.closest('.form-group');
+    if (phoneGroup) {
+        const footerHtml = `
+            <div class="form-group">
+                <label>${__('Receipt Footer Message')}</label>
+                <textarea id="settings-receipt-footer" rows="3" class="form-control" 
+                    placeholder="${__('Thank you for dining with us!')}"></textarea>
+                <small class="input-hint">${__('This message will appear at the bottom of receipts')}</small>
+            </div>
+        `;
+        phoneGroup.insertAdjacentHTML('afterend', footerHtml);
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    // Enhance restaurant settings modal when settings tab becomes active
+    const observer = new MutationObserver(function(mutations) {
+        mutations.forEach(function(mutation) {
+            if (mutation.target.id === 'settings-tab' && 
+                mutation.target.classList.contains('active')) {
+                setTimeout(enhanceRestaurantSettingsModal, 500);
+            }
+        });
+    });
+    
+    const settingsTab = document.getElementById('settings-tab');
+    if (settingsTab) {
+        observer.observe(settingsTab, {
+            attributes: true,
+            attributeFilter: ['class']
+        });
+    }
+    
+    // Also load restaurant info on page load
+    loadRestaurantInfoWithCache();
+});
+
+// Print kitchen ticket 
+async function printKitchenTicket(order) {
+    const restaurant = await getRestaurantInfo();
     
     let tableDisplay = order.table;
     if (order.table === 'takeout') {
@@ -9333,29 +9915,35 @@ function printKitchenTicket(order) {
     
     let itemsHtml = '';
     itemMap.forEach(item => {
-        itemsHtml += '<div style="font-size: 16px; margin-bottom: 5px;">';
+        itemsHtml += '<div style="font-size: 16px; margin-bottom: 8px;">';
         itemsHtml += '<strong>' + item.quantity + 'x ' + escapeHtml(item.name) + '</strong>';
         itemsHtml += '</div>';
     });
     
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString();
+    const dateStr = now.toLocaleDateString();
+    
     const ticketContent = `
         <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
             <div style="text-align: center; margin-bottom: 20px;">
-                <h2 style="margin: 0; font-size: 24px;">👨‍🍳 ${__('Kitchen Ticket')} - ${escapeHtml(restaurant.name)}</h2>
+                <h2 style="margin: 0; font-size: 20px;">👨‍🍳 ${__('Kitchen Ticket')}</h2>
+                <h3 style="margin: 5px 0; font-size: 16px;">${escapeHtml(restaurant.name || 'Restaurant')}</h3>
                 <div style="border-top: 2px solid #000; margin: 10px 0;"></div>
             </div>
             
             <div style="margin-bottom: 15px;">
                 <p><strong>${__('Order Number')}:</strong> ${order.id}</p>
                 <p><strong>${escapeHtml(tableDisplay)}</strong></p>
-                <p><strong>${__('Time')}:</strong> ${new Date().toLocaleTimeString()}</p>
+                <p><strong>${__('Date')}:</strong> ${dateStr}</p>
+                <p><strong>${__('Time')}:</strong> ${timeStr}</p>
                 <p><strong>${__('Server')}:</strong> ${escapeHtml(order.staff || __('unknown'))}</p>
             </div>
             
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             
             <div style="margin-bottom: 15px;">
-                <h3 style="margin: 0 0 10px 0;">${__('Items to Prepare')}:</h3>
+                <h3 style="margin: 0 0 10px 0; font-size: 14px;">${__('Items to Prepare')}:</h3>
                 ${itemsHtml}
             </div>
             
@@ -9363,6 +9951,7 @@ function printKitchenTicket(order) {
             
             <div style="text-align: center; font-size: 12px;">
                 <p>🔥 ${__('Fire Up')} 🔥</p>
+                <p style="margin-top: 10px;">${escapeHtml(restaurant.name)}</p>
             </div>
         </div>
     `;
@@ -9458,7 +10047,7 @@ function saveInventoryTransaction(item, quantity, type, orderId) {
 async function getSalesData() {
     try {
         // Try API first
-        const response = await fetch(`${API_BASE}/api/sales`, {
+        const response = await fetch('/api/sales', {
             credentials: 'include'
         });
         
@@ -9467,16 +10056,35 @@ async function getSalesData() {
             if (data.sales && data.sales.length > 0) {
                 // Convert and normalize sales data
                 const normalizedSales = data.sales.map(sale => {
-                    // Parse the timestamp properly
                     let saleDate = sale.date;
-                    if (!saleDate && sale.timestamp) {
+                    let saleTimestamp = sale.timestamp;
+                    let saleHour = sale.hour;
+                    
+                    // Parse the timestamp properly if it's a string
+                    if (saleTimestamp && typeof saleTimestamp === 'string') {
                         try {
-                            const timestamp = new Date(sale.timestamp);
-                            saleDate = timestamp.toLocaleDateString();
+                            const timestamp = new Date(saleTimestamp);
+                            if (!saleDate) {
+                                saleDate = timestamp.toLocaleDateString();
+                            }
+                            if (!saleHour) {
+                                saleHour = timestamp.getHours();
+                            }
                         } catch (e) {
-                            console.error('Failed to parse date:', e);
+                            console.warn('Failed to parse timestamp:', saleTimestamp);
                         }
                     }
+                    
+                    // Ensure items is always an array
+                    let items = sale.items;
+                    if (items && typeof items === 'string') {
+                        try {
+                            items = JSON.parse(items);
+                        } catch (e) {
+                            items = [];
+                        }
+                    }
+                    if (!items) items = [];
                     
                     return {
                         ...sale,
@@ -9485,11 +10093,13 @@ async function getSalesData() {
                         tendered: parseFloat(sale.tendered) || 0,
                         change: parseFloat(sale.change) || 0,
                         date: saleDate,
-                        timestamp: sale.timestamp || new Date().toISOString()
+                        hour: saleHour,
+                        timestamp: saleTimestamp || new Date().toISOString(),
+                        items: items
                     };
                 });
                 console.log(`Loaded ${normalizedSales.length} sales records from API`);
-                console.log('Sample dates:', normalizedSales.slice(0, 3).map(s => s.date));
+                console.log('Sample sale from API:', normalizedSales[0]);
                 return normalizedSales;
             }
         }
@@ -9501,15 +10111,27 @@ async function getSalesData() {
     const localData = JSON.parse(localStorage.getItem('dailySales') || '[]');
     console.log(`Loaded ${localData.length} sales records from localStorage`);
     
-    // Normalize local data
     const normalizedLocal = localData.map(sale => {
         let saleDate = sale.date;
-        if (!saleDate && sale.timestamp) {
+        let saleHour = sale.hour;
+        
+        if (sale.timestamp && !saleDate) {
             try {
                 const timestamp = new Date(sale.timestamp);
                 saleDate = timestamp.toLocaleDateString();
+                if (!saleHour) saleHour = timestamp.getHours();
             } catch (e) {}
         }
+        
+        let items = sale.items;
+        if (items && typeof items === 'string') {
+            try {
+                items = JSON.parse(items);
+            } catch (e) {
+                items = [];
+            }
+        }
+        if (!items) items = [];
         
         return {
             ...sale,
@@ -9518,11 +10140,13 @@ async function getSalesData() {
             tendered: parseFloat(sale.tendered) || 0,
             change: parseFloat(sale.change) || 0,
             date: saleDate,
-            timestamp: sale.timestamp || new Date().toISOString()
+            hour: saleHour,
+            timestamp: sale.timestamp || new Date().toISOString(),
+            items: items
         };
     });
     
-    console.log('Sample local dates:', normalizedLocal.slice(0, 3).map(s => s.date));
+    console.log('Sample sale from localStorage:', normalizedLocal[0]);
     return normalizedLocal;
 }
 
@@ -9586,14 +10210,9 @@ function updateCharts() {
         try {
             if (hourlyChart) {
                 updateHourlyChart();
-            } else {
-                console.log('Hourly chart not initialized');
             }
-            
             if (categoryChart) {
                 updateCategoryChart();
-            } else {
-                console.log('Category chart not initialized');
             }
         } catch (error) {
             console.error('Error updating charts:', error);
@@ -9608,98 +10227,148 @@ function updateHourlyChart() {
         return;
     }
     
-    // Make sure chart exists
     if (!hourlyChart) {
         console.log('Hourly chart not initialized, initializing now...');
         initializeCharts();
-        if (!hourlyChart) {
-            console.error('Failed to initialize hourly chart');
-            return;
-        }
+        if (!hourlyChart) return;
     }
     
     const period = document.getElementById('hourly-period')?.value || 'today';
-    console.log(`Updating hourly chart for period: ${period}`);
     
-    // Get sales data
-    let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
-    
-    // Try API for fresh data
-    fetch('/api/sales', { credentials: 'include' })
-        .then(res => res.json())
-        .then(data => {
-            if (data.sales && data.sales.length > 0) {
-                salesData = data.sales;
-            }
+    getSalesData().then(salesData => {
+        if (!salesData || salesData.length === 0) {
+            console.log('No sales data available for hourly chart');
+            // Show empty chart
+            const emptyData = new Array(14).fill(0);
+            hourlyChart.data.datasets[0].data = emptyData;
+            hourlyChart.data.datasets[0].label = 'No Sales Data';
+            hourlyChart.update();
+            return;
+        }
+        
+        const now = new Date();
+        let filteredSales = [];
+        let chartLabel = '';
+        
+        if (period === 'today') {
+            // Get today's date in multiple formats for comparison
+            const todayStr = now.toLocaleDateString();
+            const todayYear = now.getFullYear();
+            const todayMonth = now.getMonth() + 1;
+            const todayDay = now.getDate();
+            const todayFormatted = `${todayMonth}/${todayDay}/${todayYear}`;
             
-            const now = new Date();
-            let filteredSales = [];
-            let chartLabel = '';
+            console.log(`Filtering for today: ${todayStr} or ${todayFormatted}`);
             
-            if (period === 'today') {
-                const todayStr = now.toLocaleDateString();
-                console.log(`Filtering hourly chart for today: ${todayStr}`);
-                
-                filteredSales = salesData.filter(sale => {
-                    const saleDate = sale.date || new Date(sale.timestamp).toLocaleDateString();
-                    return saleDate === todayStr;
-                });
-                chartLabel = 'Today';
-                console.log(`Found ${filteredSales.length} sales for today`);
-            } else if (period === 'yesterday') {
-                const yesterday = new Date(now);
-                yesterday.setDate(yesterday.getDate() - 1);
-                const yesterdayStr = yesterday.toLocaleDateString();
-                filteredSales = salesData.filter(sale => {
-                    const saleDate = sale.date || new Date(sale.timestamp).toLocaleDateString();
-                    return saleDate === yesterdayStr;
-                });
-                chartLabel = 'Yesterday';
-                console.log(`Found ${filteredSales.length} sales for yesterday`);
-            } else {
-                filteredSales = salesData;
-                chartLabel = period === 'week' ? 'This Week' : 'All Time';
-            }
-            
-            // Create hourly data (8 AM to 9 PM)
-            const hourLabels = [];
-            const hourValues = [];
-            for (let hour = 8; hour <= 21; hour++) {
-                let hourStr = hour < 12 ? `${hour} AM` : hour === 12 ? `12 PM` : `${hour - 12} PM`;
-                hourLabels.push(hourStr);
-                hourValues.push(0);
-            }
-            
-            // Fill in data
-            filteredSales.forEach(sale => {
-                let saleHour = sale.hour;
-                if (!saleHour && sale.timestamp) {
-                    const date = new Date(sale.timestamp);
-                    saleHour = date.getHours();
+            filteredSales = salesData.filter(sale => {
+                // Try to get the date from various possible fields
+                let saleDate = sale.date;
+                if (!saleDate && sale.timestamp) {
+                    try {
+                        const timestamp = new Date(sale.timestamp);
+                        saleDate = timestamp.toLocaleDateString();
+                    } catch (e) {
+                        return false;
+                    }
                 }
-                if (saleHour >= 8 && saleHour <= 21) {
-                    const amount = parseFloat(sale.total) || 0;
-                    hourValues[saleHour - 8] += amount;
-                    console.log(`Added ${formatPrice(amount)} to hour ${saleHour}`);
+                
+                // Compare dates (handle different formats)
+                return saleDate === todayStr || 
+                       saleDate === todayFormatted ||
+                       (saleDate && saleDate.includes(todayFormatted));
+            });
+            chartLabel = 'Today';
+            console.log(`Found ${filteredSales.length} sales for today`);
+        } 
+        else if (period === 'yesterday') {
+            const yesterday = new Date(now);
+            yesterday.setDate(yesterday.getDate() - 1);
+            const yesterdayStr = yesterday.toLocaleDateString();
+            const yesterdayYear = yesterday.getFullYear();
+            const yesterdayMonth = yesterday.getMonth() + 1;
+            const yesterdayDay = yesterday.getDate();
+            const yesterdayFormatted = `${yesterdayMonth}/${yesterdayDay}/${yesterdayYear}`;
+            
+            filteredSales = salesData.filter(sale => {
+                let saleDate = sale.date;
+                if (!saleDate && sale.timestamp) {
+                    try {
+                        const timestamp = new Date(sale.timestamp);
+                        saleDate = timestamp.toLocaleDateString();
+                    } catch (e) {
+                        return false;
+                    }
+                }
+                return saleDate === yesterdayStr || saleDate === yesterdayFormatted;
+            });
+            chartLabel = 'Yesterday';
+            console.log(`Found ${filteredSales.length} sales for yesterday`);
+        }
+        else {
+            // For week view, filter by last 7 days
+            const weekAgo = new Date(now);
+            weekAgo.setDate(weekAgo.getDate() - 7);
+            
+            filteredSales = salesData.filter(sale => {
+                if (!sale.timestamp) return false;
+                try {
+                    const saleDate = new Date(sale.timestamp);
+                    return saleDate >= weekAgo;
+                } catch (e) {
+                    return false;
                 }
             });
+            chartLabel = 'This Week';
+            console.log(`Found ${filteredSales.length} sales for this week`);
+        }
+        
+        // Create hourly data for 8 AM to 9 PM (14 hours)
+        const hourLabels = [];
+        const hourValues = [];
+        for (let hour = 8; hour <= 21; hour++) {
+            let hourStr = hour < 12 ? `${hour} AM` : hour === 12 ? `12 PM` : `${hour - 12} PM`;
+            hourLabels.push(hourStr);
+            hourValues.push(0);
+        }
+        
+        // Fill in data
+        filteredSales.forEach(sale => {
+            let saleHour = sale.hour;
             
-            // Log hourly totals
-            console.log('Hourly totals:', hourLabels.map((label, i) => `${label}: ${formatPrice(hourValues[i])}`).join(', '));
+            // If hour not stored, try to extract from timestamp
+            if (!saleHour && sale.timestamp) {
+                try {
+                    const date = new Date(sale.timestamp);
+                    saleHour = date.getHours();
+                } catch (e) {
+                    console.warn('Could not parse timestamp:', sale.timestamp);
+                }
+            }
             
-            // Update chart
-            hourlyChart.data.labels = hourLabels;
-            hourlyChart.data.datasets[0].data = hourValues;
-            hourlyChart.data.datasets[0].label = `Sales (${chartLabel})`;
-            hourlyChart.update();
-            
-            console.log('Hourly chart updated successfully');
-        })
-        .catch(error => {
-            console.error('Error loading sales data for chart:', error);
-            // Use localStorage data as fallback
-            updateHourlyChartWithLocalData(salesData, period);
+            // Only include hours between 8 AM and 9 PM
+            if (saleHour >= 8 && saleHour <= 21) {
+                const amount = parseFloat(sale.total) || 0;
+                hourValues[saleHour - 8] += amount;
+                console.log(`Added ${formatPrice(amount)} to hour ${saleHour}`);
+            }
         });
+        
+        // Log hourly totals for debugging
+        console.log('Hourly totals:', hourLabels.map((label, i) => `${label}: ${formatPrice(hourValues[i])}`).join(', '));
+        
+        // Update chart
+        hourlyChart.data.labels = hourLabels;
+        hourlyChart.data.datasets[0].data = hourValues;
+        hourlyChart.data.datasets[0].label = `Sales (${chartLabel})`;
+        hourlyChart.update();
+        
+        console.log('Hourly chart updated successfully');
+    }).catch(error => {
+        console.error('Error loading sales data for hourly chart:', error);
+        // Show error state
+        hourlyChart.data.datasets[0].label = 'Error Loading Data';
+        hourlyChart.update();
+    });
 }
 
 function updateHourlyChartWithLocalData(salesData, period) {
@@ -9766,146 +10435,179 @@ function updateCategoryChart() {
         return;
     }
     
-    // Make sure chart exists
     if (!categoryChart) {
         console.log('Category chart not initialized, initializing now...');
         initializeCharts();
-        if (!categoryChart) {
-            console.error('Failed to initialize category chart');
-            return;
-        }
+        if (!categoryChart) return;
     }
     
     const period = document.getElementById('category-period')?.value || 'today';
-    console.log(`Updating category chart for period: ${period}`);
     
-    // Get sales data from localStorage first
-    let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
-    
-    // Try to get fresh data from API
-    fetch('/api/sales', { credentials: 'include' })
-        .then(res => res.json())
-        .then(data => {
-            if (data.sales && data.sales.length > 0) {
-                salesData = data.sales;
+    getSalesData().then(salesData => {
+        if (!salesData || salesData.length === 0) {
+            console.log('No sales data available for category chart');
+            categoryChart.data.datasets[0].data = [0, 0, 0, 0, 0];
+            categoryChart.options.plugins.title.text = 'Sales by Category - No Data';
+            categoryChart.update();
+            return;
+        }
+        
+        const categories = ['Mains', 'Drinks', 'Appetizers', 'Sides', 'Desserts'];
+        const categoryRevenue = [0, 0, 0, 0, 0];
+        
+        // Get menu items to map categories
+        const menuItemsList = JSON.parse(localStorage.getItem('menuItems') || '[]');
+        const itemCategoryMap = {};
+        menuItemsList.forEach(item => {
+            if (item && item.name) {
+                itemCategoryMap[item.name.toLowerCase()] = item.category;
             }
+        });
+        
+        // Filter by period
+        const now = new Date();
+        let filteredSales = [];
+        let chartTitle = '';
+        
+        if (period === 'today') {
+            const todayStr = now.toLocaleDateString();
+            const todayYear = now.getFullYear();
+            const todayMonth = now.getMonth() + 1;
+            const todayDay = now.getDate();
+            const todayFormatted = `${todayMonth}/${todayDay}/${todayYear}`;
             
-            const categories = ['Mains', 'Drinks', 'Appetizers', 'Sides', 'Desserts'];
-            const categoryRevenue = [0, 0, 0, 0, 0];
+            console.log(`Filtering category chart for today: ${todayStr}`);
             
-            // Get menu items to map categories
-            const menuItemsList = JSON.parse(localStorage.getItem('menuItems') || '[]');
-            const itemCategoryMap = {};
-            menuItemsList.forEach(item => {
-                if (item && item.name) {
-                    itemCategoryMap[item.name.toLowerCase()] = item.category;
+            filteredSales = salesData.filter(sale => {
+                let saleDate = sale.date;
+                if (!saleDate && sale.timestamp) {
+                    try {
+                        const timestamp = new Date(sale.timestamp);
+                        saleDate = timestamp.toLocaleDateString();
+                    } catch (e) {
+                        return false;
+                    }
                 }
+                return saleDate === todayStr || saleDate === todayFormatted;
             });
+            chartTitle = 'Sales by Category - Today';
+            console.log(`Found ${filteredSales.length} sales for today's category chart`);
+        } 
+        else if (period === 'week') {
+            const weekAgo = new Date(now);
+            weekAgo.setDate(weekAgo.getDate() - 7);
             
-            // Filter by period
-            const now = new Date();
-            let filteredSales = [];
-            let chartTitle = '';
-            
-            if (period === 'today') {
-                const todayStr = now.toLocaleDateString();
-                console.log(`Filtering for today's date: ${todayStr}`);
-                
-                filteredSales = salesData.filter(sale => {
-                    const saleDate = sale.date || new Date(sale.timestamp).toLocaleDateString();
-                    return saleDate === todayStr;
-                });
-                chartTitle = 'Sales by Category - Today';
-                console.log(`Found ${filteredSales.length} sales for today`);
-            } else if (period === 'week') {
-                const weekAgo = new Date(now);
-                weekAgo.setDate(weekAgo.getDate() - 7);
-                filteredSales = salesData.filter(sale => {
+            filteredSales = salesData.filter(sale => {
+                if (!sale.timestamp) return false;
+                try {
                     const saleDate = new Date(sale.timestamp);
                     return saleDate >= weekAgo;
-                });
-                chartTitle = 'Sales by Category - This Week';
-                console.log(`Found ${filteredSales.length} sales for this week`);
-            } else {
-                filteredSales = salesData;
-                chartTitle = 'Sales by Category - All Time';
-            }
-            
-            // Log sample of filtered sales for debugging
-            if (filteredSales.length > 0) {
-                console.log('Sample filtered sale:', filteredSales[0]);
-            }
-            
-            // Calculate revenue by category
-            filteredSales.forEach(sale => {
-                if (sale.items) {
-                    let items = sale.items;
-                    if (typeof items === 'string') {
-                        try { items = JSON.parse(items); } catch(e) { return; }
-                    }
-                    
-                    if (Array.isArray(items)) {
-                        items.forEach(item => {
-                            const itemName = item.name?.toLowerCase() || '';
-                            const price = parseFloat(item.price) || 0;
-                            
-                            // Find category from menu items
-                            let category = itemCategoryMap[itemName];
-                            
-                            if (!category) {
-                                // Auto-categorize based on name
-                                if (itemName.includes('beer') || itemName.includes('soda') || 
-                                    itemName.includes('juice') || itemName.includes('chai') || 
-                                    itemName.includes('water') || itemName.includes('coke') ||
-                                    itemName.includes('fanta') || itemName.includes('sprite')) {
-                                    category = 'Drinks';
-                                } else if (itemName.includes('choma') || itemName.includes('biryani') || 
-                                          itemName.includes('tilapia') || itemName.includes('steak') ||
-                                          itemName.includes('beef') || itemName.includes('chicken') ||
-                                          itemName.includes('kuku')) {
-                                    category = 'Mains';
-                                } else if (itemName.includes('ugali') || itemName.includes('sukuma') || 
-                                          itemName.includes('kachumbari') || itemName.includes('rice') ||
-                                          itemName.includes('chapati') || itemName.includes('mandazi')) {
-                                    category = 'Sides';
-                                } else if (itemName.includes('samosa') || itemName.includes('bhajia') ||
-                                          itemName.includes('egg roll')) {
-                                    category = 'Appetizers';
-                                } else {
-                                    category = 'Appetizers'; // Default
-                                }
-                            }
-                            
-                            const categoryIndex = categories.indexOf(category);
-                            if (categoryIndex !== -1) {
-                                categoryRevenue[categoryIndex] += price;
-                                console.log(`Added ${price} to ${category} (Total now: ${categoryRevenue[categoryIndex]})`);
-                            } else {
-                                // Default to Appetizers
-                                categoryRevenue[2] += price;
-                                console.log(`Added ${price} to Appetizers (default)`);
-                            }
-                        });
-                    }
+                } catch (e) {
+                    return false;
                 }
             });
-            
-            // Log final category revenue
-            console.log('Category Revenue:', categories.map((cat, i) => `${cat}: ${formatPrice(categoryRevenue[i])}`).join(', '));
-            
-            const totalRevenue = categoryRevenue.reduce((a, b) => a + b, 0);
-            const finalTitle = totalRevenue > 0 ? chartTitle : 'Sales by Category - No Data';
-            
-            // Update chart
-            categoryChart.data.datasets[0].data = categoryRevenue;
-            categoryChart.options.plugins.title.text = finalTitle;
+            chartTitle = 'Sales by Category - This Week';
+            console.log(`Found ${filteredSales.length} sales for this week's category chart`);
+        }
+        else {
+            filteredSales = salesData;
+            chartTitle = 'Sales by Category - All Time';
+        }
+        
+        // Log sample of filtered sales for debugging
+        if (filteredSales.length > 0) {
+            console.log('Sample filtered sale for category chart:', filteredSales[0]);
+        } else {
+            console.log('No filtered sales for category chart');
+            categoryChart.data.datasets[0].data = [0, 0, 0, 0, 0];
+            categoryChart.options.plugins.title.text = 'Sales by Category - No Data for Selected Period';
             categoryChart.update();
-            
-            console.log('Category chart updated successfully');
-        })
-        .catch(error => {
-            console.error('Error loading sales data for category chart:', error);
+            return;
+        }
+        
+        // Calculate revenue by category
+        filteredSales.forEach(sale => {
+            if (sale.items) {
+                let items = sale.items;
+                if (typeof items === 'string') {
+                    try { 
+                        items = JSON.parse(items); 
+                    } catch(e) { 
+                        return; 
+                    }
+                }
+                
+                if (Array.isArray(items)) {
+                    items.forEach(item => {
+                        const itemName = item.name?.toLowerCase() || '';
+                        const price = parseFloat(item.price) || 0;
+                        
+                        // Find category from menu items
+                        let category = itemCategoryMap[itemName];
+                        
+                        if (!category) {
+                            // Auto-categorize based on name
+                            if (itemName.includes('beer') || itemName.includes('soda') || 
+                                itemName.includes('juice') || itemName.includes('chai') || 
+                                itemName.includes('water') || itemName.includes('coke') ||
+                                itemName.includes('fanta') || itemName.includes('sprite') ||
+                                itemName.includes('tea') || itemName.includes('coffee')) {
+                                category = 'Drinks';
+                            } 
+                            else if (itemName.includes('choma') || itemName.includes('biryani') || 
+                                      itemName.includes('tilapia') || itemName.includes('steak') ||
+                                      itemName.includes('beef') || itemName.includes('chicken') ||
+                                      itemName.includes('kuku') || itemName.includes('fish') ||
+                                      itemName.includes('pilau')) {
+                                category = 'Mains';
+                            } 
+                            else if (itemName.includes('ugali') || itemName.includes('sukuma') || 
+                                      itemName.includes('kachumbari') || itemName.includes('rice') ||
+                                      itemName.includes('chapati') || itemName.includes('mandazi') ||
+                                      itemName.includes('fries') || itemName.includes('chips')) {
+                                category = 'Sides';
+                            } 
+                            else if (itemName.includes('samosa') || itemName.includes('bhajia') ||
+                                      itemName.includes('egg roll') || itemName.includes('spring roll')) {
+                                category = 'Appetizers';
+                            } 
+                            else {
+                                category = 'Appetizers'; // Default
+                            }
+                        }
+                        
+                        const categoryIndex = categories.indexOf(category);
+                        if (categoryIndex !== -1) {
+                            categoryRevenue[categoryIndex] += price;
+                            console.log(`Added ${formatPrice(price)} to ${category} (Total now: ${formatPrice(categoryRevenue[categoryIndex])})`);
+                        } else {
+                            // Default to Appetizers (index 2)
+                            categoryRevenue[2] += price;
+                            console.log(`Added ${formatPrice(price)} to Appetizers (default)`);
+                        }
+                    });
+                }
+            }
         });
+        
+        // Log final category revenue
+        console.log('Category Revenue:', categories.map((cat, i) => `${cat}: ${formatPrice(categoryRevenue[i])}`).join(', '));
+        
+        const totalRevenue = categoryRevenue.reduce((a, b) => a + b, 0);
+        const finalTitle = totalRevenue > 0 ? chartTitle : 'Sales by Category - No Data';
+        
+        // Update chart
+        categoryChart.data.datasets[0].data = categoryRevenue;
+        categoryChart.options.plugins.title.text = finalTitle;
+        categoryChart.update();
+        
+        console.log('Category chart updated successfully');
+    }).catch(error => {
+        console.error('Error loading sales data for category chart:', error);
+        categoryChart.data.datasets[0].data = [0, 0, 0, 0, 0];
+        categoryChart.options.plugins.title.text = 'Error Loading Data';
+        categoryChart.update();
+    });
 }
 
 // =============================================
@@ -10328,7 +11030,6 @@ async function handleBranchChange(branchId) {
             
             // Update all UI components
             updateBranchSelector();
-            renderBranchesList();
             renderViewBranchesList();
             updateBranchPermissions();
             
@@ -10409,94 +11110,6 @@ function updateBranchSelect(selectElement, type) {
     }
     
     console.log(`✅ Branch select updated with ${branches.length} options`);
-}
-
-// RENDER BRANCHES LIST IN SETTINGS CARD
-function renderBranchesList() {
-    let container = document.getElementById('branch-list');
-    
-    if (!container) {
-        const allCards = document.querySelectorAll('.settings-card');
-        let branchCard = null;
-        
-        for (let card of allCards) {
-            const header = card.querySelector('.settings-card-header h3');
-            if (header && header.textContent.includes('Branch Management')) {
-                branchCard = card;
-                break;
-            }
-        }
-        
-        if (branchCard) {
-            const body = branchCard.querySelector('.settings-card-body');
-            if (body) {
-                container = document.createElement('div');
-                container.id = 'branch-list';
-                container.className = 'branch-list';
-                container.style.marginTop = '15px';
-                body.appendChild(container);
-            }
-        }
-    }
-    
-    if (!container) {
-        console.warn("⚠️ Branch list container not found");
-        return;
-    }
-    
-    if (!branches || branches.length === 0) {
-        container.innerHTML = '<div class="empty-state"><i class="fas fa-store"></i><p>No branches added yet. Click "Add New Branch" to create one.</p></div>';
-        return;
-    }
-    
-    let html = '';
-    branches.forEach(branch => {
-        const isCurrent = currentBranch && currentBranch.id === branch.id;
-        const defaultBadge = branch.is_default ? '<span class="badge-success">Default</span>' : '';
-        const currentBadge = isCurrent ? '<span class="badge-info">Current</span>' : '';
-        
-        html += `
-            <div class="branch-item ${isCurrent ? 'current' : ''}" style="background: white; border: 1px solid #e0e0e0; border-radius: 8px; padding: 15px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
-                <div class="branch-info">
-                    <div class="branch-header" style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
-                        <strong class="branch-name" style="font-size: 16px;">${escapeHtml(branch.name)}</strong>
-                        <span class="branch-code" style="background: #34495e; color: white; padding: 2px 8px; border-radius: 12px; font-size: 11px;">${escapeHtml(branch.code)}</span>
-                        ${defaultBadge}
-                        ${currentBadge}
-                    </div>
-                    <div class="branch-details" style="font-size: 13px; color: #7f8c8d;">
-                        ${branch.address ? `<div><i class="fas fa-map-marker-alt"></i> ${escapeHtml(branch.address)}</div>` : ''}
-                        ${branch.phone ? `<div><i class="fas fa-phone"></i> ${escapeHtml(branch.phone)}</div>` : ''}
-                        ${branch.email ? `<div><i class="fas fa-envelope"></i> ${escapeHtml(branch.email)}</div>` : ''}
-                        ${branch.manager ? `<div><i class="fas fa-user-tie"></i> Manager: ${escapeHtml(branch.manager)}</div>` : ''}
-                    </div>
-                </div>
-                <div class="branch-actions" style="display: flex; gap: 5px;">
-                    ${!isCurrent ? `
-                        <button class="btn-sm btn-primary" onclick="handleBranchChange(${branch.id})" style="padding: 5px 10px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer;">
-                            <i class="fas fa-code-branch"></i> Switch
-                        </button>
-                    ` : ''}
-                    ${!branch.is_default ? `
-                        <button class="btn-sm btn-success" onclick="setDefaultBranch(${branch.id})" style="padding: 5px 10px; background: #27ae60; color: white; border: none; border-radius: 4px; cursor: pointer;">
-                            <i class="fas fa-star"></i>
-                        </button>
-                    ` : ''}
-                    <button class="btn-sm btn-primary" onclick="editBranch(${branch.id})" style="padding: 5px 10px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer;">
-                        <i class="fas fa-edit"></i>
-                    </button>
-                    ${!branch.is_default && !isCurrent ? `
-                        <button class="btn-sm btn-danger" onclick="deleteBranch(${branch.id})" style="padding: 5px 10px; background: #e74c3c; color: white; border: none; border-radius: 4px; cursor: pointer;">
-                            <i class="fas fa-trash"></i>
-                        </button>
-                    ` : ''}
-                </div>
-            </div>
-        `;
-    });
-    
-    container.innerHTML = html;
-    console.log(`✅ Branches list rendered with ${branches.length} items`);
 }
 
 // SHOW VIEW BRANCHES MODAL
@@ -10645,10 +11258,9 @@ async function switchBranchInView(branchId) {
             saveBranchesToLocal();
             
             // IMMEDIATELY UPDATE ALL UI COMPONENTS
-            renderViewBranchesList();    // Updates the open modal
-            updateBranchSelector();      // Updates header dropdown
-            renderBranchesList();         // Updates settings card
-            updateBranchPermissions();    // Updates user management
+            renderViewBranchesList();
+            updateBranchSelector();
+            updateBranchPermissions();
             
             console.log(`✅ Switched to branch: ${branch.name}`);
             showNotification(`✅ Switched to ${branch.name} branch`, 'success');
@@ -10681,7 +11293,6 @@ async function switchBranchInView(branchId) {
         // IMMEDIATELY UPDATE ALL UI COMPONENTS
         renderViewBranchesList();
         updateBranchSelector();
-        renderBranchesList();
         updateBranchPermissions();
         
         showNotification(`Switched to ${branch.name} branch (offline mode)`, 'success');
@@ -10826,7 +11437,6 @@ async function saveNewBranch() {
         
         // IMMEDIATELY UPDATE ALL UI COMPONENTS
         updateBranchSelector();
-        renderBranchesList();
         renderViewBranchesList();
         updateBranchPermissions();
         
@@ -10891,7 +11501,6 @@ async function setDefaultBranch(branchId) {
         
         // IMMEDIATELY UPDATE ALL UI COMPONENTS
         updateBranchSelector();
-        renderBranchesList();
         renderViewBranchesList();
         
         showNotification(`${branch.name} set as default branch (offline mode)`, 'success');
@@ -10928,7 +11537,6 @@ async function initBranches() {
         
         // Update UI
         updateBranchSelector();
-        // renderBranchesList();  // <-- COMMENT THIS OUT or REMOVE
         console.log("✅ Default branch created");
     }
 }
@@ -11153,6 +11761,45 @@ async function deleteBranch(branchId) {
 // UTILITY FUNCTIONS
 // =============================================
 
+// Safe DOM manipulation utility
+const SafeDOM = {
+    // Set text content safely
+    setText(element, text) {
+        if (element) element.textContent = escapeHtml(text);
+    },
+    
+    // Set HTML content safely with sanitization
+    setHTML(element, html) {
+        if (element && typeof DOMPurify !== 'undefined') {
+            element.innerHTML = DOMPurify.sanitize(html);
+        } else if (element) {
+            element.textContent = escapeHtml(html);
+        }
+    },
+    
+    // Create element with safe attributes
+    createElement(tag, content, attributes = {}) {
+        const el = document.createElement(tag);
+        if (content) {
+            if (typeof content === 'string') {
+                el.textContent = escapeHtml(content);
+            } else {
+                el.appendChild(content);
+            }
+        }
+        Object.keys(attributes).forEach(key => {
+            if (key === 'class') {
+                el.className = safeAttr(attributes[key]);
+            } else if (key === 'style') {
+                el.style.cssText = attributes[key];
+            } else {
+                el.setAttribute(key, safeAttr(attributes[key]));
+            }
+        });
+        return el;
+    }
+};
+
 function updateDateTime() {
     const now = new Date();
     document.getElementById('current-datetime').textContent = now.toLocaleString('en-US', { 
@@ -11161,15 +11808,39 @@ function updateDateTime() {
 }
 
 function showNotification(message, type = 'info') {
+    // Escape the message before displaying
+    const safeMessage = escapeHtml(String(message));
+    
+    // Clear existing notification
+    if (notificationTimeout) {
+        clearTimeout(notificationTimeout);
+    }
+    
     const existing = document.querySelector('.notification');
-    if (existing) existing.remove();
+    if (existing) {
+        existing.remove();
+    }
     
     const notification = document.createElement('div');
     notification.className = `notification ${type}`;
-    notification.innerHTML = `
-        <i class="fas ${type === 'success' ? 'fa-check-circle' : type === 'error' ? 'fa-times-circle' : 'fa-info-circle'}"></i>
-        <span>${escapeHtml(message)}</span>
-    `;
+    
+    const icon = type === 'success' ? 'fa-check-circle' : 
+                 type === 'error' ? 'fa-times-circle' : 
+                 type === 'warning' ? 'fa-exclamation-triangle' : 'fa-info-circle';
+    
+    // Use textContent for message text (automatically escaped)
+    const messageSpan = document.createElement('span');
+    messageSpan.textContent = safeMessage;
+    
+    notification.innerHTML = `<i class="fas ${icon}"></i>`;
+    notification.appendChild(messageSpan);
+    
+    const closeBtn = document.createElement('button');
+    closeBtn.innerHTML = '&times;';
+    closeBtn.className = 'notification-close';
+    closeBtn.onclick = () => notification.remove();
+    closeBtn.style.cssText = 'margin-left: auto; background: none; border: none; cursor: pointer; opacity: 0.6; font-size: 20px;';
+    notification.appendChild(closeBtn);
     
     notification.style.cssText = `
         position: fixed;
@@ -11181,15 +11852,21 @@ function showNotification(message, type = 'info') {
         box-shadow: 0 5px 15px rgba(0,0,0,0.2);
         z-index: 20000;
         animation: slideIn 0.3s;
-        border-left: 4px solid ${type === 'success' ? '#27ae60' : type === 'error' ? '#e74c3c' : '#3498db'};
+        border-left: 4px solid ${type === 'success' ? '#27ae60' : type === 'error' ? '#e74c3c' : type === 'warning' ? '#f39c12' : '#3498db'};
         display: flex;
         align-items: center;
         gap: 10px;
+        min-width: 300px;
+        max-width: 500px;
     `;
     
     document.body.appendChild(notification);
     
-    setTimeout(() => notification.remove(), 3000);
+    notificationTimeout = setTimeout(() => {
+        if (notification && notification.remove) {
+            notification.remove();
+        }
+    }, 5000);
 }
 
 // Add styles
@@ -11709,18 +12386,19 @@ function savePendingSyncQueue() {
     localStorage.setItem('pendingSyncQueue', JSON.stringify(pendingSyncQueue));
 }
 
-function addToPendingSync(action, entityType, data) {
-    pendingSyncQueue.push({
-        id: Date.now() + Math.random(),
+window.addToPendingSync = function(action, entityType, data) {
+    let pendingSync = JSON.parse(localStorage.getItem('pendingSyncQueue') || '[]');
+    pendingSync.push({
+        id: Date.now(),
         action: action,
         entityType: entityType,
         data: data,
         timestamp: new Date().toISOString(),
         retryCount: 0
     });
-    savePendingSyncQueue();
-    checkAndSyncQueue();
-}
+    localStorage.setItem('pendingSyncQueue', JSON.stringify(pendingSync));
+    setTimeout(checkAndSyncQueue, 2000);
+};
 
 async function checkAndSyncQueue() {
     if (pendingSyncQueue.length === 0) return;

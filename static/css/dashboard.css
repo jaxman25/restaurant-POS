@@ -15,6 +15,7 @@
     --dark: #2c3e50;
     --gray: #95a5a6;
     --sidebar-width: 280px;
+    --font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
 }
 
 body {
@@ -3913,4 +3914,52 @@ body {
 /* Animation for modal transitions */
 .modal-content {
     animation: scaleIn 0.3s ease-out;
+}
+
+/* Notification close button */
+.notification-close {
+    margin-left: auto;
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 20px;
+    opacity: 0.6;
+    transition: opacity 0.3s;
+    padding: 0 5px;
+}
+
+.notification-close:hover {
+    opacity: 1;
+}
+
+/* Better focus states */
+input:focus, select:focus, textarea:focus, button:focus {
+    outline: 2px solid #3498db;
+    outline-offset: 2px;
+}
+
+/* Loading spinner for buttons */
+.btn-loading {
+    position: relative;
+    pointer-events: none;
+    opacity: 0.7;
+}
+
+.btn-loading::after {
+    content: '';
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    top: 50%;
+    left: 50%;
+    margin-left: -8px;
+    margin-top: -8px;
+    border: 2px solid rgba(255,255,255,0.3);
+    border-radius: 50%;
+    border-top-color: white;
+    animation: spin 0.6s linear infinite;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
 }

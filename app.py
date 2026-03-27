@@ -9,11 +9,141 @@ import re
 import secrets
 import logging
 import sys
+import time
 from functools import wraps
+from decimal import Decimal
+
+# =============================================
+# IMPROVED VALIDATION FUNCTIONS
+# =============================================
+class Validator:
+    """Centralized validation functions"""
+    
+    @staticmethod
+    def validate_pin(pin):
+        """Validate PIN format"""
+        if not pin:
+            return False, "PIN is required"
+        if len(pin) != 4:
+            return False, "PIN must be exactly 4 digits"
+        if not pin.isdigit():
+            return False, "PIN must contain only digits"
+        return True, ""
+    
+    @staticmethod
+    def validate_email(email):
+        """Validate email format"""
+        if not email:
+            return True, ""  # Email is optional
+        pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+        if re.match(pattern, email):
+            return True, ""
+        return False, "Invalid email format"
+    
+    @staticmethod
+    def validate_phone(phone):
+        """Validate phone number - Kenyan format"""
+        if not phone:
+            return True, ""  # Phone is optional
+        # Allows: +254712345678, 0712345678, 254712345678
+        cleaned = re.sub(r'[\s\-\(\)]', '', phone)
+        pattern = r'^(\+?254|0)[1-9]\d{8}$'
+        if re.match(pattern, cleaned):
+            return True, ""
+        return False, "Invalid phone number format (use Kenyan format: 0712345678 or +254712345678)"
+    
+    @staticmethod
+    def validate_price(price):
+        """Validate price"""
+        try:
+            price = float(price)
+            if price < 0:
+                return False, "Price cannot be negative"
+            if price > 999999.99:
+                return False, "Price is too high"
+            return True, ""
+        except (TypeError, ValueError):
+            return False, "Invalid price format"
+    
+    @staticmethod
+    def validate_quantity(quantity):
+        """Validate quantity"""
+        try:
+            quantity = float(quantity)
+            if quantity <= 0:
+                return False, "Quantity must be greater than 0"
+            if quantity > 999999:
+                return False, "Quantity is too high"
+            return True, ""
+        except (TypeError, ValueError):
+            return False, "Invalid quantity format"
+    
+    @staticmethod
+    def validate_name(name):
+        """Validate name field"""
+        if not name or not name.strip():
+            return False, "Name is required"
+        if len(name) > 255:
+            return False, "Name is too long (max 255 characters)"
+        return True, ""
+    
+# =============================================
+# RATE LIMITING
+# =============================================
+
+# Simple in-memory rate limiter
+rate_limiter = {}
+
+def rate_limit(limit=5, window=60):
+    """Rate limiting decorator - 5 attempts per minute by default"""
+    def decorator(f):
+        @wraps(f)
+        def decorated(*args, **kwargs):
+            client_id = request.remote_addr
+            
+            # Clean old entries
+            now = datetime.now()
+            for key in list(rate_limiter.keys()):
+                if (now - rate_limiter[key]['timestamp']).seconds > window:
+                    del rate_limiter[key]
+            
+            # Check rate limit
+            if client_id in rate_limiter:
+                if rate_limiter[client_id]['count'] >= limit:
+                    logger.warning(f"Rate limit exceeded for {client_id}")
+                    return jsonify({
+                        'success': False, 
+                        'error': f'Too many attempts. Please try again in {window} seconds.'
+                    }), 429
+            
+            # Update rate limiter
+            if client_id not in rate_limiter:
+                rate_limiter[client_id] = {'count': 0, 'timestamp': now}
+            rate_limiter[client_id]['count'] += 1
+            
+            return f(*args, **kwargs)
+        return decorated
+    return decorator
 
 # =============================================
 # LOGGING CONFIGURATION
 # =============================================
+
+from logging.handlers import RotatingFileHandler
+
+# Replace the FileHandler with RotatingFileHandler
+rotating_handler = RotatingFileHandler(
+    f'logs/app.log', 
+    maxBytes=10*1024*1024,  # 10MB
+    backupCount=10,
+    encoding='utf-8'
+)
+rotating_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
+
+logging.basicConfig(
+    level=logging.DEBUG,
+    handlers=[rotating_handler, logging.StreamHandler(sys.stdout)]
+)
 
 if not os.path.exists('logs'):
     os.makedirs('logs')
@@ -37,8 +167,64 @@ logger.info("Restaurant POS System starting up...")
 
 app = Flask(__name__)
 
+# =============================================
+# CUSTOM JSON ENCODER
+# =============================================
+class CustomJSONEncoder(json.JSONEncoder):
+    """Custom JSON encoder to handle Decimal and other non-serializable types"""
+    def default(self, obj):
+        if isinstance(obj, Decimal):
+            return float(obj)
+        if isinstance(obj, datetime):
+            return obj.isoformat()
+        return super().default(obj)
+
+app.json_encoder = CustomJSONEncoder  
+
 # Use environment variable for secret key, or generate one for development
 app.secret_key = os.environ.get('SECRET_KEY', secrets.token_hex(32))
+
+# After loading .env
+if not os.environ.get('SECRET_KEY'):
+    logger.warning("⚠️ SECRET_KEY not set in environment! Using temporary key. Sessions will be invalidated on restart.")
+    logger.warning("⚠️ For production, set SECRET_KEY in .env file!")
+
+# =============================================
+# ERROR HANDLERS
+# =============================================
+
+@app.errorhandler(400)
+def bad_request(e):
+    """Handle 400 Bad Request errors"""
+    logger.warning(f"Bad request: {e}, path: {request.path}")
+    return jsonify({'success': False, 'error': 'Bad request', 'message': str(e)}), 400
+
+@app.errorhandler(401)
+def unauthorized(e):
+    """Handle 401 Unauthorized errors"""
+    logger.warning(f"Unauthorized access to {request.path}")
+    return jsonify({'success': False, 'error': 'Unauthorized'}), 401
+
+@app.errorhandler(403)
+def forbidden(e):
+    """Handle 403 Forbidden errors"""
+    logger.warning(f"Forbidden access to {request.path}")
+    return jsonify({'success': False, 'error': 'Forbidden'}), 403
+
+@app.errorhandler(404)
+def not_found(e):
+    """Handle 404 Not Found errors"""
+    if request.path.startswith('/api/'):
+        logger.info(f"API endpoint not found: {request.path}")
+        return jsonify({'success': False, 'error': 'API endpoint not found'}), 404
+    # For non-API routes, serve the dashboard
+    return render_template('dashboard.html'), 200
+
+@app.errorhandler(500)
+def internal_error(e):
+    """Handle 500 Internal Server errors"""
+    logger.error(f"Internal server error: {e}, path: {request.path}")
+    return jsonify({'success': False, 'error': 'An internal error occurred. Please try again.'}), 500
 
 # Session configuration
 app.config.update(
@@ -93,6 +279,78 @@ def permission_required(permission):
         return decorated_function
     return decorator
 
+def sanitize_dict(data):
+    """Recursively sanitize all string values in a dictionary"""
+    if isinstance(data, dict):
+        return {k: sanitize_dict(v) for k, v in data.items()}
+    elif isinstance(data, list):
+        return [sanitize_dict(item) for item in data]
+    elif isinstance(data, str):
+        return sanitize_string(data)
+    else:
+        return data
+
+# =============================================
+# SANITIZATION FUNCTIONS (Add these)
+# =============================================
+
+def sanitize_string(value):
+    """Sanitize string values to prevent XSS"""
+    if not isinstance(value, str):
+        return value
+    import re
+    # Remove script tags and their content
+    value = re.sub(r'<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>', '', value, flags=re.IGNORECASE)
+    # Remove on* event handlers (onclick, onload, etc.)
+    value = re.sub(r'\son\w+\s*=\s*["\'][^"\']*["\']', '', value, flags=re.IGNORECASE)
+    # Remove javascript: protocol
+    value = re.sub(r'javascript\s*:', '', value, flags=re.IGNORECASE)
+    return value
+
+def validate_json_request():
+    """Validate that request has proper JSON content type"""
+    if not request.is_json:
+        return jsonify({'success': False, 'error': 'Content-Type must be application/json'}), 400
+    return None
+
+# =============================================
+# DEADLOCK DETECTION HELPER
+# =============================================
+
+def execute_with_retry_on_deadlock(func, max_retries=3):
+    """
+    Execute a function with automatic retry on deadlock detection.
+    Uses exponential backoff to prevent contention.
+    
+    Args:
+        func: A function that takes no arguments and returns a result
+        max_retries: Maximum number of retry attempts
+    
+    Returns:
+        The result of the function call
+    
+    Raises:
+        The original exception if max_retries is exceeded or non-deadlock error
+    """
+    for attempt in range(max_retries):
+        try:
+            return func()
+        except Exception as e:
+            error_str = str(e).lower()
+            # Check if it's a deadlock error
+            if 'deadlock' in error_str or 'deadlock detected' in error_str:
+                if attempt < max_retries - 1:
+                    # Exponential backoff: 0.1s, 0.2s, 0.4s
+                    wait_time = 0.1 * (2 ** attempt)
+                    logger.warning(f"Deadlock detected in transaction, retrying in {wait_time}s (attempt {attempt + 1}/{max_retries})")
+                    time.sleep(wait_time)
+                    continue
+                else:
+                    logger.error(f"Deadlock persisted after {max_retries} retries")
+                    raise
+            # Not a deadlock, re-raise immediately
+            raise
+
 # =============================================
 # STATIC ROUTES
 # =============================================
@@ -111,15 +369,19 @@ def serve_static(path):
 # =============================================
 
 @app.route('/api/auth/login', methods=['POST'])
+@rate_limit(limit=5, window=60)  # Add rate limiting decorator
 def login():
-    """Login with PIN"""
+    """Login with PIN - Improved with validation and rate limiting"""
     conn = None
     try:
         data = request.json
         pin = data.get('pin')
         
-        if not pin:
-            return jsonify({'success': False, 'error': 'PIN required'}), 400
+        # Validate PIN format
+        is_valid, error = Validator.validate_pin(pin)
+        if not is_valid:
+            logger.warning(f"Invalid PIN format from {request.remote_addr}")
+            return jsonify({'success': False, 'error': error}), 400
         
         pin_hash = hash_pin(pin)
         
@@ -128,6 +390,8 @@ def login():
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
         cur = conn.cursor()
+        
+        # Check if user exists
         cur.execute("""
             SELECT id, name, email, role, permissions, created_at 
             FROM users 
@@ -144,6 +408,8 @@ def login():
             session['permissions'] = user['permissions']
             session.permanent = True
             
+            logger.info(f"Successful login: {user['name']} (ID: {user['id']})")
+            
             return jsonify({
                 'success': True,
                 'user': {
@@ -154,11 +420,12 @@ def login():
                 }
             })
         else:
+            logger.warning(f"Failed login attempt from {request.remote_addr}")
             return jsonify({'success': False, 'error': 'Invalid PIN'}), 401
             
     except Exception as e:
         logger.error(f"Login error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        return jsonify({'success': False, 'error': 'Login failed. Please try again.'}), 500
     finally:
         if conn:
             release_db_connection(conn)
@@ -394,10 +661,26 @@ def get_restaurant_info():
 @login_required
 @permission_required('settings')
 def update_restaurant_info():
-    """Update restaurant information"""
+    """Update restaurant information with sanitization"""
     conn = None
     try:
         data = request.json
+        
+        # Sanitize all string fields
+        name = sanitize_string(data.get('name', ''))
+        address = sanitize_string(data.get('address', ''))
+        city = sanitize_string(data.get('city', ''))
+        state = sanitize_string(data.get('state', ''))
+        zip_code = sanitize_string(data.get('zip', ''))
+        phone = sanitize_string(data.get('phone', ''))
+        
+        # Validate logo data (base64 images)
+        logo = data.get('logo')
+        if logo and isinstance(logo, str):
+            # Only allow data URLs with images
+            if not logo.startswith('data:image/'):
+                logo = None
+                logger.warning("Invalid logo format rejected")
         
         conn = get_db_connection()
         if not conn:
@@ -417,14 +700,14 @@ def update_restaurant_info():
             tax_rate = EXCLUDED.tax_rate,
             logo = EXCLUDED.logo
         """, (
-            data.get('name'),
-            data.get('address'),
-            data.get('city'),
-            data.get('state'),
-            data.get('zip'),
-            data.get('phone'),
+            name,
+            address,
+            city,
+            state,
+            zip_code,
+            phone,
             data.get('tax_rate', 16.0),
-            data.get('logo')
+            logo
         ))
         conn.commit()
         cur.close()
@@ -471,20 +754,32 @@ def get_menu_items():
 @login_required
 @permission_required('settings')
 def add_menu_item():
-    """Add a new menu item"""
+    """Add a new menu item - Improved with validation and sanitization"""
+    validation_error = validate_json_request()
+    if validation_error:
+        return validation_error
     conn = None
     try:
         data = request.json
         
-        # Validate required fields
-        if not data.get('name'):
-            return jsonify({'success': False, 'error': 'Item name is required'}), 400
+        # Sanitize input data
+        name = sanitize_string(data.get('name', ''))
         
-        if not data.get('price') or float(data['price']) <= 0:
-            return jsonify({'success': False, 'error': 'Valid price is required'}), 400
+        # Validate name
+        is_valid, error = Validator.validate_name(name)
+        if not is_valid:
+            return jsonify({'success': False, 'error': error}), 400
         
-        if not data.get('category'):
-            return jsonify({'success': False, 'error': 'Category is required'}), 400
+        # Validate price
+        is_valid, error = Validator.validate_price(data.get('price'))
+        if not is_valid:
+            return jsonify({'success': False, 'error': error}), 400
+        
+        # Validate category
+        category = data.get('category')
+        valid_categories = ['Mains', 'Sides', 'Drinks', 'Appetizers', 'Desserts']
+        if not category or category not in valid_categories:
+            return jsonify({'success': False, 'error': f'Category must be one of: {", ".join(valid_categories)}'}), 400
         
         conn = get_db_connection()
         if not conn:
@@ -492,22 +787,23 @@ def add_menu_item():
         
         cur = conn.cursor()
         
-        # Check if item already exists
-        cur.execute("SELECT id FROM menu_items WHERE LOWER(name) = LOWER(%s)", (data['name'],))
+        # Check if item already exists (case insensitive)
+        cur.execute("SELECT id FROM menu_items WHERE LOWER(name) = LOWER(%s)", (name,))
         if cur.fetchone():
             return jsonify({'success': False, 'error': 'Menu item already exists'}), 400
         
+        # Insert with sanitized name
         cur.execute("""
             INSERT INTO menu_items (name, price, category)
             VALUES (%s, %s, %s)
             RETURNING id
-        """, (data['name'], data['price'], data['category']))
+        """, (name.strip(), float(data['price']), category))
         
         item_id = cur.fetchone()['id']
         conn.commit()
         cur.close()
         
-        logger.info(f"Menu item created with ID: {item_id}")
+        logger.info(f"Menu item created: {name} (ID: {item_id})")
         return jsonify({'success': True, 'id': item_id})
         
     except Exception as e:
@@ -640,23 +936,16 @@ def add_inventory_item():
 @login_required
 @permission_required('inventory')
 def receive_inventory(item_id):
-    """Receive stock for an inventory item"""
+    """Receive stock for an inventory item with row-level locking"""
     conn = None
     try:
         data = request.json
         quantity = data.get('quantity')
         
         # Validate quantity
-        if quantity is None:
-            return jsonify({'success': False, 'error': 'Quantity is required'}), 400
-        
-        try:
-            quantity = float(quantity)
-        except (TypeError, ValueError):
-            return jsonify({'success': False, 'error': 'Quantity must be a valid number'}), 400
-        
-        if quantity <= 0:
-            return jsonify({'success': False, 'error': 'Quantity must be greater than 0'}), 400
+        is_valid, error = Validator.validate_quantity(quantity)
+        if not is_valid:
+            return jsonify({'success': False, 'error': error}), 400
         
         staff_name = session.get('user_name', 'System')
         
@@ -666,55 +955,89 @@ def receive_inventory(item_id):
         
         cur = conn.cursor()
         
-        # Get current stock
-        cur.execute("SELECT stock, name, unit FROM inventory_items WHERE id = %s", (item_id,))
-        item = cur.fetchone()
-        if not item:
-            return jsonify({'success': False, 'error': 'Item not found'}), 404
+        # Start transaction
+        conn.autocommit = False
         
-        # Convert Decimal to float for calculation
-        current_stock = float(item['stock']) if item['stock'] else 0.0
-        
-        # Calculate new stock
-        new_stock = current_stock + quantity
-        
-        # Update stock - use a simple update without relying on Python arithmetic
-        cur.execute("""
-            UPDATE inventory_items 
-            SET stock = stock + %s
-            WHERE id = %s
-        """, (quantity, item_id))
-        
-        # Record transaction
-        transaction_id = f"{int(datetime.now().timestamp())}{item_id}"
-        timestamp_str = datetime.now().strftime('%m/%d/%Y, %I:%M:%S %p')
-        
-        cur.execute("""
-            INSERT INTO inventory_transactions (id, item_id, item_name, quantity, type, staff, timestamp)
-            VALUES (%s, %s, %s, %s, 'received', %s, %s)
-        """, (
-            transaction_id, 
-            item_id, 
-            item['name'], 
-            quantity, 
-            staff_name, 
-            timestamp_str
-        ))
-        
-        conn.commit()
-        cur.close()
-        
-        logger.info(f"Received {quantity} of {item['name']} (ID: {item_id})")
-        return jsonify({'success': True})
-        
+        try:
+            # Get current item with lock for update (prevents race conditions)
+            cur.execute("""
+                SELECT id, name, stock, unit, cost FROM inventory_items 
+                WHERE id = %s 
+                FOR UPDATE
+            """, (item_id,))
+            
+            item = cur.fetchone()
+            if not item:
+                conn.rollback()
+                return jsonify({'success': False, 'error': 'Item not found'}), 404
+            
+            # Calculate new stock
+            new_stock = item['stock'] + quantity
+            
+            # Update stock with optimistic check
+            cur.execute("""
+                UPDATE inventory_items 
+                SET stock = %s,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s AND stock = %s
+                RETURNING stock
+            """, (new_stock, item_id, item['stock']))
+            
+            updated_row = cur.fetchone()
+            if not updated_row:
+                raise Exception("Inventory conflict - someone else updated this item")
+            
+            # Record transaction
+            transaction_id = f"{int(datetime.now().timestamp())}{item_id}"
+            timestamp_str = datetime.now().strftime('%m/%d/%Y, %I:%M:%S %p')
+            
+            cur.execute("""
+                INSERT INTO inventory_transactions (id, item_id, item_name, quantity, type, staff, timestamp, unit, cost_per_unit)
+                VALUES (%s, %s, %s, %s, 'received', %s, %s, %s, %s)
+            """, (
+                transaction_id,
+                item_id,
+                item['name'],
+                quantity,
+                staff_name,
+                timestamp_str,
+                item['unit'],
+                item['cost']
+            ))
+            
+            # Commit transaction - release lock
+            conn.commit()
+            
+            logger.info(f"Received {quantity} {item['unit']} of {item['name']} (New stock: {new_stock})")
+            return jsonify({'success': True, 'new_stock': float(new_stock)})
+            
+        except Exception as e:
+            logger.error(f"Error receiving stock: {e}")
+            if conn:
+                try:
+                    conn.rollback()
+                except:
+                    pass
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
     except Exception as e:
         logger.error(f"Error receiving stock: {e}")
-        if conn:
-            conn.rollback()
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
-            release_db_connection(conn)
+            try:
+                # Reset autocommit to default
+                conn.autocommit = True
+                # Only rollback if there's an active transaction
+                try:
+                    if conn.get_transaction_status() != 0:
+                        conn.rollback()
+                except:
+                    pass
+            except Exception as reset_error:
+                logger.warning(f"Error resetting connection: {reset_error}")
+            finally:
+                release_db_connection(conn)
 
 @app.route('/api/inventory/<int:item_id>', methods=['DELETE'])
 @login_required
@@ -780,7 +1103,7 @@ def delete_inventory_item(item_id):
 @app.route('/api/orders', methods=['POST'])
 @login_required
 def create_order():
-    """Create a new order"""
+    """Create a new order with proper transaction handling and row-level locking"""
     conn = None
     try:
         data = request.json
@@ -792,86 +1115,270 @@ def create_order():
         
         cur = conn.cursor()
         
-        order_id = int(datetime.now().timestamp() * 1000)
-        now = datetime.now()
+        # Set autocommit to False to start transaction
+        conn.autocommit = False
         
-        # Determine table display
-        if data['table'] == 'takeout':
-            table_display = 'Takeout'
-        elif data['table'] == 'delivery':
-            table_display = 'Delivery'
-        else:
-            table_display = f"Table {data['table']}"
-        
-        # Group items for kitchen
-        item_map = {}
-        for item in data['items']:
-            if item['name'] in item_map:
-                item_map[item['name']] += 1
+        try:
+            # =============================================
+            # 1. CHECK INVENTORY WITH ROW-LEVEL LOCKING
+            # =============================================
+            
+            # Group items by name for inventory checking
+            item_quantities = {}
+            for item in data['items']:
+                item_name = item['name']
+                item_quantities[item_name] = item_quantities.get(item_name, 0) + 1
+            
+            # Get all unique item names
+            item_names = list(item_quantities.keys())
+            
+            if not item_names:
+                conn.rollback()
+                return jsonify({'success': False, 'error': 'No items in order'}), 400
+            
+            # Lock inventory rows in a specific order to prevent deadlocks
+            item_names.sort()
+            
+            # Create placeholders for SQL IN clause
+            placeholders = ','.join(['%s'] * len(item_names))
+            
+            # Lock rows with FOR UPDATE - this prevents other transactions from modifying
+            # these rows until our transaction completes
+            cur.execute(f"""
+                SELECT id, name, stock, unit, reorder, cost 
+                FROM inventory_items 
+                WHERE LOWER(name) IN ({placeholders})
+                ORDER BY name
+                FOR UPDATE NOWAIT
+            """, [name.lower() for name in item_names])
+            
+            locked_items = cur.fetchall()
+            
+            # Create a map for quick lookup
+            inventory_map = {item['name'].lower(): item for item in locked_items}
+            
+            # Check for missing inventory items
+            missing_items = []
+            for item_name in item_names:
+                if item_name.lower() not in inventory_map:
+                    missing_items.append(item_name)
+            
+            if missing_items:
+                conn.rollback()
+                return jsonify({
+                    'success': False,
+                    'error': f'Items not found in inventory: {", ".join(missing_items)}',
+                    'missing_items': missing_items
+                }), 400
+            
+            # Validate stock levels
+            out_of_stock_items = []
+            low_stock_warnings = []
+            inventory_updates = []
+            
+            for item_name, quantity in item_quantities.items():
+                inv_item = inventory_map[item_name.lower()]
+                
+                if inv_item['stock'] < quantity:
+                    out_of_stock_items.append({
+                        'name': item_name,
+                        'available': inv_item['stock'],
+                        'requested': quantity,
+                        'unit': inv_item['unit']
+                    })
+                else:
+                    # Calculate new stock level
+                    new_stock = inv_item['stock'] - quantity
+                    
+                    # Track warning if stock becomes low
+                    if new_stock <= inv_item['reorder']:
+                        low_stock_warnings.append({
+                            'name': item_name,
+                            'stock': new_stock,
+                            'reorder': inv_item['reorder'],
+                            'unit': inv_item['unit']
+                        })
+                    
+                    # Store update for later
+                    inventory_updates.append({
+                        'id': inv_item['id'],
+                        'name': item_name,
+                        'old_stock': inv_item['stock'],
+                        'new_stock': new_stock,
+                        'quantity_sold': quantity,
+                        'unit': inv_item['unit'],
+                        'cost': inv_item['cost']
+                    })
+            
+            # If any items are out of stock, abort the order
+            if out_of_stock_items:
+                conn.rollback()
+                error_msg = "Out of stock items: "
+                error_msg += ", ".join([f"{item['name']} (need {item['requested']}, have {item['available']} {item['unit']})" 
+                                        for item in out_of_stock_items])
+                return jsonify({
+                    'success': False, 
+                    'error': error_msg,
+                    'out_of_stock': out_of_stock_items
+                }), 400
+            
+            # =============================================
+            # 2. CREATE ORDER RECORDS
+            # =============================================
+            
+            order_id = int(datetime.now().timestamp() * 1000)
+            now = datetime.now()
+            
+            # Determine table display
+            if data['table'] == 'takeout':
+                table_display = 'Takeout'
+            elif data['table'] == 'delivery':
+                table_display = 'Delivery'
             else:
-                item_map[item['name']] = 1
-        
-        items_json = [{'name': name, 'quantity': qty} for name, qty in item_map.items()]
-        
-        # Insert into kitchen_orders
-        cur.execute("""
-            INSERT INTO kitchen_orders (id, table_number, time, status, created_by, items)
-            VALUES (%s, %s, %s, %s, %s, %s::jsonb)
-        """, (
-            order_id,
-            table_display,
-            now.strftime('%I:%M %p'),
-            'new',
-            staff_name,
-            json.dumps(items_json)
-        ))
-        
-        # Format date for storage
-        date_str = f"{now.month}/{now.day}/{now.year}"
-        timestamp_str = now.strftime('%m/%d/%Y, %I:%M:%S %p')
-        
-        # Insert into daily_sales
-        cur.execute("""
-            INSERT INTO daily_sales (date, hour, total, items, table_number, payment_method, staff, tip, tendered, change, timestamp)
-            VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s)
-        """, (
-            date_str,
-            now.hour,
-            data['total'],
-            json.dumps(data['items']),
-            data['table'],
-            data['paymentMethod'],
-            staff_name,
-            data.get('tip', 0),
-            data.get('tendered'),
-            data.get('change'),
-            timestamp_str
-        ))
-        
-        # Update customer points if customer was selected
-        if data.get('customer'):
+                table_display = f"Table {data['table']}"
+            
+            # Group items for kitchen (by name with quantities)
+            item_map = {}
+            for item in data['items']:
+                if item['name'] in item_map:
+                    item_map[item['name']] += 1
+                else:
+                    item_map[item['name']] = 1
+            
+            items_json = [{'name': name, 'quantity': qty} for name, qty in item_map.items()]
+            
+            # Insert into kitchen_orders
             cur.execute("""
-                UPDATE customers 
-                SET loyalty_points = loyalty_points + %s,
-                    total_spent = total_spent + %s,
-                    visit_count = visit_count + 1
-                WHERE id = %s
+                INSERT INTO kitchen_orders (id, table_number, time, status, created_by, items)
+                VALUES (%s, %s, %s, %s, %s, %s::jsonb)
             """, (
-                data['customer'].get('pointsEarned', 0),
-                data['total'],
-                data['customer']['id']
+                order_id,
+                table_display,
+                now.strftime('%I:%M %p'),
+                'new',
+                staff_name,
+                json.dumps(items_json)
             ))
-        
-        conn.commit()
-        cur.close()
-        
-        return jsonify({'success': True, 'order_id': order_id})
-        
+            
+            # Format date for storage
+            date_str = f"{now.month}/{now.day}/{now.year}"
+            timestamp_str = now.strftime('%m/%d/%Y, %I:%M:%S %p')
+            
+            # Insert into daily_sales
+            cur.execute("""
+                INSERT INTO daily_sales (date, hour, total, items, table_number, payment_method, staff, tip, tendered, change, timestamp)
+                VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s)
+            """, (
+                date_str,
+                now.hour,
+                data['total'],
+                json.dumps(data['items']),
+                data['table'],
+                data['paymentMethod'],
+                staff_name,
+                data.get('tip', 0),
+                data.get('tendered'),
+                data.get('change'),
+                timestamp_str
+            ))
+            
+            # =============================================
+            # 3. DEDUCT INVENTORY (rows are already locked)
+            # =============================================
+            
+            for update in inventory_updates:
+                # Update inventory stock with optimistic check
+                cur.execute("""
+                    UPDATE inventory_items 
+                    SET stock = %s,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = %s AND stock = %s
+                    RETURNING stock
+                """, (update['new_stock'], update['id'], update['old_stock']))
+                
+                # Verify the update succeeded (optimistic locking)
+                updated_row = cur.fetchone()
+                if not updated_row:
+                    # Someone else modified this row - rollback everything
+                    raise Exception(f"Inventory conflict for item: {update['name']}")
+                
+                # Record inventory transaction
+                transaction_id = f"{int(datetime.now().timestamp())}{update['id']}"
+                cur.execute("""
+                    INSERT INTO inventory_transactions (id, item_id, item_name, quantity, type, order_id, staff, timestamp, unit, cost_per_unit)
+                    VALUES (%s, %s, %s, %s, 'sold', %s, %s, %s, %s, %s)
+                """, (
+                    transaction_id,
+                    update['id'],
+                    update['name'],
+                    update['quantity_sold'],
+                    order_id,
+                    staff_name,
+                    timestamp_str,
+                    update['unit'],
+                    update['cost']
+                ))
+                
+                logger.info(f"Stock deducted: {update['quantity_sold']} {update['unit']} of {update['name']} (Order #{order_id}) - New stock: {update['new_stock']}")
+            
+            # =============================================
+            # 4. UPDATE CUSTOMER POINTS (if applicable)
+            # =============================================
+            
+            if data.get('customer'):
+                cur.execute("""
+                    UPDATE customers 
+                    SET loyalty_points = loyalty_points + %s,
+                        total_spent = total_spent + %s,
+                        visit_count = visit_count + 1,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = %s
+                """, (
+                    data['customer'].get('pointsEarned', 0),
+                    data['total'],
+                    data['customer']['id']
+                ))
+            
+            # =============================================
+            # 5. COMMIT TRANSACTION - RELEASE ALL LOCKS
+            # =============================================
+            
+            conn.commit()
+            
+            # Prepare response with warnings if needed
+            response = {
+                'success': True,
+                'order_id': order_id
+            }
+            
+            if low_stock_warnings:
+                response['warnings'] = {
+                    'low_stock': low_stock_warnings
+                }
+            
+            logger.info(f"Order {order_id} created successfully by {staff_name}. Inventory updated.")
+            return jsonify(response)
+            
+        except Exception as e:
+            # ROLLBACK TRANSACTION - release all locks
+            logger.error(f"Order creation failed, rolling back: {e}")
+            if conn:
+                try:
+                    conn.rollback()
+                except:
+                    pass
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
     except Exception as e:
         logger.error(f"Error creating order: {e}")
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
+        # Reset connection state
         if conn:
+            try:
+                conn.autocommit = True
+            except:
+                pass
             release_db_connection(conn)
 
 # =============================================
@@ -1241,10 +1748,21 @@ def get_users():
 @login_required
 @permission_required('manageUsers')
 def create_user():
-    """Create a new user"""
+    """Create a new user with sanitized inputs"""
     conn = None
     try:
         data = request.json
+        
+        # Sanitize user inputs
+        name = sanitize_string(data.get('name', ''))
+        email = sanitize_string(data.get('email', ''))
+        pin = data.get('pin')  # PIN is numeric, no sanitization needed
+        
+        if not name:
+            return jsonify({'success': False, 'error': 'Name is required'}), 400
+        
+        if not pin or len(pin) != 4 or not pin.isdigit():
+            return jsonify({'success': False, 'error': 'PIN must be exactly 4 digits'}), 400
         
         conn = get_db_connection()
         if not conn:
@@ -1252,7 +1770,7 @@ def create_user():
         
         cur = conn.cursor()
         
-        pin_hash = hash_pin(data['pin'])
+        pin_hash = hash_pin(pin)
         
         # Check if PIN already exists
         cur.execute("SELECT id FROM users WHERE pin_hash = %s", (pin_hash,))
@@ -1264,11 +1782,11 @@ def create_user():
             VALUES (%s, %s, %s, %s, %s::jsonb)
             RETURNING id
         """, (
-            data['name'],
+            name,
             pin_hash,
-            data.get('email', ''),
-            data['role'],
-            json.dumps(data['permissions'])
+            email,
+            data.get('role', 'staff'),
+            json.dumps(data.get('permissions', {}))
         ))
         
         user_id = cur.fetchone()['id']
@@ -1283,7 +1801,7 @@ def create_user():
     finally:
         if conn:
             release_db_connection(conn)
-
+ 
 @app.route('/api/users/<int:user_id>', methods=['PUT'])
 @login_required
 @permission_required('manageUsers')
@@ -1695,6 +2213,40 @@ def delete_branch(branch_id):
         if conn:
             release_db_connection(conn)
 
+@app.route('/api/branches/<int:branch_id>/set-default', methods=['POST'])
+@login_required
+@permission_required('settings')
+def set_default_branch(branch_id):
+    """Set a branch as the default"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Check if branch exists
+        cur.execute("SELECT id FROM branches WHERE id = %s", (branch_id,))
+        if not cur.fetchone():
+            return jsonify({'success': False, 'error': 'Branch not found'}), 404
+        
+        # Remove default from all branches, then set this one
+        cur.execute("UPDATE branches SET is_default = FALSE")
+        cur.execute("UPDATE branches SET is_default = TRUE WHERE id = %s", (branch_id,))
+        
+        conn.commit()
+        cur.close()
+        
+        return jsonify({'success': True})
+        
+    except Exception as e:
+        logger.error(f"Error setting default branch: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
 # =============================================
 # HEALTH CHECK API
 # =============================================
@@ -1702,8 +2254,74 @@ def delete_branch(branch_id):
 @app.route('/api/health', methods=['GET'])
 def health_check():
     """Simple health check endpoint to verify connection"""
-    return jsonify({'success': True, 'status': 'online', 'timestamp': datetime.now().isoformat()})
+    return jsonify({
+        'success': True, 
+        'status': 'online', 
+        'timestamp': datetime.now().isoformat(),
+        'shutting_down': graceful_shutdown.is_shutting_down() if graceful_shutdown else False
+    })
 
+@app.route('/api/health/detailed', methods=['GET'])
+@login_required
+@permission_required('settings')
+def detailed_health_check():
+    """Detailed health check for system monitoring"""
+    try:
+        # Check database connection
+        db_status = "unknown"
+        db_latency = None
+        conn = get_db_connection()
+        if conn:
+            try:
+                start = time.time()
+                cur = conn.cursor()
+                cur.execute("SELECT 1")
+                cur.fetchone()
+                db_latency = (time.time() - start) * 1000  # ms
+                db_status = "connected"
+                cur.close()
+            except Exception as e:
+                db_status = f"error: {str(e)}"
+            finally:
+                release_db_connection(conn)
+        else:
+            db_status = "disconnected"
+        
+        # Get connection pool stats
+        pool_stats = {}
+        try:
+            from db_connection import _connection_pool
+            if _connection_pool:
+                pool_stats = {
+                    "min_connections": _connection_pool.minconn,
+                    "max_connections": _connection_pool.maxconn,
+                    "closed": _connection_pool.closed
+                }
+        except:
+            pass
+        
+        return jsonify({
+            'success': True,
+            'timestamp': datetime.now().isoformat(),
+            'shutting_down': graceful_shutdown.is_shutting_down() if graceful_shutdown else False,
+            'database': {
+                'status': db_status,
+                'latency_ms': db_latency,
+                'pool': pool_stats
+            },
+            'environment': {
+                'python_version': sys.version,
+                'flask_version': Flask.__version__
+            }
+        })
+    except Exception as e:
+        logger.error(f"Health check error: {e}")
+        return jsonify({
+            'success': False,
+            'error': str(e),
+            'shutting_down': graceful_shutdown.is_shutting_down() if graceful_shutdown else False
+        }), 500
+    
 # =============================================
 # CATCH-ALL ROUTE - THIS MUST BE ABSOLUTELY LAST
 # =============================================
@@ -1725,6 +2343,78 @@ def serve_dashboard(path):
     return render_template('dashboard.html')
 
 # =============================================
+# GRACEFUL SHUTDOWN HANDLER
+# =============================================
+
+import signal
+import threading
+
+class GracefulShutdown:
+    """Handle graceful shutdown of the Flask application"""
+    
+    def __init__(self, app):
+        self.app = app
+        self.shutdown_event = threading.Event()
+        self._setup_signal_handlers()
+    
+    def _setup_signal_handlers(self):
+        """Setup signal handlers for SIGINT and SIGTERM"""
+        signal.signal(signal.SIGINT, self._handle_shutdown_signal)
+        signal.signal(signal.SIGTERM, self._handle_shutdown_signal)
+        logger.info("✅ Graceful shutdown handlers initialized")
+    
+    def _handle_shutdown_signal(self, signum, frame):
+        """Handle shutdown signals"""
+        signal_name = signal.Signals(signum).name
+        logger.info(f"📡 Received {signal_name} signal, initiating graceful shutdown...")
+        self.shutdown_event.set()
+        self._graceful_shutdown()
+    
+    def _graceful_shutdown(self):
+        """Perform graceful shutdown operations"""
+        logger.info("🛑 Starting graceful shutdown...")
+        
+        # 1. Close all database connections
+        self._close_db_connections()
+        
+        # 2. Flush any pending logs
+        self._flush_logs()
+        
+        logger.info("✅ Graceful shutdown completed")
+        sys.exit(0)
+    
+    def _close_db_connections(self):
+        """Close all database connection pools"""
+        try:
+            from db import close_all_connections
+            close_all_connections()
+            logger.info("✅ Database connections closed")
+        except Exception as e:
+            logger.error(f"❌ Error closing database connections: {e}")
+    
+    def _flush_logs(self):
+        """Flush all logging handlers"""
+        try:
+            for handler in logging.getLogger().handlers:
+                handler.flush()
+            logger.info("✅ Logs flushed")
+        except Exception as e:
+            print(f"Error flushing logs: {e}")
+    
+    def is_shutting_down(self):
+        """Check if shutdown is in progress"""
+        return self.shutdown_event.is_set()
+
+# Initialize graceful shutdown
+graceful_shutdown = None
+
+def init_graceful_shutdown(app):
+    """Initialize graceful shutdown for the application"""
+    global graceful_shutdown
+    graceful_shutdown = GracefulShutdown(app)
+    return graceful_shutdown
+
+# =============================================
 # MAIN ENTRY POINT
 # =============================================
 
@@ -1740,4 +2430,13 @@ if __name__ == '__main__':
     print("✅ API routes are before catch-all")
     print("✅ All endpoints should work now")
     print("=" * 60)
-    app.run(debug=True, port=5000)
+    
+    # Initialize graceful shutdown
+    init_graceful_shutdown(app)
+    
+    try:
+        app.run(debug=True, port=5000, threaded=True)
+    except KeyboardInterrupt:
+        print("\n⚠️ Keyboard interrupt received")
+    finally:
+        print("👋 Application shutting down...")

@@ -94,6 +94,9 @@ CREATE TABLE menu_items (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+
 -- =============================================
 -- INVENTORY ITEMS TABLE
 -- =============================================
@@ -189,6 +192,13 @@ ALTER TABLE inventory_transactions DROP CONSTRAINT inventory_transactions_item_i
 ALTER TABLE inventory_transactions 
 ADD CONSTRAINT inventory_transactions_item_id_fkey 
 FOREIGN KEY (item_id) REFERENCES inventory_items(id) ON DELETE CASCADE;
+
+-- Add columns to inventory_transactions
+ALTER TABLE inventory_transactions 
+ADD COLUMN IF NOT EXISTS unit VARCHAR(50),
+ADD COLUMN IF NOT EXISTS cost_per_unit DECIMAL(10,2);
+ALTER TABLE inventory_items 
+ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
 
 -- =============================================
 -- CUSTOMERS TABLE
@@ -375,6 +385,12 @@ CREATE INDEX IF NOT EXISTS idx_daily_sales_date_hour ON daily_sales(date, hour);
 CREATE INDEX IF NOT EXISTS idx_kitchen_orders_created_at ON kitchen_orders(created_at);
 CREATE INDEX IF NOT EXISTS idx_inventory_items_status ON inventory_items(status);
 CREATE INDEX IF NOT EXISTS idx_customers_loyalty_points ON customers(loyalty_points);
+CREATE INDEX IF NOT EXISTS idx_inventory_items_name ON inventory_items(name);
+CREATE INDEX IF NOT EXISTS idx_menu_items_name ON menu_items(name);
+CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name);
+CREATE INDEX IF NOT EXISTS idx_daily_sales_timestamp ON daily_sales(timestamp);
+CREATE INDEX IF NOT EXISTS idx_kitchen_orders_created_at_status ON kitchen_orders(created_at, status);
+CREATE INDEX IF NOT EXISTS idx_inventory_transactions_timestamp ON inventory_transactions(created_at);
 
 -- =============================================
 -- PRINT COMPLETION MESSAGE
