@@ -36,7 +36,8 @@ CREATE TABLE users (
         "manageUsers": false
     }'::jsonb,
     branch_id INTEGER,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP 
 );
 
 -- =============================================
@@ -91,7 +92,8 @@ CREATE TABLE menu_items (
     price DECIMAL(10,2) NOT NULL,
     category VARCHAR(50) NOT NULL CHECK (category IN ('Mains', 'Sides', 'Drinks', 'Appetizers', 'Desserts')),
     branch_id INTEGER REFERENCES branches(id),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
@@ -109,6 +111,8 @@ CREATE TABLE inventory_items (
     cost DECIMAL(10,2),
     status VARCHAR(20) DEFAULT 'out',
     branch_id INTEGER REFERENCES branches(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(name, branch_id)
 );
 
@@ -181,6 +185,8 @@ CREATE TABLE inventory_transactions (
     order_id BIGINT,
     timestamp VARCHAR(50),
     staff VARCHAR(255),
+    unit VARCHAR(50),
+    cost_per_unit DECIMAL(10,2),
     branch_id INTEGER REFERENCES branches(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
