@@ -351,42 +351,218 @@ function queueForSync(table, item) {
     setTimeout(() => processSyncQueue(), 1000);
 }
 
-async function processSyncQueue() {
-    const syncQueue = JSON.parse(localStorage.getItem('syncQueue') || '[]');
+// Update sync status indicator
+function updateSyncStatus() {
+    const syncStatus = document.getElementById('sync-status');
+    const syncCountSpan = document.getElementById('sync-count');
     
-    if (syncQueue.length === 0) return;
+    if (!syncStatus) return;
     
-    console.log(`🔄 Processing sync queue: ${syncQueue.length} items`);
+    // Make sure pendingSyncQueue exists
+    const queueSize = window.pendingSyncQueue ? window.pendingSyncQueue.length : 0;
     
-    for (let i = 0; i < syncQueue.length; i++) {
-        const item = syncQueue[i];
+    console.log('🔄 Updating sync status - Queue size:', queueSize);
+    
+    if (queueSize > 0) {
+        syncCountSpan.textContent = queueSize;
+        syncStatus.style.display = 'flex';
         
+        if (navigator.onLine) {
+            syncStatus.style.background = '#e8f5e9';
+            syncStatus.style.color = '#27ae60';
+            syncStatus.querySelector('i').classList.add('fa-spin');
+        } else {
+            syncStatus.style.background = '#fff3e0';
+            syncStatus.style.color = '#f39c12';
+            syncStatus.querySelector('i').classList.remove('fa-spin');
+        }
+    } else {
+        syncStatus.style.display = 'none';
+        // Also clear the sync queue from localStorage if it's empty
+        if (localStorage.getItem('pendingSyncQueue') === '[]' || 
+            JSON.parse(localStorage.getItem('pendingSyncQueue') || '[]').length === 0) {
+            localStorage.removeItem('pendingSyncQueue');
+        }
+    }
+}
+
+// Force clear and sync
+async function forceClearAndSync() {
+    console.log('🔧 Force clearing sync queue...');
+    
+    // Show loading
+    showNotification('Force syncing...', 'info');
+    
+    // Try to process pending items
+    if (pendingSyncQueue && pendingSyncQueue.length > 0) {
+        console.log('📦 Processing', pendingSyncQueue.length, 'items');
+        await processSyncQueue();
+    }
+    
+    // Check if still stuck
+    setTimeout(() => {
+        if (pendingSyncQueue && pendingSyncQueue.length > 0) {
+            console.log('⚠️ Some items still stuck, offering to clear...');
+            
+            const shouldClear = confirm(
+                `${pendingSyncQueue.length} items failed to sync after multiple attempts.\n\n` +
+                `This can happen if items were already deleted from the server.\n\n` +
+                `Do you want to clear these stuck items from the queue?`
+            );
+            
+            if (shouldClear) {
+                // Clear the stuck items
+                pendingSyncQueue = [];
+                localStorage.removeItem('pendingSyncQueue');
+                updateSyncStatus();
+                showNotification('Sync queue cleared!', 'success');
+            }
+        } else {
+            updateSyncStatus();
+            showNotification('Sync completed!', 'success');
+        }
+    }, 3000);
+}
+
+// Add this to window for console access
+window.forceClearAndSync = forceClearAndSync;
+
+async function processSyncQueue() {
+    if (pendingSyncQueue.length === 0) return;
+    
+    if (!navigator.onLine) {
+        console.log('📴 Offline - cannot sync now');
+        updateSyncStatus();
+        return;
+    }
+    
+    console.log(`🔄 Processing sync queue: ${pendingSyncQueue.length} items`);
+    
+    const queueToProcess = [...pendingSyncQueue];
+    let processedCount = 0;
+    let failedCount = 0;
+    
+    for (const item of queueToProcess) {
         try {
             let success = false;
             
-            if (item.table === 'menuItems') {
-                const result = await saveMenuItemToDatabase(item.data);
-                success = result.success;
-            } else if (item.table === 'inventoryItems') {
-                const result = await saveInventoryItemToDatabase(item.data);
-                success = result.success;
-            } else if (item.table === 'customers') {
-                const result = await saveCustomerToDatabase(item.data);
-                success = result.success;
+            switch (item.entityType) {
+                case 'menu-item':
+                    if (item.action === 'delete') {
+                        const res = await fetch(`/api/menu-items/${item.data.id}`, { 
+                            method: 'DELETE', 
+                            credentials: 'include' 
+                        });
+                        const data = await res.json();
+                        success = data.success;
+                    } else if (item.action === 'create') {
+                        const res = await fetch('/api/menu-items', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            credentials: 'include',
+                            body: JSON.stringify(item.data)
+                        });
+                        const data = await res.json();
+                        success = data.success;
+                    }
+                    break;
+                    
+                case 'user':
+                    if (item.action === 'delete') {
+                        const res = await fetch(`/api/users/${item.data.id}`, { 
+                            method: 'DELETE', 
+                            credentials: 'include' 
+                        });
+                        const data = await res.json();
+                        success = data.success;
+                    }
+                    break;
+                    
+                case 'inventory-item':
+                    if (item.action === 'delete') {
+                        const res = await fetch(`/api/inventory/${item.data.id}`, { 
+                            method: 'DELETE', 
+                            credentials: 'include' 
+                        });
+                        const data = await res.json();
+                        success = data.success;
+                    } else if (item.action === 'create') {
+                        const res = await fetch('/api/inventory', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            credentials: 'include',
+                            body: JSON.stringify(item.data)
+                        });
+                        const data = await res.json();
+                        success = data.success;
+                    }
+                    break;
+                    
+                case 'customer':
+                    if (item.action === 'delete') {
+                        const res = await fetch(`/api/customers/${item.data.id}`, { 
+                            method: 'DELETE', 
+                            credentials: 'include' 
+                        });
+                        const data = await res.json();
+                        success = data.success;
+                    } else if (item.action === 'create') {
+                        const res = await fetch('/api/customers', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            credentials: 'include',
+                            body: JSON.stringify(item.data)
+                        });
+                        const data = await res.json();
+                        success = data.success;
+                    }
+                    break;
+                    
+                case 'order':
+                    if (item.action === 'create') {
+                        const res = await fetch('/api/orders', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            credentials: 'include',
+                            body: JSON.stringify(item.data)
+                        });
+                        const data = await res.json();
+                        success = data.success;
+                    }
+                    break;
             }
             
             if (success) {
-                // Remove from queue
-                syncQueue.splice(i, 1);
-                i--;
-                console.log(`✅ Synced: ${item.table}`);
+                pendingSyncQueue = pendingSyncQueue.filter(i => i.id !== item.id);
+                processedCount++;
+                console.log(`✅ Synced: ${item.action} ${item.entityType}`);
+            } else {
+                item.retryCount = (item.retryCount || 0) + 1;
+                if (item.retryCount >= 5) {
+                    console.error(`❌ Failed to sync after 5 attempts: ${item.action} ${item.entityType}`);
+                    pendingSyncQueue = pendingSyncQueue.filter(i => i.id !== item.id);
+                    failedCount++;
+                }
             }
         } catch (error) {
-            console.error(`Failed to sync ${item.table}:`, error);
+            console.error(`Error processing sync item:`, error);
+            item.retryCount = (item.retryCount || 0) + 1;
+            if (item.retryCount >= 5) {
+                pendingSyncQueue = pendingSyncQueue.filter(i => i.id !== item.id);
+                failedCount++;
+            }
         }
     }
     
-    localStorage.setItem('syncQueue', JSON.stringify(syncQueue));
+    savePendingSyncQueue();
+    updateSyncStatus();
+    
+    if (processedCount > 0) {
+        showNotification(`Synced ${processedCount} offline changes to server`, 'success');
+    }
+    if (failedCount > 0) {
+        showNotification(`${failedCount} items failed to sync`, 'warning');
+    }
 }
 
 // Override the existing add functions to use database-first approach
@@ -518,30 +694,130 @@ function addSyncButton() {
     
     if (backupCard) {
         const body = backupCard.querySelector('.settings-card-body');
-        if (body && !body.querySelector('.sync-btn')) {
-            // Add a separator line
+        if (body && !body.querySelector('.sync-cache-btn')) {
+            // Add separator
             const separator = document.createElement('hr');
             separator.style.margin = '15px 0';
             body.appendChild(separator);
             
-            // Create sync button
+            // Create sync cache button
             const syncBtn = document.createElement('button');
-            syncBtn.className = 'btn btn-warning sync-btn';
+            syncBtn.className = 'btn btn-warning sync-cache-btn';
             syncBtn.style.marginTop = '10px';
             syncBtn.style.width = '100%';
-            syncBtn.innerHTML = '<i class="fas fa-sync-alt"></i> Sync Cache to Database';
-            syncBtn.onclick = syncAllToDatabase;
+            syncBtn.innerHTML = '<i class="fas fa-cloud-upload-alt"></i> Sync Cache to Database';
+            syncBtn.onclick = syncCacheToDatabase;
             body.appendChild(syncBtn);
+            
+            // Add sync status button
+            const syncStatusBtn = document.createElement('button');
+            syncStatusBtn.className = 'btn btn-info sync-status-btn';
+            syncStatusBtn.style.marginTop = '10px';
+            syncStatusBtn.style.width = '100%';
+            syncStatusBtn.innerHTML = '<i class="fas fa-chart-line"></i> View Sync Status';
+            syncStatusBtn.onclick = showSyncStatusModal;
+            body.appendChild(syncStatusBtn);
             
             // Add hint text
             const hint = document.createElement('small');
             hint.className = 'input-hint';
             hint.style.display = 'block';
             hint.style.marginTop = '5px';
-            hint.textContent = 'Sync locally saved data to database';
+            hint.textContent = 'Sync locally cached data to database. View pending sync items.';
             body.appendChild(hint);
         }
     }
+}
+
+// Show sync status modal
+function showSyncStatusModal() {
+    const queueSize = pendingSyncQueue.length;
+    
+    let modalHtml = `
+        <div id="sync-status-modal" class="modal" style="display: flex;">
+            <div class="modal-content" style="max-width: 600px;">
+                <div class="modal-header modal-header-info">
+                    <h3><i class="fas fa-sync-alt"></i> Sync Status</h3>
+                    <button class="close" onclick="closeSyncStatusModal()">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="sync-summary" style="margin-bottom: 20px; padding: 15px; background: #f8f9fa; border-radius: 8px;">
+                        <h4>Sync Queue: ${queueSize} items pending</h4>
+                        ${queueSize > 0 ? 
+                            `<p>${queueSize} items waiting to be synced to the server.</p>
+                             <button class="btn btn-primary" onclick="forceSyncNow()">Force Sync Now</button>` : 
+                            '<p>✅ All data is synced with the server.</p>'
+                        }
+                    </div>
+                    
+                    <div class="sync-history" style="margin-top: 20px;">
+                        <h4>Recent Sync History</h4>
+                        <div id="sync-history-list" style="max-height: 300px; overflow-y: auto;">
+                            ${renderSyncHistory()}
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="closeSyncStatusModal()">Close</button>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    // Remove existing modal if present
+    const existingModal = document.getElementById('sync-status-modal');
+    if (existingModal) existingModal.remove();
+    
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+}
+
+function closeSyncStatusModal() {
+    const modal = document.getElementById('sync-status-modal');
+    if (modal) modal.remove();
+}
+
+function forceSyncNow() {
+    closeSyncStatusModal();
+    processSyncQueue();
+    showNotification('Starting sync...', 'info');
+}
+
+function renderSyncHistory() {
+    const syncHistory = JSON.parse(localStorage.getItem('syncHistory') || '[]');
+    if (syncHistory.length === 0) {
+        return '<p>No sync history available</p>';
+    }
+    
+    let html = '<ul style="list-style: none; padding: 0;">';
+    syncHistory.slice(0, 20).forEach(entry => {
+        const statusIcon = entry.success ? '✅' : '❌';
+        html += `
+            <li style="padding: 8px; border-bottom: 1px solid #eee;">
+                ${statusIcon} ${entry.timestamp} - ${entry.action} ${entry.entityType}
+                ${entry.success ? '' : `<span style="color: #e74c3c;"> (Failed)</span>`}
+            </li>
+        `;
+    });
+    html += '</ul>';
+    return html;
+}
+
+// Record sync history
+function recordSyncHistory(action, entityType, success) {
+    const syncHistory = JSON.parse(localStorage.getItem('syncHistory') || '[]');
+    syncHistory.unshift({
+        timestamp: new Date().toLocaleString(),
+        action: action,
+        entityType: entityType,
+        success: success
+    });
+    
+    // Keep only last 100 entries
+    if (syncHistory.length > 100) {
+        syncHistory.pop();
+    }
+    
+    localStorage.setItem('syncHistory', JSON.stringify(syncHistory));
 }
 
 // Auto-sync on startup
@@ -1863,6 +2139,318 @@ function handleBarcodeScan(barcode) {
 }
 
 // =============================================
+// USB SCANNER DETECTION WITH WebUSB API
+// =============================================
+
+let usbScannerDevice = null;
+let usbScannerConnected = false;
+
+// Common USB scanner vendor IDs
+const SCANNER_VENDORS = [
+    0x0416,  // Honeywell/Metrologic
+    0x05e0,  // Symbol/Motorola/Zebra
+    0x0c2e,  // Metrologic
+    0x1a86,  // QinHeng (generic)
+    0x10c4,  // Silicon Labs
+    0x067b,  // Prolific
+    0x04b4,  // Cypress
+    0x046d,  // Logitech
+    0x0a5c,  // Broadcom
+    0x0bda   // Realtek
+];
+
+// Request USB scanner connection
+async function connectUSBScanner() {
+    if (!('usb' in navigator)) {
+        showNotification('WebUSB not supported. Please use Chrome/Edge with HTTPS.', 'error');
+        return false;
+    }
+    
+    try {
+        const device = await navigator.usb.requestDevice({
+            filters: SCANNER_VENDORS.map(vid => ({ vendorId: vid }))
+        });
+        
+        await device.open();
+        
+        if (device.configuration === null) {
+            await device.selectConfiguration(1);
+        }
+        
+        await device.claimInterface(0);
+        
+        // Set up data transfer
+        await device.controlTransferOut({
+            requestType: 'class',
+            recipient: 'interface',
+            request: 0x22,
+            value: 0x01,
+            index: 0x02
+        });
+        
+        usbScannerDevice = device;
+        usbScannerConnected = true;
+        
+        // Start reading data
+        readScannerData(device);
+        
+        // Update UI
+        updateScannerStatus(true, device.productName);
+        
+        // Save connection state
+        localStorage.setItem('scannerConnected', 'true');
+        localStorage.setItem('scannerVendorId', device.vendorId);
+        localStorage.setItem('scannerProductId', device.productId);
+        
+        showNotification(`✅ Scanner connected: ${device.productName}`, 'success');
+        
+        // Update hardware settings
+        if (window.hardwareSettings) {
+            hardwareSettings.scanner.mode = 'usb';
+            hardwareSettings.scanner.vendorId = device.vendorId;
+            hardwareSettings.scanner.productId = device.productId;
+            localStorage.setItem('hardwareSettings', JSON.stringify(hardwareSettings));
+        }
+        
+        return true;
+        
+    } catch (error) {
+        console.error('Scanner connection error:', error);
+        showNotification('Scanner connection failed: ' + error.message, 'error');
+        return false;
+    }
+}
+
+// Read data from USB scanner
+async function readScannerData(device) {
+    const decoder = new TextDecoder('ascii');
+    let buffer = '';
+    
+    try {
+        while (device.opened) {
+            const result = await device.transferIn(1, 64);
+            const data = decoder.decode(result.data);
+            
+            // Accumulate data until we have a complete barcode
+            buffer += data;
+            
+            // Look for terminator characters (CR, LF, or null)
+            if (buffer.includes('\r') || buffer.includes('\n') || buffer.includes('\x00')) {
+                // Extract barcode (remove control characters)
+                let barcode = buffer.replace(/[\x00-\x1F]/g, '').trim();
+                buffer = '';
+                
+                if (barcode) {
+                    console.log('📷 Scanned:', barcode);
+                    
+                    // Trigger barcode event
+                    const event = new CustomEvent('scannerData', { detail: barcode });
+                    document.dispatchEvent(event);
+                    
+                    // Process the barcode
+                    handleBarcodeScan(barcode);
+                }
+            }
+        }
+    } catch (error) {
+        if (error.name !== 'NotFoundError') {
+            console.error('Scanner read error:', error);
+        }
+        usbScannerConnected = false;
+        updateScannerStatus(false);
+    }
+}
+
+// Disconnect USB scanner
+async function disconnectUSBScanner() {
+    if (usbScannerDevice && usbScannerDevice.opened) {
+        try {
+            await usbScannerDevice.close();
+            console.log('USB Scanner disconnected');
+        } catch (error) {
+            console.error('Error disconnecting scanner:', error);
+        }
+    }
+    usbScannerDevice = null;
+    usbScannerConnected = false;
+    updateScannerStatus(false);
+    localStorage.setItem('scannerConnected', 'false');
+    showNotification('Scanner disconnected', 'info');
+}
+
+// Update scanner status in UI
+function updateScannerStatus(connected, deviceName = '') {
+    const scannerStatus = document.getElementById('scanner-status');
+    const barcodeInput = document.getElementById('barcode-input');
+    
+    if (scannerStatus) {
+        if (connected) {
+            scannerStatus.className = 'scanner-status connected';
+            scannerStatus.innerHTML = `<i class="fas fa-qrcode"></i> <span>${deviceName || 'Scanner Ready'}</span>`;
+        } else {
+            scannerStatus.className = 'scanner-status disconnected';
+            scannerStatus.innerHTML = '<i class="fas fa-qrcode"></i> <span>Scanner Disconnected</span>';
+        }
+    }
+    
+    if (barcodeInput) {
+        if (connected) {
+            barcodeInput.style.borderColor = '#27ae60';
+            barcodeInput.style.backgroundColor = '#e8f5e9';
+            barcodeInput.placeholder = 'Scanner ready - Scan barcode...';
+        } else {
+            barcodeInput.style.borderColor = '#e74c3c';
+            barcodeInput.style.backgroundColor = '#ffebee';
+            barcodeInput.placeholder = 'Scanner disconnected - Type or click to connect';
+        }
+    }
+}
+
+// Test scanner
+async function testScannerHardware() {
+    if (usbScannerConnected && usbScannerDevice) {
+        showNotification('Scanner is connected. Please scan a barcode...', 'info');
+        
+        // Set up one-time listener
+        const handler = (event) => {
+            showNotification(`✅ Scanner test successful! Scanned: ${event.detail}`, 'success');
+            document.removeEventListener('scannerData', handler);
+        };
+        
+        document.addEventListener('scannerData', handler, { once: true });
+        
+        // Timeout after 10 seconds
+        setTimeout(() => {
+            document.removeEventListener('scannerData', handler);
+        }, 10000);
+        
+    } else {
+        // Fallback to keyboard input test
+        showNotification('Scanner not connected. Please scan a barcode with the input field focused...', 'info');
+        
+        const barcodeInput = document.getElementById('barcode-input');
+        if (barcodeInput) {
+            barcodeInput.focus();
+            barcodeInput.value = '';
+            
+            const handler = (e) => {
+                if (e.key === 'Enter' && barcodeInput.value) {
+                    showNotification(`✅ Test successful! Scanned: ${barcodeInput.value}`, 'success');
+                    barcodeInput.value = '';
+                    barcodeInput.removeEventListener('keyup', handler);
+                }
+            };
+            
+            barcodeInput.addEventListener('keyup', handler);
+            
+            setTimeout(() => {
+                barcodeInput.removeEventListener('keyup', handler);
+            }, 30000);
+        }
+    }
+}
+
+// Auto-reconnect on page load if previously connected
+async function autoReconnectScanner() {
+    const wasConnected = localStorage.getItem('scannerConnected') === 'true';
+    if (wasConnected && 'usb' in navigator) {
+        try {
+            const devices = await navigator.usb.getDevices();
+            const savedVid = parseInt(localStorage.getItem('scannerVendorId'), 10);
+            const savedPid = parseInt(localStorage.getItem('scannerProductId'), 10);
+            
+            const savedDevice = devices.find(d => 
+                d.vendorId === savedVid && d.productId === savedPid
+            );
+            
+            if (savedDevice) {
+                await connectUSBScanner();
+            }
+        } catch (error) {
+            console.error('Auto-reconnect failed:', error);
+        }
+    }
+}
+
+// Override testScanner function
+const originalTestScanner = window.testScanner;
+window.testScanner = function() {
+    testScannerHardware();
+};
+
+// Enhanced hardware settings modal
+const originalOpenHardwareSettings = window.openHardwareSettings;
+window.openHardwareSettings = function() {
+    originalOpenHardwareSettings();
+    
+    // Add scanner connection buttons if not already present
+    setTimeout(() => {
+        const modal = document.getElementById('hardware-settings-modal');
+        const scannerSection = modal?.querySelector('.modal-body');
+        
+        if (scannerSection && !document.getElementById('scanner-connect-buttons')) {
+            const buttonDiv = document.createElement('div');
+            buttonDiv.id = 'scanner-connect-buttons';
+            buttonDiv.style.marginBottom = '20px';
+            buttonDiv.style.display = 'flex';
+            buttonDiv.style.gap = '10px';
+            buttonDiv.style.flexWrap = 'wrap';
+            
+            const connectBtn = document.createElement('button');
+            connectBtn.className = 'btn btn-primary';
+            connectBtn.innerHTML = '<i class="fas fa-plug"></i> Connect USB Scanner';
+            connectBtn.onclick = connectUSBScanner;
+            
+            const disconnectBtn = document.createElement('button');
+            disconnectBtn.className = 'btn btn-danger';
+            disconnectBtn.innerHTML = '<i class="fas fa-unlink"></i> Disconnect Scanner';
+            disconnectBtn.onclick = disconnectUSBScanner;
+            
+            const testBtn = document.createElement('button');
+            testBtn.className = 'btn btn-secondary';
+            testBtn.innerHTML = '<i class="fas fa-qrcode"></i> Test Scanner';
+            testBtn.onclick = testScannerHardware;
+            
+            buttonDiv.appendChild(connectBtn);
+            buttonDiv.appendChild(disconnectBtn);
+            buttonDiv.appendChild(testBtn);
+            
+            // Find scanner settings section
+            const scannerHeader = Array.from(scannerSection.querySelectorAll('h4')).find(
+                h => h.textContent.includes('Barcode Scanner')
+            );
+            
+            if (scannerHeader) {
+                scannerHeader.insertAdjacentElement('afterend', buttonDiv);
+            } else {
+                scannerSection.insertBefore(buttonDiv, scannerSection.firstChild);
+            }
+            
+            // Update status display
+            updateScannerStatus(usbScannerConnected);
+        }
+    }, 100);
+};
+
+// Initialize scanner on page load
+document.addEventListener('DOMContentLoaded', function() {
+    setTimeout(autoReconnectScanner, 2000);
+});
+
+// Add event listener for barcode input (keyboard fallback)
+document.addEventListener('DOMContentLoaded', function() {
+    const barcodeInput = document.getElementById('barcode-input');
+    if (barcodeInput) {
+        barcodeInput.addEventListener('keyup', function(e) {
+            if (e.key === 'Enter' && this.value) {
+                handleBarcodeScan(this.value);
+                this.value = '';
+            }
+        });
+    }
+});
+
+// =============================================
 // ENHANCED REPORTING FUNCTIONS - FINAL FIXED VERSION
 // =============================================
 
@@ -1928,6 +2516,7 @@ async function generateReport() {
     const type = document.getElementById('report-type')?.value || 'sales';
     const startDate = document.getElementById('start-date')?.value;
     const endDate = document.getElementById('end-date')?.value;
+    const groupBy = document.getElementById('group-by')?.value || 'day';
     
     if (!startDate || !endDate) {
         showNotification('Please select date range', 'warning');
@@ -1941,7 +2530,6 @@ async function generateReport() {
         
         if (!salesData || salesData.length === 0) {
             showNoDataMessage();
-            reportData.data = []; // Clear data
             return;
         }
         
@@ -1958,19 +2546,11 @@ async function generateReport() {
         
         if (filtered.length === 0) {
             showNoDataMessage();
-            reportData.data = []; // Clear data
             return;
         }
         
-        // IMPORTANT: Store filtered data for export
-        reportData.data = filtered.map(sale => ({
-            date: sale.date || new Date(sale.timestamp).toLocaleDateString(),
-            order: `#${sale.id || sale.order_id || 'N/A'}`,
-            customer: sale.customer?.name || 'Walk-in',
-            items: Array.isArray(sale.items) ? sale.items.length : 0,
-            total: sale.total || 0,
-            payment: sale.paymentMethod || 'Cash'
-        }));
+        // Group data by period
+        const groupedData = groupSalesByPeriod(filtered, groupBy);
         
         // Calculate stats
         const totalSales = filtered.reduce((sum, sale) => sum + (sale.total || 0), 0);
@@ -1983,17 +2563,142 @@ async function generateReport() {
         // Calculate top products
         const productRevenue = calculateProductRevenueFromMenu(filtered);
         
+        // Store for export
+        reportData.data = filtered.map(sale => ({
+            date: sale.date || new Date(sale.timestamp).toLocaleDateString(),
+            order: `#${sale.id || sale.order_id || 'N/A'}`,
+            customer: sale.customer?.name || 'Walk-in',
+            items: Array.isArray(sale.items) ? sale.items.length : 0,
+            total: sale.total || 0,
+            payment: sale.paymentMethod || 'Cash'
+        }));
+        
         // Render report
         renderReportStats(totalSales, totalOrders, avgOrderValue);
         renderReportCharts(categoryRevenue, productRevenue);
-        renderReportTable(filtered);
+        renderReportTableWithGrouping(groupedData);
         
         showNotification('Report generated successfully', 'success');
+        
     } catch (error) {
         console.error('Error generating report:', error);
         showNotification('Error generating report', 'error');
-        reportData.data = []; // Clear data on error
     }
+}
+
+// Group sales data by period
+function groupSalesByPeriod(salesData, groupBy) {
+    const grouped = new Map();
+    
+    salesData.forEach(sale => {
+        const date = new Date(sale.timestamp);
+        let key;
+        let label;
+        
+        if (groupBy === 'day') {
+            key = date.toISOString().split('T')[0];
+            label = key;
+        } else if (groupBy === 'week') {
+            // Get week number
+            const weekStart = new Date(date);
+            weekStart.setDate(date.getDate() - date.getDay());
+            key = weekStart.toISOString().split('T')[0];
+            label = `Week of ${key}`;
+        } else if (groupBy === 'month') {
+            key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+            label = date.toLocaleDateString('default', { month: 'long', year: 'numeric' });
+        } else if (groupBy === 'year') {
+            key = date.getFullYear().toString();
+            label = key;
+        } else {
+            key = date.toISOString().split('T')[0];
+            label = key;
+        }
+        
+        if (!grouped.has(key)) {
+            grouped.set(key, {
+                date: label,
+                orders: 0,
+                total: 0,
+                items: 0
+            });
+        }
+        
+        const group = grouped.get(key);
+        group.orders++;
+        group.total += sale.total || 0;
+        group.items += Array.isArray(sale.items) ? sale.items.length : 0;
+    });
+    
+    // Convert to array and sort by date
+    return Array.from(grouped.values()).sort((a, b) => {
+        return new Date(a.date) - new Date(b.date);
+    });
+}
+
+// Render report table with grouping
+function renderReportTableWithGrouping(groupedData) {
+    const tableBody = document.getElementById('report-table-body');
+    const tableHeader = document.getElementById('report-table-header');
+    
+    if (!tableBody) return;
+    
+    // Update header
+    if (tableHeader) {
+        const groupBy = document.getElementById('group-by')?.value || 'day';
+        let periodLabel = '';
+        
+        if (groupBy === 'day') periodLabel = 'Day';
+        else if (groupBy === 'week') periodLabel = 'Week';
+        else if (groupBy === 'month') periodLabel = 'Month';
+        else if (groupBy === 'year') periodLabel = 'Year';
+        
+        tableHeader.innerHTML = `
+            <tr>
+                <th class="text-left">${periodLabel}</th>
+                <th class="text-center">Orders</th>
+                <th class="text-center">Items Sold</th>
+                <th class="text-right">Total Revenue</th>
+            </tr>
+        `;
+    }
+    
+    if (!groupedData || groupedData.length === 0) {
+        tableBody.innerHTML = '<tr><td colspan="4" class="loading">No data to display</td></tr>';
+        return;
+    }
+    
+    let html = '';
+    let totalOrders = 0;
+    let totalItems = 0;
+    let totalRevenue = 0;
+    
+    groupedData.forEach(group => {
+        totalOrders += group.orders;
+        totalItems += group.items;
+        totalRevenue += group.total;
+        
+        html += `
+            <tr>
+                <td class="text-left"><strong>${escapeHtml(group.date)}</strong></td>
+                <td class="text-center">${group.orders}</td>
+                <td class="text-center">${group.items}</td>
+                <td class="text-right">${formatPrice(group.total)}</td>
+            </tr>
+        `;
+    });
+    
+    // Add total row
+    html += `
+        <tr class="total-row">
+            <td class="text-left"><strong>Total</strong></td>
+            <td class="text-center"><strong>${totalOrders}</strong></td>
+            <td class="text-center"><strong>${totalItems}</strong></td>
+            <td class="text-right"><strong>${formatPrice(totalRevenue)}</strong></td>
+        </tr>
+    `;
+    
+    tableBody.innerHTML = html;
 }
 
 // Load real report data from database
@@ -3699,6 +4404,33 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         });
     }
+
+    // Load pending sync queue from localStorage
+    loadPendingSyncQueue();
+    
+    // Set up periodic sync check
+    let syncInterval = setInterval(() => {
+        if (navigator.onLine) {
+            console.log('🔄 Running periodic sync check...');
+            processSyncQueue();
+        }
+    }, 30000);
+    
+    // Also sync when coming back online
+    window.addEventListener('online', () => {
+        console.log('🌐 Back online - syncing data...');
+        showNotification('Connection restored. Syncing data...', 'success');
+        processSyncQueue();
+        autoSyncAllData();
+    });
+    
+    window.addEventListener('offline', () => {
+        console.log('📴 Offline mode - changes will be saved locally');
+        showNotification('You are offline. Changes will sync when connection returns.', 'warning');
+    });
+    
+    // Update sync status indicator
+    updateSyncStatus();
     
     updateDateTime();
     setInterval(updateDateTime, 1000);
@@ -3857,9 +4589,9 @@ async function completeSetup() {
             document.getElementById('login-screen').style.display = 'flex';
             document.getElementById('login-restaurant-name').textContent = restaurantInfo.name;
             
-            showNotification( __('setupComplete'), 'success');
+            showNotification( __('Setup Complete'), 'success');
         } else {
-            showNotification( __('setupFailed') + ': ' + data.error, 'error');
+            showNotification( __('Setup Failed') + ': ' + data.error, 'error');
         }
     } catch (error) {
         console.error('Setup failed:', error);
@@ -3881,7 +4613,7 @@ async function completeSetup() {
         document.getElementById('login-screen').style.display = 'flex';
         document.getElementById('login-restaurant-name').textContent = restaurantInfo.name;
         
-        showNotification( __('setupComplete'), 'success');
+        showNotification( __('Setup Complete'), 'success');
     }
 }
 
@@ -4118,6 +4850,211 @@ async function logout() {
     document.getElementById('dashboard').style.display = 'none';
     clearPin();
 }
+
+// =============================================
+// WEBSOCKET REAL-TIME CONNECTION
+// =============================================
+
+let socket = null;
+let socketConnected = false;
+
+function initWebSocket() {
+    if (socket && socket.connected) {
+        console.log('WebSocket already connected');
+        return;
+    }
+    
+    try {
+        // Connect to Socket.IO server
+        socket = io({
+            transports: ['websocket', 'polling'],
+            reconnection: true,
+            reconnectionAttempts: 10,
+            reconnectionDelay: 1000,
+            reconnectionDelayMax: 5000,
+            timeout: 20000
+        });
+        
+        // Connection events
+        socket.on('connect', () => {
+            console.log('🔌 WebSocket connected:', socket.id);
+            socketConnected = true;
+            showNotification('Real-time connection established', 'success');
+            
+            // Join appropriate rooms based on permissions
+            if (hasPermission('kitchen') || currentUser?.role === 'cook') {
+                socket.emit('join_kitchen', {});
+            }
+            
+            if (hasPermission('pos') || currentUser?.role === 'staff') {
+                socket.emit('join_pos', {});
+            }
+        });
+        
+        socket.on('disconnect', () => {
+            console.log('🔌 WebSocket disconnected');
+            socketConnected = false;
+            showNotification('Real-time connection lost. Refresh for updates.', 'warning');
+        });
+        
+        socket.on('reconnect', (attemptNumber) => {
+            console.log(`🔄 WebSocket reconnected after ${attemptNumber} attempts`);
+            socketConnected = true;
+            showNotification('Real-time connection restored', 'success');
+            
+            // Re-join rooms after reconnect
+            if (hasPermission('kitchen') || currentUser?.role === 'cook') {
+                socket.emit('join_kitchen', {});
+            }
+            if (hasPermission('pos') || currentUser?.role === 'staff') {
+                socket.emit('join_pos', {});
+            }
+        });
+        
+        socket.on('reconnect_error', (error) => {
+            console.error('WebSocket reconnect error:', error);
+        });
+        
+        // Handle new orders in kitchen
+        socket.on('new_order', (order) => {
+            console.log('🆕 New order received:', order);
+            
+            // Add to kitchen orders array
+            const newOrder = {
+                id: order.order_id,
+                table_number: order.table,
+                time: order.time,
+                status: 'new',
+                created_by: order.staff,
+                items: order.items
+            };
+            
+            kitchenOrders.unshift(newOrder);
+            
+            // Update UI if kitchen tab is active
+            if (document.getElementById('kitchen-tab').classList.contains('active')) {
+                renderKitchenOrders();
+            }
+            
+            // Update kitchen badge
+            updateKitchenBadges();
+            
+            // Play notification sound
+            playNewOrderSound();
+            
+            // Show desktop notification if permitted
+            if (Notification.permission === 'granted') {
+                new Notification('New Order!', {
+                    body: `Order #${order.order_id} from ${order.table}`,
+                    icon: '/static/logo.png'
+                });
+            }
+            
+            showNotification(`📢 New order #${order.order_id} from ${order.table}!`, 'info');
+        });
+        
+        // Handle inventory updates
+        socket.on('inventory_updated', (data) => {
+            console.log('📦 Inventory update received:', data);
+            
+            // Refresh inventory if inventory tab is open
+            if (document.getElementById('inventory-tab').classList.contains('active')) {
+                loadInventory();
+            }
+            
+            // Update low stock alerts
+            updateLowStockAlerts();
+        });
+        
+        // Handle order status changes
+        socket.on('order_status_changed', (data) => {
+            console.log('🔄 Order status changed:', data);
+            
+            // Update order in kitchen orders
+            const orderIndex = kitchenOrders.findIndex(o => o.id === data.order_id);
+            if (orderIndex !== -1) {
+                kitchenOrders[orderIndex].status = data.status;
+                if (document.getElementById('kitchen-tab').classList.contains('active')) {
+                    renderKitchenOrders();
+                }
+                updateKitchenBadges();
+            }
+        });
+        
+        // Handle menu updates
+        socket.on('menu_updated', (data) => {
+            console.log('📋 Menu updated, refreshing...');
+            loadMenuItems();
+            if (document.getElementById('menu-management-modal').style.display === 'flex') {
+                loadMenuItemsForDisplay();
+            }
+        });
+        
+        // Handle connected confirmation
+        socket.on('connected', (data) => {
+            console.log('✅ Server confirmed connection:', data);
+        });
+        
+    } catch (error) {
+        console.error('Failed to initialize WebSocket:', error);
+        socketConnected = false;
+    }
+}
+
+function playNewOrderSound() {
+    try {
+        // Create a simple beep using Web Audio API
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
+        
+        oscillator.frequency.value = 880;
+        gain.gain.value = 0.3;
+        
+        oscillator.start();
+        gain.gain.exponentialRampToValueAtTime(0.00001, audioContext.currentTime + 0.5);
+        oscillator.stop(audioContext.currentTime + 0.5);
+    } catch (e) {
+        console.log('Audio not supported');
+    }
+}
+
+function disconnectWebSocket() {
+    if (socket) {
+        socket.disconnect();
+        socket = null;
+        socketConnected = false;
+    }
+}
+
+// Request notification permission on page load
+function requestNotificationPermission() {
+    if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission();
+    }
+}
+
+// Override login to initialize WebSocket
+const enhancedLogin = login;
+window.login = async function() {
+    await enhancedLogin();
+    if (currentUser) {
+        setTimeout(() => {
+            initWebSocket();
+            requestNotificationPermission();
+        }, 1000);
+    }
+};
+
+// Override logout to disconnect WebSocket
+const enhancedLogout = logout;
+window.logout = function() {
+    disconnectWebSocket();
+    enhancedLogout();
+};
 
 // =============================================
 // PERMISSIONS MANAGEMENT
@@ -4515,13 +5452,6 @@ function clearUserForm() {
 
 // Add new user with branch permissions
 async function addNewUser() {
-    if (!data.success) {
-        if (data.error === 'PIN already exists') {
-            showNotification('This PIN is already in use by another user. Please choose a different PIN.', 'error');
-        } else {
-            showNotification(data.error || 'Failed to add user', 'error');
-        }
-    }
     const name = document.getElementById('new-user-name').value.trim();
     const pin = document.getElementById('new-user-pin').value;
     const role = document.getElementById('new-user-role').value;
@@ -4531,8 +5461,20 @@ async function addNewUser() {
     const canSwitchBranch = document.getElementById('new-user-switch-branch').checked;
     const canManageBranches = document.getElementById('new-user-manage-branches').checked;
     
-    const assignedBranches = Array.from(document.getElementById('new-user-assigned-branches')?.selectedOptions || [])
-        .map(opt => opt.value);
+    // Get assigned branches - handle case where no branches exist
+    const branchSelect = document.getElementById('new-user-assigned-branches');
+    let assignedBranches = [];
+    
+    if (branchSelect && branchSelect.options.length > 0) {
+        assignedBranches = Array.from(branchSelect.selectedOptions).map(opt => opt.value);
+    }
+    
+    // If no branches assigned and user is not admin/manager who can view all,
+    // assign to current branch if available
+    if (assignedBranches.length === 0 && !viewAllBranches && currentBranch) {
+        assignedBranches = [currentBranch.id.toString()];
+        console.log('Auto-assigning to current branch:', currentBranch.id);
+    }
     
     if (!name) {
         showNotification('Please enter user name', 'error');
@@ -4565,7 +5507,8 @@ async function addNewUser() {
     addBtn.disabled = true;
     
     try {
-        // DATABASE FIRST
+        console.log('Sending user data:', newUser); // Debug log
+        
         const response = await fetch('/api/users', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -4574,6 +5517,7 @@ async function addNewUser() {
         });
         
         const data = await response.json();
+        console.log('Response:', data); // Debug log
         
         if (data.success) {
             console.log('✅ User saved to DATABASE');
@@ -4584,20 +5528,11 @@ async function addNewUser() {
             
             showNotification(`User ${name} added to database!`, 'success');
         } else {
-            throw new Error(data.error);
+            showNotification(data.error || 'Failed to add user', 'error');
         }
     } catch (error) {
         console.error('Database save failed:', error);
-        showNotification('Database error! User saved locally only.', 'error');
-        
-        // Fallback to localStorage
-        newUser.id = Date.now();
-        users.push(newUser);
-        saveUsersToLocal();
-        renderUsersList(users);
-        clearUserForm();
-        
-        showNotification(`User ${name} saved locally. Will sync when connection is available.`, 'warning');
+        showNotification('Database error: ' + error.message, 'error');
     } finally {
         addBtn.innerHTML = originalText;
         addBtn.disabled = false;
@@ -7230,13 +8165,41 @@ function renderInventory(items) {
     if (!tbody) return;
     
     if (!items || items.length === 0) {
-        tbody.innerHTML = safeHtml('<tr><td colspan="5" class="loading">' + escapeHtml(__('No Inventory Items Found')) + '</td></tr>');
-        // ... rest of empty state code
+        tbody.innerHTML = '<tr><td colspan="5" class="loading">' + __('No Inventory Items Found') + '</td></tr>';
+        
+        const totalValueEl = document.getElementById('total-inventory-value');
+        if (totalValueEl) totalValueEl.textContent = formatPrice(0);
+        
+        const lowStockCountEl = document.getElementById('low-stock-count');
+        if (lowStockCountEl) lowStockCountEl.textContent = '0';
+        
+        const badge = document.getElementById('inventory-badge');
+        if (badge) {
+            badge.textContent = '0';
+            badge.style.display = 'none';
+        }
         return;
     }
     
-    // ... calculate counts ...
+    // Calculate counts
+    const lowStock = items.filter(item => item.stock > 0 && item.stock <= item.reorder).length;
+    const outOfStock = items.filter(item => item.stock <= 0).length;
+    const totalValueKES = calculateTotalInventoryValue();
     
+    const lowStockCountEl = document.getElementById('low-stock-count');
+    if (lowStockCountEl) lowStockCountEl.textContent = lowStock + outOfStock;
+    
+    const totalValueEl = document.getElementById('total-inventory-value');
+    if (totalValueEl) totalValueEl.textContent = formatPrice(totalValueKES);
+    
+    const alertCount = lowStock + outOfStock;
+    const badge = document.getElementById('inventory-badge');
+    if (badge) {
+        badge.textContent = alertCount;
+        badge.style.display = alertCount > 0 ? 'inline-block' : 'none';
+    }
+    
+    // Build HTML with proper table structure
     let html = '';
     items.forEach(item => {
         if (!item) return;
@@ -7252,6 +8215,7 @@ function renderInventory(items) {
             statusText = __('Low Stock');
         }
         
+        // Format stock display based on unit type
         let stockDisplay = item.stock;
         if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
             stockDisplay = parseFloat(item.stock).toFixed(1);
@@ -7259,7 +8223,7 @@ function renderInventory(items) {
             stockDisplay = Math.round(item.stock);
         }
         
-        let unitDisplay = item.unit || 'each';
+        // Unit display mapping
         const unitMap = {
             'kg': 'kg',
             'g': 'g',
@@ -7274,13 +8238,9 @@ function renderInventory(items) {
             'meter': 'm',
             'whole': __('whole')
         };
-        unitDisplay = unitMap[item.unit] || item.unit;
+        const unitDisplay = unitMap[item.unit] || item.unit;
         
-        // SAFE: Escape all dynamic content
-        const safeName = escapeHtml(item.name || __('unnamed'));
-        const safeUnitDisplay = escapeHtml(unitDisplay);
-        const safeStatusText = escapeHtml(statusText);
-        
+        // Check if item is on menu
         const matchingMenuItem = menuItems.find(menuItem => 
             menuItem && menuItem.name && item.name && 
             menuItem.name.toLowerCase().includes(item.name.toLowerCase())
@@ -7289,15 +8249,16 @@ function renderInventory(items) {
         const warningIcon = (item.stock <= 0 && matchingMenuItem) ? 
             '<span class="warning-icon" title="' + escapeHtml(__('No Menu Item Found')) + '"><i class="fas fa-exclamation-triangle"></i></span> ' : '';
         
+        // CRITICAL FIX: Build proper table row with individual cells
         html += '<tr>';
-        html += '<td>' + warningIcon + safeName + '</td>';
+        html += '<td>' + warningIcon + escapeHtml(item.name || __('unnamed')) + '</td>';
         html += '<td>' + stockDisplay + '</td>';
-        html += '<td>' + safeUnitDisplay + '</td>';
-        html += '<td><span class="' + statusClass + '">' + safeStatusText + '</span></td>';
+        html += '<td>' + escapeHtml(unitDisplay) + '</td>';
+        html += '<td><span class="' + statusClass + '">' + escapeHtml(statusText) + '</span></td>';
         html += '<td>';
         
         if (hasPermission('inventory')) {
-            html += '<div class="action-buttons">';
+            html += '<div class="action-buttons" style="display: flex; gap: 5px;">';
             html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">' + escapeHtml(__('Receive')) + '</button>';
             html += '<button class="delete-btn" onclick="showDeleteModal(' + item.id + ')"><i class="fas fa-trash"></i></button>';
             html += '</div>';
@@ -7309,7 +8270,7 @@ function renderInventory(items) {
         html += '</tr>';
     });
     
-    tbody.innerHTML = safeHtml(html);
+    tbody.innerHTML = html;
 }
 
 function calculateTotalInventoryValue() {
@@ -7830,6 +8791,162 @@ function checkInventoryWarnings() {
         const items = lowStockItems.map(i => i.name).join(', ');
         showNotification( __('Low Stock Warning') + ': ' + items, 'warning');
     }
+}
+
+// =============================================
+// INVENTORY TRANSACTIONS FUNCTIONS
+// =============================================
+
+// Load inventory transactions
+async function loadInventoryTransactions() {
+    try {
+        // Try to get from API first
+        const response = await fetch('/api/inventory/transactions', {
+            credentials: 'include'
+        });
+        
+        if (response.ok) {
+            const data = await response.json();
+            if (data.success) {
+                inventoryTransactions = data.transactions || [];
+                localStorage.setItem('inventoryTransactions', JSON.stringify(inventoryTransactions));
+                console.log(`✅ Loaded ${inventoryTransactions.length} transactions from API`);
+                return;
+            }
+        }
+        throw new Error('API failed');
+    } catch (error) {
+        console.log('Loading transactions from localStorage');
+        const saved = localStorage.getItem('inventoryTransactions');
+        inventoryTransactions = saved ? JSON.parse(saved) : [];
+    }
+}
+
+// Show inventory transactions modal
+async function showInventoryTransactions() {
+    if (!hasPermission('inventory') && currentUser?.role !== 'admin') {
+        showNotification('Access denied', 'error');
+        return;
+    }
+    
+    await loadInventoryTransactions();
+    renderInventoryTransactions();
+    document.getElementById('inventory-transactions-modal').style.display = 'flex';
+}
+
+function closeInventoryTransactionsModal() {
+    document.getElementById('inventory-transactions-modal').style.display = 'none';
+}
+
+function renderInventoryTransactions() {
+    const tbody = document.getElementById('transactions-body');
+    if (!tbody) return;
+    
+    if (!inventoryTransactions || inventoryTransactions.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="loading">No transactions found</td></tr>';
+        return;
+    }
+    
+    let html = '';
+    // Show most recent first
+    const sorted = [...inventoryTransactions].reverse().slice(0, 200);
+    
+    sorted.forEach(trans => {
+        const typeClass = trans.type === 'received' ? 'badge-success' : 
+                         trans.type === 'sold' ? 'badge-warning' : 'badge-info';
+        const typeIcon = trans.type === 'received' ? '⬇️' : 
+                        trans.type === 'sold' ? '⬆️' : '✏️';
+        
+        html += '<tr>';
+        html += `<td>${escapeHtml(trans.timestamp || new Date(trans.created_at).toLocaleString())}</td>`;
+        html += `<td><strong>${escapeHtml(trans.item_name || 'Unknown')}</strong></td>`;
+        html += `<td><span class="${typeClass}">${typeIcon} ${escapeHtml(trans.type)}</span></td>`;
+        html += `<td>${trans.quantity} ${trans.unit || ''}</td>`;
+        html += `<td>${escapeHtml(trans.staff || 'System')}</td>`;
+        html += `<td>${trans.order_id || '-'}</td>`;
+        html += '</tr>';
+    });
+    
+    tbody.innerHTML = html;
+}
+
+function filterTransactions() {
+    const searchTerm = document.getElementById('transaction-search').value.toLowerCase();
+    const rows = document.querySelectorAll('#transactions-body tr');
+    
+    rows.forEach(row => {
+        const text = row.textContent.toLowerCase();
+        row.style.display = text.includes(searchTerm) ? '' : 'none';
+    });
+}
+
+function exportInventoryTransactions() {
+    if (!inventoryTransactions || inventoryTransactions.length === 0) {
+        showNotification('No transactions to export', 'warning');
+        return;
+    }
+    
+    // Prepare CSV data
+    const headers = ['Date', 'Item', 'Type', 'Quantity', 'Unit', 'Staff', 'Order ID'];
+    const csvRows = [headers.join(',')];
+    
+    inventoryTransactions.forEach(trans => {
+        const row = [
+            `"${trans.timestamp || ''}"`,
+            `"${trans.item_name || ''}"`,
+            trans.type || '',
+            trans.quantity || 0,
+            trans.unit || '',
+            `"${trans.staff || ''}"`,
+            trans.order_id || ''
+        ];
+        csvRows.push(row.join(','));
+    });
+    
+    const csvString = csvRows.join('\n');
+    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `inventory-transactions-${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    
+    showNotification('Transactions exported successfully', 'success');
+}
+
+// Add transaction when stock is received
+function addInventoryTransaction(itemId, itemName, quantity, type, staff, orderId = null, unit = 'each', costPerUnit = 0) {
+    const transaction = {
+        id: Date.now(),
+        item_id: itemId,
+        item_name: itemName,
+        quantity: quantity,
+        type: type,
+        staff: staff,
+        order_id: orderId,
+        unit: unit,
+        cost_per_unit: costPerUnit,
+        timestamp: new Date().toLocaleString(),
+        created_at: new Date().toISOString()
+    };
+    
+    inventoryTransactions.unshift(transaction);
+    
+    // Keep only last 1000 transactions
+    if (inventoryTransactions.length > 1000) {
+        inventoryTransactions = inventoryTransactions.slice(0, 1000);
+    }
+    
+    localStorage.setItem('inventoryTransactions', JSON.stringify(inventoryTransactions));
+    
+    // Try to save to API
+    fetch('/api/inventory/transactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(transaction)
+    }).catch(error => console.error('Failed to save transaction to API:', error));
 }
 
 // =============================================
@@ -8477,6 +9594,7 @@ async function clearCompletedOrders() {
 function loadCustomers() {
     const saved = localStorage.getItem('customers');
     customers = saved ? JSON.parse(saved) : [];
+    console.log('📋 Customers loaded from localStorage:', customers.length);
     return customers;
 }
 
@@ -8487,6 +9605,7 @@ async function refreshCustomers() {
             credentials: 'include'
         });
         const data = await response.json();
+        console.log('📋 API Response for customers:', data);
         
         if (data.success && data.customers) {
             customers = data.customers;
@@ -8494,11 +9613,11 @@ async function refreshCustomers() {
             console.log(`✅ Loaded ${customers.length} customers from database`);
             return customers;
         } else {
+            console.log('⚠️ No customers from API, using localStorage');
             throw new Error('Failed to load customers');
         }
     } catch (error) {
         console.error('Failed to load customers from API:', error);
-        // Fallback to localStorage
         const saved = localStorage.getItem('customers');
         customers = saved ? JSON.parse(saved) : [];
         console.log(`⚠️ Using cached customers: ${customers.length} customers`);
@@ -8532,27 +9651,57 @@ function renderCustomersTable() {
     if (!tbody) return;
     
     if (!customers || customers.length === 0) {
-        tbody.innerHTML = safeHtml('<tr><td colspan="7" class="loading">' + escapeHtml(__('No Customers')) + '</td></tr>');
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="7" class="loading">
+                    <i class="fas fa-users" style="font-size: 24px; margin-bottom: 10px; display: block;"></i>
+                    No customers found. Click "Add New Customer" to create one.
+                </td>
+            </tr>
+        `;
         return;
     }
     
     let html = '';
     customers.forEach(customer => {
         const tier = getCustomerTier(customer.loyaltyPoints || 0);
-        const tierClass = tier === 'Gold' ? 'badge-warning' : (tier === 'Silver' ? 'badge-info' : 'badge-secondary');
+        const tierClass = tier === 'Gold' ? 'badge-gold' : 
+                         tier === 'Silver' ? 'badge-silver' : 'badge-bronze';
         
-        html += '<tr>';
-        html += '<td><strong>' + escapeHtml(customer.name || __('unknown')) + '</strong></td>';
-        html += '<td>' + escapeHtml(customer.phone || '-') + '</td>';
-        html += '<td>' + escapeHtml(customer.email || '-') + '</td>';
-        html += '<td><span class="' + tierClass + '">' + escapeHtml(customer.loyaltyPoints || 0) + ' pts</span></td>';
-        html += '<td><span class="badge-' + tier.toLowerCase() + '">' + escapeHtml(tier) + '</span></td>';
-        html += '<td>' + formatPrice(customer.totalSpent || 0) + '</td>';
-        html += '<td>';
-        html += '<button class="btn-sm btn-primary" onclick="editCustomer(' + customer.id + ')"><i class="fas fa-edit"></i></button> ';
-        html += '<button class="btn-sm btn-danger" onclick="deleteCustomer(' + customer.id + ')"><i class="fas fa-trash"></i></button>';
-        html += '</td>';
-        html += '</tr>';
+        // Format tier display
+        const tierDisplay = tier === 'Gold' ? '🥇 Gold' : 
+                           tier === 'Silver' ? '🥈 Silver' : '🥉 Bronze';
+        
+        html += `
+            <tr>
+                <td>
+                    <strong>${escapeHtml(customer.name || 'Unknown')}</strong>
+                </td>
+                <td>${escapeHtml(customer.phone || '-')}</td>
+                <td>${escapeHtml(customer.email || '-')}</td>
+                <td>
+                    <span style="font-weight: 600; color: #f39c12;">
+                        ${(customer.loyaltyPoints || 0).toLocaleString()} pts
+                    </span>
+                </td>
+                <td>
+                    <span class="${tierClass}">${tierDisplay}</span>
+                </td>
+                <td>
+                    <span style="font-weight: 600; color: #27ae60;">
+                        ${formatPrice(customer.totalSpent || 0)}
+                    </span>
+                </td>
+                <td class="actions">
+                    <button class="btn-sm btn-primary" onclick="editCustomer(${customer.id})" title="Edit Customer">
+                        <i class="fas fa-edit"></i> Edit
+                    </button>
+                    <button class="btn-sm btn-danger" onclick="deleteCustomer(${customer.id})" title="Delete Customer">
+                        <i class="fas fa-trash"></i> Delete
+                    </button>
+                </td>
+            </tr>
+        `;
     });
     
     tbody.innerHTML = safeHtml(html);
@@ -8560,7 +9709,10 @@ function renderCustomersTable() {
 
 // Search customers in management modal
 function searchManagementCustomers() {
-    const searchTerm = document.getElementById('customer-management-search').value.toLowerCase();
+    const searchTerm = document.getElementById('customer-management-search').value.toLowerCase().trim();
+    const tbody = document.getElementById('customers-table-body');
+    
+    if (!tbody) return;
     
     if (!searchTerm) {
         renderCustomersTable();
@@ -8569,34 +9721,47 @@ function searchManagementCustomers() {
     
     const filtered = customers.filter(c => 
         (c.name && c.name.toLowerCase().includes(searchTerm)) ||
-        (c.phone && c.phone.toLowerCase().includes(searchTerm))
+        (c.phone && c.phone.toLowerCase().includes(searchTerm)) ||
+        (c.email && c.email.toLowerCase().includes(searchTerm))
     );
     
-    const tbody = document.getElementById('customers-table-body');
     if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="loading">' + __('No Customers Found') + '</td></tr>';
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="7" class="loading">
+                    <i class="fas fa-search" style="font-size: 24px; margin-bottom: 10px; display: block;"></i>
+                    No customers found matching "${escapeHtml(searchTerm)}"
+                </td>
+            </tr>
+        `;
         return;
     }
     
     let html = '';
     filtered.forEach(customer => {
         const tier = getCustomerTier(customer.loyaltyPoints || 0);
+        const tierClass = tier === 'Gold' ? 'badge-gold' : 
+                         tier === 'Silver' ? 'badge-silver' : 'badge-bronze';
+        const tierDisplay = tier === 'Gold' ? '🥇 Gold' : 
+                           tier === 'Silver' ? '🥈 Silver' : '🥉 Bronze';
         
-        html += '<tr>';
-        html += '<td><strong>' + escapeHtml(customer.name || __('unknown')) + '</strong></td>';
-        html += '<td>' + escapeHtml(customer.phone || '-') + '</td>';
-        html += '<td>' + escapeHtml(customer.email || '-') + '</td>';
-        html += '<td>' + (customer.loyaltyPoints || 0) + ' pts</td>';
-        html += '<td>' + tier + '</td>';
-        html += '<td>' + formatPrice(customer.totalSpent || 0) + '</td>';
-        html += '<td>';
-        html += '<button class="btn-sm btn-primary" onclick="editCustomer(' + customer.id + ')"><i class="fas fa-edit"></i></button> ';
-        html += '<button class="btn-sm btn-danger" onclick="deleteCustomer(' + customer.id + ')"><i class="fas fa-trash"></i></button>';
-        html += '</td>';
-        html += '</tr>';
+        html += `
+            <tr>
+                <td><strong>${escapeHtml(customer.name || 'Unknown')}</strong></td>
+                <td>${escapeHtml(customer.phone || '-')}</td>
+                <td>${escapeHtml(customer.email || '-')}</td>
+                <td><span style="font-weight: 600; color: #f39c12;">${(customer.loyaltyPoints || 0).toLocaleString()} pts</span></td>
+                <td><span class="${tierClass}">${tierDisplay}</span></td>
+                <td><span style="font-weight: 600; color: #27ae60;">${formatPrice(customer.totalSpent || 0)}</span></td>
+                <td class="actions">
+                    <button class="btn-sm btn-primary" onclick="editCustomer(${customer.id})"><i class="fas fa-edit"></i> Edit</button>
+                    <button class="btn-sm btn-danger" onclick="deleteCustomer(${customer.id})"><i class="fas fa-trash"></i> Delete</button>
+                </td>
+            </tr>
+        `;
     });
     
-    tbody.innerHTML = html;
+    tbody.innerHTML = safeHtml(html);
 }
 
 // Show add customer modal
@@ -8867,105 +10032,259 @@ function confirmDeleteCustomer() {
 // Toggle customer search in POS
 function toggleCustomerSearch() {
     const searchArea = document.getElementById('customer-search-area');
-    if (searchArea.style.display === 'none') {
+    const selectedBadge = document.getElementById('selected-customer-badge');
+    
+    console.log('Toggling customer search - Current state:', searchArea.style.display);
+    
+    if (searchArea.style.display === 'none' || searchArea.style.display === '') {
         searchArea.style.display = 'block';
         document.getElementById('customer-search').focus();
-        searchCustomers(); // Show all customers initially
+        
+        // Load and display customers
+        if (customers.length === 0) {
+            console.log('No customers loaded, refreshing...');
+            refreshCustomers().then(() => {
+                searchCustomers();
+            });
+        } else {
+            searchCustomers();
+        }
+        
+        // Hide selected badge if showing
+        if (selectedBadge) {
+            selectedBadge.style.display = 'none';
+        }
     } else {
         searchArea.style.display = 'none';
     }
 }
-
 // Search customers in POS
 function searchCustomers() {
     const searchTerm = document.getElementById('customer-search').value.toLowerCase();
     const resultsDiv = document.getElementById('customer-search-results');
     
-    if (!resultsDiv) return;
+    console.log('🔍 Searching customers - Term:', searchTerm, 'Total customers:', customers.length);
+    
+    if (!resultsDiv) {
+        console.error('❌ Results div not found!');
+        return;
+    }
+    
+    if (!customers || customers.length === 0) {
+        resultsDiv.innerHTML = safeHtml('<div style="padding: 10px; text-align: center; color: #7f8c8d;">No customers found. Click "New Customer" to add one.</div>');
+        return;
+    }
+    
+    let filteredCustomers = [];
     
     if (!searchTerm) {
-        // Show recent customers (last 5)
-        const recent = [...customers].sort((a, b) => 
-            new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0)
-        ).slice(0, 5);
-        
-        if (recent.length === 0) {
-            resultsDiv.innerHTML = safeHtml('<div style="padding: 10px; text-align: center; color: #7f8c8d;">' + escapeHtml(__('No Customers Yet')) + '</div>');
-            return;
-        }
-        
-        let html = '';
-        recent.forEach(customer => {
-            html += '<div class="customer-result-item" onclick="selectCustomer(' + customer.id + ')">';
-            html += '<div class="customer-result-info">';
-            html += '<span class="customer-result-name">' + escapeHtml(customer.name) + '</span>';
-            html += '<span class="customer-result-phone">' + escapeHtml(customer.phone || __('No Phone')) + '</span>';
-            html += '</div>';
-            html += '<div class="customer-result-points">' + escapeHtml(customer.loyaltyPoints || 0) + ' pts</div>';
-            html += '</div>';
-        });
-        resultsDiv.innerHTML = safeHtml(html);
+        // Show recent customers (last 5 added)
+        filteredCustomers = [...customers].sort((a, b) => {
+            const dateA = a.updatedAt ? new Date(a.updatedAt) : new Date(0);
+            const dateB = b.updatedAt ? new Date(b.updatedAt) : new Date(0);
+            return dateB - dateA;
+        }).slice(0, 5);
+    } else {
+        // Filter customers by search term
+        filteredCustomers = customers.filter(c => 
+            (c.name && c.name.toLowerCase().includes(searchTerm)) ||
+            (c.phone && c.phone.toLowerCase().includes(searchTerm))
+        ).slice(0, 10);
+    }
+    
+    console.log('🔍 Found customers to display:', filteredCustomers.length);
+    
+    if (filteredCustomers.length === 0) {
+        resultsDiv.innerHTML = safeHtml('<div style="padding: 10px; text-align: center; color: #7f8c8d;">No customers found. <a href="#" onclick="showAddCustomerModal(); return false;">Add New Customer</a>?</div>');
         return;
     }
     
-    // Filter customers by search term
-    const filtered = customers.filter(c => 
-        (c.name && c.name.toLowerCase().includes(searchTerm)) ||
-        (c.phone && c.phone.toLowerCase().includes(searchTerm))
-    );
-    
-    if (filtered.length === 0) {
-        resultsDiv.innerHTML = safeHtml('<div style="padding: 10px; text-align: center; color: #7f8c8d;">' + escapeHtml(__('No Customers Found')) + '. <a href="#" onclick="showAddCustomerModal(); return false;">' + escapeHtml(__('Add New Customer')) + '?</a></div>');
-        return;
-    }
-    
+    // Build HTML with proper onclick handlers
     let html = '';
-    filtered.slice(0, 10).forEach(customer => {
-        html += '<div class="customer-result-item" onclick="selectCustomer(' + customer.id + ')">';
+    filteredCustomers.forEach(customer => {
+        // Use a data attribute instead of inline onclick for better debugging
+        html += `<div class="customer-result-item" data-customer-id="${customer.id}" style="cursor: pointer;">`;
         html += '<div class="customer-result-info">';
         html += '<span class="customer-result-name">' + escapeHtml(customer.name) + '</span>';
-        html += '<span class="customer-result-phone">' + escapeHtml(customer.phone || __('No Phone')) + '</span>';
+        html += '<span class="customer-result-phone">' + escapeHtml(customer.phone || 'No Phone') + '</span>';
         html += '</div>';
         html += '<div class="customer-result-points">' + escapeHtml(customer.loyaltyPoints || 0) + ' pts</div>';
         html += '</div>';
     });
+    
     resultsDiv.innerHTML = safeHtml(html);
+    
+    // Add click event listeners to each result item
+    const resultItems = resultsDiv.querySelectorAll('.customer-result-item');
+    console.log('🔍 Found result items:', resultItems.length);
+    
+    resultItems.forEach(item => {
+        const customerId = item.getAttribute('data-customer-id');
+        console.log('🔍 Adding click listener for customer ID:', customerId);
+        
+        // Remove any existing listeners
+        const newItem = item.cloneNode(true);
+        item.parentNode.replaceChild(newItem, item);
+        
+        // Add new click listener
+        newItem.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            const id = this.getAttribute('data-customer-id');
+            console.log('👆 Customer clicked! ID:', id);
+            selectCustomer(id);
+        });
+        
+        // Add hover effect
+        newItem.style.cursor = 'pointer';
+        newItem.onmouseover = function() { this.style.backgroundColor = '#e3f2fd'; };
+        newItem.onmouseout = function() { this.style.backgroundColor = ''; };
+    });
 }
+
+function forceShowCustomerSearch() {
+    console.log('🔧 Force showing customer search');
+    
+    const searchArea = document.getElementById('customer-search-area');
+    const selectedBadge = document.getElementById('selected-customer-badge');
+    
+    if (searchArea) {
+        searchArea.style.display = 'block';
+        document.getElementById('customer-search').focus();
+    }
+    
+    if (selectedBadge) {
+        selectedBadge.style.display = 'none';
+    }
+    
+    // Refresh customers
+    refreshCustomers().then(() => {
+        searchCustomers();
+    });
+}
+
+// Override the toggle function for debugging
+const originalToggle = window.toggleCustomerSearch;
+window.toggleCustomerSearch = function() {
+    console.log('🔘 Toggle Customer Search clicked');
+    originalToggle();
+};
 
 // Select a customer for the current order
 function selectCustomer(customerId) {
-    const customer = customers.find(c => c.id === customerId);
-    if (!customer) return;
+    console.log('🔍 selectCustomer called with ID:', customerId);
+    console.log('🔍 Current customers array:', customers);
+    
+    // Ensure customerId is a number
+    const id = parseInt(customerId);
+    
+    const customer = customers.find(c => c.id === id);
+    console.log('🔍 Found customer:', customer);
+    
+    if (!customer) {
+        console.error('❌ Customer not found for ID:', id);
+        showNotification('Customer not found', 'error');
+        return;
+    }
+    
+    console.log('✅ Customer selected:', customer);
     
     selectedCustomer = customer;
     
-    // Update UI
-    document.getElementById('customer-search-area').style.display = 'none';
-    document.getElementById('selected-customer-badge').style.display = 'flex';
-    document.getElementById('selected-customer-name-display').textContent = escapeHtml(customer.name);
-    document.getElementById('selected-customer-phone-display').textContent = customer.phone || __('No Phone');
-    document.getElementById('selected-customer-points-display').textContent = (customer.loyaltyPoints || 0) + ' pts';
+    // Update UI elements
+    const searchArea = document.getElementById('customer-search-area');
+    const selectedBadge = document.getElementById('selected-customer-badge');
+    const selectedNameDisplay = document.getElementById('selected-customer-name-display');
+    const selectedPhoneDisplay = document.getElementById('selected-customer-phone-display');
+    const selectedPointsDisplay = document.getElementById('selected-customer-points-display');
+    const loyaltyBenefits = document.getElementById('loyalty-benefits');
+    const selectedCustomerNameSpan = document.getElementById('selected-customer-name');
     
-    // Show loyalty benefits
-    document.getElementById('loyalty-benefits').style.display = 'block';
+    console.log('🔍 UI Elements found:', {
+        searchArea: !!searchArea,
+        selectedBadge: !!selectedBadge,
+        selectedNameDisplay: !!selectedNameDisplay,
+        selectedPhoneDisplay: !!selectedPhoneDisplay,
+        selectedPointsDisplay: !!selectedPointsDisplay,
+        loyaltyBenefits: !!loyaltyBenefits
+    });
     
-    // Update cart totals with discount
-    updateCartTotals();
-    
-    // Also update payment modal if it's open
-    if (document.getElementById('payment-modal').style.display === 'flex') {
-        updatePaymentModal();
+    // Hide search area
+    if (searchArea) {
+        searchArea.style.display = 'none';
+        console.log('✅ Hidden search area');
     }
     
-    showNotification( __('Customer Selected') + ': ' + customer.name, 'success');
+    // Show selected customer badge
+    if (selectedBadge) {
+        selectedBadge.style.display = 'flex';
+        console.log('✅ Showing selected badge');
+    }
+    
+    // Update customer info
+    if (selectedNameDisplay) {
+        selectedNameDisplay.textContent = escapeHtml(customer.name);
+        console.log('✅ Updated name:', customer.name);
+    }
+    
+    if (selectedPhoneDisplay) {
+        selectedPhoneDisplay.textContent = customer.phone || 'No Phone';
+        console.log('✅ Updated phone:', customer.phone);
+    }
+    
+    if (selectedPointsDisplay) {
+        selectedPointsDisplay.textContent = (customer.loyaltyPoints || 0) + ' pts';
+        console.log('✅ Updated points:', customer.loyaltyPoints);
+    }
+    
+    if (selectedCustomerNameSpan) {
+        selectedCustomerNameSpan.textContent = escapeHtml(customer.name);
+        selectedCustomerNameSpan.style.display = 'inline';
+        console.log('✅ Updated selected name span');
+    }
+    
+    // Show loyalty benefits
+    if (loyaltyBenefits) {
+        loyaltyBenefits.style.display = 'block';
+        console.log('✅ Showing loyalty benefits');
+    }
+    
+    // Update cart totals with discount
+    console.log('🔄 Updating cart totals...');
+    updateCartTotals();
+    
+    // Update payment modal if open
+    if (document.getElementById('payment-modal') && 
+        document.getElementById('payment-modal').style.display === 'flex') {
+        updatePaymentModal();
+        console.log('✅ Updated payment modal');
+    }
+    
+    // Force a cart render to show discount
+    renderCart();
+    
+    showNotification(`✅ Customer selected: ${customer.name}`, 'success');
 }
 
 // Remove selected customer
 function removeCustomer() {
+    console.log('Removing selected customer');
+    
     selectedCustomer = null;
-    hideCustomerSelection();
+    
+    // Update UI
+    const selectedBadge = document.getElementById('selected-customer-badge');
+    const loyaltyBenefits = document.getElementById('loyalty-benefits');
+    const selectedCustomerNameSpan = document.getElementById('selected-customer-name');
+    
+    if (selectedBadge) selectedBadge.style.display = 'none';
+    if (loyaltyBenefits) loyaltyBenefits.style.display = 'none';
+    if (selectedCustomerNameSpan) selectedCustomerNameSpan.textContent = '';
+    
+    // Update cart totals (removes discount)
     updateCartTotals();
-    showNotification( __('Customer Removed'), 'info');
+    
+    showNotification('Customer removed', 'info');
 }
 
 // Hide customer selection UI
@@ -9405,30 +10724,53 @@ async function completePayment() {
             
             // Update customer points if customer was selected
             if (selectedCustomer && pointsEarned > 0) {
+                const newPoints = (selectedCustomer.loyaltyPoints || 0) + pointsEarned;
+                const newTotalSpent = (selectedCustomer.totalSpent || 0) + totalKES;
+                const newVisitCount = (selectedCustomer.visitCount || 0) + 1;
+            
                 try {
-                    await fetch(`/api/customers/${selectedCustomer.id}`, {
+                    // Update via API
+                    const updateResponse = await fetch(`/api/customers/${selectedCustomer.id}`, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
                         credentials: 'include',
                         body: JSON.stringify({
-                            loyaltyPoints: (selectedCustomer.loyaltyPoints || 0) + pointsEarned,
-                            totalSpent: (selectedCustomer.totalSpent || 0) + totalKES,
-                            visitCount: (selectedCustomer.visitCount || 0) + 1
+                            loyalty_points: newPoints,
+                            total_spent: newTotalSpent,
+                            visit_count: newVisitCount
                         })
                     });
+                
+                    const updateData = await updateResponse.json();
+                
+                    if (updateData.success) {
+                        // Update local customer data
+                        const customerIndex = customers.findIndex(c => c.id === selectedCustomer.id);
+                        if (customerIndex !== -1) {
+                            customers[customerIndex].loyaltyPoints = newPoints;
+                            customers[customerIndex].totalSpent = newTotalSpent;
+                            customers[customerIndex].visitCount = newVisitCount;
+                            saveCustomers();
+                        }
                     
-                    // Update local customer data
-                    const customerIndex = customers.findIndex(c => c.id === selectedCustomer.id);
-                    if (customerIndex !== -1) {
-                        customers[customerIndex].loyaltyPoints = (customers[customerIndex].loyaltyPoints || 0) + pointsEarned;
-                        customers[customerIndex].totalSpent = (customers[customerIndex].totalSpent || 0) + totalKES;
-                        customers[customerIndex].visitCount = (customers[customerIndex].visitCount || 0) + 1;
-                        saveCustomers();
+                        console.log(`✅ Customer points updated: +${pointsEarned} (Total: ${newPoints})`);
                     }
                 } catch (error) {
                     console.error('Failed to update customer points:', error);
-                    // Non-critical, continue with order completion
+                    // Queue for offline sync
+                    addToPendingSync('update', 'customer-points', {
+                        id: selectedCustomer.id,
+                        loyaltyPoints: newPoints,
+                        totalSpent: newTotalSpent,
+                        visitCount: newVisitCount
+                    });
                 }
+            }
+
+            // Show points earned message
+            if (pointsEarned > 0 && selectedCustomer) {
+                const newTier = getCustomerTier(newPoints);
+                showNotification(`🎉 You earned ${pointsEarned} loyalty points! Now at ${newTier} tier (${newPoints} total points)`, 'success');
             }
             
             closePaymentModal();
@@ -12379,15 +13721,39 @@ function loadPendingSyncQueue() {
             console.error('Error loading sync queue:', e);
             pendingSyncQueue = [];
         }
+    } else {
+        pendingSyncQueue = [];
+        console.log('📦 No pending sync items found');
     }
+    updateSyncStatus();
 }
 
 function savePendingSyncQueue() {
     localStorage.setItem('pendingSyncQueue', JSON.stringify(pendingSyncQueue));
+    updateSyncStatus();
 }
 
 window.addToPendingSync = function(action, entityType, data) {
-    let pendingSync = JSON.parse(localStorage.getItem('pendingSyncQueue') || '[]');
+    console.log('📝 Adding to pending sync:', { action, entityType, data });
+    
+    // Initialize pendingSyncQueue if not exists
+    if (!window.pendingSyncQueue) {
+        window.pendingSyncQueue = [];
+    }
+    
+    // Load existing from localStorage
+    let pendingSync = [];
+    const saved = localStorage.getItem('pendingSyncQueue');
+    if (saved) {
+        try {
+            pendingSync = JSON.parse(saved);
+        } catch (e) {
+            console.error('Error parsing sync queue:', e);
+            pendingSync = [];
+        }
+    }
+    
+    // Add new item
     pendingSync.push({
         id: Date.now(),
         action: action,
@@ -12396,9 +13762,106 @@ window.addToPendingSync = function(action, entityType, data) {
         timestamp: new Date().toISOString(),
         retryCount: 0
     });
+    
+    // Save to localStorage and global variable
     localStorage.setItem('pendingSyncQueue', JSON.stringify(pendingSync));
-    setTimeout(checkAndSyncQueue, 2000);
+    window.pendingSyncQueue = pendingSync;
+    
+    // Update UI
+    updateSyncStatus();
+    
+    // Try to sync immediately
+    setTimeout(() => {
+        if (navigator.onLine) {
+            processSyncQueue();
+        }
+    }, 2000);
 };
+
+// View sync queue modal
+function viewSyncQueue() {
+    const queue = window.pendingSyncQueue || [];
+    
+    if (queue.length === 0) {
+        showNotification('Sync queue is empty!', 'success');
+        return;
+    }
+    
+    let modalHtml = `
+        <div id="sync-queue-modal" class="modal" style="display: flex;">
+            <div class="modal-content" style="max-width: 700px;">
+                <div class="modal-header modal-header-info">
+                    <h3><i class="fas fa-clock"></i> Sync Queue (${queue.length} items)</h3>
+                    <button class="close" onclick="closeSyncQueueModal()">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div style="max-height: 400px; overflow-y: auto;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Time</th>
+                                    <th>Action</th>
+                                    <th>Type</th>
+                                    <th>Details</th>
+                                    <th>Retries</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+    `;
+    
+    queue.forEach(item => {
+        modalHtml += `
+            <tr>
+                <td>${new Date(item.timestamp).toLocaleString()}</td>
+                <td><span class="badge-${item.action === 'delete' ? 'danger' : 'success'}">${item.action}</span></td>
+                <td>${item.entityType}</td>
+                <td>${JSON.stringify(item.data).substring(0, 50)}...</td>
+                <td>${item.retryCount || 0}/5</td>
+            </tr>
+        `;
+    });
+    
+    modalHtml += `
+                            </tbody>
+                        </table>
+                    </div>
+                    <div style="margin-top: 15px;">
+                        <button class="btn btn-danger" onclick="clearSyncQueue()">Clear All Pending</button>
+                        <button class="btn btn-primary" onclick="forceSyncNow()">Sync Now</button>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="closeSyncQueueModal()">Close</button>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    // Remove existing modal if present
+    const existingModal = document.getElementById('sync-queue-modal');
+    if (existingModal) existingModal.remove();
+    
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+}
+
+function closeSyncQueueModal() {
+    const modal = document.getElementById('sync-queue-modal');
+    if (modal) modal.remove();
+}
+
+function clearSyncQueue() {
+    if (confirm('Are you sure you want to clear all pending sync items? This cannot be undone.')) {
+        window.pendingSyncQueue = [];
+        localStorage.removeItem('pendingSyncQueue');
+        updateSyncStatus();
+        closeSyncQueueModal();
+        showNotification('Sync queue cleared!', 'success');
+    }
+}
+
+// Add to window
+window.viewSyncQueue = viewSyncQueue;
+window.clearSyncQueue = clearSyncQueue;
 
 async function checkAndSyncQueue() {
     if (pendingSyncQueue.length === 0) return;

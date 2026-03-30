@@ -411,6 +411,12 @@
                             <button class="lang-btn" onclick="switchLanguage('fr')" id="lang-fr">FR</button>
                         </div>
 
+                        <!-- Sync Status Indicator -->
+                        <div id="sync-status" class="sync-status" style="display: none;">
+                            <i class="fas fa-sync-alt fa-spin"></i>
+                            <span id="sync-count">0</span> pending sync
+                        </div>
+
                         <!-- Branch Selector -->
                         <div class="branch-selector-container" id="branch-selector-container" style="display: none;">
                             <select id="branch-selector" class="branch-selector" onchange="handleBranchChange(this.value)">
@@ -697,6 +703,9 @@
                     <div class="inventory-header">
                         <h2 data-i18n="inventoryManagement">Inventory Management</h2>
                         <div class="inventory-header-actions" id="inventory-actions" style="display: none;">
+                            <button class="btn btn-secondary" onclick="showInventoryTransactions()" id="view-transactions-btn">
+                                <i class="fas fa-history"></i> <span data-i18n="viewTransactions">View Transactions</span>
+                            </button>
                             <button class="btn btn-secondary" onclick="showAddInventoryModal()" id="add-item-btn">
                                 <i class="fas fa-plus" aria-hidden="true"></i> <span data-i18n="addItem">Add Item</span>
                             </button>
@@ -730,6 +739,45 @@
                             </thead>
                             <tbody id="inventory-body"></tbody>
                         </table>
+                    </div>
+                    <!-- Inventory Transaction History Modal -->
+                    <div id="inventory-transactions-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="transactions-title">
+                        <div class="modal-content" style="max-width: 800px;">
+                            <div class="modal-header modal-header-blue">
+                                <h3 id="transactions-title"><i class="fas fa-history"></i> <span data-i18n="inventoryTransactions">Inventory Transactions</span></h3>
+                                <button class="close" onclick="closeInventoryTransactionsModal()" aria-label="Close">&times;</button>
+                            </div>
+                            <div class="modal-body">
+                                <div class="form-group">
+                                    <input type="text" id="transaction-search" class="form-control" placeholder="Search transactions..." onkeyup="filterTransactions()">
+                                </div>
+                                <div style="overflow-x: auto; max-height: 400px;">
+                                    <table class="inventory-table">
+                                        <thead>
+                                            <tr>
+                                                <th data-i18n="date">Date</th>
+                                                <th data-i18n="item">Item</th>
+                                                <th data-i18n="type">Type</th>
+                                                <th data-i18n="quantity">Quantity</th>
+                                                <th data-i18n="staff">Staff</th>
+                                                <th data-i18n="orderId">Order ID</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="transactions-body">
+                                            <tr><td colspan="6" class="loading">Loading transactions...</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button class="btn btn-secondary" onclick="exportInventoryTransactions()">
+                                    <i class="fas fa-download"></i> <span data-i18n="export">Export</span>
+                                </button>
+                                <button class="btn btn-primary" onclick="closeInventoryTransactionsModal()">
+                                    <span data-i18n="close">Close</span>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -1024,8 +1072,14 @@
                             </div>
                             <div class="settings-card-body">
                                 <p data-i18n="backupRestoreDesc">Export data or restore from backup.</p>
+                                <button class="btn btn-info" onclick="viewSyncQueue()" style="width: 100%; margin-bottom: 10px;">
+                                    <i class="fas fa-clock"></i> View Sync Queue (<span id="sync-queue-count">0</span> pending)
+                                </button>       
                                 <button class="btn btn-secondary" onclick="exportAllData()">
                                     <i class="fas fa-download" aria-hidden="true"></i> <span data-i18n="exportData">Export Data</span>
+                                </button>
+                                <button class="btn btn-warning" onclick="forceClearAndSync()" style="margin-top: 10px; width: 100%;">
+                                    <i class="fas fa-sync-alt"></i> Force Sync & Clear Queue
                                 </button>
                             </div>
                         </div>
@@ -1299,6 +1353,15 @@
                         <label for="settings-restaurant-phone" data-i18n="phoneNumber">Phone</label>
                         <input type="tel" id="settings-restaurant-phone" class="form-control" title="Enter phone number">
                     </div>
+                </div>
+                <div class="form-group" style="margin-top: 15px;">
+                    <label for="settings-receipt-footer">
+                        <i class="fas fa-receipt"></i> 
+                        <span data-i18n="receiptFooter">Receipt Footer Message</span>
+                    </label>
+                    <textarea id="settings-receipt-footer" rows="3" class="form-control" 
+                        placeholder="Thank you for dining with us! Please come again."></textarea>
+                    <small class="input-hint" data-i18n="receiptFooterHint">This message will appear at the bottom of all receipts and kitchen tickets</small>
                 </div>
             </div>
             <div class="modal-footer">
@@ -2215,5 +2278,6 @@
     </script>
 
     <script src="/static/js/dashboard.js"></script>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
 </body>
 </html>

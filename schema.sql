@@ -1,11 +1,12 @@
--- Create database if not exists
-CREATE DATABASE restaurant_pos;
+-- =============================================
+-- DATABASE SCHEMA - Restaurant POS System
+-- =============================================
 
--- Connect to database
+CREATE DATABASE restaurant_pos;
 \c restaurant_pos;
 
 -- =============================================
--- DROP TABLES IF THEY EXIST (to start fresh)
+-- DROP TABLES (fresh install)
 -- =============================================
 DROP TABLE IF EXISTS inventory_transactions CASCADE;
 DROP TABLE IF EXISTS daily_sales CASCADE;
@@ -19,7 +20,7 @@ DROP TABLE IF EXISTS restaurant_info CASCADE;
 DROP TABLE IF EXISTS users CASCADE;
 
 -- =============================================
--- USERS TABLE (UPDATED with pin_hash)
+-- USERS TABLE
 -- =============================================
 CREATE TABLE users (
     id SERIAL PRIMARY KEY,
@@ -36,14 +37,15 @@ CREATE TABLE users (
         "manageUsers": false
     }'::jsonb,
     branch_id INTEGER,
+    is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP 
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- =============================================
 -- BRANCHES TABLE
 -- =============================================
-CREATE TABLE IF NOT EXISTS branches (
+CREATE TABLE branches (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     code VARCHAR(50) UNIQUE NOT NULL,
@@ -56,15 +58,6 @@ CREATE TABLE IF NOT EXISTS branches (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
-
--- Insert default branch if none exists
-INSERT INTO branches (name, code, address, is_default) 
-SELECT 'Main Branch', 'MAIN', '123 Main Street', TRUE
-WHERE NOT EXISTS (SELECT 1 FROM branches);
-
--- Create indexes
-CREATE INDEX IF NOT EXISTS idx_branches_code ON branches(code);
-CREATE INDEX IF NOT EXISTS idx_branches_default ON branches(is_default);
 
 -- =============================================
 -- RESTAURANT INFO TABLE
@@ -96,9 +89,6 @@ CREATE TABLE menu_items (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
-ALTER TABLE customers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
-
 -- =============================================
 -- INVENTORY ITEMS TABLE
 -- =============================================
@@ -117,16 +107,38 @@ CREATE TABLE inventory_items (
 );
 
 -- =============================================
--- RECIPE INGREDIENTS TABLE
+-- INVENTORY TRANSACTIONS TABLE
 -- =============================================
-CREATE TABLE recipe_ingredients (
-    id SERIAL PRIMARY KEY,
-    menu_item_name VARCHAR(255) NOT NULL,
-    inventory_item_name VARCHAR(255) NOT NULL,
-    quantity DECIMAL(10,2) NOT NULL,
+CREATE TABLE inventory_transactions (
+    id VARCHAR(50) PRIMARY KEY,
+    item_id INTEGER REFERENCES inventory_items(id) ON DELETE CASCADE,
+    item_name VARCHAR(255),
+    quantity DECIMAL(10,2),
+    type VARCHAR(20) CHECK (type IN ('received', 'sold', 'adjusted')),
+    order_id BIGINT,
+    timestamp VARCHAR(50),
+    staff VARCHAR(255),
     unit VARCHAR(50),
+    cost_per_unit DECIMAL(10,2),
     branch_id INTEGER REFERENCES branches(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- =============================================
+-- CUSTOMERS TABLE
+-- =============================================
+CREATE TABLE customers (
+    id BIGINT PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    phone VARCHAR(50),
+    email VARCHAR(255),
+    birthday DATE,
+    loyalty_points INTEGER DEFAULT 0,
+    total_spent DECIMAL(10,2) DEFAULT 0,
+    visit_count INTEGER DEFAULT 0,
+    branch_id INTEGER REFERENCES branches(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- =============================================
@@ -136,22 +148,13 @@ CREATE TABLE kitchen_orders (
     id BIGINT PRIMARY KEY,
     table_number VARCHAR(50) NOT NULL,
     time VARCHAR(20) NOT NULL,
-    status VARCHAR(20) NOT NULL CHECK (status IN ('new', 'preparing', 'ready')),
+    status VARCHAR(20) NOT NULL DEFAULT 'new',
     created_by VARCHAR(255),
     items JSONB NOT NULL,
     branch_id INTEGER REFERENCES branches(id),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT kitchen_orders_status_check CHECK (status IN ('new', 'preparing', 'ready', 'completed'))
 );
-
--- Make sure status column exists with proper constraints
-ALTER TABLE kitchen_orders 
-ALTER COLUMN status SET DEFAULT 'new',
-ALTER COLUMN status SET NOT NULL;
-
--- Add check constraint if desired
-ALTER TABLE kitchen_orders 
-ADD CONSTRAINT kitchen_orders_status_check 
-CHECK (status IN ('new', 'preparing', 'ready', 'completed'));
 
 -- =============================================
 -- DAILY SALES TABLE
@@ -174,53 +177,16 @@ CREATE TABLE daily_sales (
 );
 
 -- =============================================
--- INVENTORY TRANSACTIONS TABLE
+-- RECIPE INGREDIENTS TABLE
 -- =============================================
-CREATE TABLE inventory_transactions (
-    id VARCHAR(50) PRIMARY KEY,
-    item_id INTEGER REFERENCES inventory_items(id),
-    item_name VARCHAR(255),
-    quantity DECIMAL(10,2),
-    type VARCHAR(20) CHECK (type IN ('received', 'sold', 'adjusted')),
-    order_id BIGINT,
-    timestamp VARCHAR(50),
-    staff VARCHAR(255),
+CREATE TABLE recipe_ingredients (
+    id SERIAL PRIMARY KEY,
+    menu_item_name VARCHAR(255) NOT NULL,
+    inventory_item_name VARCHAR(255) NOT NULL,
+    quantity DECIMAL(10,2) NOT NULL,
     unit VARCHAR(50),
-    cost_per_unit DECIMAL(10,2),
     branch_id INTEGER REFERENCES branches(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
--- Drop existing foreign key
-ALTER TABLE inventory_transactions DROP CONSTRAINT inventory_transactions_item_id_fkey;
-
--- Add new one with CASCADE
-ALTER TABLE inventory_transactions 
-ADD CONSTRAINT inventory_transactions_item_id_fkey 
-FOREIGN KEY (item_id) REFERENCES inventory_items(id) ON DELETE CASCADE;
-
--- Add columns to inventory_transactions
-ALTER TABLE inventory_transactions 
-ADD COLUMN IF NOT EXISTS unit VARCHAR(50),
-ADD COLUMN IF NOT EXISTS cost_per_unit DECIMAL(10,2);
-ALTER TABLE inventory_items 
-ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
-
--- =============================================
--- CUSTOMERS TABLE
--- =============================================
-CREATE TABLE customers (
-    id BIGINT PRIMARY KEY,
-    name VARCHAR(255) NOT NULL,
-    phone VARCHAR(50),
-    email VARCHAR(255),
-    birthday DATE,
-    loyalty_points INTEGER DEFAULT 0,
-    total_spent DECIMAL(10,2) DEFAULT 0,
-    visit_count INTEGER DEFAULT 0,
-    branch_id INTEGER REFERENCES branches(id),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- =============================================
@@ -259,27 +225,36 @@ CREATE TABLE currency_settings (
 );
 
 -- =============================================
--- CREATE INDEXES FOR PERFORMANCE
+-- INDEXES
 -- =============================================
 CREATE INDEX idx_users_pin_hash ON users(pin_hash);
 CREATE INDEX idx_users_branch ON users(branch_id);
+CREATE INDEX idx_users_role ON users(role);
 CREATE INDEX idx_branches_code ON branches(code);
 CREATE INDEX idx_branches_default ON branches(is_default);
 CREATE INDEX idx_menu_items_branch ON menu_items(branch_id);
 CREATE INDEX idx_menu_items_category ON menu_items(category);
+CREATE INDEX idx_menu_items_name ON menu_items(name);
 CREATE INDEX idx_inventory_branch ON inventory_items(branch_id);
 CREATE INDEX idx_inventory_status ON inventory_items(status);
+CREATE INDEX idx_inventory_items_name ON inventory_items(name);
 CREATE INDEX idx_kitchen_orders_branch ON kitchen_orders(branch_id);
 CREATE INDEX idx_kitchen_orders_status ON kitchen_orders(status);
+CREATE INDEX idx_kitchen_orders_created_at ON kitchen_orders(created_at);
 CREATE INDEX idx_daily_sales_branch ON daily_sales(branch_id);
 CREATE INDEX idx_daily_sales_date ON daily_sales(date);
+CREATE INDEX idx_daily_sales_timestamp ON daily_sales(timestamp);
 CREATE INDEX idx_customers_branch ON customers(branch_id);
 CREATE INDEX idx_customers_phone ON customers(phone);
 CREATE INDEX idx_customers_points ON customers(loyalty_points);
+CREATE INDEX idx_customers_name ON customers(name);
+CREATE INDEX idx_inventory_transactions_timestamp ON inventory_transactions(created_at);
 
 -- =============================================
--- CREATE TRIGGER FOR INVENTORY STATUS
+-- TRIGGERS
 -- =============================================
+
+-- Inventory status trigger
 CREATE OR REPLACE FUNCTION update_inventory_status()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -300,10 +275,8 @@ CREATE TRIGGER trigger_update_inventory_status
     FOR EACH ROW
     EXECUTE FUNCTION update_inventory_status();
 
--- =============================================
--- CREATE TRIGGER FOR CUSTOMER UPDATED_AT
--- =============================================
-CREATE OR REPLACE FUNCTION update_customer_timestamp()
+-- Updated_at triggers
+CREATE OR REPLACE FUNCTION update_updated_at_column()
 RETURNS TRIGGER AS $$
 BEGIN
     NEW.updated_at = CURRENT_TIMESTAMP;
@@ -311,31 +284,33 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-DROP TRIGGER IF EXISTS trigger_update_customer_timestamp ON customers;
-CREATE TRIGGER trigger_update_customer_timestamp
-    BEFORE UPDATE ON customers
+CREATE TRIGGER trigger_update_users_updated_at
+    BEFORE UPDATE ON users
     FOR EACH ROW
-    EXECUTE FUNCTION update_customer_timestamp();
+    EXECUTE FUNCTION update_updated_at_column();
 
--- =============================================
--- CREATE TRIGGER FOR BRANCH UPDATED_AT
--- =============================================
-CREATE OR REPLACE FUNCTION update_branch_timestamp()
-RETURNS TRIGGER AS $$
-BEGIN
-    NEW.updated_at = CURRENT_TIMESTAMP;
-    RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-DROP TRIGGER IF EXISTS trigger_update_branch_timestamp ON branches;
-CREATE TRIGGER trigger_update_branch_timestamp
+CREATE TRIGGER trigger_update_branches_updated_at
     BEFORE UPDATE ON branches
     FOR EACH ROW
-    EXECUTE FUNCTION update_branch_timestamp();
+    EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER trigger_update_menu_items_updated_at
+    BEFORE UPDATE ON menu_items
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER trigger_update_inventory_items_updated_at
+    BEFORE UPDATE ON inventory_items
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER trigger_update_customers_updated_at
+    BEFORE UPDATE ON customers
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
 
 -- =============================================
--- INSERT DEFAULT BRANCH
+-- DEFAULT DATA
 -- =============================================
 INSERT INTO branches (name, code, address, is_default)
 VALUES ('Main Branch', 'MAIN', '123 Main Street', TRUE)
@@ -344,68 +319,33 @@ ON CONFLICT (code) DO NOTHING;
 -- =============================================
 -- FOREIGN KEY CONSTRAINTS
 -- =============================================
+ALTER TABLE users ADD CONSTRAINT fk_users_branch 
+    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
 
--- Users to branches
-ALTER TABLE users 
-ADD CONSTRAINT fk_users_branch 
-FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+ALTER TABLE menu_items ADD CONSTRAINT fk_menu_items_branch 
+    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
 
--- Menu items to branches
-ALTER TABLE menu_items 
-ADD CONSTRAINT fk_menu_items_branch 
-FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+ALTER TABLE inventory_items ADD CONSTRAINT fk_inventory_items_branch 
+    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
 
--- Inventory items to branches
-ALTER TABLE inventory_items 
-ADD CONSTRAINT fk_inventory_items_branch 
-FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+ALTER TABLE recipe_ingredients ADD CONSTRAINT fk_recipe_ingredients_branch 
+    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
 
--- Recipe ingredients to branches
-ALTER TABLE recipe_ingredients 
-ADD CONSTRAINT fk_recipe_ingredients_branch 
-FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+ALTER TABLE kitchen_orders ADD CONSTRAINT fk_kitchen_orders_branch 
+    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
 
--- Kitchen orders to branches
-ALTER TABLE kitchen_orders 
-ADD CONSTRAINT fk_kitchen_orders_branch 
-FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+ALTER TABLE daily_sales ADD CONSTRAINT fk_daily_sales_branch 
+    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
 
--- Daily sales to branches
-ALTER TABLE daily_sales 
-ADD CONSTRAINT fk_daily_sales_branch 
-FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
-
--- Customers to branches
-ALTER TABLE customers 
-ADD CONSTRAINT fk_customers_branch 
-FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+ALTER TABLE customers ADD CONSTRAINT fk_customers_branch 
+    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
 
 -- =============================================
--- INDEXES FOR PERFORMANCE
--- =============================================
-
-CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
-CREATE INDEX IF NOT EXISTS idx_menu_items_category ON menu_items(category);
-CREATE INDEX IF NOT EXISTS idx_daily_sales_date ON daily_sales(date);
-CREATE INDEX IF NOT EXISTS idx_daily_sales_date_hour ON daily_sales(date, hour);
-CREATE INDEX IF NOT EXISTS idx_kitchen_orders_created_at ON kitchen_orders(created_at);
-CREATE INDEX IF NOT EXISTS idx_inventory_items_status ON inventory_items(status);
-CREATE INDEX IF NOT EXISTS idx_customers_loyalty_points ON customers(loyalty_points);
-CREATE INDEX IF NOT EXISTS idx_inventory_items_name ON inventory_items(name);
-CREATE INDEX IF NOT EXISTS idx_menu_items_name ON menu_items(name);
-CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name);
-CREATE INDEX IF NOT EXISTS idx_daily_sales_timestamp ON daily_sales(timestamp);
-CREATE INDEX IF NOT EXISTS idx_kitchen_orders_created_at_status ON kitchen_orders(created_at, status);
-CREATE INDEX IF NOT EXISTS idx_inventory_transactions_timestamp ON inventory_transactions(created_at);
-
--- =============================================
--- PRINT COMPLETION MESSAGE
+-- COMPLETION MESSAGE
 -- =============================================
 DO $$
 BEGIN
     RAISE NOTICE '----------------------------------------';
-    RAISE NOTICE 'Database schema created successfully!';
-    RAISE NOTICE 'Tables: users, branches, restaurant_info, menu_items,';
-    RAISE NOTICE '         inventory_items, kitchen_orders, daily_sales, customers';
+    RAISE NOTICE '✅ Database schema created successfully!';
     RAISE NOTICE '----------------------------------------';
 END $$;

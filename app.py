@@ -1,5 +1,9 @@
+import eventlet
+eventlet.monkey_patch()
+
 from flask import Flask, jsonify, request, render_template, send_from_directory, session
 from flask_cors import CORS
+from flask_socketio import SocketIO, emit, join_room, leave_room
 from db import get_db_connection, release_db_connection
 from datetime import datetime, timedelta
 import json
@@ -86,7 +90,34 @@ class Validator:
         if len(name) > 255:
             return False, "Name is too long (max 255 characters)"
         return True, ""
-    
+
+# =============================================
+# AUTHENTICATION DECORATORS
+# =============================================
+
+def login_required(f):
+    """Decorator to require login for routes"""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if 'user_id' not in session:
+            return jsonify({'success': False, 'error': 'Not authenticated'}), 401
+        return f(*args, **kwargs)
+    return decorated_function
+
+def permission_required(permission):
+    """Decorator to require specific permission"""
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if 'user_id' not in session:
+                return jsonify({'success': False, 'error': 'Not authenticated'}), 401
+            user_permissions = session.get('permissions', {})
+            if not user_permissions.get(permission, False):
+                return jsonify({'success': False, 'error': 'Permission denied'}), 403
+            return f(*args, **kwargs)
+        return decorated_function
+    return decorator
+
 # =============================================
 # RATE LIMITING
 # =============================================
@@ -129,33 +160,31 @@ def rate_limit(limit=5, window=60):
 # LOGGING CONFIGURATION
 # =============================================
 
+if not os.path.exists('logs'):
+    os.makedirs('logs')
+    print("📁 Created logs directory")
+
 from logging.handlers import RotatingFileHandler
 
-# Replace the FileHandler with RotatingFileHandler
+# Create rotating file handler (10MB, 10 backups)
 rotating_handler = RotatingFileHandler(
-    f'logs/app.log', 
+    'logs/app.log', 
     maxBytes=10*1024*1024,  # 10MB
     backupCount=10,
     encoding='utf-8'
 )
 rotating_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
 
-logging.basicConfig(
-    level=logging.DEBUG,
-    handlers=[rotating_handler, logging.StreamHandler(sys.stdout)]
+# Create daily log file handler (for easy daily review)
+daily_handler = logging.FileHandler(
+    f'logs/app_{datetime.now().strftime("%Y%m%d")}.log', 
+    encoding='utf-8'
 )
-
-if not os.path.exists('logs'):
-    os.makedirs('logs')
-    print("📁 Created logs directory")
+daily_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
 
 logging.basicConfig(
     level=logging.DEBUG,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler(f'logs/app_{datetime.now().strftime("%Y%m%d")}.log', encoding='utf-8'),
-        logging.StreamHandler(sys.stdout)
-    ]
+    handlers=[rotating_handler, daily_handler, logging.StreamHandler(sys.stdout)]
 )
 
 logger = logging.getLogger(__name__)
@@ -166,6 +195,9 @@ logger.info("Restaurant POS System starting up...")
 # =============================================
 
 app = Flask(__name__)
+
+# Initialize SocketIO for real-time updates
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode='eventlet', logger=True, engineio_logger=True)
 
 # =============================================
 # CUSTOM JSON ENCODER
@@ -188,6 +220,61 @@ app.secret_key = os.environ.get('SECRET_KEY', secrets.token_hex(32))
 if not os.environ.get('SECRET_KEY'):
     logger.warning("⚠️ SECRET_KEY not set in environment! Using temporary key. Sessions will be invalidated on restart.")
     logger.warning("⚠️ For production, set SECRET_KEY in .env file!")
+
+# =============================================
+# SQL INJECTION DETECTION MIDDLEWARE
+# =============================================
+
+@app.before_request
+def detect_sql_injection_attempts():
+    """Log and block obvious SQL injection attempts in request data"""
+    
+    # Skip for static files and health checks
+    if request.path.startswith('/static/') or request.path == '/api/health':
+        return None
+    
+    # Patterns that indicate SQL injection attempts
+    sql_patterns = [
+        r"(\bSELECT\b.*\bFROM\b)",
+        r"(\bINSERT\b.*\bINTO\b)",
+        r"(\bUPDATE\b.*\bSET\b)",
+        r"(\bDELETE\b.*\bFROM\b)",
+        r"(\bDROP\b.*\bTABLE\b)",
+        r"(\bUNION\b.*\bSELECT\b)",
+        r"(--)",
+        r"(;.*\bDROP\b)",
+        r"('.*\bOR\b.*'=')",
+        r"(\bEXEC\b.*\bxp_)",
+        r"(\bWAITFOR\b.*\bDELAY\b)"
+    ]
+    
+    # Check request data (JSON body)
+    if request.is_json:
+        data_str = json.dumps(request.json).lower()
+        for pattern in sql_patterns:
+            if re.search(pattern, data_str, re.IGNORECASE):
+                client_ip = request.remote_addr
+                logger.warning(f"🚨 Potential SQL injection detected from {client_ip} in path {request.path}")
+                logger.warning(f"Pattern matched: {pattern}")
+                # Return 400 Bad Request instead of executing
+                return jsonify({
+                    'success': False, 
+                    'error': 'Invalid request parameters'
+                }), 400
+    
+    # Check query parameters
+    for key, value in request.args.items():
+        if isinstance(value, str):
+            value_lower = value.lower()
+            for pattern in sql_patterns:
+                if re.search(pattern, value_lower, re.IGNORECASE):
+                    logger.warning(f"🚨 Potential SQL injection in query param '{key}' from {request.remote_addr}")
+                    return jsonify({
+                        'success': False, 
+                        'error': 'Invalid request parameters'
+                    }), 400
+    
+    return None
 
 # =============================================
 # ERROR HANDLERS
@@ -258,27 +345,6 @@ def validate_positive_number(value, name, allow_zero=False):
     except Exception:
         return None, f"{name} is invalid"
 
-def login_required(f):
-    @wraps(f)
-    def decorated_function(*args, **kwargs):
-        if 'user_id' not in session:
-            return jsonify({'success': False, 'error': 'Not authenticated'}), 401
-        return f(*args, **kwargs)
-    return decorated_function
-
-def permission_required(permission):
-    def decorator(f):
-        @wraps(f)
-        def decorated_function(*args, **kwargs):
-            if 'user_id' not in session:
-                return jsonify({'success': False, 'error': 'Not authenticated'}), 401
-            user_permissions = session.get('permissions', {})
-            if not user_permissions.get(permission, False):
-                return jsonify({'success': False, 'error': 'Permission denied'}), 403
-            return f(*args, **kwargs)
-        return decorated_function
-    return decorator
-
 def sanitize_dict(data):
     """Recursively sanitize all string values in a dictionary"""
     if isinstance(data, dict):
@@ -291,14 +357,90 @@ def sanitize_dict(data):
         return data
 
 # =============================================
-# SANITIZATION FUNCTIONS (Add these)
+# SQL INJECTION PROTECTION - COLUMN VALIDATION
+# =============================================
+
+# Define allowed columns for each table
+ALLOWED_COLUMNS = {
+    'users': {'name', 'email', 'role', 'pin_hash', 'permissions', 'branch_id', 'is_active'},
+    'menu_items': {'name', 'price', 'category', 'branch_id'},
+    'inventory_items': {'name', 'stock', 'unit', 'reorder', 'cost', 'status', 'supplier_id', 'expiry_date'},
+    'customers': {'name', 'phone', 'email', 'birthday', 'loyalty_points', 'total_spent', 'visit_count'},
+    'branches': {'name', 'code', 'address', 'phone', 'email', 'manager', 'is_default'},
+    'restaurant_info': {'name', 'address', 'city', 'state', 'zip', 'phone', 'tax_rate', 'logo'}
+}
+
+def validate_column_name(column_name, table_name, is_jsonb=False):
+    """
+    Validate that a column name is from an allowlist to prevent SQL injection.
+    
+    Args:
+        column_name: The column name to validate
+        table_name: The table name (used to look up allowed columns)
+        is_jsonb: If True, column_name can be a JSONB path like 'permissions->>key'
+    
+    Returns:
+        The validated column name (or JSONB path)
+    
+    Raises:
+        ValueError: If column name contains invalid characters or is not allowed
+    """
+    if not column_name:
+        raise ValueError("Column name cannot be empty")
+    
+    # For JSONB paths like 'permissions->>pos', extract the base column
+    base_column = column_name.split('->')[0].split(' ')[0].strip()
+    
+    # Check if this is a JSONB operation
+    if '->' in column_name or '>>' in column_name:
+        # Extract the base column name before the JSONB operator
+        base_column = column_name.split('->')[0].split('>>')[0].strip()
+        
+        # Validate the base column exists in allowed columns
+        if table_name not in ALLOWED_COLUMNS:
+            raise ValueError(f"Unknown table: {table_name}")
+        
+        if base_column not in ALLOWED_COLUMNS[table_name]:
+            raise ValueError(f"Invalid column name in JSONB path: {base_column}")
+        
+        # Validate that the rest of the path contains only safe characters
+        path_rest = column_name[len(base_column):]
+        if not re.match(r'^(\s*->>\s*\w+\s*|\s*->\s*\w+\s*)*$', path_rest):
+            raise ValueError(f"Invalid JSONB path: {path_rest}")
+        
+        return column_name
+    
+    # Regular column validation
+    if table_name not in ALLOWED_COLUMNS:
+        raise ValueError(f"Unknown table: {table_name}")
+    
+    if column_name not in ALLOWED_COLUMNS[table_name]:
+        raise ValueError(f"Invalid column name: {column_name}. Allowed: {ALLOWED_COLUMNS[table_name]}")
+    
+    return column_name
+
+def sanitize_sql_identifier(identifier):
+    """
+    Sanitize SQL identifiers (table names, column names) to prevent injection.
+    Only allows alphanumeric characters and underscores.
+    """
+    if not identifier:
+        raise ValueError("Identifier cannot be empty")
+    
+    # Only allow alphanumeric, underscore, and hyphen
+    if not re.match(r'^[a-zA-Z_][a-zA-Z0-9_\-]*$', identifier):
+        raise ValueError(f"Invalid SQL identifier: {identifier}")
+    
+    return identifier
+
+# =============================================
+# SANITIZATION FUNCTIONS
 # =============================================
 
 def sanitize_string(value):
     """Sanitize string values to prevent XSS"""
     if not isinstance(value, str):
         return value
-    import re
     # Remove script tags and their content
     value = re.sub(r'<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>', '', value, flags=re.IGNORECASE)
     # Remove on* event handlers (onclick, onload, etc.)
@@ -352,6 +494,19 @@ def execute_with_retry_on_deadlock(func, max_retries=3):
             raise
 
 # =============================================
+# CONTENT SECURITY POLICY (CSP) HEADERS
+# =============================================
+
+@app.after_request
+def add_security_headers(response):
+    """Add security headers to all responses"""
+    response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' https://cdnjs.cloudflare.com; img-src 'self' data:;"
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['X-Frame-Options'] = 'DENY'
+    response.headers['X-XSS-Protection'] = '1; mode=block'
+    return response
+
+# =============================================
 # STATIC ROUTES
 # =============================================
 
@@ -359,6 +514,112 @@ def execute_with_retry_on_deadlock(func, max_retries=3):
 def serve_static(path):
     """Serve static files (CSS, JS, images)"""
     return send_from_directory('static', path)
+
+# =============================================
+# WEBSOCKET EVENT HANDLERS
+# =============================================
+
+@socketio.on('connect')
+def handle_connect():
+    """Handle client connection - join user and branch rooms"""
+    try:
+        user_id = session.get('user_id')
+        branch_id = session.get('branch_id')
+        
+        if user_id:
+            join_room(f'user_{user_id}')
+            print(f'📡 User {user_id} connected: {request.sid}')
+        
+        if branch_id:
+            join_room(f'branch_{branch_id}')
+            print(f'📡 Branch {branch_id} room joined')
+        
+        emit('connected', {
+            'status': 'connected',
+            'user_id': user_id,
+            'branch_id': branch_id,
+            'timestamp': datetime.now().isoformat()
+        })
+    except Exception as e:
+        print(f'Error in connect handler: {e}')
+
+@socketio.on('disconnect')
+def handle_disconnect():
+    """Handle client disconnection"""
+    print(f'📡 Client disconnected: {request.sid}')
+
+@socketio.on('join_kitchen')
+def handle_join_kitchen(data):
+    """Join kitchen room for real-time order updates"""
+    branch_id = session.get('branch_id')
+    if branch_id:
+        join_room(f'kitchen_{branch_id}')
+        emit('kitchen_joined', {
+            'status': 'success',
+            'branch_id': branch_id,
+            'message': 'Joined kitchen room'
+        })
+        print(f'📡 Kitchen room joined for branch {branch_id}')
+
+@socketio.on('join_pos')
+def handle_join_pos(data):
+    """Join POS room for real-time menu/inventory updates"""
+    branch_id = session.get('branch_id')
+    if branch_id:
+        join_room(f'pos_{branch_id}')
+        emit('pos_joined', {
+            'status': 'success',
+            'branch_id': branch_id,
+            'message': 'Joined POS room'
+        })
+        print(f'📡 POS room joined for branch {branch_id}')
+
+@socketio.on('leave_room')
+def handle_leave_room(data):
+    """Leave a specific room"""
+    room = data.get('room')
+    if room:
+        leave_room(room)
+        emit('room_left', {'room': room})
+
+# Helper function to emit real-time updates
+def emit_order_update(order_id, order_data, branch_id):
+    """Emit order update to kitchen and POS rooms"""
+    try:
+        # Emit to kitchen room
+        socketio.emit('new_order', {
+            'order_id': order_id,
+            'table': order_data.get('table'),
+            'items': order_data.get('items'),
+            'status': 'new',
+            'time': order_data.get('time'),
+            'staff': order_data.get('staff'),
+            'timestamp': datetime.now().isoformat()
+        }, room=f'kitchen_{branch_id}')
+        
+        # Emit to POS room for inventory updates
+        socketio.emit('inventory_updated', {
+            'order_id': order_id,
+            'items': order_data.get('inventory_updates', [])
+        }, room=f'pos_{branch_id}')
+        
+        print(f'📡 Order update emitted for order {order_id}')
+    except Exception as e:
+        print(f'Error emitting order update: {e}')
+
+def emit_menu_update(branch_id):
+    """Emit menu update to POS room"""
+    socketio.emit('menu_updated', {
+        'timestamp': datetime.now().isoformat(),
+        'branch_id': branch_id
+    }, room=f'pos_{branch_id}')
+
+def emit_inventory_update(branch_id, inventory_data):
+    """Emit inventory update to POS room"""
+    socketio.emit('inventory_updated', {
+        'data': inventory_data,
+        'timestamp': datetime.now().isoformat()
+    }, room=f'pos_{branch_id}')
 
 # =============================================
 # ALL API ROUTES - MUST COME BEFORE CATCH-ALL
@@ -369,7 +630,7 @@ def serve_static(path):
 # =============================================
 
 @app.route('/api/auth/login', methods=['POST'])
-@rate_limit(limit=5, window=60)  # Add rate limiting decorator
+@rate_limit(limit=5, window=60)
 def login():
     """Login with PIN - Improved with validation and rate limiting"""
     conn = None
@@ -727,7 +988,7 @@ def update_restaurant_info():
 
 @app.route('/api/menu-items', methods=['GET'])
 def get_menu_items():
-    """Get all menu items"""
+    """Get all menu items for current branch"""
     conn = None
     try:
         logger.info("GET /api/menu-items called")
@@ -736,11 +997,26 @@ def get_menu_items():
             return jsonify({'success': False, 'error': 'Database connection failed', 'items': []}), 500
         
         cur = conn.cursor()
-        cur.execute("SELECT id, name, price, category FROM menu_items ORDER BY category, name")
+        
+        # Get current branch ID from session
+        branch_id = session.get('branch_id')
+        
+        if branch_id:
+            # Get items for current branch or global items (branch_id IS NULL)
+            cur.execute("""
+                SELECT id, name, price, category 
+                FROM menu_items 
+                WHERE branch_id = %s OR branch_id IS NULL
+                ORDER BY category, name
+            """, (branch_id,))
+        else:
+            # Fallback to all items if no branch selected
+            cur.execute("SELECT id, name, price, category FROM menu_items ORDER BY category, name")
+        
         items = cur.fetchall()
         cur.close()
         
-        logger.info(f"Found {len(items)} menu items")
+        logger.info(f"Found {len(items)} menu items for branch {branch_id}")
         return jsonify({'success': True, 'items': items})
         
     except Exception as e:
@@ -803,6 +1079,11 @@ def add_menu_item():
         conn.commit()
         cur.close()
         
+        # Emit menu update via WebSocket
+        branch_id = session.get('branch_id')
+        if branch_id:
+            emit_menu_update(branch_id)
+        
         logger.info(f"Menu item created: {name} (ID: {item_id})")
         return jsonify({'success': True, 'id': item_id})
         
@@ -837,6 +1118,11 @@ def delete_menu_item(item_id):
         conn.commit()
         cur.close()
         
+        # Emit menu update via WebSocket
+        branch_id = session.get('branch_id')
+        if branch_id:
+            emit_menu_update(branch_id)
+        
         logger.info(f"Menu item {item_id} deleted successfully")
         return jsonify({'success': True})
         
@@ -854,7 +1140,7 @@ def delete_menu_item(item_id):
 @app.route('/api/inventory', methods=['GET'])
 @login_required
 def get_inventory():
-    """Get all inventory items"""
+    """Get all inventory items for current branch"""
     conn = None
     try:
         logger.info("GET /api/inventory called")
@@ -863,7 +1149,19 @@ def get_inventory():
             return jsonify({'success': False, 'error': 'Database connection failed', 'inventory': []}), 500
         
         cur = conn.cursor()
-        cur.execute("SELECT * FROM inventory_items ORDER BY name")
+        
+        # Get current branch ID from session
+        branch_id = session.get('branch_id')
+        
+        if branch_id:
+            cur.execute("""
+                SELECT * FROM inventory_items 
+                WHERE branch_id = %s OR branch_id IS NULL
+                ORDER BY name
+            """, (branch_id,))
+        else:
+            cur.execute("SELECT * FROM inventory_items ORDER BY name")
+        
         items = cur.fetchall()
         cur.close()
         
@@ -1356,6 +1654,21 @@ def create_order():
                     'low_stock': low_stock_warnings
                 }
             
+            # Emit real-time WebSocket updates
+            branch_id = session.get('branch_id')
+            if branch_id:
+                try:
+                    order_update_data = {
+                        'table': table_display,
+                        'items': items_json,
+                        'staff': staff_name,
+                        'time': now.strftime('%I:%M %p'),
+                        'inventory_updates': inventory_updates
+                    }
+                    emit_order_update(order_id, order_update_data, branch_id)
+                except Exception as e:
+                    logger.error(f"Failed to emit WebSocket update: {e}")
+            
             logger.info(f"Order {order_id} created successfully by {staff_name}. Inventory updated.")
             return jsonify(response)
             
@@ -1441,6 +1754,14 @@ def update_order_status(order_id):
         """, (new_status, order_id))
         conn.commit()
         cur.close()
+        
+        # Emit status change via WebSocket
+        branch_id = session.get('branch_id')
+        if branch_id:
+            socketio.emit('order_status_changed', {
+                'order_id': order_id,
+                'status': new_status
+            }, room=f'kitchen_{branch_id}')
         
         return jsonify({'success': True})
         
@@ -1568,7 +1889,7 @@ def create_customer():
 @app.route('/api/customers/<int:customer_id>', methods=['PUT'])
 @login_required
 def update_customer(customer_id):
-    """Update a customer"""
+    """Update a customer with SQL injection protection"""
     conn = None
     try:
         data = request.json
@@ -1582,27 +1903,31 @@ def update_customer(customer_id):
         update_fields = []
         params = []
         
-        if 'name' in data:
-            update_fields.append("name = %s")
-            params.append(data['name'])
-        if 'phone' in data:
-            update_fields.append("phone = %s")
-            params.append(data['phone'])
-        if 'email' in data:
-            update_fields.append("email = %s")
-            params.append(data['email'])
-        if 'birthday' in data:
-            update_fields.append("birthday = %s")
-            params.append(data['birthday'])
-        if 'loyaltyPoints' in data:
-            update_fields.append("loyalty_points = %s")
-            params.append(data['loyaltyPoints'])
-        if 'totalSpent' in data:
-            update_fields.append("total_spent = %s")
-            params.append(data['totalSpent'])
-        if 'visitCount' in data:
-            update_fields.append("visit_count = %s")
-            params.append(data['visitCount'])
+        # Allowed fields for customers table
+        allowed_customer_fields = {
+            'name', 'phone', 'email', 'birthday', 'loyalty_points', 
+            'total_spent', 'visit_count'
+        }
+        
+        # Map frontend field names to database columns
+        field_mapping = {
+            'loyaltyPoints': 'loyalty_points',
+            'totalSpent': 'total_spent',
+            'visitCount': 'visit_count'
+        }
+        
+        for frontend_field, db_field in field_mapping.items():
+            if frontend_field in data:
+                validate_column_name(db_field, 'customers')
+                update_fields.append(f"{db_field} = %s")
+                params.append(data[frontend_field])
+        
+        # Handle direct field names
+        for field in allowed_customer_fields:
+            if field in data:
+                validate_column_name(field, 'customers')
+                update_fields.append(f"{field} = %s")
+                params.append(data[field])
         
         if not update_fields:
             return jsonify({'success': False, 'error': 'No fields to update'}), 400
@@ -1616,6 +1941,9 @@ def update_customer(customer_id):
         
         return jsonify({'success': True})
         
+    except ValueError as e:
+        logger.error(f"Validation error updating customer: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Error updating customer: {e}")
         return jsonify({'success': False, 'error': str(e)}), 500
@@ -1748,15 +2076,18 @@ def get_users():
 @login_required
 @permission_required('manageUsers')
 def create_user():
-    """Create a new user with sanitized inputs"""
     conn = None
     try:
         data = request.json
         
+        # Get current branch from session
+        current_branch_id = session.get('branch_id')
+        logger.info(f"Creating user with branch_id from session: {current_branch_id}")
+        
         # Sanitize user inputs
         name = sanitize_string(data.get('name', ''))
         email = sanitize_string(data.get('email', ''))
-        pin = data.get('pin')  # PIN is numeric, no sanitization needed
+        pin = data.get('pin')
         
         if not name:
             return jsonify({'success': False, 'error': 'Name is required'}), 400
@@ -1777,22 +2108,38 @@ def create_user():
         if cur.fetchone():
             return jsonify({'success': False, 'error': 'PIN already exists'}), 400
         
+        # Get branch_id from branch permissions
+        branch_permissions = data.get('branchPermissions', {})
+        assigned_branches = branch_permissions.get('assignedBranches', [])
+        view_all_branches = branch_permissions.get('viewAllBranches', False)
+        
+        # Determine which branch to assign
+        branch_id_to_assign = None
+        if assigned_branches and len(assigned_branches) > 0:
+            branch_id_to_assign = int(assigned_branches[0])
+        elif current_branch_id:
+            branch_id_to_assign = current_branch_id
+        
+        logger.info(f"Assigning user to branch: {branch_id_to_assign}")
+        
         cur.execute("""
-            INSERT INTO users (name, pin_hash, email, role, permissions)
-            VALUES (%s, %s, %s, %s, %s::jsonb)
+            INSERT INTO users (name, pin_hash, email, role, permissions, branch_id)
+            VALUES (%s, %s, %s, %s, %s::jsonb, %s)
             RETURNING id
         """, (
             name,
             pin_hash,
             email,
             data.get('role', 'staff'),
-            json.dumps(data.get('permissions', {}))
+            json.dumps(data.get('permissions', {})),
+            branch_id_to_assign
         ))
         
         user_id = cur.fetchone()['id']
         conn.commit()
         cur.close()
         
+        logger.info(f"✅ User created: {name} (ID: {user_id})")
         return jsonify({'success': True, 'id': user_id})
         
     except Exception as e:
@@ -1801,12 +2148,12 @@ def create_user():
     finally:
         if conn:
             release_db_connection(conn)
- 
+
 @app.route('/api/users/<int:user_id>', methods=['PUT'])
 @login_required
 @permission_required('manageUsers')
 def update_user(user_id):
-    """Update a user"""
+    """Update a user with SQL injection protection"""
     conn = None
     try:
         data = request.json
@@ -1820,36 +2167,82 @@ def update_user(user_id):
         update_fields = []
         params = []
         
+        # Map frontend field names to database column names
+        field_mapping = {
+            'name': 'name',
+            'email': 'email',
+            'role': 'role',
+            'pin': 'pin_hash',  # Special case - needs hashing
+            'permissions': 'permissions'
+        }
+        
+        # Process name field
         if 'name' in data:
-            update_fields.append("name = %s")
+            column = validate_column_name('name', 'users')
+            update_fields.append(f"{column} = %s")
             params.append(data['name'])
         
+        # Process email field
+        if 'email' in data:
+            column = validate_column_name('email', 'users')
+            update_fields.append(f"{column} = %s")
+            params.append(data['email'])
+        
+        # Process role field
+        if 'role' in data:
+            # Validate role is from allowed list
+            allowed_roles = {'staff', 'cook', 'manager', 'admin'}
+            if data['role'] not in allowed_roles:
+                return jsonify({'success': False, 'error': f'Invalid role. Must be one of: {allowed_roles}'}), 400
+            
+            column = validate_column_name('role', 'users')
+            update_fields.append(f"{column} = %s")
+            params.append(data['role'])
+        
+        # Process PIN field (requires hashing)
         if 'pin' in data and data['pin']:
+            # Validate PIN format
+            if len(data['pin']) != 4 or not data['pin'].isdigit():
+                return jsonify({'success': False, 'error': 'PIN must be 4 digits'}), 400
+            
             pin_hash = hash_pin(data['pin'])
+            
             # Check if PIN already exists
             cur.execute("SELECT id FROM users WHERE pin_hash = %s AND id != %s", (pin_hash, user_id))
             if cur.fetchone():
                 return jsonify({'success': False, 'error': 'PIN already exists'}), 400
-            update_fields.append("pin_hash = %s")
+            
+            column = validate_column_name('pin_hash', 'users')
+            update_fields.append(f"{column} = %s")
             params.append(pin_hash)
         
-        if 'email' in data:
-            update_fields.append("email = %s")
-            params.append(data['email'])
-        
-        if 'role' in data:
-            update_fields.append("role = %s")
-            params.append(data['role'])
-        
+        # Process permissions field (JSONB)
         if 'permissions' in data:
+            # Validate permissions object structure
+            permissions = data['permissions']
+            if not isinstance(permissions, dict):
+                return jsonify({'success': False, 'error': 'Permissions must be an object'}), 400
+            
+            # Validate each permission is boolean
+            for key, value in permissions.items():
+                if key not in {'pos', 'kitchen', 'inventory', 'reports', 'settings', 'manageUsers'}:
+                    return jsonify({'success': False, 'error': f'Invalid permission: {key}'}), 400
+                if not isinstance(value, bool):
+                    return jsonify({'success': False, 'error': f'Permission {key} must be boolean'}), 400
+            
+            # Safe JSONB update
             update_fields.append("permissions = %s::jsonb")
-            params.append(json.dumps(data['permissions']))
+            params.append(json.dumps(permissions))
         
         if not update_fields:
             return jsonify({'success': False, 'error': 'No fields to update'}), 400
         
-        params.append(user_id)
+        # Build query with validated column names only
         query = f"UPDATE users SET {', '.join(update_fields)} WHERE id = %s"
+        params.append(user_id)
+        
+        # Log the query for auditing (without sensitive data)
+        logger.info(f"Updating user {user_id} with fields: {[f.split('=')[0].strip() for f in update_fields]}")
         
         cur.execute(query, params)
         conn.commit()
@@ -1857,6 +2250,9 @@ def update_user(user_id):
         
         return jsonify({'success': True})
         
+    except ValueError as e:
+        logger.error(f"Validation error updating user: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Error updating user: {e}")
         return jsonify({'success': False, 'error': str(e)}), 500
@@ -2079,7 +2475,7 @@ def switch_branch(branch_id):
 @login_required
 @permission_required('settings')
 def update_branch(branch_id):
-    """Update a branch"""
+    """Update a branch with SQL injection protection"""
     conn = None
     try:
         data = request.json
@@ -2109,17 +2505,24 @@ def update_branch(branch_id):
             if cur.fetchone():
                 return jsonify({'success': False, 'error': 'Branch code already exists'}), 400
         
-        # Build update query
+        # Build update query with validated fields
         update_fields = []
         params = []
         
-        updateable_fields = ['name', 'code', 'address', 'phone', 'email', 'manager', 'is_default']
-        for field in updateable_fields:
-            if field in data:
+        # Allowed fields for branches table
+        allowed_branch_fields = {
+            'name', 'code', 'address', 'phone', 'email', 'manager', 'is_default'
+        }
+        
+        for field, value in data.items():
+            if field in allowed_branch_fields:
+                # Validate the column name
+                validate_column_name(field, 'branches')
                 update_fields.append(f"{field} = %s")
-                params.append(data[field])
+                params.append(value)
         
         if 'settings' in data:
+            validate_column_name('settings', 'branches')
             update_fields.append("settings = %s::jsonb")
             params.append(json.dumps(data['settings']))
         
@@ -2134,7 +2537,7 @@ def update_branch(branch_id):
         params.append(branch_id)
         
         query = f"UPDATE branches SET {', '.join(update_fields)} WHERE id = %s"
-        logger.info(f"📝 Query: {query}")
+        logger.info(f"📝 Executing safe update query")
         
         cur.execute(query, params)
         conn.commit()
@@ -2143,6 +2546,9 @@ def update_branch(branch_id):
         logger.info(f"✅ Branch {branch_id} updated successfully")
         return jsonify({'success': True})
         
+    except ValueError as e:
+        logger.error(f"Validation error updating branch: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Error updating branch: {e}")
         if conn:
@@ -2321,9 +2727,9 @@ def detailed_health_check():
             'error': str(e),
             'shutting_down': graceful_shutdown.is_shutting_down() if graceful_shutdown else False
         }), 500
-    
+
 # =============================================
-# CATCH-ALL ROUTE - THIS MUST BE ABSOLUTELY LAST
+# CATCH-ALL ROUTE
 # =============================================
 
 @app.route('/', defaults={'path': ''})
@@ -2429,13 +2835,15 @@ if __name__ == '__main__':
     print("=" * 60)
     print("✅ API routes are before catch-all")
     print("✅ All endpoints should work now")
+    print("✅ WebSocket real-time updates enabled")
     print("=" * 60)
     
     # Initialize graceful shutdown
     init_graceful_shutdown(app)
     
     try:
-        app.run(debug=True, port=5000, threaded=True)
+        # Use socketio.run instead of app.run for WebSocket support
+        socketio.run(app, debug=True, port=5000, host='127.0.0.1', allow_unsafe_werkzeug=True)
     except KeyboardInterrupt:
         print("\n⚠️ Keyboard interrupt received")
     finally:
