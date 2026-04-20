@@ -5,12 +5,12 @@
 // Global state
 let menuItems = [];
 let cart = [];
-let currentFilter = 'all';
+let currentFilter = "all";
 let currentUser = null;
-let currentPin = '';
+let currentPin = "";
 let kitchenOrders = [];
 let inventoryItems = [];
-let currentPaymentMethod = 'cash';
+let currentPaymentMethod = "cash";
 let tipAmount = 0;
 let inventoryTransactions = [];
 let itemToDelete = null;
@@ -18,9 +18,9 @@ let deleteCallback = null;
 let restaurantInfoCache = null;
 
 // Currency state
-let currencySymbol = 'KSh';
-let currencyCode = 'KES';
-let exchangeRate = 1.0000;
+let currencySymbol = "KSh";
+let currencyCode = "KES";
+let exchangeRate = 1.0;
 
 // Customer Management Global State
 let customers = [];
@@ -35,16 +35,19 @@ let hourlyChart = null;
 let categoryChart = null;
 
 // Global error handler
-window.addEventListener('error', function(e) {
-    console.error('Global error caught:', e.error);
-    showNotification('An unexpected error occurred. Please refresh the page.', 'error');
-    return true; // Prevent default error handling
+window.addEventListener("error", function (e) {
+  console.error("Global error caught:", e.error);
+  showNotification(
+    "An unexpected error occurred. Please refresh the page.",
+    "error",
+  );
+  return true; // Prevent default error handling
 });
 
 // Unhandled promise rejection handler
-window.addEventListener('unhandledrejection', function(e) {
-    console.error('Unhandled promise rejection:', e.reason);
-    showNotification('Something went wrong. Please try again.', 'error');
+window.addEventListener("unhandledrejection", function (e) {
+  console.error("Unhandled promise rejection:", e.reason);
+  showNotification("Something went wrong. Please try again.", "error");
 });
 
 // =============================================
@@ -53,30 +56,50 @@ window.addEventListener('unhandledrejection', function(e) {
 
 // Use DOMPurify for any HTML that must contain user data
 function safeHtml(html) {
-    if (!html) return '';
-    if (typeof DOMPurify !== 'undefined') {
-        return DOMPurify.sanitize(html, {
-            ALLOWED_TAGS: ['div', 'span', 'strong', 'em', 'i', 'b', 'br', 'p', 'h1', 'h2', 'h3', 'h4', 'table', 'tr', 'td', 'th', 'thead', 'tbody', 'button'],
-            ALLOWED_ATTR: ['class', 'id', 'style']
-        });
-    }
-    // Fallback if DOMPurify is not loaded
-    return escapeHtml(html);
+  if (!html) return "";
+  if (typeof DOMPurify !== "undefined") {
+    return DOMPurify.sanitize(html, {
+      ALLOWED_TAGS: [
+        "div",
+        "span",
+        "strong",
+        "em",
+        "i",
+        "b",
+        "br",
+        "p",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "table",
+        "tr",
+        "td",
+        "th",
+        "thead",
+        "tbody",
+        "button",
+      ],
+      ALLOWED_ATTR: ["class", "id", "style"],
+    });
+  }
+  // Fallback if DOMPurify is not loaded
+  return escapeHtml(html);
 }
 
 // Enhanced HTML escaping function
 function escapeHtml(str) {
-    if (!str) return '';
-    if (typeof str !== 'string') str = String(str);
-    return str
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;')
-        .replace(/\//g, '&#x2F;')
-        .replace(/`/g, '&#x60;')
-        .replace(/=/g, '&#x3D;');
+  if (!str) return "";
+  if (typeof str !== "string") str = String(str);
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .replace(/\//g, "&#x2F;")
+    .replace(/`/g, "&#x60;")
+    .replace(/=/g, "&#x3D;");
 }
 
 // =============================================
@@ -84,54 +107,66 @@ function escapeHtml(str) {
 // =============================================
 
 const Validators = {
-    validatePIN(pin) {
-        if (!pin) return { valid: false, message: 'PIN is required' };
-        if (pin.length !== 4) return { valid: false, message: 'PIN must be exactly 4 digits' };
-        if (!/^\d+$/.test(pin)) return { valid: false, message: 'PIN must contain only digits' };
-        return { valid: true };
-    },
-    
-    validateEmail(email) {
-        if (!email) return { valid: true }; // Optional
-        const pattern = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-        if (!pattern.test(email)) {
-            return { valid: false, message: 'Please enter a valid email address' };
-        }
-        return { valid: true };
-    },
-    
-    validatePhone(phone) {
-        if (!phone) return { valid: true }; // Optional
-        // Kenyan phone number format
-        const cleaned = phone.replace(/[\s\-\(\)]/g, '');
-        const pattern = /^(\+?254|0)[1-9]\d{8}$/;
-        if (!pattern.test(cleaned)) {
-            return { valid: false, message: 'Please enter a valid Kenyan phone number (e.g., 0712345678 or +254712345678)' };
-        }
-        return { valid: true };
-    },
-    
-    validatePrice(price) {
-        const num = parseFloat(price);
-        if (isNaN(num)) return { valid: false, message: 'Please enter a valid price' };
-        if (num <= 0) return { valid: false, message: 'Price must be greater than 0' };
-        if (num > 999999.99) return { valid: false, message: 'Price is too high' };
-        return { valid: true };
-    },
-    
-    validateQuantity(quantity) {
-        const num = parseFloat(quantity);
-        if (isNaN(num)) return { valid: false, message: 'Please enter a valid quantity' };
-        if (num <= 0) return { valid: false, message: 'Quantity must be greater than 0' };
-        if (num > 999999) return { valid: false, message: 'Quantity is too high' };
-        return { valid: true };
-    },
-    
-    validateName(name) {
-        if (!name || !name.trim()) return { valid: false, message: 'Name is required' };
-        if (name.length > 255) return { valid: false, message: 'Name is too long (max 255 characters)' };
-        return { valid: true };
+  validatePIN(pin) {
+    if (!pin) return { valid: false, message: "PIN is required" };
+    if (pin.length !== 4)
+      return { valid: false, message: "PIN must be exactly 4 digits" };
+    if (!/^\d+$/.test(pin))
+      return { valid: false, message: "PIN must contain only digits" };
+    return { valid: true };
+  },
+
+  validateEmail(email) {
+    if (!email) return { valid: true }; // Optional
+    const pattern = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+    if (!pattern.test(email)) {
+      return { valid: false, message: "Please enter a valid email address" };
     }
+    return { valid: true };
+  },
+
+  validatePhone(phone) {
+    if (!phone) return { valid: true }; // Optional
+    // Kenyan phone number format
+    const cleaned = phone.replace(/[\s\-\(\)]/g, "");
+    const pattern = /^(\+?254|0)[1-9]\d{8}$/;
+    if (!pattern.test(cleaned)) {
+      return {
+        valid: false,
+        message:
+          "Please enter a valid Kenyan phone number (e.g., 0712345678 or +254712345678)",
+      };
+    }
+    return { valid: true };
+  },
+
+  validatePrice(price) {
+    const num = parseFloat(price);
+    if (isNaN(num))
+      return { valid: false, message: "Please enter a valid price" };
+    if (num <= 0)
+      return { valid: false, message: "Price must be greater than 0" };
+    if (num > 999999.99) return { valid: false, message: "Price is too high" };
+    return { valid: true };
+  },
+
+  validateQuantity(quantity) {
+    const num = parseFloat(quantity);
+    if (isNaN(num))
+      return { valid: false, message: "Please enter a valid quantity" };
+    if (num <= 0)
+      return { valid: false, message: "Quantity must be greater than 0" };
+    if (num > 999999) return { valid: false, message: "Quantity is too high" };
+    return { valid: true };
+  },
+
+  validateName(name) {
+    if (!name || !name.trim())
+      return { valid: false, message: "Name is required" };
+    if (name.length > 255)
+      return { valid: false, message: "Name is too long (max 255 characters)" };
+    return { valid: true };
+  },
 };
 
 // =============================================
@@ -140,31 +175,36 @@ const Validators = {
 
 let notificationTimeout = null;
 
-function showNotification(message, type = 'info') {
-    // Clear existing notification
-    if (notificationTimeout) {
-        clearTimeout(notificationTimeout);
-    }
-    
-    const existing = document.querySelector('.notification');
-    if (existing) {
-        existing.remove();
-    }
-    
-    const notification = document.createElement('div');
-    notification.className = `notification ${type}`;
-    
-    const icon = type === 'success' ? 'fa-check-circle' : 
-                 type === 'error' ? 'fa-times-circle' : 
-                 type === 'warning' ? 'fa-exclamation-triangle' : 'fa-info-circle';
-    
-    notification.innerHTML = `
+function showNotification(message, type = "info") {
+  // Clear existing notification
+  if (notificationTimeout) {
+    clearTimeout(notificationTimeout);
+  }
+
+  const existing = document.querySelector(".notification");
+  if (existing) {
+    existing.remove();
+  }
+
+  const notification = document.createElement("div");
+  notification.className = `notification ${type}`;
+
+  const icon =
+    type === "success"
+      ? "fa-check-circle"
+      : type === "error"
+        ? "fa-times-circle"
+        : type === "warning"
+          ? "fa-exclamation-triangle"
+          : "fa-info-circle";
+
+  notification.innerHTML = `
         <i class="fas ${icon}"></i>
         <span>${escapeHtml(message)}</span>
         <button class="notification-close" onclick="this.parentElement.remove()" style="margin-left: auto; background: none; border: none; cursor: pointer; opacity: 0.6;">&times;</button>
     `;
-    
-    notification.style.cssText = `
+
+  notification.style.cssText = `
         position: fixed;
         top: 20px;
         right: 20px;
@@ -174,22 +214,22 @@ function showNotification(message, type = 'info') {
         box-shadow: 0 5px 15px rgba(0,0,0,0.2);
         z-index: 20000;
         animation: slideIn 0.3s;
-        border-left: 4px solid ${type === 'success' ? '#27ae60' : type === 'error' ? '#e74c3c' : type === 'warning' ? '#f39c12' : '#3498db'};
+        border-left: 4px solid ${type === "success" ? "#27ae60" : type === "error" ? "#e74c3c" : type === "warning" ? "#f39c12" : "#3498db"};
         display: flex;
         align-items: center;
         gap: 10px;
         min-width: 300px;
         max-width: 500px;
     `;
-    
-    document.body.appendChild(notification);
-    
-    // Auto-dismiss after 5 seconds
-    notificationTimeout = setTimeout(() => {
-        if (notification && notification.remove) {
-            notification.remove();
-        }
-    }, 5000);
+
+  document.body.appendChild(notification);
+
+  // Auto-dismiss after 5 seconds
+  notificationTimeout = setTimeout(() => {
+    if (notification && notification.remove) {
+      notification.remove();
+    }
+  }, 5000);
 }
 
 // =============================================
@@ -198,71 +238,71 @@ function showNotification(message, type = 'info') {
 
 // Centralized modal management to ensure all modals work correctly
 const ModalManager = {
-    modals: {
-        'user-management-modal': { isOpen: false },
-        'edit-user-modal': { isOpen: false },
-        'restaurant-settings-modal': { isOpen: false },
-        'menu-management-modal': { isOpen: false },
-        'tax-settings-modal': { isOpen: false },
-        'currency-settings-modal': { isOpen: false },
-        'language-settings-modal': { isOpen: false },
-        'hardware-settings-modal': { isOpen: false },
-        'customer-modal': { isOpen: false },
-        'customer-management-modal': { isOpen: false },
-        'add-inventory-modal': { isOpen: false },
-        'receive-stock-modal': { isOpen: false },
-        'delete-confirm-modal': { isOpen: false },
-        'payment-modal': { isOpen: false },
-        'security-settings-modal': { isOpen: false },
-        'audit-log-modal': { isOpen: false },
-        'change-pin-modal': { isOpen: false },
-        'add-branch-modal': { isOpen: false },
-        'view-branches-modal': { isOpen: false },
-        'edit-branch-modal': { isOpen: false },
-        'inventory-transactions-modal': { isOpen: false }
-    },
-    
-    openModal(modalId) {
-        try {
-            const modal = document.getElementById(modalId);
-            if (!modal) {
-                console.warn(`Modal not found: ${modalId}`);
-                return false;
-            }
-            modal.style.display = 'flex';
-            if (this.modals[modalId]) {
-                this.modals[modalId].isOpen = true;
-            }
-            console.log(`✓ Opened modal: ${modalId}`);
-            return true;
-        } catch (error) {
-            console.error(`Failed to open modal ${modalId}:`, error);
-            return false;
-        }
-    },
-    
-    closeModal(modalId) {
-        try {
-            const modal = document.getElementById(modalId);
-            if (!modal) {
-                console.warn(`Modal not found: ${modalId}`);
-                return false;
-            }
-            modal.style.display = 'none';
-            if (this.modals[modalId]) {
-                this.modals[modalId].isOpen = false;
-            }
-            console.log(`✓ Closed modal: ${modalId}`);
-            return true;
-        } catch (error) {
-            console.error(`Failed to close modal ${modalId}:`, error);
-            return false;
-        }
-    },
-    
-    isOpen(modalId) {
-        return this.modals[modalId]?.isOpen || false;
+  modals: {
+    "user-management-modal": { isOpen: false },
+    "edit-user-modal": { isOpen: false },
+    "restaurant-settings-modal": { isOpen: false },
+    "menu-management-modal": { isOpen: false },
+    "tax-settings-modal": { isOpen: false },
+    "currency-settings-modal": { isOpen: false },
+    "language-settings-modal": { isOpen: false },
+    "hardware-settings-modal": { isOpen: false },
+    "customer-modal": { isOpen: false },
+    "customer-management-modal": { isOpen: false },
+    "add-inventory-modal": { isOpen: false },
+    "receive-stock-modal": { isOpen: false },
+    "delete-confirm-modal": { isOpen: false },
+    "payment-modal": { isOpen: false },
+    "security-settings-modal": { isOpen: false },
+    "audit-log-modal": { isOpen: false },
+    "change-pin-modal": { isOpen: false },
+    "add-branch-modal": { isOpen: false },
+    "view-branches-modal": { isOpen: false },
+    "edit-branch-modal": { isOpen: false },
+    "inventory-transactions-modal": { isOpen: false },
+  },
+
+  openModal(modalId) {
+    try {
+      const modal = document.getElementById(modalId);
+      if (!modal) {
+        console.warn(`Modal not found: ${modalId}`);
+        return false;
+      }
+      modal.style.display = "flex";
+      if (this.modals[modalId]) {
+        this.modals[modalId].isOpen = true;
+      }
+      console.log(`✓ Opened modal: ${modalId}`);
+      return true;
+    } catch (error) {
+      console.error(`Failed to open modal ${modalId}:`, error);
+      return false;
     }
+  },
+
+  closeModal(modalId) {
+    try {
+      const modal = document.getElementById(modalId);
+      if (!modal) {
+        console.warn(`Modal not found: ${modalId}`);
+        return false;
+      }
+      modal.style.display = "none";
+      if (this.modals[modalId]) {
+        this.modals[modalId].isOpen = false;
+      }
+      console.log(`✓ Closed modal: ${modalId}`);
+      return true;
+    } catch (error) {
+      console.error(`Failed to close modal ${modalId}:`, error);
+      return false;
+    }
+  },
+
+  isOpen(modalId) {
+    return this.modals[modalId]?.isOpen || false;
+  },
 };
 
 // =============================================
@@ -270,37 +310,44 @@ const ModalManager = {
 // =============================================
 
 async function apiCall(url, options = {}, retries = 2) {
-    for (let i = 0; i <= retries; i++) {
-        try {
-            const response = await fetch(url, {
-                ...options,
-                credentials: 'include',
-                headers: {
-                    'Content-Type': 'application/json',
-                    ...options.headers
-                }
-            });
-            
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-            }
-            
-            const text = await response.text();
-            // Check if response is HTML (API error)
-            if (text.trim().startsWith('<')) {
-                throw new Error('Server returned HTML. Please check if Flask is running.');
-            }
-            
-            return JSON.parse(text);
-        } catch (error) {
-            console.error(`API call failed (attempt ${i + 1}/${retries + 1}):`, error);
-            if (i === retries) {
-                throw error;
-            }
-            // Wait before retrying (exponential backoff)
-            await new Promise(resolve => setTimeout(resolve, Math.pow(2, i) * 1000));
-        }
+  for (let i = 0; i <= retries; i++) {
+    try {
+      const response = await fetch(url, {
+        ...options,
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          ...options.headers,
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      }
+
+      const text = await response.text();
+      // Check if response is HTML (API error)
+      if (text.trim().startsWith("<")) {
+        throw new Error(
+          "Server returned HTML. Please check if Flask is running.",
+        );
+      }
+
+      return JSON.parse(text);
+    } catch (error) {
+      console.error(
+        `API call failed (attempt ${i + 1}/${retries + 1}):`,
+        error,
+      );
+      if (i === retries) {
+        throw error;
+      }
+      // Wait before retrying (exponential backoff)
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.pow(2, i) * 1000),
+      );
     }
+  }
 }
 
 // =============================================
@@ -308,505 +355,528 @@ async function apiCall(url, options = {}, retries = 2) {
 // =============================================
 
 async function saveMenuItemToDatabase(item) {
-    try {
-        const response = await fetch('/api/menu-items', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({
-                name: item.name,
-                price: item.price,
-                category: item.category
-            })
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            console.log(`✅ Menu item saved to database: ${item.name}`);
-            
-            // Refresh menu items from database to update cache
-            await loadMenuItems();
-            
-            return { success: true, id: data.id };
-        } else {
-            throw new Error(data.error || 'Database save failed');
-        }
-    } catch (error) {
-        console.error('Database save failed:', error);
-        // Fallback to localStorage only
-        saveToLocalStorageOnly('menuItems', item);
-        showNotification('Saved locally only. Will sync when database is available.', 'warning');
-        return { success: false, error: error.message };
+  try {
+    const response = await fetch("/api/menu-items", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        name: item.name,
+        price: item.price,
+        category: item.category,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      console.log(`✅ Menu item saved to database: ${item.name}`);
+
+      // Refresh menu items from database to update cache
+      await loadMenuItems();
+
+      return { success: true, id: data.id };
+    } else {
+      throw new Error(data.error || "Database save failed");
     }
+  } catch (error) {
+    console.error("Database save failed:", error);
+    // Fallback to localStorage only
+    saveToLocalStorageOnly("menuItems", item);
+    showNotification(
+      "Saved locally only. Will sync when database is available.",
+      "warning",
+    );
+    return { success: false, error: error.message };
+  }
 }
 
 async function saveInventoryItemToDatabase(item) {
-    try {
-        const response = await fetch('/api/inventory', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({
-                name: item.name,
-                unit: item.unit,
-                reorder: item.reorder,
-                cost: item.cost
-            })
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            console.log(`✅ Inventory item saved to database: ${item.name}`);
-            await loadInventory(); // Refresh inventory
-            return { success: true, id: data.id };
-        } else {
-            throw new Error(data.error || 'Database save failed');
-        }
-    } catch (error) {
-        console.error('Database save failed:', error);
-        saveToLocalStorageOnly('inventoryItems', item);
-        showNotification('Saved locally only. Will sync when database is available.', 'warning');
-        return { success: false, error: error.message };
+  try {
+    const response = await fetch("/api/inventory", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        name: item.name,
+        unit: item.unit,
+        reorder: item.reorder,
+        cost: item.cost,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      console.log(`✅ Inventory item saved to database: ${item.name}`);
+      await loadInventory(); // Refresh inventory
+      return { success: true, id: data.id };
+    } else {
+      throw new Error(data.error || "Database save failed");
     }
+  } catch (error) {
+    console.error("Database save failed:", error);
+    saveToLocalStorageOnly("inventoryItems", item);
+    showNotification(
+      "Saved locally only. Will sync when database is available.",
+      "warning",
+    );
+    return { success: false, error: error.message };
+  }
 }
 
 async function saveCustomerToDatabase(customer) {
-    try {
-        const response = await fetch('/api/customers', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify(customer)
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            console.log(`✅ Customer saved to database: ${customer.name}`);
-            await loadCustomers(); // Refresh customers
-            return { success: true, id: data.id };
-        } else {
-            throw new Error(data.error || 'Database save failed');
-        }
-    } catch (error) {
-        console.error('Database save failed:', error);
-        saveToLocalStorageOnly('customers', customer);
-        showNotification('Saved locally only. Will sync when database is available.', 'warning');
-        return { success: false, error: error.message };
+  try {
+    const response = await fetch("/api/customers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(customer),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      console.log(`✅ Customer saved to database: ${customer.name}`);
+      await loadCustomers(); // Refresh customers
+      return { success: true, id: data.id };
+    } else {
+      throw new Error(data.error || "Database save failed");
     }
+  } catch (error) {
+    console.error("Database save failed:", error);
+    saveToLocalStorageOnly("customers", customer);
+    showNotification(
+      "Saved locally only. Will sync when database is available.",
+      "warning",
+    );
+    return { success: false, error: error.message };
+  }
 }
 
 function saveToLocalStorageOnly(storageKey, item) {
-    // Fallback: save to localStorage only
-    let items = JSON.parse(localStorage.getItem(storageKey) || '[]');
-    item.id = item.id || Date.now();
-    items.push(item);
-    localStorage.setItem(storageKey, JSON.stringify(items));
-    
-    // Queue for sync when database is available
-    queueForSync(storageKey, item);
+  // Fallback: save to localStorage only
+  let items = JSON.parse(localStorage.getItem(storageKey) || "[]");
+  item.id = item.id || Date.now();
+  items.push(item);
+  localStorage.setItem(storageKey, JSON.stringify(items));
+
+  // Queue for sync when database is available
+  queueForSync(storageKey, item);
 }
 
 function queueForSync(table, item) {
-    let syncQueue = JSON.parse(localStorage.getItem('syncQueue') || '[]');
-    syncQueue.push({
-        id: Date.now(),
-        table: table,
-        action: 'create',
-        data: item,
-        timestamp: new Date().toISOString()
-    });
-    localStorage.setItem('syncQueue', JSON.stringify(syncQueue));
-    
-    // Try to sync immediately
-    setTimeout(() => processSyncQueue(), 1000);
+  let syncQueue = JSON.parse(localStorage.getItem("syncQueue") || "[]");
+  syncQueue.push({
+    id: Date.now(),
+    table: table,
+    action: "create",
+    data: item,
+    timestamp: new Date().toISOString(),
+  });
+  localStorage.setItem("syncQueue", JSON.stringify(syncQueue));
+
+  // Try to sync immediately
+  setTimeout(() => processSyncQueue(), 1000);
 }
 
 // Update sync status indicator
 function updateSyncStatus() {
-    const syncStatus = document.getElementById('sync-status');
-    const syncCountSpan = document.getElementById('sync-count');
-    
-    if (!syncStatus) return;
-    
-    // Make sure pendingSyncQueue exists
-    const queueSize = window.pendingSyncQueue ? window.pendingSyncQueue.length : 0;
-    
-    console.log('🔄 Updating sync status - Queue size:', queueSize);
-    
-    if (queueSize > 0) {
-        syncCountSpan.textContent = queueSize;
-        syncStatus.style.display = 'flex';
-        
-        if (navigator.onLine) {
-            syncStatus.style.background = '#e8f5e9';
-            syncStatus.style.color = '#27ae60';
-            syncStatus.querySelector('i').classList.add('fa-spin');
-        } else {
-            syncStatus.style.background = '#fff3e0';
-            syncStatus.style.color = '#f39c12';
-            syncStatus.querySelector('i').classList.remove('fa-spin');
-        }
+  const syncStatus = document.getElementById("sync-status");
+  const syncCountSpan = document.getElementById("sync-count");
+
+  if (!syncStatus) return;
+
+  // Make sure pendingSyncQueue exists
+  const queueSize = window.pendingSyncQueue
+    ? window.pendingSyncQueue.length
+    : 0;
+
+  console.log("🔄 Updating sync status - Queue size:", queueSize);
+
+  if (queueSize > 0) {
+    syncCountSpan.textContent = queueSize;
+    syncStatus.style.display = "flex";
+
+    if (navigator.onLine) {
+      syncStatus.style.background = "#e8f5e9";
+      syncStatus.style.color = "#27ae60";
+      syncStatus.querySelector("i").classList.add("fa-spin");
     } else {
-        syncStatus.style.display = 'none';
-        // Also clear the sync queue from localStorage if it's empty
-        if (localStorage.getItem('pendingSyncQueue') === '[]' || 
-            JSON.parse(localStorage.getItem('pendingSyncQueue') || '[]').length === 0) {
-            localStorage.removeItem('pendingSyncQueue');
-        }
+      syncStatus.style.background = "#fff3e0";
+      syncStatus.style.color = "#f39c12";
+      syncStatus.querySelector("i").classList.remove("fa-spin");
     }
+  } else {
+    syncStatus.style.display = "none";
+    // Also clear the sync queue from localStorage if it's empty
+    if (
+      localStorage.getItem("pendingSyncQueue") === "[]" ||
+      JSON.parse(localStorage.getItem("pendingSyncQueue") || "[]").length === 0
+    ) {
+      localStorage.removeItem("pendingSyncQueue");
+    }
+  }
 }
 
 // Force clear and sync
 async function forceClearAndSync() {
-    console.log('🔧 Force clearing sync queue...');
-    
-    // Show loading
-    showNotification('Force syncing...', 'info');
-    
-    // Try to process pending items
+  console.log("🔧 Force clearing sync queue...");
+
+  // Show loading
+  showNotification("Force syncing...", "info");
+
+  // Try to process pending items
+  if (pendingSyncQueue && pendingSyncQueue.length > 0) {
+    console.log("📦 Processing", pendingSyncQueue.length, "items");
+    await processSyncQueue();
+  }
+
+  // Check if still stuck
+  setTimeout(() => {
     if (pendingSyncQueue && pendingSyncQueue.length > 0) {
-        console.log('📦 Processing', pendingSyncQueue.length, 'items');
-        await processSyncQueue();
+      console.log("⚠️ Some items still stuck, offering to clear...");
+
+      const shouldClear = confirm(
+        `${pendingSyncQueue.length} items failed to sync after multiple attempts.\n\n` +
+          `This can happen if items were already deleted from the server.\n\n` +
+          `Do you want to clear these stuck items from the queue?`,
+      );
+
+      if (shouldClear) {
+        // Clear the stuck items
+        pendingSyncQueue = [];
+        localStorage.removeItem("pendingSyncQueue");
+        updateSyncStatus();
+        showNotification("Sync queue cleared!", "success");
+      }
+    } else {
+      updateSyncStatus();
+      showNotification("Sync completed!", "success");
     }
-    
-    // Check if still stuck
-    setTimeout(() => {
-        if (pendingSyncQueue && pendingSyncQueue.length > 0) {
-            console.log('⚠️ Some items still stuck, offering to clear...');
-            
-            const shouldClear = confirm(
-                `${pendingSyncQueue.length} items failed to sync after multiple attempts.\n\n` +
-                `This can happen if items were already deleted from the server.\n\n` +
-                `Do you want to clear these stuck items from the queue?`
-            );
-            
-            if (shouldClear) {
-                // Clear the stuck items
-                pendingSyncQueue = [];
-                localStorage.removeItem('pendingSyncQueue');
-                updateSyncStatus();
-                showNotification('Sync queue cleared!', 'success');
-            }
-        } else {
-            updateSyncStatus();
-            showNotification('Sync completed!', 'success');
-        }
-    }, 3000);
+  }, 3000);
 }
 
 // Add this to window for console access
 window.forceClearAndSync = forceClearAndSync;
 
 async function processSyncQueue() {
-    if (pendingSyncQueue.length === 0) return;
-    
-    if (!navigator.onLine) {
-        console.log('📴 Offline - cannot sync now');
-        updateSyncStatus();
-        return;
-    }
-    
-    console.log(`🔄 Processing sync queue: ${pendingSyncQueue.length} items`);
-    
-    const queueToProcess = [...pendingSyncQueue];
-    let processedCount = 0;
-    let failedCount = 0;
-    
-    for (const item of queueToProcess) {
-        try {
-            let success = false;
-            
-            switch (item.entityType) {
-                case 'menu-item':
-                    if (item.action === 'delete') {
-                        const res = await fetch(`/api/menu-items/${item.data.id}`, { 
-                            method: 'DELETE', 
-                            credentials: 'include' 
-                        });
-                        const data = await res.json();
-                        success = data.success;
-                    } else if (item.action === 'create') {
-                        const res = await fetch('/api/menu-items', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            credentials: 'include',
-                            body: JSON.stringify(item.data)
-                        });
-                        const data = await res.json();
-                        success = data.success;
-                    }
-                    break;
-                    
-                case 'user':
-                    if (item.action === 'delete') {
-                        const res = await fetch(`/api/users/${item.data.id}`, { 
-                            method: 'DELETE', 
-                            credentials: 'include' 
-                        });
-                        const data = await res.json();
-                        success = data.success;
-                    }
-                    break;
-                    
-                case 'inventory-item':
-                    if (item.action === 'delete') {
-                        const res = await fetch(`/api/inventory/${item.data.id}`, { 
-                            method: 'DELETE', 
-                            credentials: 'include' 
-                        });
-                        const data = await res.json();
-                        success = data.success;
-                    } else if (item.action === 'create') {
-                        const res = await fetch('/api/inventory', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            credentials: 'include',
-                            body: JSON.stringify(item.data)
-                        });
-                        const data = await res.json();
-                        success = data.success;
-                    }
-                    break;
-                    
-                case 'customer':
-                    if (item.action === 'delete') {
-                        const res = await fetch(`/api/customers/${item.data.id}`, { 
-                            method: 'DELETE', 
-                            credentials: 'include' 
-                        });
-                        const data = await res.json();
-                        success = data.success;
-                    } else if (item.action === 'create') {
-                        const res = await fetch('/api/customers', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            credentials: 'include',
-                            body: JSON.stringify(item.data)
-                        });
-                        const data = await res.json();
-                        success = data.success;
-                    }
-                    break;
-                    
-                case 'order':
-                    if (item.action === 'create') {
-                        const res = await fetch('/api/orders', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            credentials: 'include',
-                            body: JSON.stringify(item.data)
-                        });
-                        const data = await res.json();
-                        success = data.success;
-                    }
-                    break;
-            }
-            
-            if (success) {
-                pendingSyncQueue = pendingSyncQueue.filter(i => i.id !== item.id);
-                processedCount++;
-                console.log(`✅ Synced: ${item.action} ${item.entityType}`);
-            } else {
-                item.retryCount = (item.retryCount || 0) + 1;
-                if (item.retryCount >= 5) {
-                    console.error(`❌ Failed to sync after 5 attempts: ${item.action} ${item.entityType}`);
-                    pendingSyncQueue = pendingSyncQueue.filter(i => i.id !== item.id);
-                    failedCount++;
-                }
-            }
-        } catch (error) {
-            console.error(`Error processing sync item:`, error);
-            item.retryCount = (item.retryCount || 0) + 1;
-            if (item.retryCount >= 5) {
-                pendingSyncQueue = pendingSyncQueue.filter(i => i.id !== item.id);
-                failedCount++;
-            }
-        }
-    }
-    
-    savePendingSyncQueue();
+  if (pendingSyncQueue.length === 0) return;
+
+  if (!navigator.onLine) {
+    console.log("📴 Offline - cannot sync now");
     updateSyncStatus();
-    
-    if (processedCount > 0) {
-        showNotification(`Synced ${processedCount} offline changes to server`, 'success');
+    return;
+  }
+
+  console.log(`🔄 Processing sync queue: ${pendingSyncQueue.length} items`);
+
+  const queueToProcess = [...pendingSyncQueue];
+  let processedCount = 0;
+  let failedCount = 0;
+
+  for (const item of queueToProcess) {
+    try {
+      let success = false;
+
+      switch (item.entityType) {
+        case "menu-item":
+          if (item.action === "delete") {
+            const res = await fetch(`/api/menu-items/${item.data.id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            const data = await res.json();
+            success = data.success;
+          } else if (item.action === "create") {
+            const res = await fetch("/api/menu-items", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "include",
+              body: JSON.stringify(item.data),
+            });
+            const data = await res.json();
+            success = data.success;
+          }
+          break;
+
+        case "user":
+          if (item.action === "delete") {
+            const res = await fetch(`/api/users/${item.data.id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            const data = await res.json();
+            success = data.success;
+          }
+          break;
+
+        case "inventory-item":
+          if (item.action === "delete") {
+            const res = await fetch(`/api/inventory/${item.data.id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            const data = await res.json();
+            success = data.success;
+          } else if (item.action === "create") {
+            const res = await fetch("/api/inventory", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "include",
+              body: JSON.stringify(item.data),
+            });
+            const data = await res.json();
+            success = data.success;
+          }
+          break;
+
+        case "customer":
+          if (item.action === "delete") {
+            const res = await fetch(`/api/customers/${item.data.id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            const data = await res.json();
+            success = data.success;
+          } else if (item.action === "create") {
+            const res = await fetch("/api/customers", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "include",
+              body: JSON.stringify(item.data),
+            });
+            const data = await res.json();
+            success = data.success;
+          }
+          break;
+
+        case "order":
+          if (item.action === "create") {
+            const res = await fetch("/api/orders", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "include",
+              body: JSON.stringify(item.data),
+            });
+            const data = await res.json();
+            success = data.success;
+          }
+          break;
+      }
+
+      if (success) {
+        pendingSyncQueue = pendingSyncQueue.filter((i) => i.id !== item.id);
+        processedCount++;
+        console.log(`✅ Synced: ${item.action} ${item.entityType}`);
+      } else {
+        item.retryCount = (item.retryCount || 0) + 1;
+        if (item.retryCount >= 5) {
+          console.error(
+            `❌ Failed to sync after 5 attempts: ${item.action} ${item.entityType}`,
+          );
+          pendingSyncQueue = pendingSyncQueue.filter((i) => i.id !== item.id);
+          failedCount++;
+        }
+      }
+    } catch (error) {
+      console.error(`Error processing sync item:`, error);
+      item.retryCount = (item.retryCount || 0) + 1;
+      if (item.retryCount >= 5) {
+        pendingSyncQueue = pendingSyncQueue.filter((i) => i.id !== item.id);
+        failedCount++;
+      }
     }
-    if (failedCount > 0) {
-        showNotification(`${failedCount} items failed to sync`, 'warning');
-    }
+  }
+
+  savePendingSyncQueue();
+  updateSyncStatus();
+
+  if (processedCount > 0) {
+    showNotification(
+      `Synced ${processedCount} offline changes to server`,
+      "success",
+    );
+  }
+  if (failedCount > 0) {
+    showNotification(`${failedCount} items failed to sync`, "warning");
+  }
 }
 
 // Override the existing add functions to use database-first approach
 const originalAddMenuItem = window.addMenuItem;
-window.addMenuItem = async function() {
-    const name = document.getElementById('new-menu-name').value.trim();
-    const price = parseFloat(document.getElementById('new-menu-price').value);
-    const category = document.getElementById('new-menu-category').value;
-    
-    if (!name || isNaN(price) || price <= 0) {
-        showNotification('Please enter valid item details', 'error');
-        return;
-    }
-    
-    const newItem = { name, price, category };
-    
-    // Show loading
-    const addBtn = document.querySelector('#menu-management-modal .btn-primary');
-    const originalText = addBtn.innerHTML;
-    addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
-    addBtn.disabled = true;
-    
-    const result = await saveMenuItemToDatabase(newItem);
-    
-    if (result.success) {
-        // Clear form
-        document.getElementById('new-menu-name').value = '';
-        document.getElementById('new-menu-price').value = '';
-        document.getElementById('new-menu-category').value = 'Mains';
-        
-        // Reload menu
-        await loadMenuItems();
-        renderMenu();
-        
-        showNotification('Menu item added successfully!', 'success');
-    } else {
-        showNotification(`Saved locally: ${result.error}`, 'warning');
-        // Still clear form and reload from cache
-        document.getElementById('new-menu-name').value = '';
-        document.getElementById('new-menu-price').value = '';
-        
-        await loadMenuItems();
-        renderMenu();
-    }
-    
-    addBtn.innerHTML = originalText;
-    addBtn.disabled = false;
+window.addMenuItem = async function () {
+  const name = document.getElementById("new-menu-name").value.trim();
+  const price = parseFloat(document.getElementById("new-menu-price").value);
+  const category = document.getElementById("new-menu-category").value;
+
+  if (!name || isNaN(price) || price <= 0) {
+    showNotification("Please enter valid item details", "error");
+    return;
+  }
+
+  const newItem = { name, price, category };
+
+  // Show loading
+  const addBtn = document.querySelector("#menu-management-modal .btn-primary");
+  const originalText = addBtn.innerHTML;
+  addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  addBtn.disabled = true;
+
+  const result = await saveMenuItemToDatabase(newItem);
+
+  if (result.success) {
+    // Clear form
+    document.getElementById("new-menu-name").value = "";
+    document.getElementById("new-menu-price").value = "";
+    document.getElementById("new-menu-category").value = "Mains";
+
+    // Reload menu
+    await loadMenuItems();
+    renderMenu();
+
+    showNotification("Menu item added successfully!", "success");
+  } else {
+    showNotification(`Saved locally: ${result.error}`, "warning");
+    // Still clear form and reload from cache
+    document.getElementById("new-menu-name").value = "";
+    document.getElementById("new-menu-price").value = "";
+
+    await loadMenuItems();
+    renderMenu();
+  }
+
+  addBtn.innerHTML = originalText;
+  addBtn.disabled = false;
 };
 
 // Override the inventory add function
-window.addInventoryItem = async function() {
-    const name = document.getElementById('new-item-name').value.trim();
-    const unit = document.getElementById('new-item-unit').value;
-    const reorder = parseInt(document.getElementById('new-item-reorder').value);
-    const cost = parseFloat(document.getElementById('new-item-cost').value);
-    
-    if (!name || isNaN(reorder) || isNaN(cost)) {
-        showNotification('Please enter valid item details', 'error');
-        return;
-    }
-    
-    const newItem = { name, unit, reorder, cost };
-    
-    const addBtn = document.querySelector('#add-inventory-modal .btn-primary');
-    const originalText = addBtn.innerHTML;
-    addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
-    addBtn.disabled = true;
-    
-    const result = await saveInventoryItemToDatabase(newItem);
-    
-    if (result.success) {
-        await loadInventory();
-        closeAddInventoryModal();
-        showNotification('Inventory item added successfully!', 'success');
-    } else {
-        await loadInventory(); // Load from cache
-        closeAddInventoryModal();
-        showNotification(`Saved locally: ${result.error}`, 'warning');
-    }
-    
-    addBtn.innerHTML = originalText;
-    addBtn.disabled = false;
+window.addInventoryItem = async function () {
+  const name = document.getElementById("new-item-name").value.trim();
+  const unit = document.getElementById("new-item-unit").value;
+  const reorder = parseInt(document.getElementById("new-item-reorder").value);
+  const cost = parseFloat(document.getElementById("new-item-cost").value);
+
+  if (!name || isNaN(reorder) || isNaN(cost)) {
+    showNotification("Please enter valid item details", "error");
+    return;
+  }
+
+  const newItem = { name, unit, reorder, cost };
+
+  const addBtn = document.querySelector("#add-inventory-modal .btn-primary");
+  const originalText = addBtn.innerHTML;
+  addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  addBtn.disabled = true;
+
+  const result = await saveInventoryItemToDatabase(newItem);
+
+  if (result.success) {
+    await loadInventory();
+    closeAddInventoryModal();
+    showNotification("Inventory item added successfully!", "success");
+  } else {
+    await loadInventory(); // Load from cache
+    closeAddInventoryModal();
+    showNotification(`Saved locally: ${result.error}`, "warning");
+  }
+
+  addBtn.innerHTML = originalText;
+  addBtn.disabled = false;
 };
 
 // Function to sync all cache to database (for recovery)
 async function syncAllToDatabase() {
-    showNotification('Syncing data to database...', 'info');
-    
-    // Sync menu items
-    const menuCache = JSON.parse(localStorage.getItem('menuItems') || '[]');
-    for (const item of menuCache) {
-        if (!item.id || item.id.toString().startsWith('temp')) {
-            await saveMenuItemToDatabase(item);
-        }
+  showNotification("Syncing data to database...", "info");
+
+  // Sync menu items
+  const menuCache = JSON.parse(localStorage.getItem("menuItems") || "[]");
+  for (const item of menuCache) {
+    if (!item.id || item.id.toString().startsWith("temp")) {
+      await saveMenuItemToDatabase(item);
     }
-    
-    // Sync inventory
-    const inventoryCache = JSON.parse(localStorage.getItem('inventoryItems') || '[]');
-    for (const item of inventoryCache) {
-        if (!item.id || item.id.toString().startsWith('temp')) {
-            await saveInventoryItemToDatabase(item);
-        }
+  }
+
+  // Sync inventory
+  const inventoryCache = JSON.parse(
+    localStorage.getItem("inventoryItems") || "[]",
+  );
+  for (const item of inventoryCache) {
+    if (!item.id || item.id.toString().startsWith("temp")) {
+      await saveInventoryItemToDatabase(item);
     }
-    
-    // Sync customers
-    const customerCache = JSON.parse(localStorage.getItem('customers') || '[]');
-    for (const customer of customerCache) {
-        if (!customer.id || customer.id.toString().startsWith('temp')) {
-            await saveCustomerToDatabase(customer);
-        }
+  }
+
+  // Sync customers
+  const customerCache = JSON.parse(localStorage.getItem("customers") || "[]");
+  for (const customer of customerCache) {
+    if (!customer.id || customer.id.toString().startsWith("temp")) {
+      await saveCustomerToDatabase(customer);
     }
-    
-    showNotification('Sync completed!', 'success');
-    location.reload();
+  }
+
+  showNotification("Sync completed!", "success");
+  location.reload();
 }
 
 // Add sync button to settings
 function addSyncButton() {
-    const allCards = document.querySelectorAll('.settings-card');
-    let backupCard = null;
-    
-    for (let card of allCards) {
-        const header = card.querySelector('.settings-card-header h3');
-        if (header && header.textContent.includes('Backup & Restore')) {
-            backupCard = card;
-            break;
-        }
+  const allCards = document.querySelectorAll(".settings-card");
+  let backupCard = null;
+
+  for (let card of allCards) {
+    const header = card.querySelector(".settings-card-header h3");
+    if (header && header.textContent.includes("Backup & Restore")) {
+      backupCard = card;
+      break;
     }
-    
-    if (backupCard) {
-        const body = backupCard.querySelector('.settings-card-body');
-        if (body && !body.querySelector('.sync-cache-btn')) {
-            // Add separator
-            const separator = document.createElement('hr');
-            separator.style.margin = '15px 0';
-            body.appendChild(separator);
-            
-            // Create sync cache button
-            const syncBtn = document.createElement('button');
-            syncBtn.className = 'btn btn-warning sync-cache-btn';
-            syncBtn.style.marginTop = '10px';
-            syncBtn.style.width = '100%';
-            syncBtn.innerHTML = '<i class="fas fa-cloud-upload-alt"></i> Sync Cache to Database';
-            syncBtn.onclick = syncCacheToDatabase;
-            body.appendChild(syncBtn);
-            
-            // Add sync status button
-            const syncStatusBtn = document.createElement('button');
-            syncStatusBtn.className = 'btn btn-info sync-status-btn';
-            syncStatusBtn.style.marginTop = '10px';
-            syncStatusBtn.style.width = '100%';
-            syncStatusBtn.innerHTML = '<i class="fas fa-chart-line"></i> View Sync Status';
-            syncStatusBtn.onclick = showSyncStatusModal;
-            body.appendChild(syncStatusBtn);
-            
-            // Add hint text
-            const hint = document.createElement('small');
-            hint.className = 'input-hint';
-            hint.style.display = 'block';
-            hint.style.marginTop = '5px';
-            hint.textContent = 'Sync locally cached data to database. View pending sync items.';
-            body.appendChild(hint);
-        }
+  }
+
+  if (backupCard) {
+    const body = backupCard.querySelector(".settings-card-body");
+    if (body && !body.querySelector(".sync-cache-btn")) {
+      // Add separator
+      const separator = document.createElement("hr");
+      separator.style.margin = "15px 0";
+      body.appendChild(separator);
+
+      // Create sync cache button
+      const syncBtn = document.createElement("button");
+      syncBtn.className = "btn btn-warning sync-cache-btn";
+      syncBtn.style.marginTop = "10px";
+      syncBtn.style.width = "100%";
+      syncBtn.innerHTML =
+        '<i class="fas fa-cloud-upload-alt"></i> Sync Cache to Database';
+      syncBtn.onclick = syncCacheToDatabase;
+      body.appendChild(syncBtn);
+
+      // Add sync status button
+      const syncStatusBtn = document.createElement("button");
+      syncStatusBtn.className = "btn btn-info sync-status-btn";
+      syncStatusBtn.style.marginTop = "10px";
+      syncStatusBtn.style.width = "100%";
+      syncStatusBtn.innerHTML =
+        '<i class="fas fa-chart-line"></i> View Sync Status';
+      syncStatusBtn.onclick = showSyncStatusModal;
+      body.appendChild(syncStatusBtn);
+
+      // Add hint text
+      const hint = document.createElement("small");
+      hint.className = "input-hint";
+      hint.style.display = "block";
+      hint.style.marginTop = "5px";
+      hint.textContent =
+        "Sync locally cached data to database. View pending sync items.";
+      body.appendChild(hint);
     }
+  }
 }
 
 // Show sync status modal
 function showSyncStatusModal() {
-    const queueSize = pendingSyncQueue.length;
-    
-    let modalHtml = `
+  const queueSize = pendingSyncQueue.length;
+
+  let modalHtml = `
         <div id="sync-status-modal" class="modal" style="display: flex;">
             <div class="modal-content" style="max-width: 600px;">
                 <div class="modal-header modal-header-info">
@@ -816,10 +886,11 @@ function showSyncStatusModal() {
                 <div class="modal-body">
                     <div class="sync-summary" style="margin-bottom: 20px; padding: 15px; background: #f8f9fa; border-radius: 8px;">
                         <h4>Sync Queue: ${queueSize} items pending</h4>
-                        ${queueSize > 0 ? 
-                            `<p>${queueSize} items waiting to be synced to the server.</p>
-                             <button class="btn btn-primary" onclick="forceSyncNow()">Force Sync Now</button>` : 
-                            '<p>✅ All data is synced with the server.</p>'
+                        ${
+                          queueSize > 0
+                            ? `<p>${queueSize} items waiting to be synced to the server.</p>
+                             <button class="btn btn-primary" onclick="forceSyncNow()">Force Sync Now</button>`
+                            : "<p>✅ All data is synced with the server.</p>"
                         }
                     </div>
                     
@@ -836,76 +907,76 @@ function showSyncStatusModal() {
             </div>
         </div>
     `;
-    
-    // Remove existing modal if present
-    const existingModal = document.getElementById('sync-status-modal');
-    if (existingModal) existingModal.remove();
-    
-    document.body.insertAdjacentHTML('beforeend', modalHtml);
+
+  // Remove existing modal if present
+  const existingModal = document.getElementById("sync-status-modal");
+  if (existingModal) existingModal.remove();
+
+  document.body.insertAdjacentHTML("beforeend", modalHtml);
 }
 
 function closeSyncStatusModal() {
-    const modal = document.getElementById('sync-status-modal');
-    if (modal) modal.remove();
+  const modal = document.getElementById("sync-status-modal");
+  if (modal) modal.remove();
 }
 
 function forceSyncNow() {
-    closeSyncStatusModal();
-    processSyncQueue();
-    showNotification('Starting sync...', 'info');
+  closeSyncStatusModal();
+  processSyncQueue();
+  showNotification("Starting sync...", "info");
 }
 
 function renderSyncHistory() {
-    const syncHistory = JSON.parse(localStorage.getItem('syncHistory') || '[]');
-    if (syncHistory.length === 0) {
-        return '<p>No sync history available</p>';
-    }
-    
-    let html = '<ul style="list-style: none; padding: 0;">';
-    syncHistory.slice(0, 20).forEach(entry => {
-        const statusIcon = entry.success ? '✅' : '❌';
-        html += `
+  const syncHistory = JSON.parse(localStorage.getItem("syncHistory") || "[]");
+  if (syncHistory.length === 0) {
+    return "<p>No sync history available</p>";
+  }
+
+  let html = '<ul style="list-style: none; padding: 0;">';
+  syncHistory.slice(0, 20).forEach((entry) => {
+    const statusIcon = entry.success ? "✅" : "❌";
+    html += `
             <li style="padding: 8px; border-bottom: 1px solid #eee;">
                 ${statusIcon} ${entry.timestamp} - ${entry.action} ${entry.entityType}
-                ${entry.success ? '' : `<span style="color: #e74c3c;"> (Failed)</span>`}
+                ${entry.success ? "" : `<span style="color: #e74c3c;"> (Failed)</span>`}
             </li>
         `;
-    });
-    html += '</ul>';
-    return html;
+  });
+  html += "</ul>";
+  return html;
 }
 
 // Record sync history
 function recordSyncHistory(action, entityType, success) {
-    const syncHistory = JSON.parse(localStorage.getItem('syncHistory') || '[]');
-    syncHistory.unshift({
-        timestamp: new Date().toLocaleString(),
-        action: action,
-        entityType: entityType,
-        success: success
-    });
-    
-    // Keep only last 100 entries
-    if (syncHistory.length > 100) {
-        syncHistory.pop();
-    }
-    
-    localStorage.setItem('syncHistory', JSON.stringify(syncHistory));
+  const syncHistory = JSON.parse(localStorage.getItem("syncHistory") || "[]");
+  syncHistory.unshift({
+    timestamp: new Date().toLocaleString(),
+    action: action,
+    entityType: entityType,
+    success: success,
+  });
+
+  // Keep only last 100 entries
+  if (syncHistory.length > 100) {
+    syncHistory.pop();
+  }
+
+  localStorage.setItem("syncHistory", JSON.stringify(syncHistory));
 }
 
 // Auto-sync on startup
 async function autoSyncOnStartup() {
-    const syncQueue = JSON.parse(localStorage.getItem('syncQueue') || '[]');
-    if (syncQueue.length > 0) {
-        console.log(`Found ${syncQueue.length} items to sync`);
-        await processSyncQueue();
-    }
+  const syncQueue = JSON.parse(localStorage.getItem("syncQueue") || "[]");
+  if (syncQueue.length > 0) {
+    console.log(`Found ${syncQueue.length} items to sync`);
+    await processSyncQueue();
+  }
 }
 
 // Call auto-sync when page loads
-document.addEventListener('DOMContentLoaded', function() {
-    setTimeout(autoSyncOnStartup, 3000);
-    setTimeout(addSyncButton, 1000);
+document.addEventListener("DOMContentLoaded", function () {
+  setTimeout(autoSyncOnStartup, 3000);
+  setTimeout(addSyncButton, 1000);
 });
 
 // =============================================
@@ -913,925 +984,968 @@ document.addEventListener('DOMContentLoaded', function() {
 // =============================================
 
 async function autoSyncAllData() {
-    console.log('🔄 Auto-syncing data...');
-    
-    try {
-        // Sync menu items
-        await loadMenuItems();
-        
-        // Sync inventory
-        await loadInventory();
-        
-        // Sync customers
-        await refreshCustomers();
-        
-        // Sync kitchen orders
-        await loadSavedKitchenOrders();
-        
-        // Update dashboard metrics
-        await updateDashboardMetrics();
-        
-        // Update charts
-        updateCharts();
-        
-        // Update low stock alerts
-        updateLowStockAlerts();
-        
-        console.log('✅ Auto-sync completed');
-        return true;
-    } catch (error) {
-        console.error('Auto-sync failed:', error);
-        return false;
-    }
+  console.log("🔄 Auto-syncing data...");
+
+  try {
+    // Sync menu items
+    await loadMenuItems();
+
+    // Sync inventory
+    await loadInventory();
+
+    // Sync customers
+    await refreshCustomers();
+
+    // Sync kitchen orders
+    await loadSavedKitchenOrders();
+
+    // Update dashboard metrics
+    await updateDashboardMetrics();
+
+    // Update charts
+    updateCharts();
+
+    // Update low stock alerts
+    updateLowStockAlerts();
+
+    console.log("✅ Auto-sync completed");
+    return true;
+  } catch (error) {
+    console.error("Auto-sync failed:", error);
+    return false;
+  }
 }
 
 // =============================================
 // LANGUAGE SUPPORT (NEW)
 // =============================================
-let currentLanguage = 'en';
+let currentLanguage = "en";
 let translations = {};
 
 // Language translations
 const languageData = {
-    en: {
-        // General
-        'welcome': 'Welcome to Your POS System!',
-        'setupSubtitle': 'Let\'s get your restaurant set up in just a few steps',
-        'adminAccount': 'Admin Account',
-        'restaurantInfo': 'Restaurant Information',
-        'quickSetup': 'Quick Setup',
-        'createAdminAccount': 'Create Admin Account',
-        'adminAccountDesc': 'This account will have full access to all system features.',
-        'fullName': 'Full Name',
-        'emailOptional': 'Email Address (optional)',
-        'pin4Digit': '4-Digit PIN',
-        'confirmPIN': 'Confirm PIN',
-        'nextStep': 'Next Step',
-        'back': 'Back',
-        'completeSetup': 'Complete Setup',
-        'startFresh': 'Start Fresh',
-        'startFreshDesc': 'Begin with an empty system. Add your menu items and inventory manually.',
-        'loadDemo': 'Load Demo Data',
-        'loadDemoDesc': 'Start with sample menu items and inventory to explore the system.',
-        'minimalSetup': 'Minimal Setup',
-        'minimalSetupDesc': 'Start with basic categories and a few essential items.',
-        'setupSummary': 'Setup Summary',
-        'restaurant': 'Restaurant',
-        'taxRate': 'Tax Rate',
-        'setupOption': 'Setup Option',
-        'enterPIN': 'Enter your 4-digit PIN',
-        'login': 'Login',
-        'overview': 'Overview',
-        'pointOfSale': 'Point of Sale',
-        'kitchenDisplay': 'Kitchen Display',
-        'inventory': 'Inventory',
-        'reports': 'Reports',
-        'settings': 'Settings',
-        'refresh': 'Refresh',
-        'todaysSales': 'Today\'s Sales',
-        'ordersToday': 'Orders Today',
-        'activeTables': 'Active Tables',
-        'avgOrderValue': 'Avg Order Value',
-        'salesByHour': 'Sales by Hour',
-        'selectPeriod': 'Select period',
-        'today': 'Today',
-        'yesterday': 'Yesterday',
-        'thisWeek': 'This Week',
-        'salesByCategory': 'Sales by Category',
-        'topSellingItems': 'Top Selling Items',
-        'item': 'Item',
-        'qty': 'Qty',
-        'revenue': 'Revenue',
-        'noSalesData': 'No sales data yet',
-        'lowStockAlerts': 'Low Stock Alerts',
-        'loadingInventory': 'Loading inventory...',
-        'menuItems': 'Menu Items',
-        'all': 'All',
-        'mains': 'Mains',
-        'sides': 'Sides',
-        'drinks': 'Drinks',
-        'appetizers': 'Appetizers',
-        'desserts': 'Desserts',
-        'currentOrder': 'Current Order',
-        'addCustomer': 'Add Customer',
-        'findCustomer': 'Find Customer',
-        'newCustomer': 'New Customer',
-        'loyaltyBenefits': 'Loyalty Benefits',
-        'bronze': 'Bronze (0-499 pts):',
-        'silver': 'Silver (500-999 pts):',
-        'gold': 'Gold (1000+ pts):',
-        'noDiscount': 'No discount',
-        'fivePercentOff': '5% off',
-        'tenPercentOff': '10% off',
-        'orderDetails': 'ORDER DETAILS',
-        'selectTable': 'Select table',
-        'table': 'Table',
-        'takeout': 'Takeout',
-        'delivery': 'Delivery',
-        'noItems': 'No items in order',
-        'subtotal': 'Subtotal:',
-        'loyaltyDiscount': 'Loyalty Discount:',
-        'tax': 'Tax',
-        'total': 'Total:',
-        'pointsToEarn': 'Points to earn:',
-        'clear': 'Clear',
-        'processPayment': 'Process Payment',
-        'kitchenDisplaySystem': 'Kitchen Display System',
-        'new': 'New',
-        'preparing': 'Preparing',
-        'ready': 'Ready',
-        'clearCompleted': 'Clear Completed',
-        'inventoryManagement': 'Inventory Management',
-        'addItem': 'Add Item',
-        'receiveStock': 'Receive Stock',
-        'totalValue': 'Total Value',
-        'lowStock': 'Low Stock',
-        'stock': 'Stock',
-        'unit': 'Unit',
-        'status': 'Status',
-        'actions': 'Actions',
-        'systemSettings': '⚙️ System Settings',
-        'userManagement': 'User Management',
-        'userManagementDesc': 'Add, edit, or remove system users. Assign roles and permissions.',
-        'manageUsers': 'Manage Users',
-        'restaurantInformation': 'Restaurant Information',
-        'restaurantInfoDesc': 'Update your restaurant name, address, contact details, and logo.',
-        'editInfo': 'Edit Info',
-        'menuManagement': 'Menu Management',
-        'menuManagementDesc': 'Add, edit, or remove menu items and categories.',
-        'manageMenu': 'Manage Menu',
-        'taxSettings': 'Tax Settings',
-        'taxSettingsDesc': 'Configure tax rates and apply to orders. Current rate:',
-        'configureTax': 'Configure Tax',
-        'currencySettings': 'Currency Settings',
-        'currencySettingsDesc': 'Configure your local currency symbol and code. Currently using',
-        'changeCurrency': 'Change Currency',
-        'languageSettings': 'Language Settings',
-        'languageSettingsDesc': 'Choose your preferred language for the system interface.',
-        'hardwareSettings': 'Hardware Settings',
-        'hardwareSettingsDesc': 'Configure printers, barcode scanners, and other hardware.',
-        'configureHardware': 'Configure Hardware',
-        'customerManagement': 'Customer Management',
-        'customerManagementDesc': 'Manage customers, view loyalty points, and purchase history.',
-        'manageCustomers': 'Manage Customers',
-        'securitySettings': 'Security Settings',
-        'securitySettingsDesc': 'Configure security options, view audit logs, and manage sessions.',
-        'backupRestore': 'Backup & Restore',
-        'backupRestoreDesc': 'Export data or restore from backup.',
-        'exportData': 'Export Data',
-        'addNewUser': 'Add New User',
-        'role': 'Role',
-        'staff': 'Staff - POS Only',
-        'cook': 'Cook - Kitchen Only',
-        'manager': 'Manager - Inventory & Reports',
-        'admin': 'Admin - Full Access',
-        'quickPreview': 'Quick Preview',
-        'addUser': 'Add User',
-        'currentUsers': 'Current Users',
-        'close': 'Close',
-        'editUser': 'Edit User',
-        'pinLeaveBlank': 'PIN (leave blank to keep current)',
-        'cancel': 'Cancel',
-        'saveChanges': 'Save Changes',
-        'restaurantLogo': 'Restaurant Logo',
-        'chooseImage': 'Choose Image',
-        'remove': 'Remove',
-        'logoHint': 'Recommended size: 200x200px. Max file size: 2MB.',
-        'streetAddress': 'Street Address',
-        'city': 'City',
-        'state': 'State/County',
-        'zipCode': 'Postal Code',
-        'phoneNumber': 'Phone Number',
-        'addNewMenuItem': 'Add New Menu Item',
-        'itemName': 'Item Name',
-        'price': 'Price',
-        'category': 'Category',
-        'addToMenu': 'Add to Menu',
-        'currentMenuItems': 'Current Menu Items',
-        'currencySymbol': 'Currency Symbol',
-        'symbolHint': 'The symbol that appears before prices',
-        'currencyCode': 'Currency Code',
-        'codeHint': '3-letter currency code (KES for Kenya Shilling)',
-        'exchangeRate': 'Exchange Rate (1 KES = ?)',
-        'rateHint': 'How many units of this currency equal 1 Kenyan Shilling (KES)',
-        'quickSelect': 'Quick Select with Exchange Rates:',
-        'base': 'Base',
-        'preview': 'Preview (1000 KES):',
-        'selectLanguage': 'Select System Language',
-        'translationContributors': 'Translation Contributors',
-        'missingTranslations': 'Missing Translations',
-        'missingTranslationsHint': 'Any text not translated will default to English. You can contribute translations by exporting the language file.',
-        'exportLanguageFile': 'Export Language File',
-        'applyLanguage': 'Apply Language',
-        'printerSettings': 'Printer Settings',
-        'printerType': 'Printer Type',
-        'noPrinter': 'No Printer',
-        'thermalPrinter': 'Thermal Printer (80mm)',
-        'thermalPrinter58': 'Thermal Printer (58mm)',
-        'usbPrinter': 'USB Printer',
-        'networkPrinter': 'Network Printer',
-        'bluetoothPrinter': 'Bluetooth Printer',
-        'printerIP': 'Printer IP Address',
-        'printerPort': 'Port',
-        'vendorID': 'Vendor ID',
-        'productID': 'Product ID',
-        'receiptCopies': 'Receipt Copies',
-        'autoPrintReceipt': 'Automatically print receipt after payment',
-        'autoPrintKitchen': 'Automatically print kitchen tickets',
-        'testPrinter': 'Test Printer',
-        'scannerSettings': 'Barcode Scanner Settings',
-        'scannerMode': 'Scanner Mode',
-        'usbScanner': 'USB Scanner (Keyboard Emulation)',
-        'bluetoothScanner': 'Bluetooth Scanner',
-        'serialScanner': 'Serial/COM Port',
-        'comPort': 'COM Port',
-        'baudRate': 'Baud Rate',
-        'scannerAddLine': 'Add Enter key after scan',
-        'scannerBeep': 'Beep on successful scan',
-        'testScanner': 'Test Scanner',
-        'lastScan': 'Last Scan:',
-        'addNewCustomer': 'Add New Customer',
-        'emailAddress': 'Email Address',
-        'birthday': 'Birthday',
-        'loyaltyPoints': 'Loyalty Points',
-        'pointsHint': 'Customers earn 1 point per 100 KSh spent',
-        'saveCustomer': 'Save Customer',
-        'name': 'Name',
-        'phone': 'Phone',
-        'email': 'Email',
-        'tier': 'Tier',
-        'totalSpent': 'Total Spent',
-        'loadingCustomers': 'Loading customers...',
-        'addInventoryItem': 'Add Inventory Item',
-        'kilograms': 'Kilograms (kg) - Meat, Flour, Sugar',
-        'grams': 'Grams (g) - Spices, Tea Leaves',
-        'liters': 'Liters - Milk, Oil, Juice',
-        'milliliters': 'Milliliters - Soda, Syrup',
-        'pieces': 'Piece - Sausages, Fish, Eggs',
-        'bunches': 'Bunch - Sukuma Wiki, Coriander',
-        'heads': 'Head - Cabbage, Lettuce',
-        'crates': 'Crate - Beers, Sodas (12 pieces)',
-        'bottles': 'Bottle - Soda, Beer, Water',
-        'packs': 'Pack - Sausages, Samosa Pastry',
-        'meters': 'Meter - Mutura Intestines',
-        'whole': 'Whole - Fish, Pineapple, Chicken',
-        'reorderLevel': 'Reorder Level',
-        'reorderHint': 'Minimum stock before warning',
-        'costPerUnit': 'Cost per Unit',
-        'costHint': 'Your purchase price per unit',
-        'selectItem': '-- Select Item --',
-        'quantityReceived': 'Quantity Received',
-        'quantityHint': 'Enter amount in the item\'s unit',
-        'confirmDelete': 'Confirm Delete',
-        'deleteMessage': 'Are you sure you want to delete this item?',
-        'deleteWarning': 'This action cannot be undone.',
-        'delete': 'Delete',
-        'orderSummary': 'Order Summary',
-        'paymentMethod': 'Payment Method',
-        'cash': 'Cash',
-        'card': 'Card',
-        'giftCard': 'Gift Card',
-        'amountTendered': 'Amount Tendered',
-        'changeDue': 'Change Due',
-        'cardNumber': 'Card Number',
-        'expiry': 'Expiry',
-        'cvv': 'CVV',
-        'giftCardNumber': 'Gift Card Number',
-        'addTip': 'Add Tip',
-        'noTip': 'No Tip',
-        'custom': 'Custom',
-        'customTipAmount': 'Custom tip amount',
-        'completePayment': 'Complete Payment',
-        'sessionTimeout': 'Session Timeout',
-        'autoLogoutAfter': 'Auto-logout after (minutes)',
-        'timeoutHint': 'User will be automatically logged out after inactivity',
-        'loginAttempts': 'Login Attempts',
-        'maxFailedAttempts': 'Max failed attempts before lockout',
-        'maxAttemptsHint': 'User will be locked out after this many failed attempts',
-        'lockoutDuration': 'Lockout duration (minutes)',
-        'auditLog': 'Audit Log',
-        'viewAuditLogs': 'View Audit Logs',
-        'clearAuditLogs': 'Clear Audit Logs',
-        'auditLogs': 'Audit Logs',
-        'time': 'Time',
-        'user': 'User',
-        'action': 'Action',
-        'details': 'Details',
-        'ip': 'IP',
-        'exportLogs': 'Export Logs',
-        'changePIN': 'Change PIN',
-        'currentPIN': 'Current PIN',
-        'newPIN': 'New PIN',
-        'confirmNewPIN': 'Confirm New PIN',
-        'updatePIN': 'Update PIN',
-        'printer': 'Printer',
-        'scanner': 'Scanner',
-        'scanning': 'Scanning',
-        'reportType': 'Report Type',
-        'salesReport': 'Sales Report',
-        'inventoryReport': 'Inventory Report',
-        'customerReport': 'Customer Report',
-        'staffReport': 'Staff Performance',
-        'financialReport': 'Financial Summary',
-        'dateRange': 'Date Range',
-        'groupBy': 'Group By',
-        'day': 'Day',
-        'week': 'Week',
-        'month': 'Month',
-        'year': 'Year',
-        'generate': 'Generate',
-        'reset': 'Reset',
-        'revenueOverTime': 'Revenue Over Time',
-        'topProducts': 'Top Products',
-        'detailedData': 'Detailed Data',
-        'print': 'Print'
-    },
-    sw: {
-        // Swahili translations
-        'welcome': 'Karibu kwenye Mfumo wako wa POS!',
-        'setupSubtitle': 'Wacha tuanzishe mgahawa wako kwa hatua chache tu',
-        'adminAccount': 'Akaunti ya Msimamizi',
-        'restaurantInfo': 'Taarifa za Mgahawa',
-        'quickSetup': 'Usanidi wa Haraka',
-        'createAdminAccount': 'Unda Akaunti ya Msimamizi',
-        'adminAccountDesc': 'Akaunti hii itakuwa na ufikiaji kamili wa vipengele vyote vya mfumo.',
-        'fullName': 'Jina Kamili',
-        'emailOptional': 'Barua pepe (si lazima)',
-        'pin4Digit': 'Nambari ya siri ya tarakimu 4',
-        'confirmPIN': 'Thibitisha Nambari ya siri',
-        'nextStep': 'Hatua Inayofuata',
-        'back': 'Nyuma',
-        'completeSetup': 'Kamilisha Usanidi',
-        'startFresh': 'Anza Upya',
-        'startFreshDesc': 'Anza na mfumo tupu. Ongeza bidhaa zako na orodha ya bidhaa mwenyewe.',
-        'loadDemo': 'Pakia Data ya Mfano',
-        'loadDemoDesc': 'Anza na bidhaa za mfano na orodha ya bidhaa ili kuchunguza mfumo.',
-        'minimalSetup': 'Usanidi Mdogo',
-        'minimalSetupDesc': 'Anza na kategoria za msingi na bidhaa muhimu chache.',
-        'setupSummary': 'Muhtasari wa Usanidi',
-        'restaurant': 'Mgahawa',
-        'taxRate': 'Kiwango cha Kodi',
-        'setupOption': 'Chaguo la Usanidi',
-        'enterPIN': 'Weka nambari yako ya siri ya tarakimu 4',
-        'login': 'Ingia',
-        'overview': 'Muhtasari',
-        'pointOfSale': 'Sehemu ya Mauzo',
-        'kitchenDisplay': 'Maonyesho ya Jikoni',
-        'inventory': 'Orodha ya Bidhaa',
-        'reports': 'Ripoti',
-        'settings': 'Mipangilio',
-        'refresh': 'Fresha',
-        'todaysSales': 'Mauzo ya Leo',
-        'ordersToday': 'Maagizo ya Leo',
-        'activeTables': 'Meza Zinazotumika',
-        'avgOrderValue': 'Thamani ya Wastani ya Agizo',
-        'salesByHour': 'Mauzo kwa Saa',
-        'selectPeriod': 'Chagua kipindi',
-        'today': 'Leo',
-        'yesterday': 'Jana',
-        'thisWeek': 'Wiki Hii',
-        'salesByCategory': 'Mauzo kwa Kategoria',
-        'topSellingItems': 'Bidhaa Zinazouza Zaidi',
-        'item': 'Bidhaa',
-        'qty': 'Idadi',
-        'revenue': 'Mapato',
-        'noSalesData': 'Hakuna data ya mauzo bado',
-        'lowStockAlerts': 'Tahadhari za Bidhaa Chache',
-        'loadingInventory': 'Inapakia orodha ya bidhaa...',
-        'menuItems': 'Bidhaa za Menyu',
-        'all': 'Zote',
-        'mains': 'Kikuu',
-        'sides': 'Kando',
-        'drinks': 'Vinywaji',
-        'appetizers': 'Vitafunwa',
-        'desserts': 'Vitandawazi',
-        'currentOrder': 'Agizo la Sasa',
-        'addCustomer': 'Ongeza Mteja',
-        'findCustomer': 'Tafuta Mteja',
-        'newCustomer': 'Mteja Mpya',
-        'loyaltyBenefits': 'Faida za Uaminifu',
-        'bronze': 'Shaba (pointi 0-499):',
-        'silver': 'Fedha (pointi 500-999):',
-        'gold': 'Dhahabu (pointi 1000+):',
-        'noDiscount': 'Hakuna punguzo',
-        'fivePercentOff': 'Punguzo la 5%',
-        'tenPercentOff': 'Punguzo la 10%',
-        'orderDetails': 'MAELEZO YA AGIZO',
-        'selectTable': 'Chagua meza',
-        'table': 'Meza',
-        'takeout': 'Kuchukua',
-        'delivery': 'Uwasilishaji',
-        'noItems': 'Hakuna bidhaa kwenye agizo',
-        'subtotal': 'Jumla ndogo:',
-        'loyaltyDiscount': 'Punguzo la Uaminifu:',
-        'tax': 'Kodi',
-        'total': 'Jumla:',
-        'pointsToEarn': 'Pointi za kupata:',
-        'clear': 'Futa',
-        'processPayment': 'Chakata Malipo',
-        'kitchenDisplaySystem': 'Mfumo wa Maonyesho ya Jikoni',
-        'new': 'Mpya',
-        'preparing': 'Inatayarishwa',
-        'ready': 'Tayari',
-        'clearCompleted': 'Futa Zilizokamilika',
-        'inventoryManagement': 'Usimamizi wa Orodha ya Bidhaa',
-        'addItem': 'Ongeza Bidhaa',
-        'receiveStock': 'Pokea Bidhaa',
-        'totalValue': 'Thamani ya Jumla',
-        'lowStock': 'Bidhaa Chache',
-        'stock': 'Akiba',
-        'unit': 'Kipimo',
-        'status': 'Hali',
-        'actions': 'Vitendo',
-        'systemSettings': '⚙️ Mipangilio ya Mfumo',
-        'userManagement': 'Usimamizi wa Watumiaji',
-        'userManagementDesc': 'Ongeza, hariri, au ondoa watumiaji wa mfumo. Wape majukumu na ruhusa.',
-        'manageUsers': 'Simamia Watumiaji',
-        'restaurantInformation': 'Taarifa za Mgahawa',
-        'restaurantInfoDesc': 'Sasisha jina la mgahawa wako, anwani, maelezo ya mawasiliano, na nembo.',
-        'editInfo': 'Hariri Taarifa',
-        'menuManagement': 'Usimamizi wa Menyu',
-        'menuManagementDesc': 'Ongeza, hariri, au ondoa bidhaa na kategoria za menyu.',
-        'manageMenu': 'Simamia Menyu',
-        'taxSettings': 'Mipangilio ya Kodi',
-        'taxSettingsDesc': 'Sanidi viwango vya kodi na tumia kwenye maagizo. Kiwango cha sasa:',
-        'configureTax': 'Sanidi Kodi',
-        'currencySettings': 'Mipangilio ya Sarafu',
-        'currencySettingsDesc': 'Sanidi alama yako ya sarafu na msimbo. Kwa sasa inatumia',
-        'changeCurrency': 'Badilisha Sarafu',
-        'languageSettings': 'Mipangilio ya Lugha',
-        'languageSettingsDesc': 'Chagua lugha unayopendelea kwa kiolesura cha mfumo.',
-        'hardwareSettings': 'Mipangilio ya Vifaa',
-        'hardwareSettingsDesc': 'Sanidi vichapishi, visomaji vya misimbo pau, na vifaa vingine.',
-        'configureHardware': 'Sanidi Vifaa',
-        'customerManagement': 'Usimamizi wa Wateja',
-        'customerManagementDesc': 'Simamia wateja, tazama pointi za uaminifu, na historia ya ununuzi.',
-        'manageCustomers': 'Simamia Wateja',
-        'securitySettings': 'Mipangilio ya Usalama',
-        'securitySettingsDesc': 'Sanidi chaguo za usalama, tazama kumbukumbu za ukaguzi, na simamia vipindi.',
-        'backupRestore': 'Hifadhi Rudufu na Rejesha',
-        'backupRestoreDesc': 'Hamisha data au rejesha kutoka kwenye hifadhi rudufu.',
-        'exportData': 'Hamisha Data',
-        'addNewUser': 'Ongeza Mtumiaji Mpya',
-        'role': 'Jukumu',
-        'staff': 'Wafanyakazi - POS Pekee',
-        'cook': 'Mpishi - Jikoni Pekee',
-        'manager': 'Meneja - Orodha ya Bidhaa na Ripoti',
-        'admin': 'Msimamizi - Ufikiaji Kamili',
-        'quickPreview': 'Hakikisho la Haraka',
-        'addUser': 'Ongeza Mtumiaji',
-        'currentUsers': 'Watumiaji wa Sasa',
-        'close': 'Funga',
-        'editUser': 'Hariri Mtumiaji',
-        'pinLeaveBlank': 'Nambari ya siri (acha wazi kuweka ile ya sasa)',
-        'cancel': 'Ghairi',
-        'saveChanges': 'Hifadhi Mabadiliko',
-        'restaurantLogo': 'Nembo ya Mgahawa',
-        'chooseImage': 'Chagua Picha',
-        'remove': 'Ondoa',
-        'logoHint': 'Ukubwa unaopendekezwa: 200x200px. Ukubwa wa faili: chini ya 2MB.',
-        'streetAddress': 'Anwani ya Mtaa',
-        'city': 'Mji',
-        'state': 'Kaunti',
-        'zipCode': 'Msimbo wa Posta',
-        'phoneNumber': 'Nambari ya Simu',
-        'addNewMenuItem': 'Ongeza Bidhaa Mpya ya Menyu',
-        'itemName': 'Jina la Bidhaa',
-        'price': 'Bei',
-        'category': 'Kategoria',
-        'addToMenu': 'Ongeza kwenye Menyu',
-        'currentMenuItems': 'Bidhaa za Sasa za Menyu',
-        'currencySymbol': 'Alama ya Sarafu',
-        'symbolHint': 'Alama inayoonekana kabla ya bei',
-        'currencyCode': 'Msimbo wa Sarafu',
-        'codeHint': 'Msimbo wa herufi 3 (KES kwa Shilingi ya Kenya)',
-        'exchangeRate': 'Kiwango cha ubadilishaji (1 KES = ?)',
-        'rateHint': 'Vitengo vingapi vya sarafu hii ni sawa na Shilingi 1 ya Kenya',
-        'quickSelect': 'Chagua Haraka na Viwango vya Ubadilishaji:',
-        'base': 'Msingi',
-        'preview': 'Hakikisho (KES 1000):',
-        'selectLanguage': 'Chagua Lugha ya Mfumo',
-        'translationContributors': 'Wachangiaji wa Tafsiri',
-        'missingTranslations': 'Tafsiri Zinazokosekana',
-        'missingTranslationsHint': 'Maandishi yoyote ambayo hayajatafsiriwa yataonyeshwa kwa Kiingereza. Unaweza kuchangia tafsiri kwa kuhamisha faili ya lugha.',
-        'exportLanguageFile': 'Hamisha Faili ya Lugha',
-        'applyLanguage': 'Tumia Lugha',
-        'printerSettings': 'Mipangilio ya Kichapishi',
-        'printerType': 'Aina ya Kichapishi',
-        'noPrinter': 'Hakuna Kichapishi',
-        'thermalPrinter': 'Kichapishi cha Joto (80mm)',
-        'thermalPrinter58': 'Kichapishi cha Joto (58mm)',
-        'usbPrinter': 'Kichapishi cha USB',
-        'networkPrinter': 'Kichapishi cha Mtandao',
-        'bluetoothPrinter': 'Kichapishi cha Bluetooth',
-        'printerIP': 'Anwani ya IP ya Kichapishi',
-        'printerPort': 'Bandari',
-        'vendorID': 'Kitambulisho cha Muuzaji',
-        'productID': 'Kitambulisho cha Bidhaa',
-        'receiptCopies': 'Nakala za Stakabadhi',
-        'autoPrintReceipt': 'Chapisha stakabadhi kiotomatiki baada ya malipo',
-        'autoPrintKitchen': 'Chapisha tiketi za jikoni kiotomatiki',
-        'testPrinter': 'Jaribu Kichapishi',
-        'scannerSettings': 'Mipangilio ya Kisoma Misimbo Pau',
-        'scannerMode': 'Hali ya Kisoma',
-        'usbScanner': 'Kisoma cha USB (Uigaji wa Kibodi)',
-        'bluetoothScanner': 'Kisoma cha Bluetooth',
-        'serialScanner': 'Bandari ya Serial/COM',
-        'comPort': 'Bandari ya COM',
-        'baudRate': 'Kiwango cha Baud',
-        'scannerAddLine': 'Ongeza kitufe cha Enter baada ya skanning',
-        'scannerBeep': 'Toa sauti kwenye skanning iliyofanikiwa',
-        'testScanner': 'Jaribu Kisoma',
-        'lastScan': 'Skanning ya Mwisho:',
-        'addNewCustomer': 'Ongeza Mteja Mpya',
-        'emailAddress': 'Anwani ya Barua pepe',
-        'birthday': 'Siku ya Kuzaliwa',
-        'loyaltyPoints': 'Pointi za Uaminifu',
-        'pointsHint': 'Wateja hupata pointi 1 kwa kila KSh 100 wanazotumia',
-        'saveCustomer': 'Hifadhi Mteja',
-        'name': 'Jina',
-        'phone': 'Simu',
-        'email': 'Barua pepe',
-        'tier': 'Daraja',
-        'totalSpent': 'Jumla Iliyotumika',
-        'loadingCustomers': 'Inapakia wateja...',
-        'addInventoryItem': 'Ongeza Bidhaa kwenye Orodha',
-        'kilograms': 'Kilogramu (kg) - Nyama, Unga, Sukari',
-        'grams': 'Gramu (g) - Viungo, Majani ya Chai',
-        'liters': 'Lita - Maziwa, Mafuta, Juisi',
-        'milliliters': 'Mililita - Soda, Sharubati',
-        'pieces': 'Kipande - Soseji, Samaki, Mayai',
-        'bunches': 'Fungu - Sukuma Wiki, Majani ya Mtama',
-        'heads': 'Kichwa - Kabichi, Saladi',
-        'crates': 'Kreti - Bia, Soda (vipande 12)',
-        'bottles': 'Chupa - Soda, Bia, Maji',
-        'packs': 'Pakiti - Soseji, Pastry za Samosa',
-        'meters': 'Mita - Matumbo ya Mutura',
-        'whole': 'Nzima - Samaki, Nanasi, Kuku',
-        'reorderLevel': 'Kiwango cha Kuagiza Tena',
-        'reorderHint': 'Akiba ya chini kabla ya tahadhari',
-        'costPerUnit': 'Gharama kwa Kipimo',
-        'costHint': 'Bei yako ya ununuzi kwa kila kipimo',
-        'selectItem': '-- Chagua Bidhaa --',
-        'quantityReceived': 'Idadi Iliyopokelewa',
-        'quantityHint': 'Weka idadi katika kipimo cha bidhaa',
-        'confirmDelete': 'Thibitisha Kufuta',
-        'deleteMessage': 'Una uhakika unataka kufuta bidhaa hii?',
-        'deleteWarning': 'Kitendo hakiwezi kutenduliwa.',
-        'delete': 'Futa',
-        'orderSummary': 'Muhtasari wa Agizo',
-        'paymentMethod': 'Njia ya Malipo',
-        'cash': 'Taslimu',
-        'card': 'Kadi',
-        'giftCard': 'Kadi ya Zawadi',
-        'amountTendered': 'Kiasi Kilicholipwa',
-        'changeDue': 'Kiasi cha Kurudishiwa',
-        'cardNumber': 'Nambari ya Kadi',
-        'expiry': 'Mwisho wa Matumizi',
-        'cvv': 'CVV',
-        'giftCardNumber': 'Nambari ya Kadi ya Zawadi',
-        'addTip': 'Ongeza Bakshishi',
-        'noTip': 'Hakuna Bakshishi',
-        'custom': 'Ingiza Kiasi',
-        'customTipAmount': 'Kiasi cha bakshishi',
-        'completePayment': 'Kamilisha Malipo',
-        'sessionTimeout': 'Muda wa Kikao',
-        'autoLogoutAfter': 'Toka kiotomatiki baada ya (dakika)',
-        'timeoutHint': 'Mtumiaji atatolewa kiotomatiki baada ya kutofanya kazi',
-        'loginAttempts': 'Majerabio ya Kuingia',
-        'maxFailedAttempts': 'Idadi ya juu ya majaribio yaliyoshindwa kabla ya kufungwa',
-        'maxAttemptsHint': 'Mtumiaji atafungwa baada ya majaribio haya mengi kushindwa',
-        'lockoutDuration': 'Muda wa kufungwa (dakika)',
-        'auditLog': 'Kumbukumbu ya Ukaguzi',
-        'viewAuditLogs': 'Tazama Kumbukumbu za Ukaguzi',
-        'clearAuditLogs': 'Futa Kumbukumbu za Ukaguzi',
-        'auditLogs': 'Kumbukumbu za Ukaguzi',
-        'time': 'Muda',
-        'user': 'Mtumiaji',
-        'action': 'Kitendo',
-        'details': 'Maelezo',
-        'ip': 'Anwani ya IP',
-        'exportLogs': 'Hamisha Kumbukumbu',
-        'changePIN': 'Badilisha Nambari ya siri',
-        'currentPIN': 'Nambari ya siri ya Sasa',
-        'newPIN': 'Nambari ya siri Mpya',
-        'confirmNewPIN': 'Thibitisha Nambari ya siri Mpya',
-        'updatePIN': 'Sasisha Nambari ya siri',
-        'printer': 'Kichapishi',
-        'scanner': 'Kisoma',
-        'scanning': 'Inaskana',
-        'reportType': 'Aina ya Ripoti',
-        'salesReport': 'Ripoti ya Mauzo',
-        'inventoryReport': 'Ripoti ya Orodha ya Bidhaa',
-        'customerReport': 'Ripoti ya Wateja',
-        'staffReport': 'Utendaji wa Wafanyakazi',
-        'financialReport': 'Muhtasari wa Kifedha',
-        'dateRange': 'Muda',
-        'groupBy': 'Panga Kwa',
-        'day': 'Siku',
-        'week': 'Wiki',
-        'month': 'Mwezi',
-        'year': 'Mwaka',
-        'generate': 'Tengeneza',
-        'reset': 'Weka Upya',
-        'revenueOverTime': 'Mapato kwa Muda',
-        'topProducts': 'Bidhaa Bora',
-        'detailedData': 'Data ya Kina',
-        'print': 'Chapisha'
-    },
-    fr: {
-        // French translations
-        'welcome': 'Bienvenue dans votre système de point de vente !',
-        'setupSubtitle': 'Configurons votre restaurant en quelques étapes simples',
-        'adminAccount': 'Compte Administrateur',
-        'restaurantInfo': 'Informations du Restaurant',
-        'quickSetup': 'Configuration Rapide',
-        'createAdminAccount': 'Créer un Compte Administrateur',
-        'adminAccountDesc': 'Ce compte aura un accès complet à toutes les fonctionnalités du système.',
-        'fullName': 'Nom Complet',
-        'emailOptional': 'Adresse E-mail (optionnelle)',
-        'pin4Digit': 'Code PIN à 4 chiffres',
-        'confirmPIN': 'Confirmer le Code PIN',
-        'nextStep': 'Étape Suivante',
-        'back': 'Retour',
-        'completeSetup': 'Terminer la Configuration',
-        'startFresh': 'Commencer à zéro',
-        'startFreshDesc': 'Commencez avec un système vide. Ajoutez vos articles de menu et votre inventaire manuellement.',
-        'loadDemo': 'Charger des Données de Démonstration',
-        'loadDemoDesc': 'Commencez avec des articles de menu et un inventaire exemples pour explorer le système.',
-        'minimalSetup': 'Configuration Minimale',
-        'minimalSetupDesc': 'Commencez avec des catégories de base et quelques articles essentiels.',
-        'setupSummary': 'Résumé de la Configuration',
-        'restaurant': 'Restaurant',
-        'taxRate': 'Taux de Taxe',
-        'setupOption': 'Option de Configuration',
-        'enterPIN': 'Entrez votre code PIN à 4 chiffres',
-        'login': 'Connexion',
-        'overview': 'Aperçu',
-        'pointOfSale': 'Point de Vente',
-        'kitchenDisplay': 'Affichage Cuisine',
-        'inventory': 'Inventaire',
-        'reports': 'Rapports',
-        'settings': 'Paramètres',
-        'refresh': 'Actualiser',
-        'todaysSales': 'Ventes du Jour',
-        'ordersToday': 'Commandes du Jour',
-        'activeTables': 'Tables Actives',
-        'avgOrderValue': 'Valeur Moyenne des Commandes',
-        'salesByHour': 'Ventes par Heure',
-        'selectPeriod': 'Sélectionner la période',
-        'today': 'Aujourd\'hui',
-        'yesterday': 'Hier',
-        'thisWeek': 'Cette Semaine',
-        'salesByCategory': 'Ventes par Catégorie',
-        'topSellingItems': 'Articles les Plus Vendus',
-        'item': 'Article',
-        'qty': 'Qté',
-        'revenue': 'Revenu',
-        'noSalesData': 'Pas encore de données de vente',
-        'lowStockAlerts': 'Alertes de Stock Faible',
-        'loadingInventory': 'Chargement de l\'inventaire...',
-        'menuItems': 'Articles du Menu',
-        'all': 'Tous',
-        'mains': 'Plats Principaux',
-        'sides': 'Accompagnements',
-        'drinks': 'Boissons',
-        'appetizers': 'Entrées',
-        'desserts': 'Desserts',
-        'currentOrder': 'Commande en Cours',
-        'addCustomer': 'Ajouter un Client',
-        'findCustomer': 'Trouver un Client',
-        'newCustomer': 'Nouveau Client',
-        'loyaltyBenefits': 'Avantages Fidélité',
-        'bronze': 'Bronze (0-499 pts):',
-        'silver': 'Argent (500-999 pts):',
-        'gold': 'Or (1000+ pts):',
-        'noDiscount': 'Pas de réduction',
-        'fivePercentOff': '5% de réduction',
-        'tenPercentOff': '10% de réduction',
-        'orderDetails': 'DÉTAILS DE LA COMMANDE',
-        'selectTable': 'Sélectionner la table',
-        'table': 'Table',
-        'takeout': 'À Emporter',
-        'delivery': 'Livraison',
-        'noItems': 'Aucun article dans la commande',
-        'subtotal': 'Sous-total:',
-        'loyaltyDiscount': 'Réduction Fidélité:',
-        'tax': 'Taxe',
-        'total': 'Total:',
-        'pointsToEarn': 'Points à gagner:',
-        'clear': 'Effacer',
-        'processPayment': 'Traiter le Paiement',
-        'kitchenDisplaySystem': 'Système d\'Affichage Cuisine',
-        'new': 'Nouveau',
-        'preparing': 'En Préparation',
-        'ready': 'Prêt',
-        'clearCompleted': 'Effacer Terminés',
-        'inventoryManagement': 'Gestion d\'Inventaire',
-        'addItem': 'Ajouter un Article',
-        'receiveStock': 'Recevoir du Stock',
-        'totalValue': 'Valeur Totale',
-        'lowStock': 'Stock Faible',
-        'stock': 'Stock',
-        'unit': 'Unité',
-        'status': 'Statut',
-        'actions': 'Actions',
-        'systemSettings': '⚙️ Paramètres Système',
-        'userManagement': 'Gestion des Utilisateurs',
-        'userManagementDesc': 'Ajoutez, modifiez ou supprimez des utilisateurs. Attribuez des rôles et des permissions.',
-        'manageUsers': 'Gérer les Utilisateurs',
-        'restaurantInformation': 'Informations du Restaurant',
-        'restaurantInfoDesc': 'Mettez à jour le nom, l\'adresse, les coordonnées et le logo de votre restaurant.',
-        'editInfo': 'Modifier les Infos',
-        'menuManagement': 'Gestion du Menu',
-        'menuManagementDesc': 'Ajoutez, modifiez ou supprimez des articles et catégories de menu.',
-        'manageMenu': 'Gérer le Menu',
-        'taxSettings': 'Paramètres de Taxe',
-        'taxSettingsDesc': 'Configurez les taux de taxe et appliquez-les aux commandes. Taux actuel:',
-        'configureTax': 'Configurer la Taxe',
-        'currencySettings': 'Paramètres de Devise',
-        'currencySettingsDesc': 'Configurez votre symbole et code de devise. Utilisation actuelle',
-        'changeCurrency': 'Changer la Devise',
-        'languageSettings': 'Paramètres de Langue',
-        'languageSettingsDesc': 'Choisissez votre langue préférée pour l\'interface système.',
-        'hardwareSettings': 'Paramètres Matériel',
-        'hardwareSettingsDesc': 'Configurez les imprimantes, scanners de codes-barres et autres matériels.',
-        'configureHardware': 'Configurer le Matériel',
-        'customerManagement': 'Gestion des Clients',
-        'customerManagementDesc': 'Gérez les clients, consultez les points de fidélité et l\'historique des achats.',
-        'manageCustomers': 'Gérer les Clients',
-        'securitySettings': 'Paramètres de Sécurité',
-        'securitySettingsDesc': 'Configurez les options de sécurité, consultez les journaux d\'audit et gérez les sessions.',
-        'backupRestore': 'Sauvegarde et Restauration',
-        'backupRestoreDesc': 'Exportez des données ou restaurez à partir d\'une sauvegarde.',
-        'exportData': 'Exporter les Données',
-        'addNewUser': 'Ajouter un Nouvel Utilisateur',
-        'role': 'Rôle',
-        'staff': 'Personnel - POS uniquement',
-        'cook': 'Cuisinier - Cuisine uniquement',
-        'manager': 'Gérant - Inventaire et Rapports',
-        'admin': 'Administrateur - Accès Complet',
-        'quickPreview': 'Aperçu Rapide',
-        'addUser': 'Ajouter un Utilisateur',
-        'currentUsers': 'Utilisateurs Actuels',
-        'close': 'Fermer',
-        'editUser': 'Modifier l\'Utilisateur',
-        'pinLeaveBlank': 'Code PIN (laisser vide pour conserver l\'actuel)',
-        'cancel': 'Annuler',
-        'saveChanges': 'Enregistrer les Modifications',
-        'restaurantLogo': 'Logo du Restaurant',
-        'chooseImage': 'Choisir une Image',
-        'remove': 'Supprimer',
-        'logoHint': 'Taille recommandée: 200x200px. Taille max du fichier: 2MB.',
-        'streetAddress': 'Adresse',
-        'city': 'Ville',
-        'state': 'État/Comté',
-        'zipCode': 'Code Postal',
-        'phoneNumber': 'Numéro de Téléphone',
-        'addNewMenuItem': 'Ajouter un Nouvel Article au Menu',
-        'itemName': 'Nom de l\'Article',
-        'price': 'Prix',
-        'category': 'Catégorie',
-        'addToMenu': 'Ajouter au Menu',
-        'currentMenuItems': 'Articles du Menu Actuels',
-        'currencySymbol': 'Symbole de la Devise',
-        'symbolHint': 'Le symbole qui apparaît avant les prix',
-        'currencyCode': 'Code de la Devise',
-        'codeHint': 'Code à 3 lettres (KES pour Shilling Kenyan)',
-        'exchangeRate': 'Taux de Change (1 KES = ?)',
-        'rateHint': 'Combien d\'unités de cette devise équivalent à 1 Shilling Kenyan',
-        'quickSelect': 'Sélection Rapide avec Taux de Change:',
-        'base': 'Base',
-        'preview': 'Aperçu (1000 KES):',
-        'selectLanguage': 'Sélectionner la Langue du Système',
-        'translationContributors': 'Contributeurs de Traduction',
-        'missingTranslations': 'Traductions Manquantes',
-        'missingTranslationsHint': 'Tout texte non traduit apparaîtra en anglais par défaut. Vous pouvez contribuer aux traductions en exportant le fichier de langue.',
-        'exportLanguageFile': 'Exporter le Fichier de Langue',
-        'applyLanguage': 'Appliquer la Langue',
-        'printerSettings': 'Paramètres de l\'Imprimante',
-        'printerType': 'Type d\'Imprimante',
-        'noPrinter': 'Pas d\'Imprimante',
-        'thermalPrinter': 'Imprimante Thermique (80mm)',
-        'thermalPrinter58': 'Imprimante Thermique (58mm)',
-        'usbPrinter': 'Imprimante USB',
-        'networkPrinter': 'Imprimante Réseau',
-        'bluetoothPrinter': 'Imprimante Bluetooth',
-        'printerIP': 'Adresse IP de l\'Imprimante',
-        'printerPort': 'Port',
-        'vendorID': 'ID du Vendeur',
-        'productID': 'ID du Produit',
-        'receiptCopies': 'Copies du Reçu',
-        'autoPrintReceipt': 'Imprimer automatiquement le reçu après paiement',
-        'autoPrintKitchen': 'Imprimer automatiquement les tickets de cuisine',
-        'testPrinter': 'Tester l\'Imprimante',
-        'scannerSettings': 'Paramètres du Scanner de Codes-barres',
-        'scannerMode': 'Mode du Scanner',
-        'usbScanner': 'Scanner USB (Émulation Clavier)',
-        'bluetoothScanner': 'Scanner Bluetooth',
-        'serialScanner': 'Port Série/COM',
-        'comPort': 'Port COM',
-        'baudRate': 'Débit en Baud',
-        'scannerAddLine': 'Ajouter la touche Entrée après scan',
-        'scannerBeep': 'Bip après scan réussi',
-        'testScanner': 'Tester le Scanner',
-        'lastScan': 'Dernier Scan:',
-        'addNewCustomer': 'Ajouter un Nouveau Client',
-        'emailAddress': 'Adresse E-mail',
-        'birthday': 'Date de Naissance',
-        'loyaltyPoints': 'Points de Fidélité',
-        'pointsHint': 'Les clients gagnent 1 point pour 100 KSh dépensés',
-        'saveCustomer': 'Enregistrer le Client',
-        'name': 'Nom',
-        'phone': 'Téléphone',
-        'email': 'E-mail',
-        'tier': 'Niveau',
-        'totalSpent': 'Total Dépensé',
-        'loadingCustomers': 'Chargement des clients...',
-        'addInventoryItem': 'Ajouter un Article à l\'Inventaire',
-        'kilograms': 'Kilogrammes (kg) - Viande, Farine, Sucre',
-        'grams': 'Grammes (g) - Épices, Feuilles de Thé',
-        'liters': 'Litres - Lait, Huile, Jus',
-        'milliliters': 'Millilitres - Soda, Sirop',
-        'pieces': 'Pièce - Saucisses, Poissons, Œufs',
-        'bunches': 'Botte - Légumes, Coriandre',
-        'heads': 'Tête - Chou, Laitue',
-        'crates': 'Caisse - Bières, Sodas (12 pièces)',
-        'bottles': 'Bouteille - Soda, Bière, Eau',
-        'packs': 'Paquet - Saucisses, Pâte à Samosa',
-        'meters': 'Mètre - Boyaux pour Mutura',
-        'whole': 'Entier - Poisson, Ananas, Poulet',
-        'reorderLevel': 'Niveau de Réapprovisionnement',
-        'reorderHint': 'Stock minimum avant alerte',
-        'costPerUnit': 'Coût par Unité',
-        'costHint': 'Votre prix d\'achat par unité',
-        'selectItem': '-- Sélectionner un Article --',
-        'quantityReceived': 'Quantité Reçue',
-        'quantityHint': 'Entrez la quantité dans l\'unité de l\'article',
-        'confirmDelete': 'Confirmer la Suppression',
-        'deleteMessage': 'Êtes-vous sûr de vouloir supprimer cet article ?',
-        'deleteWarning': 'Cette action ne peut pas être annulée.',
-        'delete': 'Supprimer',
-        'orderSummary': 'Résumé de la Commande',
-        'paymentMethod': 'Méthode de Paiement',
-        'cash': 'Espèces',
-        'card': 'Carte',
-        'giftCard': 'Carte Cadeau',
-        'amountTendered': 'Montant Versé',
-        'changeDue': 'Monnaie à Rendre',
-        'cardNumber': 'Numéro de Carte',
-        'expiry': 'Expiration',
-        'cvv': 'CVV',
-        'giftCardNumber': 'Numéro de Carte Cadeau',
-        'addTip': 'Ajouter un Pourboire',
-        'noTip': 'Pas de Pourboire',
-        'custom': 'Personnalisé',
-        'customTipAmount': 'Montant du pourboire',
-        'completePayment': 'Finaliser le Paiement',
-        'sessionTimeout': 'Délai d\'Expiration de Session',
-        'autoLogoutAfter': 'Déconnexion automatique après (minutes)',
-        'timeoutHint': 'L\'utilisateur sera automatiquement déconnecté après inactivité',
-        'loginAttempts': 'Tentatives de Connexion',
-        'maxFailedAttempts': 'Nombre max de tentatives échouées avant verrouillage',
-        'maxAttemptsHint': 'L\'utilisateur sera verrouillé après ce nombre de tentatives échouées',
-        'lockoutDuration': 'Durée de verrouillage (minutes)',
-        'auditLog': 'Journal d\'Audit',
-        'viewAuditLogs': 'Voir les Journaux d\'Audit',
-        'clearAuditLogs': 'Effacer les Journaux d\'Audit',
-        'auditLogs': 'Journaux d\'Audit',
-        'time': 'Heure',
-        'user': 'Utilisateur',
-        'action': 'Action',
-        'details': 'Détails',
-        'ip': 'IP',
-        'exportLogs': 'Exporter les Journaux',
-        'changePIN': 'Changer le Code PIN',
-        'currentPIN': 'Code PIN Actuel',
-        'newPIN': 'Nouveau Code PIN',
-        'confirmNewPIN': 'Confirmer le Nouveau Code PIN',
-        'updatePIN': 'Mettre à Jour le Code PIN',
-        'printer': 'Imprimante',
-        'scanner': 'Scanner',
-        'scanning': 'Scan en cours',
-        'reportType': 'Type de Rapport',
-        'salesReport': 'Rapport de Ventes',
-        'inventoryReport': 'Rapport d\'Inventaire',
-        'customerReport': 'Rapport Clients',
-        'staffReport': 'Performance du Personnel',
-        'financialReport': 'Résumé Financier',
-        'dateRange': 'Période',
-        'groupBy': 'Grouper Par',
-        'day': 'Jour',
-        'week': 'Semaine',
-        'month': 'Mois',
-        'year': 'Année',
-        'generate': 'Générer',
-        'reset': 'Réinitialiser',
-        'revenueOverTime': 'Revenus dans le Temps',
-        'topProducts': 'Produits les Plus Vendus',
-        'detailedData': 'Données Détaillées',
-        'print': 'Imprimer'
-    }
+  en: {
+    // General
+    welcome: "Welcome to Your POS System!",
+    setupSubtitle: "Let's get your restaurant set up in just a few steps",
+    adminAccount: "Admin Account",
+    restaurantInfo: "Restaurant Information",
+    quickSetup: "Quick Setup",
+    createAdminAccount: "Create Admin Account",
+    adminAccountDesc:
+      "This account will have full access to all system features.",
+    fullName: "Full Name",
+    emailOptional: "Email Address (optional)",
+    pin4Digit: "4-Digit PIN",
+    confirmPIN: "Confirm PIN",
+    nextStep: "Next Step",
+    back: "Back",
+    completeSetup: "Complete Setup",
+    startFresh: "Start Fresh",
+    startFreshDesc:
+      "Begin with an empty system. Add your menu items and inventory manually.",
+    loadDemo: "Load Demo Data",
+    loadDemoDesc:
+      "Start with sample menu items and inventory to explore the system.",
+    minimalSetup: "Minimal Setup",
+    minimalSetupDesc: "Start with basic categories and a few essential items.",
+    setupSummary: "Setup Summary",
+    restaurant: "Restaurant",
+    taxRate: "Tax Rate",
+    setupOption: "Setup Option",
+    enterPIN: "Enter your 4-digit PIN",
+    login: "Login",
+    overview: "Overview",
+    pointOfSale: "Point of Sale",
+    kitchenDisplay: "Kitchen Display",
+    inventory: "Inventory",
+    reports: "Reports",
+    settings: "Settings",
+    refresh: "Refresh",
+    todaysSales: "Today's Sales",
+    ordersToday: "Orders Today",
+    activeTables: "Active Tables",
+    avgOrderValue: "Avg Order Value",
+    salesByHour: "Sales by Hour",
+    selectPeriod: "Select period",
+    today: "Today",
+    yesterday: "Yesterday",
+    thisWeek: "This Week",
+    salesByCategory: "Sales by Category",
+    topSellingItems: "Top Selling Items",
+    item: "Item",
+    qty: "Qty",
+    revenue: "Revenue",
+    noSalesData: "No sales data yet",
+    lowStockAlerts: "Low Stock Alerts",
+    loadingInventory: "Loading inventory...",
+    menuItems: "Menu Items",
+    all: "All",
+    mains: "Mains",
+    sides: "Sides",
+    drinks: "Drinks",
+    appetizers: "Appetizers",
+    desserts: "Desserts",
+    currentOrder: "Current Order",
+    addCustomer: "Add Customer",
+    findCustomer: "Find Customer",
+    newCustomer: "New Customer",
+    loyaltyBenefits: "Loyalty Benefits",
+    bronze: "Bronze (0-499 pts):",
+    silver: "Silver (500-999 pts):",
+    gold: "Gold (1000+ pts):",
+    noDiscount: "No discount",
+    fivePercentOff: "5% off",
+    tenPercentOff: "10% off",
+    orderDetails: "ORDER DETAILS",
+    selectTable: "Select table",
+    table: "Table",
+    takeout: "Takeout",
+    delivery: "Delivery",
+    noItems: "No items in order",
+    subtotal: "Subtotal:",
+    loyaltyDiscount: "Loyalty Discount:",
+    tax: "Tax",
+    total: "Total:",
+    pointsToEarn: "Points to earn:",
+    clear: "Clear",
+    processPayment: "Process Payment",
+    kitchenDisplaySystem: "Kitchen Display System",
+    new: "New",
+    preparing: "Preparing",
+    ready: "Ready",
+    clearCompleted: "Clear Completed",
+    inventoryManagement: "Inventory Management",
+    addItem: "Add Item",
+    receiveStock: "Receive Stock",
+    totalValue: "Total Value",
+    lowStock: "Low Stock",
+    stock: "Stock",
+    unit: "Unit",
+    status: "Status",
+    actions: "Actions",
+    systemSettings: "⚙️ System Settings",
+    userManagement: "User Management",
+    userManagementDesc:
+      "Add, edit, or remove system users. Assign roles and permissions.",
+    manageUsers: "Manage Users",
+    restaurantInformation: "Restaurant Information",
+    restaurantInfoDesc:
+      "Update your restaurant name, address, contact details, and logo.",
+    editInfo: "Edit Info",
+    menuManagement: "Menu Management",
+    menuManagementDesc: "Add, edit, or remove menu items and categories.",
+    manageMenu: "Manage Menu",
+    taxSettings: "Tax Settings",
+    taxSettingsDesc: "Configure tax rates and apply to orders. Current rate:",
+    configureTax: "Configure Tax",
+    currencySettings: "Currency Settings",
+    currencySettingsDesc:
+      "Configure your local currency symbol and code. Currently using",
+    changeCurrency: "Change Currency",
+    languageSettings: "Language Settings",
+    languageSettingsDesc:
+      "Choose your preferred language for the system interface.",
+    hardwareSettings: "Hardware Settings",
+    hardwareSettingsDesc:
+      "Configure printers, barcode scanners, and other hardware.",
+    configureHardware: "Configure Hardware",
+    customerManagement: "Customer Management",
+    customerManagementDesc:
+      "Manage customers, view loyalty points, and purchase history.",
+    manageCustomers: "Manage Customers",
+    securitySettings: "Security Settings",
+    securitySettingsDesc:
+      "Configure security options, view audit logs, and manage sessions.",
+    backupRestore: "Backup & Restore",
+    backupRestoreDesc: "Export data or restore from backup.",
+    exportData: "Export Data",
+    addNewUser: "Add New User",
+    role: "Role",
+    staff: "Staff - POS Only",
+    cook: "Cook - Kitchen Only",
+    manager: "Manager - Inventory & Reports",
+    admin: "Admin - Full Access",
+    quickPreview: "Quick Preview",
+    addUser: "Add User",
+    currentUsers: "Current Users",
+    close: "Close",
+    editUser: "Edit User",
+    pinLeaveBlank: "PIN (leave blank to keep current)",
+    cancel: "Cancel",
+    saveChanges: "Save Changes",
+    restaurantLogo: "Restaurant Logo",
+    chooseImage: "Choose Image",
+    remove: "Remove",
+    logoHint: "Recommended size: 200x200px. Max file size: 2MB.",
+    streetAddress: "Street Address",
+    city: "City",
+    state: "State/County",
+    zipCode: "Postal Code",
+    phoneNumber: "Phone Number",
+    addNewMenuItem: "Add New Menu Item",
+    itemName: "Item Name",
+    price: "Price",
+    category: "Category",
+    addToMenu: "Add to Menu",
+    currentMenuItems: "Current Menu Items",
+    currencySymbol: "Currency Symbol",
+    symbolHint: "The symbol that appears before prices",
+    currencyCode: "Currency Code",
+    codeHint: "3-letter currency code (KES for Kenya Shilling)",
+    exchangeRate: "Exchange Rate (1 KES = ?)",
+    rateHint: "How many units of this currency equal 1 Kenyan Shilling (KES)",
+    quickSelect: "Quick Select with Exchange Rates:",
+    base: "Base",
+    preview: "Preview (1000 KES):",
+    selectLanguage: "Select System Language",
+    translationContributors: "Translation Contributors",
+    missingTranslations: "Missing Translations",
+    missingTranslationsHint:
+      "Any text not translated will default to English. You can contribute translations by exporting the language file.",
+    exportLanguageFile: "Export Language File",
+    applyLanguage: "Apply Language",
+    printerSettings: "Printer Settings",
+    printerType: "Printer Type",
+    noPrinter: "No Printer",
+    thermalPrinter: "Thermal Printer (80mm)",
+    thermalPrinter58: "Thermal Printer (58mm)",
+    usbPrinter: "USB Printer",
+    networkPrinter: "Network Printer",
+    bluetoothPrinter: "Bluetooth Printer",
+    printerIP: "Printer IP Address",
+    printerPort: "Port",
+    vendorID: "Vendor ID",
+    productID: "Product ID",
+    receiptCopies: "Receipt Copies",
+    autoPrintReceipt: "Automatically print receipt after payment",
+    autoPrintKitchen: "Automatically print kitchen tickets",
+    testPrinter: "Test Printer",
+    scannerSettings: "Barcode Scanner Settings",
+    scannerMode: "Scanner Mode",
+    usbScanner: "USB Scanner (Keyboard Emulation)",
+    bluetoothScanner: "Bluetooth Scanner",
+    serialScanner: "Serial/COM Port",
+    comPort: "COM Port",
+    baudRate: "Baud Rate",
+    scannerAddLine: "Add Enter key after scan",
+    scannerBeep: "Beep on successful scan",
+    testScanner: "Test Scanner",
+    lastScan: "Last Scan:",
+    addNewCustomer: "Add New Customer",
+    emailAddress: "Email Address",
+    birthday: "Birthday",
+    loyaltyPoints: "Loyalty Points",
+    pointsHint: "Customers earn 1 point per 100 KSh spent",
+    saveCustomer: "Save Customer",
+    name: "Name",
+    phone: "Phone",
+    email: "Email",
+    tier: "Tier",
+    totalSpent: "Total Spent",
+    loadingCustomers: "Loading customers...",
+    addInventoryItem: "Add Inventory Item",
+    kilograms: "Kilograms (kg) - Meat, Flour, Sugar",
+    grams: "Grams (g) - Spices, Tea Leaves",
+    liters: "Liters - Milk, Oil, Juice",
+    milliliters: "Milliliters - Soda, Syrup",
+    pieces: "Piece - Sausages, Fish, Eggs",
+    bunches: "Bunch - Sukuma Wiki, Coriander",
+    heads: "Head - Cabbage, Lettuce",
+    crates: "Crate - Beers, Sodas (12 pieces)",
+    bottles: "Bottle - Soda, Beer, Water",
+    packs: "Pack - Sausages, Samosa Pastry",
+    meters: "Meter - Mutura Intestines",
+    whole: "Whole - Fish, Pineapple, Chicken",
+    reorderLevel: "Reorder Level",
+    reorderHint: "Minimum stock before warning",
+    costPerUnit: "Cost per Unit",
+    costHint: "Your purchase price per unit",
+    selectItem: "-- Select Item --",
+    quantityReceived: "Quantity Received",
+    quantityHint: "Enter amount in the item's unit",
+    confirmDelete: "Confirm Delete",
+    deleteMessage: "Are you sure you want to delete this item?",
+    deleteWarning: "This action cannot be undone.",
+    delete: "Delete",
+    orderSummary: "Order Summary",
+    paymentMethod: "Payment Method",
+    cash: "Cash",
+    card: "Card",
+    giftCard: "Gift Card",
+    amountTendered: "Amount Tendered",
+    changeDue: "Change Due",
+    cardNumber: "Card Number",
+    expiry: "Expiry",
+    cvv: "CVV",
+    giftCardNumber: "Gift Card Number",
+    addTip: "Add Tip",
+    noTip: "No Tip",
+    custom: "Custom",
+    customTipAmount: "Custom tip amount",
+    completePayment: "Complete Payment",
+    sessionTimeout: "Session Timeout",
+    autoLogoutAfter: "Auto-logout after (minutes)",
+    timeoutHint: "User will be automatically logged out after inactivity",
+    loginAttempts: "Login Attempts",
+    maxFailedAttempts: "Max failed attempts before lockout",
+    maxAttemptsHint: "User will be locked out after this many failed attempts",
+    lockoutDuration: "Lockout duration (minutes)",
+    auditLog: "Audit Log",
+    viewAuditLogs: "View Audit Logs",
+    clearAuditLogs: "Clear Audit Logs",
+    auditLogs: "Audit Logs",
+    time: "Time",
+    user: "User",
+    action: "Action",
+    details: "Details",
+    ip: "IP",
+    exportLogs: "Export Logs",
+    changePIN: "Change PIN",
+    currentPIN: "Current PIN",
+    newPIN: "New PIN",
+    confirmNewPIN: "Confirm New PIN",
+    updatePIN: "Update PIN",
+    printer: "Printer",
+    scanner: "Scanner",
+    scanning: "Scanning",
+    reportType: "Report Type",
+    salesReport: "Sales Report",
+    inventoryReport: "Inventory Report",
+    customerReport: "Customer Report",
+    staffReport: "Staff Performance",
+    financialReport: "Financial Summary",
+    dateRange: "Date Range",
+    groupBy: "Group By",
+    day: "Day",
+    week: "Week",
+    month: "Month",
+    year: "Year",
+    generate: "Generate",
+    reset: "Reset",
+    revenueOverTime: "Revenue Over Time",
+    topProducts: "Top Products",
+    detailedData: "Detailed Data",
+    print: "Print",
+  },
+  sw: {
+    // Swahili translations
+    welcome: "Karibu kwenye Mfumo wako wa POS!",
+    setupSubtitle: "Wacha tuanzishe mgahawa wako kwa hatua chache tu",
+    adminAccount: "Akaunti ya Msimamizi",
+    restaurantInfo: "Taarifa za Mgahawa",
+    quickSetup: "Usanidi wa Haraka",
+    createAdminAccount: "Unda Akaunti ya Msimamizi",
+    adminAccountDesc:
+      "Akaunti hii itakuwa na ufikiaji kamili wa vipengele vyote vya mfumo.",
+    fullName: "Jina Kamili",
+    emailOptional: "Barua pepe (si lazima)",
+    pin4Digit: "Nambari ya siri ya tarakimu 4",
+    confirmPIN: "Thibitisha Nambari ya siri",
+    nextStep: "Hatua Inayofuata",
+    back: "Nyuma",
+    completeSetup: "Kamilisha Usanidi",
+    startFresh: "Anza Upya",
+    startFreshDesc:
+      "Anza na mfumo tupu. Ongeza bidhaa zako na orodha ya bidhaa mwenyewe.",
+    loadDemo: "Pakia Data ya Mfano",
+    loadDemoDesc:
+      "Anza na bidhaa za mfano na orodha ya bidhaa ili kuchunguza mfumo.",
+    minimalSetup: "Usanidi Mdogo",
+    minimalSetupDesc: "Anza na kategoria za msingi na bidhaa muhimu chache.",
+    setupSummary: "Muhtasari wa Usanidi",
+    restaurant: "Mgahawa",
+    taxRate: "Kiwango cha Kodi",
+    setupOption: "Chaguo la Usanidi",
+    enterPIN: "Weka nambari yako ya siri ya tarakimu 4",
+    login: "Ingia",
+    overview: "Muhtasari",
+    pointOfSale: "Sehemu ya Mauzo",
+    kitchenDisplay: "Maonyesho ya Jikoni",
+    inventory: "Orodha ya Bidhaa",
+    reports: "Ripoti",
+    settings: "Mipangilio",
+    refresh: "Fresha",
+    todaysSales: "Mauzo ya Leo",
+    ordersToday: "Maagizo ya Leo",
+    activeTables: "Meza Zinazotumika",
+    avgOrderValue: "Thamani ya Wastani ya Agizo",
+    salesByHour: "Mauzo kwa Saa",
+    selectPeriod: "Chagua kipindi",
+    today: "Leo",
+    yesterday: "Jana",
+    thisWeek: "Wiki Hii",
+    salesByCategory: "Mauzo kwa Kategoria",
+    topSellingItems: "Bidhaa Zinazouza Zaidi",
+    item: "Bidhaa",
+    qty: "Idadi",
+    revenue: "Mapato",
+    noSalesData: "Hakuna data ya mauzo bado",
+    lowStockAlerts: "Tahadhari za Bidhaa Chache",
+    loadingInventory: "Inapakia orodha ya bidhaa...",
+    menuItems: "Bidhaa za Menyu",
+    all: "Zote",
+    mains: "Kikuu",
+    sides: "Kando",
+    drinks: "Vinywaji",
+    appetizers: "Vitafunwa",
+    desserts: "Vitandawazi",
+    currentOrder: "Agizo la Sasa",
+    addCustomer: "Ongeza Mteja",
+    findCustomer: "Tafuta Mteja",
+    newCustomer: "Mteja Mpya",
+    loyaltyBenefits: "Faida za Uaminifu",
+    bronze: "Shaba (pointi 0-499):",
+    silver: "Fedha (pointi 500-999):",
+    gold: "Dhahabu (pointi 1000+):",
+    noDiscount: "Hakuna punguzo",
+    fivePercentOff: "Punguzo la 5%",
+    tenPercentOff: "Punguzo la 10%",
+    orderDetails: "MAELEZO YA AGIZO",
+    selectTable: "Chagua meza",
+    table: "Meza",
+    takeout: "Kuchukua",
+    delivery: "Uwasilishaji",
+    noItems: "Hakuna bidhaa kwenye agizo",
+    subtotal: "Jumla ndogo:",
+    loyaltyDiscount: "Punguzo la Uaminifu:",
+    tax: "Kodi",
+    total: "Jumla:",
+    pointsToEarn: "Pointi za kupata:",
+    clear: "Futa",
+    processPayment: "Chakata Malipo",
+    kitchenDisplaySystem: "Mfumo wa Maonyesho ya Jikoni",
+    new: "Mpya",
+    preparing: "Inatayarishwa",
+    ready: "Tayari",
+    clearCompleted: "Futa Zilizokamilika",
+    inventoryManagement: "Usimamizi wa Orodha ya Bidhaa",
+    addItem: "Ongeza Bidhaa",
+    receiveStock: "Pokea Bidhaa",
+    totalValue: "Thamani ya Jumla",
+    lowStock: "Bidhaa Chache",
+    stock: "Akiba",
+    unit: "Kipimo",
+    status: "Hali",
+    actions: "Vitendo",
+    systemSettings: "⚙️ Mipangilio ya Mfumo",
+    userManagement: "Usimamizi wa Watumiaji",
+    userManagementDesc:
+      "Ongeza, hariri, au ondoa watumiaji wa mfumo. Wape majukumu na ruhusa.",
+    manageUsers: "Simamia Watumiaji",
+    restaurantInformation: "Taarifa za Mgahawa",
+    restaurantInfoDesc:
+      "Sasisha jina la mgahawa wako, anwani, maelezo ya mawasiliano, na nembo.",
+    editInfo: "Hariri Taarifa",
+    menuManagement: "Usimamizi wa Menyu",
+    menuManagementDesc:
+      "Ongeza, hariri, au ondoa bidhaa na kategoria za menyu.",
+    manageMenu: "Simamia Menyu",
+    taxSettings: "Mipangilio ya Kodi",
+    taxSettingsDesc:
+      "Sanidi viwango vya kodi na tumia kwenye maagizo. Kiwango cha sasa:",
+    configureTax: "Sanidi Kodi",
+    currencySettings: "Mipangilio ya Sarafu",
+    currencySettingsDesc:
+      "Sanidi alama yako ya sarafu na msimbo. Kwa sasa inatumia",
+    changeCurrency: "Badilisha Sarafu",
+    languageSettings: "Mipangilio ya Lugha",
+    languageSettingsDesc: "Chagua lugha unayopendelea kwa kiolesura cha mfumo.",
+    hardwareSettings: "Mipangilio ya Vifaa",
+    hardwareSettingsDesc:
+      "Sanidi vichapishi, visomaji vya misimbo pau, na vifaa vingine.",
+    configureHardware: "Sanidi Vifaa",
+    customerManagement: "Usimamizi wa Wateja",
+    customerManagementDesc:
+      "Simamia wateja, tazama pointi za uaminifu, na historia ya ununuzi.",
+    manageCustomers: "Simamia Wateja",
+    securitySettings: "Mipangilio ya Usalama",
+    securitySettingsDesc:
+      "Sanidi chaguo za usalama, tazama kumbukumbu za ukaguzi, na simamia vipindi.",
+    backupRestore: "Hifadhi Rudufu na Rejesha",
+    backupRestoreDesc: "Hamisha data au rejesha kutoka kwenye hifadhi rudufu.",
+    exportData: "Hamisha Data",
+    addNewUser: "Ongeza Mtumiaji Mpya",
+    role: "Jukumu",
+    staff: "Wafanyakazi - POS Pekee",
+    cook: "Mpishi - Jikoni Pekee",
+    manager: "Meneja - Orodha ya Bidhaa na Ripoti",
+    admin: "Msimamizi - Ufikiaji Kamili",
+    quickPreview: "Hakikisho la Haraka",
+    addUser: "Ongeza Mtumiaji",
+    currentUsers: "Watumiaji wa Sasa",
+    close: "Funga",
+    editUser: "Hariri Mtumiaji",
+    pinLeaveBlank: "Nambari ya siri (acha wazi kuweka ile ya sasa)",
+    cancel: "Ghairi",
+    saveChanges: "Hifadhi Mabadiliko",
+    restaurantLogo: "Nembo ya Mgahawa",
+    chooseImage: "Chagua Picha",
+    remove: "Ondoa",
+    logoHint:
+      "Ukubwa unaopendekezwa: 200x200px. Ukubwa wa faili: chini ya 2MB.",
+    streetAddress: "Anwani ya Mtaa",
+    city: "Mji",
+    state: "Kaunti",
+    zipCode: "Msimbo wa Posta",
+    phoneNumber: "Nambari ya Simu",
+    addNewMenuItem: "Ongeza Bidhaa Mpya ya Menyu",
+    itemName: "Jina la Bidhaa",
+    price: "Bei",
+    category: "Kategoria",
+    addToMenu: "Ongeza kwenye Menyu",
+    currentMenuItems: "Bidhaa za Sasa za Menyu",
+    currencySymbol: "Alama ya Sarafu",
+    symbolHint: "Alama inayoonekana kabla ya bei",
+    currencyCode: "Msimbo wa Sarafu",
+    codeHint: "Msimbo wa herufi 3 (KES kwa Shilingi ya Kenya)",
+    exchangeRate: "Kiwango cha ubadilishaji (1 KES = ?)",
+    rateHint: "Vitengo vingapi vya sarafu hii ni sawa na Shilingi 1 ya Kenya",
+    quickSelect: "Chagua Haraka na Viwango vya Ubadilishaji:",
+    base: "Msingi",
+    preview: "Hakikisho (KES 1000):",
+    selectLanguage: "Chagua Lugha ya Mfumo",
+    translationContributors: "Wachangiaji wa Tafsiri",
+    missingTranslations: "Tafsiri Zinazokosekana",
+    missingTranslationsHint:
+      "Maandishi yoyote ambayo hayajatafsiriwa yataonyeshwa kwa Kiingereza. Unaweza kuchangia tafsiri kwa kuhamisha faili ya lugha.",
+    exportLanguageFile: "Hamisha Faili ya Lugha",
+    applyLanguage: "Tumia Lugha",
+    printerSettings: "Mipangilio ya Kichapishi",
+    printerType: "Aina ya Kichapishi",
+    noPrinter: "Hakuna Kichapishi",
+    thermalPrinter: "Kichapishi cha Joto (80mm)",
+    thermalPrinter58: "Kichapishi cha Joto (58mm)",
+    usbPrinter: "Kichapishi cha USB",
+    networkPrinter: "Kichapishi cha Mtandao",
+    bluetoothPrinter: "Kichapishi cha Bluetooth",
+    printerIP: "Anwani ya IP ya Kichapishi",
+    printerPort: "Bandari",
+    vendorID: "Kitambulisho cha Muuzaji",
+    productID: "Kitambulisho cha Bidhaa",
+    receiptCopies: "Nakala za Stakabadhi",
+    autoPrintReceipt: "Chapisha stakabadhi kiotomatiki baada ya malipo",
+    autoPrintKitchen: "Chapisha tiketi za jikoni kiotomatiki",
+    testPrinter: "Jaribu Kichapishi",
+    scannerSettings: "Mipangilio ya Kisoma Misimbo Pau",
+    scannerMode: "Hali ya Kisoma",
+    usbScanner: "Kisoma cha USB (Uigaji wa Kibodi)",
+    bluetoothScanner: "Kisoma cha Bluetooth",
+    serialScanner: "Bandari ya Serial/COM",
+    comPort: "Bandari ya COM",
+    baudRate: "Kiwango cha Baud",
+    scannerAddLine: "Ongeza kitufe cha Enter baada ya skanning",
+    scannerBeep: "Toa sauti kwenye skanning iliyofanikiwa",
+    testScanner: "Jaribu Kisoma",
+    lastScan: "Skanning ya Mwisho:",
+    addNewCustomer: "Ongeza Mteja Mpya",
+    emailAddress: "Anwani ya Barua pepe",
+    birthday: "Siku ya Kuzaliwa",
+    loyaltyPoints: "Pointi za Uaminifu",
+    pointsHint: "Wateja hupata pointi 1 kwa kila KSh 100 wanazotumia",
+    saveCustomer: "Hifadhi Mteja",
+    name: "Jina",
+    phone: "Simu",
+    email: "Barua pepe",
+    tier: "Daraja",
+    totalSpent: "Jumla Iliyotumika",
+    loadingCustomers: "Inapakia wateja...",
+    addInventoryItem: "Ongeza Bidhaa kwenye Orodha",
+    kilograms: "Kilogramu (kg) - Nyama, Unga, Sukari",
+    grams: "Gramu (g) - Viungo, Majani ya Chai",
+    liters: "Lita - Maziwa, Mafuta, Juisi",
+    milliliters: "Mililita - Soda, Sharubati",
+    pieces: "Kipande - Soseji, Samaki, Mayai",
+    bunches: "Fungu - Sukuma Wiki, Majani ya Mtama",
+    heads: "Kichwa - Kabichi, Saladi",
+    crates: "Kreti - Bia, Soda (vipande 12)",
+    bottles: "Chupa - Soda, Bia, Maji",
+    packs: "Pakiti - Soseji, Pastry za Samosa",
+    meters: "Mita - Matumbo ya Mutura",
+    whole: "Nzima - Samaki, Nanasi, Kuku",
+    reorderLevel: "Kiwango cha Kuagiza Tena",
+    reorderHint: "Akiba ya chini kabla ya tahadhari",
+    costPerUnit: "Gharama kwa Kipimo",
+    costHint: "Bei yako ya ununuzi kwa kila kipimo",
+    selectItem: "-- Chagua Bidhaa --",
+    quantityReceived: "Idadi Iliyopokelewa",
+    quantityHint: "Weka idadi katika kipimo cha bidhaa",
+    confirmDelete: "Thibitisha Kufuta",
+    deleteMessage: "Una uhakika unataka kufuta bidhaa hii?",
+    deleteWarning: "Kitendo hakiwezi kutenduliwa.",
+    delete: "Futa",
+    orderSummary: "Muhtasari wa Agizo",
+    paymentMethod: "Njia ya Malipo",
+    cash: "Taslimu",
+    card: "Kadi",
+    giftCard: "Kadi ya Zawadi",
+    amountTendered: "Kiasi Kilicholipwa",
+    changeDue: "Kiasi cha Kurudishiwa",
+    cardNumber: "Nambari ya Kadi",
+    expiry: "Mwisho wa Matumizi",
+    cvv: "CVV",
+    giftCardNumber: "Nambari ya Kadi ya Zawadi",
+    addTip: "Ongeza Bakshishi",
+    noTip: "Hakuna Bakshishi",
+    custom: "Ingiza Kiasi",
+    customTipAmount: "Kiasi cha bakshishi",
+    completePayment: "Kamilisha Malipo",
+    sessionTimeout: "Muda wa Kikao",
+    autoLogoutAfter: "Toka kiotomatiki baada ya (dakika)",
+    timeoutHint: "Mtumiaji atatolewa kiotomatiki baada ya kutofanya kazi",
+    loginAttempts: "Majerabio ya Kuingia",
+    maxFailedAttempts:
+      "Idadi ya juu ya majaribio yaliyoshindwa kabla ya kufungwa",
+    maxAttemptsHint:
+      "Mtumiaji atafungwa baada ya majaribio haya mengi kushindwa",
+    lockoutDuration: "Muda wa kufungwa (dakika)",
+    auditLog: "Kumbukumbu ya Ukaguzi",
+    viewAuditLogs: "Tazama Kumbukumbu za Ukaguzi",
+    clearAuditLogs: "Futa Kumbukumbu za Ukaguzi",
+    auditLogs: "Kumbukumbu za Ukaguzi",
+    time: "Muda",
+    user: "Mtumiaji",
+    action: "Kitendo",
+    details: "Maelezo",
+    ip: "Anwani ya IP",
+    exportLogs: "Hamisha Kumbukumbu",
+    changePIN: "Badilisha Nambari ya siri",
+    currentPIN: "Nambari ya siri ya Sasa",
+    newPIN: "Nambari ya siri Mpya",
+    confirmNewPIN: "Thibitisha Nambari ya siri Mpya",
+    updatePIN: "Sasisha Nambari ya siri",
+    printer: "Kichapishi",
+    scanner: "Kisoma",
+    scanning: "Inaskana",
+    reportType: "Aina ya Ripoti",
+    salesReport: "Ripoti ya Mauzo",
+    inventoryReport: "Ripoti ya Orodha ya Bidhaa",
+    customerReport: "Ripoti ya Wateja",
+    staffReport: "Utendaji wa Wafanyakazi",
+    financialReport: "Muhtasari wa Kifedha",
+    dateRange: "Muda",
+    groupBy: "Panga Kwa",
+    day: "Siku",
+    week: "Wiki",
+    month: "Mwezi",
+    year: "Mwaka",
+    generate: "Tengeneza",
+    reset: "Weka Upya",
+    revenueOverTime: "Mapato kwa Muda",
+    topProducts: "Bidhaa Bora",
+    detailedData: "Data ya Kina",
+    print: "Chapisha",
+  },
+  fr: {
+    // French translations
+    welcome: "Bienvenue dans votre système de point de vente !",
+    setupSubtitle: "Configurons votre restaurant en quelques étapes simples",
+    adminAccount: "Compte Administrateur",
+    restaurantInfo: "Informations du Restaurant",
+    quickSetup: "Configuration Rapide",
+    createAdminAccount: "Créer un Compte Administrateur",
+    adminAccountDesc:
+      "Ce compte aura un accès complet à toutes les fonctionnalités du système.",
+    fullName: "Nom Complet",
+    emailOptional: "Adresse E-mail (optionnelle)",
+    pin4Digit: "Code PIN à 4 chiffres",
+    confirmPIN: "Confirmer le Code PIN",
+    nextStep: "Étape Suivante",
+    back: "Retour",
+    completeSetup: "Terminer la Configuration",
+    startFresh: "Commencer à zéro",
+    startFreshDesc:
+      "Commencez avec un système vide. Ajoutez vos articles de menu et votre inventaire manuellement.",
+    loadDemo: "Charger des Données de Démonstration",
+    loadDemoDesc:
+      "Commencez avec des articles de menu et un inventaire exemples pour explorer le système.",
+    minimalSetup: "Configuration Minimale",
+    minimalSetupDesc:
+      "Commencez avec des catégories de base et quelques articles essentiels.",
+    setupSummary: "Résumé de la Configuration",
+    restaurant: "Restaurant",
+    taxRate: "Taux de Taxe",
+    setupOption: "Option de Configuration",
+    enterPIN: "Entrez votre code PIN à 4 chiffres",
+    login: "Connexion",
+    overview: "Aperçu",
+    pointOfSale: "Point de Vente",
+    kitchenDisplay: "Affichage Cuisine",
+    inventory: "Inventaire",
+    reports: "Rapports",
+    settings: "Paramètres",
+    refresh: "Actualiser",
+    todaysSales: "Ventes du Jour",
+    ordersToday: "Commandes du Jour",
+    activeTables: "Tables Actives",
+    avgOrderValue: "Valeur Moyenne des Commandes",
+    salesByHour: "Ventes par Heure",
+    selectPeriod: "Sélectionner la période",
+    today: "Aujourd'hui",
+    yesterday: "Hier",
+    thisWeek: "Cette Semaine",
+    salesByCategory: "Ventes par Catégorie",
+    topSellingItems: "Articles les Plus Vendus",
+    item: "Article",
+    qty: "Qté",
+    revenue: "Revenu",
+    noSalesData: "Pas encore de données de vente",
+    lowStockAlerts: "Alertes de Stock Faible",
+    loadingInventory: "Chargement de l'inventaire...",
+    menuItems: "Articles du Menu",
+    all: "Tous",
+    mains: "Plats Principaux",
+    sides: "Accompagnements",
+    drinks: "Boissons",
+    appetizers: "Entrées",
+    desserts: "Desserts",
+    currentOrder: "Commande en Cours",
+    addCustomer: "Ajouter un Client",
+    findCustomer: "Trouver un Client",
+    newCustomer: "Nouveau Client",
+    loyaltyBenefits: "Avantages Fidélité",
+    bronze: "Bronze (0-499 pts):",
+    silver: "Argent (500-999 pts):",
+    gold: "Or (1000+ pts):",
+    noDiscount: "Pas de réduction",
+    fivePercentOff: "5% de réduction",
+    tenPercentOff: "10% de réduction",
+    orderDetails: "DÉTAILS DE LA COMMANDE",
+    selectTable: "Sélectionner la table",
+    table: "Table",
+    takeout: "À Emporter",
+    delivery: "Livraison",
+    noItems: "Aucun article dans la commande",
+    subtotal: "Sous-total:",
+    loyaltyDiscount: "Réduction Fidélité:",
+    tax: "Taxe",
+    total: "Total:",
+    pointsToEarn: "Points à gagner:",
+    clear: "Effacer",
+    processPayment: "Traiter le Paiement",
+    kitchenDisplaySystem: "Système d'Affichage Cuisine",
+    new: "Nouveau",
+    preparing: "En Préparation",
+    ready: "Prêt",
+    clearCompleted: "Effacer Terminés",
+    inventoryManagement: "Gestion d'Inventaire",
+    addItem: "Ajouter un Article",
+    receiveStock: "Recevoir du Stock",
+    totalValue: "Valeur Totale",
+    lowStock: "Stock Faible",
+    stock: "Stock",
+    unit: "Unité",
+    status: "Statut",
+    actions: "Actions",
+    systemSettings: "⚙️ Paramètres Système",
+    userManagement: "Gestion des Utilisateurs",
+    userManagementDesc:
+      "Ajoutez, modifiez ou supprimez des utilisateurs. Attribuez des rôles et des permissions.",
+    manageUsers: "Gérer les Utilisateurs",
+    restaurantInformation: "Informations du Restaurant",
+    restaurantInfoDesc:
+      "Mettez à jour le nom, l'adresse, les coordonnées et le logo de votre restaurant.",
+    editInfo: "Modifier les Infos",
+    menuManagement: "Gestion du Menu",
+    menuManagementDesc:
+      "Ajoutez, modifiez ou supprimez des articles et catégories de menu.",
+    manageMenu: "Gérer le Menu",
+    taxSettings: "Paramètres de Taxe",
+    taxSettingsDesc:
+      "Configurez les taux de taxe et appliquez-les aux commandes. Taux actuel:",
+    configureTax: "Configurer la Taxe",
+    currencySettings: "Paramètres de Devise",
+    currencySettingsDesc:
+      "Configurez votre symbole et code de devise. Utilisation actuelle",
+    changeCurrency: "Changer la Devise",
+    languageSettings: "Paramètres de Langue",
+    languageSettingsDesc:
+      "Choisissez votre langue préférée pour l'interface système.",
+    hardwareSettings: "Paramètres Matériel",
+    hardwareSettingsDesc:
+      "Configurez les imprimantes, scanners de codes-barres et autres matériels.",
+    configureHardware: "Configurer le Matériel",
+    customerManagement: "Gestion des Clients",
+    customerManagementDesc:
+      "Gérez les clients, consultez les points de fidélité et l'historique des achats.",
+    manageCustomers: "Gérer les Clients",
+    securitySettings: "Paramètres de Sécurité",
+    securitySettingsDesc:
+      "Configurez les options de sécurité, consultez les journaux d'audit et gérez les sessions.",
+    backupRestore: "Sauvegarde et Restauration",
+    backupRestoreDesc:
+      "Exportez des données ou restaurez à partir d'une sauvegarde.",
+    exportData: "Exporter les Données",
+    addNewUser: "Ajouter un Nouvel Utilisateur",
+    role: "Rôle",
+    staff: "Personnel - POS uniquement",
+    cook: "Cuisinier - Cuisine uniquement",
+    manager: "Gérant - Inventaire et Rapports",
+    admin: "Administrateur - Accès Complet",
+    quickPreview: "Aperçu Rapide",
+    addUser: "Ajouter un Utilisateur",
+    currentUsers: "Utilisateurs Actuels",
+    close: "Fermer",
+    editUser: "Modifier l'Utilisateur",
+    pinLeaveBlank: "Code PIN (laisser vide pour conserver l'actuel)",
+    cancel: "Annuler",
+    saveChanges: "Enregistrer les Modifications",
+    restaurantLogo: "Logo du Restaurant",
+    chooseImage: "Choisir une Image",
+    remove: "Supprimer",
+    logoHint: "Taille recommandée: 200x200px. Taille max du fichier: 2MB.",
+    streetAddress: "Adresse",
+    city: "Ville",
+    state: "État/Comté",
+    zipCode: "Code Postal",
+    phoneNumber: "Numéro de Téléphone",
+    addNewMenuItem: "Ajouter un Nouvel Article au Menu",
+    itemName: "Nom de l'Article",
+    price: "Prix",
+    category: "Catégorie",
+    addToMenu: "Ajouter au Menu",
+    currentMenuItems: "Articles du Menu Actuels",
+    currencySymbol: "Symbole de la Devise",
+    symbolHint: "Le symbole qui apparaît avant les prix",
+    currencyCode: "Code de la Devise",
+    codeHint: "Code à 3 lettres (KES pour Shilling Kenyan)",
+    exchangeRate: "Taux de Change (1 KES = ?)",
+    rateHint: "Combien d'unités de cette devise équivalent à 1 Shilling Kenyan",
+    quickSelect: "Sélection Rapide avec Taux de Change:",
+    base: "Base",
+    preview: "Aperçu (1000 KES):",
+    selectLanguage: "Sélectionner la Langue du Système",
+    translationContributors: "Contributeurs de Traduction",
+    missingTranslations: "Traductions Manquantes",
+    missingTranslationsHint:
+      "Tout texte non traduit apparaîtra en anglais par défaut. Vous pouvez contribuer aux traductions en exportant le fichier de langue.",
+    exportLanguageFile: "Exporter le Fichier de Langue",
+    applyLanguage: "Appliquer la Langue",
+    printerSettings: "Paramètres de l'Imprimante",
+    printerType: "Type d'Imprimante",
+    noPrinter: "Pas d'Imprimante",
+    thermalPrinter: "Imprimante Thermique (80mm)",
+    thermalPrinter58: "Imprimante Thermique (58mm)",
+    usbPrinter: "Imprimante USB",
+    networkPrinter: "Imprimante Réseau",
+    bluetoothPrinter: "Imprimante Bluetooth",
+    printerIP: "Adresse IP de l'Imprimante",
+    printerPort: "Port",
+    vendorID: "ID du Vendeur",
+    productID: "ID du Produit",
+    receiptCopies: "Copies du Reçu",
+    autoPrintReceipt: "Imprimer automatiquement le reçu après paiement",
+    autoPrintKitchen: "Imprimer automatiquement les tickets de cuisine",
+    testPrinter: "Tester l'Imprimante",
+    scannerSettings: "Paramètres du Scanner de Codes-barres",
+    scannerMode: "Mode du Scanner",
+    usbScanner: "Scanner USB (Émulation Clavier)",
+    bluetoothScanner: "Scanner Bluetooth",
+    serialScanner: "Port Série/COM",
+    comPort: "Port COM",
+    baudRate: "Débit en Baud",
+    scannerAddLine: "Ajouter la touche Entrée après scan",
+    scannerBeep: "Bip après scan réussi",
+    testScanner: "Tester le Scanner",
+    lastScan: "Dernier Scan:",
+    addNewCustomer: "Ajouter un Nouveau Client",
+    emailAddress: "Adresse E-mail",
+    birthday: "Date de Naissance",
+    loyaltyPoints: "Points de Fidélité",
+    pointsHint: "Les clients gagnent 1 point pour 100 KSh dépensés",
+    saveCustomer: "Enregistrer le Client",
+    name: "Nom",
+    phone: "Téléphone",
+    email: "E-mail",
+    tier: "Niveau",
+    totalSpent: "Total Dépensé",
+    loadingCustomers: "Chargement des clients...",
+    addInventoryItem: "Ajouter un Article à l'Inventaire",
+    kilograms: "Kilogrammes (kg) - Viande, Farine, Sucre",
+    grams: "Grammes (g) - Épices, Feuilles de Thé",
+    liters: "Litres - Lait, Huile, Jus",
+    milliliters: "Millilitres - Soda, Sirop",
+    pieces: "Pièce - Saucisses, Poissons, Œufs",
+    bunches: "Botte - Légumes, Coriandre",
+    heads: "Tête - Chou, Laitue",
+    crates: "Caisse - Bières, Sodas (12 pièces)",
+    bottles: "Bouteille - Soda, Bière, Eau",
+    packs: "Paquet - Saucisses, Pâte à Samosa",
+    meters: "Mètre - Boyaux pour Mutura",
+    whole: "Entier - Poisson, Ananas, Poulet",
+    reorderLevel: "Niveau de Réapprovisionnement",
+    reorderHint: "Stock minimum avant alerte",
+    costPerUnit: "Coût par Unité",
+    costHint: "Votre prix d'achat par unité",
+    selectItem: "-- Sélectionner un Article --",
+    quantityReceived: "Quantité Reçue",
+    quantityHint: "Entrez la quantité dans l'unité de l'article",
+    confirmDelete: "Confirmer la Suppression",
+    deleteMessage: "Êtes-vous sûr de vouloir supprimer cet article ?",
+    deleteWarning: "Cette action ne peut pas être annulée.",
+    delete: "Supprimer",
+    orderSummary: "Résumé de la Commande",
+    paymentMethod: "Méthode de Paiement",
+    cash: "Espèces",
+    card: "Carte",
+    giftCard: "Carte Cadeau",
+    amountTendered: "Montant Versé",
+    changeDue: "Monnaie à Rendre",
+    cardNumber: "Numéro de Carte",
+    expiry: "Expiration",
+    cvv: "CVV",
+    giftCardNumber: "Numéro de Carte Cadeau",
+    addTip: "Ajouter un Pourboire",
+    noTip: "Pas de Pourboire",
+    custom: "Personnalisé",
+    customTipAmount: "Montant du pourboire",
+    completePayment: "Finaliser le Paiement",
+    sessionTimeout: "Délai d'Expiration de Session",
+    autoLogoutAfter: "Déconnexion automatique après (minutes)",
+    timeoutHint:
+      "L'utilisateur sera automatiquement déconnecté après inactivité",
+    loginAttempts: "Tentatives de Connexion",
+    maxFailedAttempts: "Nombre max de tentatives échouées avant verrouillage",
+    maxAttemptsHint:
+      "L'utilisateur sera verrouillé après ce nombre de tentatives échouées",
+    lockoutDuration: "Durée de verrouillage (minutes)",
+    auditLog: "Journal d'Audit",
+    viewAuditLogs: "Voir les Journaux d'Audit",
+    clearAuditLogs: "Effacer les Journaux d'Audit",
+    auditLogs: "Journaux d'Audit",
+    time: "Heure",
+    user: "Utilisateur",
+    action: "Action",
+    details: "Détails",
+    ip: "IP",
+    exportLogs: "Exporter les Journaux",
+    changePIN: "Changer le Code PIN",
+    currentPIN: "Code PIN Actuel",
+    newPIN: "Nouveau Code PIN",
+    confirmNewPIN: "Confirmer le Nouveau Code PIN",
+    updatePIN: "Mettre à Jour le Code PIN",
+    printer: "Imprimante",
+    scanner: "Scanner",
+    scanning: "Scan en cours",
+    reportType: "Type de Rapport",
+    salesReport: "Rapport de Ventes",
+    inventoryReport: "Rapport d'Inventaire",
+    customerReport: "Rapport Clients",
+    staffReport: "Performance du Personnel",
+    financialReport: "Résumé Financier",
+    dateRange: "Période",
+    groupBy: "Grouper Par",
+    day: "Jour",
+    week: "Semaine",
+    month: "Mois",
+    year: "Année",
+    generate: "Générer",
+    reset: "Réinitialiser",
+    revenueOverTime: "Revenus dans le Temps",
+    topProducts: "Produits les Plus Vendus",
+    detailedData: "Données Détaillées",
+    print: "Imprimer",
+  },
 };
 
 // =============================================
@@ -1840,140 +1954,150 @@ const languageData = {
 
 // Initialize language
 function initLanguage() {
-    const savedLang = localStorage.getItem('language');
-    if (savedLang && languageData[savedLang]) {
-        currentLanguage = savedLang;
-    }
-    
-    // Update language switcher buttons
-    document.querySelectorAll('.lang-btn').forEach(btn => {
-        btn.classList.remove('active');
-    });
-    document.getElementById(`lang-${currentLanguage}`)?.classList.add('active');
-    
-    // Apply translations
-    applyTranslations();
+  const savedLang = localStorage.getItem("language");
+  if (savedLang && languageData[savedLang]) {
+    currentLanguage = savedLang;
+  }
+
+  // Update language switcher buttons
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.classList.remove("active");
+  });
+  document.getElementById(`lang-${currentLanguage}`)?.classList.add("active");
+
+  // Apply translations
+  applyTranslations();
 }
 
 // Switch language
 function switchLanguage(lang) {
-    if (!languageData[lang]) return;
-    
-    currentLanguage = lang;
-    localStorage.setItem('language', lang);
-    
-    // Update active button
-    document.querySelectorAll('.lang-btn').forEach(btn => {
-        btn.classList.remove('active');
-    });
-    document.getElementById(`lang-${lang}`)?.classList.add('active');
-    
-    // Apply translations
-    applyTranslations();
-    
-    showNotification(`Language changed to ${lang === 'en' ? 'English' : lang === 'sw' ? 'Kiswahili' : 'Français'}`, 'success');
+  if (!languageData[lang]) return;
+
+  currentLanguage = lang;
+  localStorage.setItem("language", lang);
+
+  // Update active button
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.classList.remove("active");
+  });
+  document.getElementById(`lang-${lang}`)?.classList.add("active");
+
+  // Apply translations
+  applyTranslations();
+
+  showNotification(
+    `Language changed to ${lang === "en" ? "English" : lang === "sw" ? "Kiswahili" : "Français"}`,
+    "success",
+  );
 }
 
 // Apply translations to all elements with data-i18n attribute
 function applyTranslations() {
-    const elements = document.querySelectorAll('[data-i18n]');
-    elements.forEach(element => {
-        const key = element.getAttribute('data-i18n');
-        if (languageData[currentLanguage] && languageData[currentLanguage][key]) {
-            // For elements that might contain HTML (like buttons with icons)
-            if (element.tagName === 'BUTTON' || element.tagName === 'SPAN') {
-                // Preserve existing HTML structure but update text nodes
-                const textNode = Array.from(element.childNodes).find(node => 
-                    node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== ''
-                );
-                if (textNode) {
-                    textNode.textContent = languageData[currentLanguage][key];
-                } else {
-                    element.textContent = languageData[currentLanguage][key];
-                }
-            } else {
-                element.textContent = languageData[currentLanguage][key];
-            }
+  const elements = document.querySelectorAll("[data-i18n]");
+  elements.forEach((element) => {
+    const key = element.getAttribute("data-i18n");
+    if (languageData[currentLanguage] && languageData[currentLanguage][key]) {
+      // For elements that might contain HTML (like buttons with icons)
+      if (element.tagName === "BUTTON" || element.tagName === "SPAN") {
+        // Preserve existing HTML structure but update text nodes
+        const textNode = Array.from(element.childNodes).find(
+          (node) =>
+            node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== "",
+        );
+        if (textNode) {
+          textNode.textContent = languageData[currentLanguage][key];
+        } else {
+          element.textContent = languageData[currentLanguage][key];
         }
-    });
-    
-    // Update placeholders
-    document.querySelectorAll('[data-i18n-placeholder]').forEach(element => {
-        const key = element.getAttribute('data-i18n-placeholder');
-        if (languageData[currentLanguage] && languageData[currentLanguage][key]) {
-            element.placeholder = languageData[currentLanguage][key];
-        }
-    });
+      } else {
+        element.textContent = languageData[currentLanguage][key];
+      }
+    }
+  });
+
+  // Update placeholders
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((element) => {
+    const key = element.getAttribute("data-i18n-placeholder");
+    if (languageData[currentLanguage] && languageData[currentLanguage][key]) {
+      element.placeholder = languageData[currentLanguage][key];
+    }
+  });
 }
 
 // Get translated text
 function __(key) {
-    return languageData[currentLanguage] && languageData[currentLanguage][key] 
-        ? languageData[currentLanguage][key] 
-        : languageData['en'][key] || key;
+  return languageData[currentLanguage] && languageData[currentLanguage][key]
+    ? languageData[currentLanguage][key]
+    : languageData["en"][key] || key;
 }
 
 // Open language settings modal
 function openLanguageSettings() {
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification('Access denied', 'error');
-        return;
-    }
-    
-    // Highlight current language option
-    document.querySelectorAll('.language-option').forEach(opt => {
-        opt.style.borderColor = '#ddd';
-    });
-    document.getElementById(`lang-option-${currentLanguage}`).style.borderColor = '#3498db';
-    
-    document.getElementById('language-settings-modal').style.display = 'flex';
+  if (!hasPermission("settings") && currentUser.role !== "admin") {
+    showNotification("Access denied", "error");
+    return;
+  }
+
+  // Highlight current language option
+  document.querySelectorAll(".language-option").forEach((opt) => {
+    opt.style.borderColor = "#ddd";
+  });
+  document.getElementById(`lang-option-${currentLanguage}`).style.borderColor =
+    "#3498db";
+
+  document.getElementById("language-settings-modal").style.display = "flex";
 }
 
 // Close language settings modal
 function closeLanguageSettingsModal() {
-    document.getElementById('language-settings-modal').style.display = 'none';
+  document.getElementById("language-settings-modal").style.display = "none";
 }
 
 // Select language in modal
 function selectLanguage(lang) {
-    document.querySelectorAll('.language-option').forEach(opt => {
-        opt.style.borderColor = '#ddd';
-    });
-    document.getElementById(`lang-option-${lang}`).style.borderColor = '#3498db';
+  document.querySelectorAll(".language-option").forEach((opt) => {
+    opt.style.borderColor = "#ddd";
+  });
+  document.getElementById(`lang-option-${lang}`).style.borderColor = "#3498db";
 }
 
 // Save language settings
 function saveLanguageSettings() {
-    const selectedLang = Array.from(document.querySelectorAll('.language-option')).findIndex(
-        opt => opt.style.borderColor === 'rgb(52, 152, 219)'
-    );
-    
-    const langs = ['en', 'sw', 'fr'];
-    if (selectedLang >= 0) {
-        switchLanguage(langs[selectedLang]);
-    }
-    
-    closeLanguageSettingsModal();
-    showNotification('Language updated successfully', 'success');
+  const selectedLang = Array.from(
+    document.querySelectorAll(".language-option"),
+  ).findIndex((opt) => opt.style.borderColor === "rgb(52, 152, 219)");
+
+  const langs = ["en", "sw", "fr"];
+  if (selectedLang >= 0) {
+    switchLanguage(langs[selectedLang]);
+  }
+
+  closeLanguageSettingsModal();
+  showNotification("Language updated successfully", "success");
 }
 
 // Export language file for translation
 function exportLanguageFile() {
-    const langData = languageData[currentLanguage];
-    const blob = new Blob([JSON.stringify(langData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `translations-${currentLanguage}.json`;
-    a.click();
-    
-    showNotification('Language file exported', 'success');
+  const langData = languageData[currentLanguage];
+  const blob = new Blob([JSON.stringify(langData, null, 2)], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `translations-${currentLanguage}.json`;
+  a.click();
+
+  showNotification("Language file exported", "success");
 }
 
 // Set default language (from settings)
 function setDefaultLanguage(lang) {
-    switchLanguage(lang);
-    showNotification(`Default language set to ${lang === 'en' ? 'English' : lang === 'sw' ? 'Kiswahili' : 'Français'}`, 'success');
+  switchLanguage(lang);
+  showNotification(
+    `Default language set to ${lang === "en" ? "English" : lang === "sw" ? "Kiswahili" : "Français"}`,
+    "success",
+  );
 }
 
 // =============================================
@@ -1981,234 +2105,261 @@ function setDefaultLanguage(lang) {
 // =============================================
 
 let hardwareSettings = {
-    printer: {
-        type: 'none',
-        ip: '',
-        port: 9100,
-        vid: '',
-        pid: '',
-        copies: 1,
-        autoPrintReceipt: true,
-        autoPrintKitchen: true
-    },
-    scanner: {
-        mode: 'usb',
-        port: 'COM1',
-        baud: 9600,
-        addEnter: true,
-        beep: true
-    }
+  printer: {
+    type: "none",
+    ip: "",
+    port: 9100,
+    vid: "",
+    pid: "",
+    copies: 1,
+    autoPrintReceipt: true,
+    autoPrintKitchen: true,
+  },
+  scanner: {
+    mode: "usb",
+    port: "COM1",
+    baud: 9600,
+    addEnter: true,
+    beep: true,
+  },
 };
 
 // Load hardware settings
 function loadHardwareSettings() {
-    const saved = localStorage.getItem('hardwareSettings');
-    if (saved) {
-        try {
-            hardwareSettings = JSON.parse(saved);
-        } catch (e) {
-            console.error('Failed to load hardware settings');
-        }
+  const saved = localStorage.getItem("hardwareSettings");
+  if (saved) {
+    try {
+      hardwareSettings = JSON.parse(saved);
+    } catch (e) {
+      console.error("Failed to load hardware settings");
     }
-    
-    updateHardwareStatus();
+  }
+
+  updateHardwareStatus();
 }
 
 // Save hardware settings
 function saveHardwareSettings() {
-    hardwareSettings.printer.type = document.getElementById('printer-type').value;
-    hardwareSettings.printer.ip = document.getElementById('printer-ip')?.value || '';
-    hardwareSettings.printer.port = parseInt(document.getElementById('printer-port')?.value || '9100');
-    hardwareSettings.printer.vid = document.getElementById('printer-vid')?.value || '';
-    hardwareSettings.printer.pid = document.getElementById('printer-pid')?.value || '';
-    hardwareSettings.printer.copies = parseInt(document.getElementById('receipt-copies').value);
-    hardwareSettings.printer.autoPrintReceipt = document.getElementById('auto-print-receipt').checked;
-    hardwareSettings.printer.autoPrintKitchen = document.getElementById('auto-print-kitchen').checked;
-    
-    hardwareSettings.scanner.mode = document.getElementById('scanner-mode').value;
-    hardwareSettings.scanner.port = document.getElementById('scanner-port')?.value || 'COM1';
-    hardwareSettings.scanner.baud = parseInt(document.getElementById('scanner-baud')?.value || '9600');
-    hardwareSettings.scanner.addEnter = document.getElementById('scanner-add-line').checked;
-    hardwareSettings.scanner.beep = document.getElementById('scanner-beep').checked;
-    
-    localStorage.setItem('hardwareSettings', JSON.stringify(hardwareSettings));
-    
-    updateHardwareStatus();
-    closeHardwareSettingsModal();
-    showNotification('Hardware settings saved', 'success');
+  hardwareSettings.printer.type = document.getElementById("printer-type").value;
+  hardwareSettings.printer.ip =
+    document.getElementById("printer-ip")?.value || "";
+  hardwareSettings.printer.port = parseInt(
+    document.getElementById("printer-port")?.value || "9100",
+  );
+  hardwareSettings.printer.vid =
+    document.getElementById("printer-vid")?.value || "";
+  hardwareSettings.printer.pid =
+    document.getElementById("printer-pid")?.value || "";
+  hardwareSettings.printer.copies = parseInt(
+    document.getElementById("receipt-copies").value,
+  );
+  hardwareSettings.printer.autoPrintReceipt =
+    document.getElementById("auto-print-receipt").checked;
+  hardwareSettings.printer.autoPrintKitchen =
+    document.getElementById("auto-print-kitchen").checked;
+
+  hardwareSettings.scanner.mode = document.getElementById("scanner-mode").value;
+  hardwareSettings.scanner.port =
+    document.getElementById("scanner-port")?.value || "COM1";
+  hardwareSettings.scanner.baud = parseInt(
+    document.getElementById("scanner-baud")?.value || "9600",
+  );
+  hardwareSettings.scanner.addEnter =
+    document.getElementById("scanner-add-line").checked;
+  hardwareSettings.scanner.beep =
+    document.getElementById("scanner-beep").checked;
+
+  localStorage.setItem("hardwareSettings", JSON.stringify(hardwareSettings));
+
+  updateHardwareStatus();
+  closeHardwareSettingsModal();
+  showNotification("Hardware settings saved", "success");
 }
 
 // Update hardware status indicators
 function updateHardwareStatus() {
-    const printerStatus = document.getElementById('printer-status');
-    const scannerStatus = document.getElementById('scanner-status');
-    
-    if (printerStatus) {
-        if (hardwareSettings.printer.type !== 'none') {
-            printerStatus.className = 'printer-status connected';
-        } else {
-            printerStatus.className = 'printer-status disconnected';
-        }
+  const printerStatus = document.getElementById("printer-status");
+  const scannerStatus = document.getElementById("scanner-status");
+
+  if (printerStatus) {
+    if (hardwareSettings.printer.type !== "none") {
+      printerStatus.className = "printer-status connected";
+    } else {
+      printerStatus.className = "printer-status disconnected";
     }
-    
-    if (scannerStatus) {
-        if (hardwareSettings.scanner.mode !== 'none') {
-            scannerStatus.className = 'scanner-status connected';
-        } else {
-            scannerStatus.className = 'scanner-status disconnected';
-        }
+  }
+
+  if (scannerStatus) {
+    if (hardwareSettings.scanner.mode !== "none") {
+      scannerStatus.className = "scanner-status connected";
+    } else {
+      scannerStatus.className = "scanner-status disconnected";
     }
+  }
 }
 
 // Open hardware settings modal
 function openHardwareSettings() {
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification('Access denied', 'error');
-        return;
-    }
-    
-    // Load current settings into form
-    document.getElementById('printer-type').value = hardwareSettings.printer.type;
-    document.getElementById('printer-ip').value = hardwareSettings.printer.ip;
-    document.getElementById('printer-port').value = hardwareSettings.printer.port;
-    document.getElementById('printer-vid').value = hardwareSettings.printer.vid;
-    document.getElementById('printer-pid').value = hardwareSettings.printer.pid;
-    document.getElementById('receipt-copies').value = hardwareSettings.printer.copies;
-    document.getElementById('auto-print-receipt').checked = hardwareSettings.printer.autoPrintReceipt;
-    document.getElementById('auto-print-kitchen').checked = hardwareSettings.printer.autoPrintKitchen;
-    
-    document.getElementById('scanner-mode').value = hardwareSettings.scanner.mode;
-    document.getElementById('scanner-port').value = hardwareSettings.scanner.port;
-    document.getElementById('scanner-baud').value = hardwareSettings.scanner.baud;
-    document.getElementById('scanner-add-line').checked = hardwareSettings.scanner.addEnter;
-    document.getElementById('scanner-beep').checked = hardwareSettings.scanner.beep;
-    
-    updatePrinterSettings();
-    updateScannerMode();
-    
-    document.getElementById('hardware-settings-modal').style.display = 'flex';
+  if (!hasPermission("settings") && currentUser.role !== "admin") {
+    showNotification("Access denied", "error");
+    return;
+  }
+
+  // Load current settings into form
+  document.getElementById("printer-type").value = hardwareSettings.printer.type;
+  document.getElementById("printer-ip").value = hardwareSettings.printer.ip;
+  document.getElementById("printer-port").value = hardwareSettings.printer.port;
+  document.getElementById("printer-vid").value = hardwareSettings.printer.vid;
+  document.getElementById("printer-pid").value = hardwareSettings.printer.pid;
+  document.getElementById("receipt-copies").value =
+    hardwareSettings.printer.copies;
+  document.getElementById("auto-print-receipt").checked =
+    hardwareSettings.printer.autoPrintReceipt;
+  document.getElementById("auto-print-kitchen").checked =
+    hardwareSettings.printer.autoPrintKitchen;
+
+  document.getElementById("scanner-mode").value = hardwareSettings.scanner.mode;
+  document.getElementById("scanner-port").value = hardwareSettings.scanner.port;
+  document.getElementById("scanner-baud").value = hardwareSettings.scanner.baud;
+  document.getElementById("scanner-add-line").checked =
+    hardwareSettings.scanner.addEnter;
+  document.getElementById("scanner-beep").checked =
+    hardwareSettings.scanner.beep;
+
+  updatePrinterSettings();
+  updateScannerMode();
+
+  document.getElementById("hardware-settings-modal").style.display = "flex";
 }
 
 // Close hardware settings modal
 function closeHardwareSettingsModal() {
-    document.getElementById('hardware-settings-modal').style.display = 'none';
+  document.getElementById("hardware-settings-modal").style.display = "none";
 }
 
 // Update printer settings based on type
 function updatePrinterSettings() {
-    const type = document.getElementById('printer-type').value;
-    const networkSettings = document.getElementById('printer-network-settings');
-    const usbSettings = document.getElementById('printer-usb-settings');
-    
-    networkSettings.style.display = type === 'network' ? 'block' : 'none';
-    usbSettings.style.display = type === 'usb' ? 'block' : 'none';
+  const type = document.getElementById("printer-type").value;
+  const networkSettings = document.getElementById("printer-network-settings");
+  const usbSettings = document.getElementById("printer-usb-settings");
+
+  networkSettings.style.display = type === "network" ? "block" : "none";
+  usbSettings.style.display = type === "usb" ? "block" : "none";
 }
 
 // Update scanner mode
 function updateScannerMode() {
-    const mode = document.getElementById('scanner-mode').value;
-    const serialSettings = document.getElementById('scanner-serial-settings');
-    
-    serialSettings.style.display = mode === 'serial' ? 'block' : 'none';
+  const mode = document.getElementById("scanner-mode").value;
+  const serialSettings = document.getElementById("scanner-serial-settings");
+
+  serialSettings.style.display = mode === "serial" ? "block" : "none";
 }
 
 // Test printer
 function testPrinter() {
-    showNotification('Testing printer...', 'info');
-    
-    // Simulate printer test
-    setTimeout(() => {
-        if (Math.random() > 0.3) { // 70% success rate for demo
-            showNotification('Printer test successful!', 'success');
-            if (hardwareSettings.printer.autoPrintReceipt) {
-                printTestPage();
-            }
-        } else {
-            showNotification('Printer test failed. Check connection.', 'error');
-        }
-    }, 1500);
+  showNotification("Testing printer...", "info");
+
+  // Simulate printer test
+  setTimeout(() => {
+    if (Math.random() > 0.3) {
+      // 70% success rate for demo
+      showNotification("Printer test successful!", "success");
+      if (hardwareSettings.printer.autoPrintReceipt) {
+        printTestPage();
+      }
+    } else {
+      showNotification("Printer test failed. Check connection.", "error");
+    }
+  }, 1500);
 }
 
 // Print test page
 async function printTestPage() {
-    const restaurant = await getRestaurantInfo();
-    
-    const fullAddress = [restaurant.address, restaurant.city, restaurant.state, restaurant.zip]
-        .filter(part => part && part.trim() !== '')
-        .join(', ');
-    
-    const testContent = `
+  const restaurant = await getRestaurantInfo();
+
+  const fullAddress = [
+    restaurant.address,
+    restaurant.city,
+    restaurant.state,
+    restaurant.zip,
+  ]
+    .filter((part) => part && part.trim() !== "")
+    .join(", ");
+
+  const testContent = `
         <div style="font-family: 'Courier New', monospace; padding: 20px;">
             <div style="text-align: center;">
-                <h2 style="margin: 0; font-size: 24px;">${escapeHtml(restaurant.name || 'Restaurant Name')}</h2>
-                ${fullAddress ? `<p style="margin: 5px 0;">${escapeHtml(fullAddress)}</p>` : ''}
-                ${restaurant.phone ? `<p style="margin: 5px 0;">${escapeHtml(restaurant.phone)}</p>` : ''}
+                <h2 style="margin: 0; font-size: 24px;">${escapeHtml(restaurant.name || "Restaurant Name")}</h2>
+                ${fullAddress ? `<p style="margin: 5px 0;">${escapeHtml(fullAddress)}</p>` : ""}
+                ${restaurant.phone ? `<p style="margin: 5px 0;">${escapeHtml(restaurant.phone)}</p>` : ""}
             </div>
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             <p><strong>Printer Test Page</strong></p>
             <p>Date: ${new Date().toLocaleString()}</p>
             <p>Printer Type: ${hardwareSettings.printer.type}</p>
-            <p>Connection: ${hardwareSettings.printer.type === 'network' ? hardwareSettings.printer.ip : 'USB'}</p>
+            <p>Connection: ${hardwareSettings.printer.type === "network" ? hardwareSettings.printer.ip : "USB"}</p>
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             <p style="text-align: center;">✅ Printer is working correctly!</p>
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             <p style="text-align: center; font-size: 12px;">${escapeHtml(restaurant.name)}</p>
         </div>
     `;
-    
-    const printWindow = window.open('', '_blank', 'width=400,height=300');
-    if (printWindow) {
-        printWindow.document.write(testContent);
-        printWindow.document.close();
-        printWindow.print();
-        setTimeout(() => printWindow.close(), 500);
-    }
+
+  const printWindow = window.open("", "_blank", "width=400,height=300");
+  if (printWindow) {
+    printWindow.document.write(testContent);
+    printWindow.document.close();
+    printWindow.print();
+    setTimeout(() => printWindow.close(), 500);
+  }
 }
 
 // Test scanner
 function testScanner() {
-    showNotification('Scanner ready. Please scan a barcode...', 'info');
-    
-    // Focus barcode input for testing
-    const barcodeInput = document.getElementById('barcode-input');
-    if (barcodeInput) {
-        barcodeInput.focus();
-        barcodeInput.value = '';
-    }
+  showNotification("Scanner ready. Please scan a barcode...", "info");
+
+  // Focus barcode input for testing
+  const barcodeInput = document.getElementById("barcode-input");
+  if (barcodeInput) {
+    barcodeInput.focus();
+    barcodeInput.value = "";
+  }
 }
 
 // Handle barcode scan
 function handleBarcodeScan(barcode) {
-    if (!barcode) return;
-    
-    // Play beep if enabled
-    if (hardwareSettings.scanner.beep) {
-        const audio = new Audio('data:audio/wav;base64,UklGRlwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVQAAACEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhIQ=');
-        audio.play().catch(e => console.log('Beep failed'));
+  if (!barcode) return;
+
+  // Play beep if enabled
+  if (hardwareSettings.scanner.beep) {
+    const audio = new Audio(
+      "data:audio/wav;base64,UklGRlwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVQAAACEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhIQ=",
+    );
+    audio.play().catch((e) => console.log("Beep failed"));
+  }
+
+  // Show last scan
+  const lastScan = document.getElementById("last-scan-code");
+  const testResult = document.getElementById("scanner-test-result");
+  if (lastScan && testResult) {
+    lastScan.textContent = barcode;
+    testResult.style.display = "block";
+  }
+
+  // Try to find item by barcode (assuming items have barcode field)
+  const item = menuItems.find((i) => i.barcode === barcode);
+  if (item) {
+    addToCart(item.id);
+    showNotification(`Scanned: ${item.name}`, "success");
+  } else {
+    // If not found, search by name or show option to add
+    const searchInput = document.getElementById("menu-search");
+    if (searchInput) {
+      searchInput.value = barcode;
+      searchMenu();
     }
-    
-    // Show last scan
-    const lastScan = document.getElementById('last-scan-code');
-    const testResult = document.getElementById('scanner-test-result');
-    if (lastScan && testResult) {
-        lastScan.textContent = barcode;
-        testResult.style.display = 'block';
-    }
-    
-    // Try to find item by barcode (assuming items have barcode field)
-    const item = menuItems.find(i => i.barcode === barcode);
-    if (item) {
-        addToCart(item.id);
-        showNotification(`Scanned: ${item.name}`, 'success');
-    } else {
-        // If not found, search by name or show option to add
-        const searchInput = document.getElementById('menu-search');
-        if (searchInput) {
-            searchInput.value = barcode;
-            searchMenu();
-        }
-        showNotification(`Barcode scanned: ${barcode}`, 'info');
-    }
+    showNotification(`Barcode scanned: ${barcode}`, "info");
+  }
 }
 
 // =============================================
@@ -2220,307 +2371,330 @@ let usbScannerConnected = false;
 
 // Common USB scanner vendor IDs
 const SCANNER_VENDORS = [
-    0x0416,  // Honeywell/Metrologic
-    0x05e0,  // Symbol/Motorola/Zebra
-    0x0c2e,  // Metrologic
-    0x1a86,  // QinHeng (generic)
-    0x10c4,  // Silicon Labs
-    0x067b,  // Prolific
-    0x04b4,  // Cypress
-    0x046d,  // Logitech
-    0x0a5c,  // Broadcom
-    0x0bda   // Realtek
+  0x0416, // Honeywell/Metrologic
+  0x05e0, // Symbol/Motorola/Zebra
+  0x0c2e, // Metrologic
+  0x1a86, // QinHeng (generic)
+  0x10c4, // Silicon Labs
+  0x067b, // Prolific
+  0x04b4, // Cypress
+  0x046d, // Logitech
+  0x0a5c, // Broadcom
+  0x0bda, // Realtek
 ];
 
 // Request USB scanner connection
 async function connectUSBScanner() {
-    if (!('usb' in navigator)) {
-        showNotification('WebUSB not supported. Please use Chrome/Edge with HTTPS.', 'error');
-        return false;
+  if (!("usb" in navigator)) {
+    showNotification(
+      "WebUSB not supported. Please use Chrome/Edge with HTTPS.",
+      "error",
+    );
+    return false;
+  }
+
+  try {
+    const device = await navigator.usb.requestDevice({
+      filters: SCANNER_VENDORS.map((vid) => ({ vendorId: vid })),
+    });
+
+    await device.open();
+
+    if (device.configuration === null) {
+      await device.selectConfiguration(1);
     }
-    
-    try {
-        const device = await navigator.usb.requestDevice({
-            filters: SCANNER_VENDORS.map(vid => ({ vendorId: vid }))
-        });
-        
-        await device.open();
-        
-        if (device.configuration === null) {
-            await device.selectConfiguration(1);
-        }
-        
-        await device.claimInterface(0);
-        
-        // Set up data transfer
-        await device.controlTransferOut({
-            requestType: 'class',
-            recipient: 'interface',
-            request: 0x22,
-            value: 0x01,
-            index: 0x02
-        });
-        
-        usbScannerDevice = device;
-        usbScannerConnected = true;
-        
-        // Start reading data
-        readScannerData(device);
-        
-        // Update UI
-        updateScannerStatus(true, device.productName);
-        
-        // Save connection state
-        localStorage.setItem('scannerConnected', 'true');
-        localStorage.setItem('scannerVendorId', device.vendorId);
-        localStorage.setItem('scannerProductId', device.productId);
-        
-        showNotification(`✅ Scanner connected: ${device.productName}`, 'success');
-        
-        // Update hardware settings
-        if (window.hardwareSettings) {
-            hardwareSettings.scanner.mode = 'usb';
-            hardwareSettings.scanner.vendorId = device.vendorId;
-            hardwareSettings.scanner.productId = device.productId;
-            localStorage.setItem('hardwareSettings', JSON.stringify(hardwareSettings));
-        }
-        
-        return true;
-        
-    } catch (error) {
-        console.error('Scanner connection error:', error);
-        showNotification('Scanner connection failed: ' + error.message, 'error');
-        return false;
+
+    await device.claimInterface(0);
+
+    // Set up data transfer
+    await device.controlTransferOut({
+      requestType: "class",
+      recipient: "interface",
+      request: 0x22,
+      value: 0x01,
+      index: 0x02,
+    });
+
+    usbScannerDevice = device;
+    usbScannerConnected = true;
+
+    // Start reading data
+    readScannerData(device);
+
+    // Update UI
+    updateScannerStatus(true, device.productName);
+
+    // Save connection state
+    localStorage.setItem("scannerConnected", "true");
+    localStorage.setItem("scannerVendorId", device.vendorId);
+    localStorage.setItem("scannerProductId", device.productId);
+
+    showNotification(`✅ Scanner connected: ${device.productName}`, "success");
+
+    // Update hardware settings
+    if (window.hardwareSettings) {
+      hardwareSettings.scanner.mode = "usb";
+      hardwareSettings.scanner.vendorId = device.vendorId;
+      hardwareSettings.scanner.productId = device.productId;
+      localStorage.setItem(
+        "hardwareSettings",
+        JSON.stringify(hardwareSettings),
+      );
     }
+
+    return true;
+  } catch (error) {
+    console.error("Scanner connection error:", error);
+    showNotification("Scanner connection failed: " + error.message, "error");
+    return false;
+  }
 }
 
 // Read data from USB scanner
 async function readScannerData(device) {
-    const decoder = new TextDecoder('ascii');
-    let buffer = '';
-    
-    try {
-        while (device.opened) {
-            const result = await device.transferIn(1, 64);
-            const data = decoder.decode(result.data);
-            
-            // Accumulate data until we have a complete barcode
-            buffer += data;
-            
-            // Look for terminator characters (CR, LF, or null)
-            if (buffer.includes('\r') || buffer.includes('\n') || buffer.includes('\x00')) {
-                // Extract barcode (remove control characters)
-                let barcode = buffer.replace(/[\x00-\x1F]/g, '').trim();
-                buffer = '';
-                
-                if (barcode) {
-                    console.log('📷 Scanned:', barcode);
-                    
-                    // Trigger barcode event
-                    const event = new CustomEvent('scannerData', { detail: barcode });
-                    document.dispatchEvent(event);
-                    
-                    // Process the barcode
-                    handleBarcodeScan(barcode);
-                }
-            }
+  const decoder = new TextDecoder("ascii");
+  let buffer = "";
+
+  try {
+    while (device.opened) {
+      const result = await device.transferIn(1, 64);
+      const data = decoder.decode(result.data);
+
+      // Accumulate data until we have a complete barcode
+      buffer += data;
+
+      // Look for terminator characters (CR, LF, or null)
+      if (
+        buffer.includes("\r") ||
+        buffer.includes("\n") ||
+        buffer.includes("\x00")
+      ) {
+        // Extract barcode (remove control characters)
+        let barcode = buffer.replace(/[\x00-\x1F]/g, "").trim();
+        buffer = "";
+
+        if (barcode) {
+          console.log("📷 Scanned:", barcode);
+
+          // Trigger barcode event
+          const event = new CustomEvent("scannerData", { detail: barcode });
+          document.dispatchEvent(event);
+
+          // Process the barcode
+          handleBarcodeScan(barcode);
         }
-    } catch (error) {
-        if (error.name !== 'NotFoundError') {
-            console.error('Scanner read error:', error);
-        }
-        usbScannerConnected = false;
-        updateScannerStatus(false);
+      }
     }
+  } catch (error) {
+    if (error.name !== "NotFoundError") {
+      console.error("Scanner read error:", error);
+    }
+    usbScannerConnected = false;
+    updateScannerStatus(false);
+  }
 }
 
 // Disconnect USB scanner
 async function disconnectUSBScanner() {
-    if (usbScannerDevice && usbScannerDevice.opened) {
-        try {
-            await usbScannerDevice.close();
-            console.log('USB Scanner disconnected');
-        } catch (error) {
-            console.error('Error disconnecting scanner:', error);
-        }
+  if (usbScannerDevice && usbScannerDevice.opened) {
+    try {
+      await usbScannerDevice.close();
+      console.log("USB Scanner disconnected");
+    } catch (error) {
+      console.error("Error disconnecting scanner:", error);
     }
-    usbScannerDevice = null;
-    usbScannerConnected = false;
-    updateScannerStatus(false);
-    localStorage.setItem('scannerConnected', 'false');
-    showNotification('Scanner disconnected', 'info');
+  }
+  usbScannerDevice = null;
+  usbScannerConnected = false;
+  updateScannerStatus(false);
+  localStorage.setItem("scannerConnected", "false");
+  showNotification("Scanner disconnected", "info");
 }
 
 // Update scanner status in UI
-function updateScannerStatus(connected, deviceName = '') {
-    const scannerStatus = document.getElementById('scanner-status');
-    const barcodeInput = document.getElementById('barcode-input');
-    
-    if (scannerStatus) {
-        if (connected) {
-            scannerStatus.className = 'scanner-status connected';
-            scannerStatus.innerHTML = `<i class="fas fa-qrcode"></i> <span>${deviceName || 'Scanner Ready'}</span>`;
-        } else {
-            scannerStatus.className = 'scanner-status disconnected';
-            scannerStatus.innerHTML = '<i class="fas fa-qrcode"></i> <span>Scanner Disconnected</span>';
-        }
+function updateScannerStatus(connected, deviceName = "") {
+  const scannerStatus = document.getElementById("scanner-status");
+  const barcodeInput = document.getElementById("barcode-input");
+
+  if (scannerStatus) {
+    if (connected) {
+      scannerStatus.className = "scanner-status connected";
+      scannerStatus.innerHTML = `<i class="fas fa-qrcode"></i> <span>${deviceName || "Scanner Ready"}</span>`;
+    } else {
+      scannerStatus.className = "scanner-status disconnected";
+      scannerStatus.innerHTML =
+        '<i class="fas fa-qrcode"></i> <span>Scanner Disconnected</span>';
     }
-    
-    if (barcodeInput) {
-        if (connected) {
-            barcodeInput.style.borderColor = '#27ae60';
-            barcodeInput.style.backgroundColor = '#e8f5e9';
-            barcodeInput.placeholder = 'Scanner ready - Scan barcode...';
-        } else {
-            barcodeInput.style.borderColor = '#e74c3c';
-            barcodeInput.style.backgroundColor = '#ffebee';
-            barcodeInput.placeholder = 'Scanner disconnected - Type or click to connect';
-        }
+  }
+
+  if (barcodeInput) {
+    if (connected) {
+      barcodeInput.style.borderColor = "#27ae60";
+      barcodeInput.style.backgroundColor = "#e8f5e9";
+      barcodeInput.placeholder = "Scanner ready - Scan barcode...";
+    } else {
+      barcodeInput.style.borderColor = "#e74c3c";
+      barcodeInput.style.backgroundColor = "#ffebee";
+      barcodeInput.placeholder =
+        "Scanner disconnected - Type or click to connect";
     }
+  }
 }
 
 // Test scanner
 async function testScannerHardware() {
-    if (usbScannerConnected && usbScannerDevice) {
-        showNotification('Scanner is connected. Please scan a barcode...', 'info');
-        
-        // Set up one-time listener
-        const handler = (event) => {
-            showNotification(`✅ Scanner test successful! Scanned: ${event.detail}`, 'success');
-            document.removeEventListener('scannerData', handler);
-        };
-        
-        document.addEventListener('scannerData', handler, { once: true });
-        
-        // Timeout after 10 seconds
-        setTimeout(() => {
-            document.removeEventListener('scannerData', handler);
-        }, 10000);
-        
-    } else {
-        // Fallback to keyboard input test
-        showNotification('Scanner not connected. Please scan a barcode with the input field focused...', 'info');
-        
-        const barcodeInput = document.getElementById('barcode-input');
-        if (barcodeInput) {
-            barcodeInput.focus();
-            barcodeInput.value = '';
-            
-            const handler = (e) => {
-                if (e.key === 'Enter' && barcodeInput.value) {
-                    showNotification(`✅ Test successful! Scanned: ${barcodeInput.value}`, 'success');
-                    barcodeInput.value = '';
-                    barcodeInput.removeEventListener('keyup', handler);
-                }
-            };
-            
-            barcodeInput.addEventListener('keyup', handler);
-            
-            setTimeout(() => {
-                barcodeInput.removeEventListener('keyup', handler);
-            }, 30000);
+  if (usbScannerConnected && usbScannerDevice) {
+    showNotification("Scanner is connected. Please scan a barcode...", "info");
+
+    // Set up one-time listener
+    const handler = (event) => {
+      showNotification(
+        `✅ Scanner test successful! Scanned: ${event.detail}`,
+        "success",
+      );
+      document.removeEventListener("scannerData", handler);
+    };
+
+    document.addEventListener("scannerData", handler, { once: true });
+
+    // Timeout after 10 seconds
+    setTimeout(() => {
+      document.removeEventListener("scannerData", handler);
+    }, 10000);
+  } else {
+    // Fallback to keyboard input test
+    showNotification(
+      "Scanner not connected. Please scan a barcode with the input field focused...",
+      "info",
+    );
+
+    const barcodeInput = document.getElementById("barcode-input");
+    if (barcodeInput) {
+      barcodeInput.focus();
+      barcodeInput.value = "";
+
+      const handler = (e) => {
+        if (e.key === "Enter" && barcodeInput.value) {
+          showNotification(
+            `✅ Test successful! Scanned: ${barcodeInput.value}`,
+            "success",
+          );
+          barcodeInput.value = "";
+          barcodeInput.removeEventListener("keyup", handler);
         }
+      };
+
+      barcodeInput.addEventListener("keyup", handler);
+
+      setTimeout(() => {
+        barcodeInput.removeEventListener("keyup", handler);
+      }, 30000);
     }
+  }
 }
 
 // Auto-reconnect on page load if previously connected
 async function autoReconnectScanner() {
-    const wasConnected = localStorage.getItem('scannerConnected') === 'true';
-    if (wasConnected && 'usb' in navigator) {
-        try {
-            const devices = await navigator.usb.getDevices();
-            const savedVid = parseInt(localStorage.getItem('scannerVendorId'), 10);
-            const savedPid = parseInt(localStorage.getItem('scannerProductId'), 10);
-            
-            const savedDevice = devices.find(d => 
-                d.vendorId === savedVid && d.productId === savedPid
-            );
-            
-            if (savedDevice) {
-                await connectUSBScanner();
-            }
-        } catch (error) {
-            console.error('Auto-reconnect failed:', error);
-        }
+  const wasConnected = localStorage.getItem("scannerConnected") === "true";
+  if (wasConnected && "usb" in navigator) {
+    try {
+      const devices = await navigator.usb.getDevices();
+      const savedVid = parseInt(localStorage.getItem("scannerVendorId"), 10);
+      const savedPid = parseInt(localStorage.getItem("scannerProductId"), 10);
+
+      const savedDevice = devices.find(
+        (d) => d.vendorId === savedVid && d.productId === savedPid,
+      );
+
+      if (savedDevice) {
+        await connectUSBScanner();
+      }
+    } catch (error) {
+      console.error("Auto-reconnect failed:", error);
     }
+  }
 }
 
 // Override testScanner function
 const originalTestScanner = window.testScanner;
-window.testScanner = function() {
-    testScannerHardware();
+window.testScanner = function () {
+  testScannerHardware();
 };
 
 // Enhanced hardware settings modal
 const originalOpenHardwareSettings = window.openHardwareSettings;
-window.openHardwareSettings = function() {
-    originalOpenHardwareSettings();
-    
-    // Add scanner connection buttons if not already present
-    setTimeout(() => {
-        const modal = document.getElementById('hardware-settings-modal');
-        const scannerSection = modal?.querySelector('.modal-body');
-        
-        if (scannerSection && !document.getElementById('scanner-connect-buttons')) {
-            const buttonDiv = document.createElement('div');
-            buttonDiv.id = 'scanner-connect-buttons';
-            buttonDiv.style.marginBottom = '20px';
-            buttonDiv.style.display = 'flex';
-            buttonDiv.style.gap = '10px';
-            buttonDiv.style.flexWrap = 'wrap';
-            
-            const connectBtn = document.createElement('button');
-            connectBtn.className = 'btn btn-primary';
-            connectBtn.innerHTML = '<i class="fas fa-plug"></i> Connect USB Scanner';
-            connectBtn.onclick = connectUSBScanner;
-            
-            const disconnectBtn = document.createElement('button');
-            disconnectBtn.className = 'btn btn-danger';
-            disconnectBtn.innerHTML = '<i class="fas fa-unlink"></i> Disconnect Scanner';
-            disconnectBtn.onclick = disconnectUSBScanner;
-            
-            const testBtn = document.createElement('button');
-            testBtn.className = 'btn btn-secondary';
-            testBtn.innerHTML = '<i class="fas fa-qrcode"></i> Test Scanner';
-            testBtn.onclick = testScannerHardware;
-            
-            buttonDiv.appendChild(connectBtn);
-            buttonDiv.appendChild(disconnectBtn);
-            buttonDiv.appendChild(testBtn);
-            
-            // Find scanner settings section
-            const scannerHeader = Array.from(scannerSection.querySelectorAll('h4')).find(
-                h => h.textContent.includes('Barcode Scanner')
-            );
-            
-            if (scannerHeader) {
-                scannerHeader.insertAdjacentElement('afterend', buttonDiv);
-            } else {
-                scannerSection.insertBefore(buttonDiv, scannerSection.firstChild);
-            }
-            
-            // Update status display
-            updateScannerStatus(usbScannerConnected);
-        }
-    }, 100);
+window.openHardwareSettings = function () {
+  originalOpenHardwareSettings();
+
+  // Add scanner connection buttons if not already present
+  setTimeout(() => {
+    const modal = document.getElementById("hardware-settings-modal");
+    const scannerSection = modal?.querySelector(".modal-body");
+
+    if (scannerSection && !document.getElementById("scanner-connect-buttons")) {
+      const buttonDiv = document.createElement("div");
+      buttonDiv.id = "scanner-connect-buttons";
+      buttonDiv.style.marginBottom = "20px";
+      buttonDiv.style.display = "flex";
+      buttonDiv.style.gap = "10px";
+      buttonDiv.style.flexWrap = "wrap";
+
+      const connectBtn = document.createElement("button");
+      connectBtn.className = "btn btn-primary";
+      connectBtn.style.marginTop = "15px";
+      connectBtn.innerHTML = '<i class="fas fa-plug"></i> Connect USB Scanner';
+      connectBtn.onclick = connectUSBScanner;
+
+      const disconnectBtn = document.createElement("button");
+      disconnectBtn.className = "btn btn-danger";
+      disconnectBtn.style.marginTop = "15px";
+      disconnectBtn.innerHTML =
+        '<i class="fas fa-unlink"></i> Disconnect Scanner';
+      disconnectBtn.onclick = disconnectUSBScanner;
+
+      const testBtn = document.createElement("button");
+      testBtn.className = "btn btn-secondary";
+      testBtn.style.marginTop = "15px";
+      testBtn.innerHTML = '<i class="fas fa-qrcode"></i> Test Scanner';
+      testBtn.onclick = testScannerHardware;
+
+      buttonDiv.appendChild(connectBtn);
+      buttonDiv.appendChild(disconnectBtn);
+      buttonDiv.appendChild(testBtn);
+
+      // Find scanner settings section
+      const scannerHeader = Array.from(
+        scannerSection.querySelectorAll("h4"),
+      ).find((h) => h.textContent.includes("Barcode Scanner"));
+
+      if (scannerHeader) {
+        scannerHeader.insertAdjacentElement("afterend", buttonDiv);
+      } else {
+        scannerSection.insertBefore(buttonDiv, scannerSection.firstChild);
+      }
+
+      // Update status display
+      updateScannerStatus(usbScannerConnected);
+    }
+  }, 100);
 };
 
 // Initialize scanner on page load
-document.addEventListener('DOMContentLoaded', function() {
-    setTimeout(autoReconnectScanner, 2000);
+document.addEventListener("DOMContentLoaded", function () {
+  setTimeout(autoReconnectScanner, 2000);
 });
 
 // Add event listener for barcode input (keyboard fallback)
-document.addEventListener('DOMContentLoaded', function() {
-    const barcodeInput = document.getElementById('barcode-input');
-    if (barcodeInput) {
-        barcodeInput.addEventListener('keyup', function(e) {
-            if (e.key === 'Enter' && this.value) {
-                handleBarcodeScan(this.value);
-                this.value = '';
-            }
-        });
-    }
+document.addEventListener("DOMContentLoaded", function () {
+  const barcodeInput = document.getElementById("barcode-input");
+  if (barcodeInput) {
+    barcodeInput.addEventListener("keyup", function (e) {
+      if (e.key === "Enter" && this.value) {
+        handleBarcodeScan(this.value);
+        this.value = "";
+      }
+    });
+  }
 });
 
 // =============================================
@@ -2528,205 +2702,211 @@ document.addEventListener('DOMContentLoaded', function() {
 // =============================================
 
 let reportCharts = {
-    revenue: null,
-    products: null
+  revenue: null,
+  products: null,
 };
 
 let reportData = {
-    currentPage: 1,
-    pageSize: 20,
-    totalPages: 1,
-    data: []
+  currentPage: 1,
+  pageSize: 20,
+  totalPages: 1,
+  data: [],
 };
 
 // Initialize report date inputs
 function initReportFilters() {
-    const today = new Date();
-    const startDate = new Date();
-    startDate.setDate(today.getDate() - 30);
-    
-    const endDateInput = document.getElementById('end-date');
-    const startDateInput = document.getElementById('start-date');
-    
-    if (endDateInput) endDateInput.value = today.toISOString().split('T')[0];
-    if (startDateInput) startDateInput.value = startDate.toISOString().split('T')[0];
+  const today = new Date();
+  const startDate = new Date();
+  startDate.setDate(today.getDate() - 30);
+
+  const endDateInput = document.getElementById("end-date");
+  const startDateInput = document.getElementById("start-date");
+
+  if (endDateInput) endDateInput.value = today.toISOString().split("T")[0];
+  if (startDateInput)
+    startDateInput.value = startDate.toISOString().split("T")[0];
 }
 
 // Update report filters based on type
 function updateReportFilters() {
-    const type = document.getElementById('report-type').value;
-    const groupBy = document.getElementById('group-by');
-    
-    if (!groupBy) return;
-    
-    // Adjust group by options based on report type
-    if (type === 'inventory') {
-        groupBy.innerHTML = `
+  const type = document.getElementById("report-type").value;
+  const groupBy = document.getElementById("group-by");
+
+  if (!groupBy) return;
+
+  // Adjust group by options based on report type
+  if (type === "inventory") {
+    groupBy.innerHTML = `
             <option value="category" data-i18n="category">Category</option>
             <option value="supplier" data-i18n="supplier">Supplier</option>
             <option value="location" data-i18n="location">Location</option>
         `;
-    } else if (type === 'customers') {
-        groupBy.innerHTML = `
+  } else if (type === "customers") {
+    groupBy.innerHTML = `
             <option value="tier" data-i18n="tier">Tier</option>
             <option value="location" data-i18n="location">Location</option>
             <option value="acquisition" data-i18n="acquisition">Acquisition Date</option>
         `;
-    } else {
-        groupBy.innerHTML = `
+  } else {
+    groupBy.innerHTML = `
             <option value="day" data-i18n="day">Day</option>
             <option value="week" data-i18n="week">Week</option>
             <option value="month" data-i18n="month">Month</option>
             <option value="year" data-i18n="year">Year</option>
         `;
-    }
-    
-    applyTranslations();
+  }
+
+  applyTranslations();
 }
 
 // Generate report
 async function generateReport() {
-    const type = document.getElementById('report-type')?.value || 'sales';
-    const startDate = document.getElementById('start-date')?.value;
-    const endDate = document.getElementById('end-date')?.value;
-    const groupBy = document.getElementById('group-by')?.value || 'day';
-    
-    if (!startDate || !endDate) {
-        showNotification('Please select date range', 'warning');
-        return;
+  const type = document.getElementById("report-type")?.value || "sales";
+  const startDate = document.getElementById("start-date")?.value;
+  const endDate = document.getElementById("end-date")?.value;
+  const groupBy = document.getElementById("group-by")?.value || "day";
+
+  if (!startDate || !endDate) {
+    showNotification("Please select date range", "warning");
+    return;
+  }
+
+  showNotification("Generating report...", "info");
+
+  try {
+    const salesData = await getSalesData();
+
+    if (!salesData || salesData.length === 0) {
+      showNoDataMessage();
+      return;
     }
-    
-    showNotification('Generating report...', 'info');
-    
-    try {
-        const salesData = await getSalesData();
-        
-        if (!salesData || salesData.length === 0) {
-            showNoDataMessage();
-            return;
-        }
-        
-        // Filter by date range
-        const start = new Date(startDate);
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        
-        const filtered = salesData.filter(sale => {
-            if (!sale.timestamp) return false;
-            const saleDate = new Date(sale.timestamp);
-            return saleDate >= start && saleDate <= end;
-        });
-        
-        if (filtered.length === 0) {
-            showNoDataMessage();
-            return;
-        }
-        
-        // Group data by period
-        const groupedData = groupSalesByPeriod(filtered, groupBy);
-        
-        // Calculate stats
-        const totalSales = filtered.reduce((sum, sale) => sum + (sale.total || 0), 0);
-        const totalOrders = filtered.length;
-        const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
-        
-        // Calculate category revenue
-        const categoryRevenue = calculateCategoryRevenue(filtered);
-        
-        // Calculate top products
-        const productRevenue = calculateProductRevenueFromMenu(filtered);
-        
-        // Store for export
-        reportData.data = filtered.map(sale => ({
-            date: sale.date || new Date(sale.timestamp).toLocaleDateString(),
-            order: `#${sale.id || sale.order_id || 'N/A'}`,
-            customer: sale.customer?.name || 'Walk-in',
-            items: Array.isArray(sale.items) ? sale.items.length : 0,
-            total: sale.total || 0,
-            payment: sale.paymentMethod || 'Cash'
-        }));
-        
-        // Render report
-        renderReportStats(totalSales, totalOrders, avgOrderValue);
-        renderReportCharts(categoryRevenue, productRevenue);
-        renderReportTableWithGrouping(groupedData);
-        
-        showNotification('Report generated successfully', 'success');
-        
-    } catch (error) {
-        console.error('Error generating report:', error);
-        showNotification('Error generating report', 'error');
+
+    // Filter by date range
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    end.setHours(23, 59, 59, 999);
+
+    const filtered = salesData.filter((sale) => {
+      if (!sale.timestamp) return false;
+      const saleDate = new Date(sale.timestamp);
+      return saleDate >= start && saleDate <= end;
+    });
+
+    if (filtered.length === 0) {
+      showNoDataMessage();
+      return;
     }
+
+    // Group data by period
+    const groupedData = groupSalesByPeriod(filtered, groupBy);
+
+    // Calculate stats
+    const totalSales = filtered.reduce(
+      (sum, sale) => sum + (sale.total || 0),
+      0,
+    );
+    const totalOrders = filtered.length;
+    const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
+
+    // Calculate category revenue
+    const categoryRevenue = calculateCategoryRevenue(filtered);
+
+    // Calculate top products
+    const productRevenue = calculateProductRevenueFromMenu(filtered);
+
+    // Store for export
+    reportData.data = filtered.map((sale) => ({
+      date: sale.date || new Date(sale.timestamp).toLocaleDateString(),
+      order: `#${sale.id || sale.order_id || "N/A"}`,
+      customer: sale.customer?.name || "Walk-in",
+      items: Array.isArray(sale.items) ? sale.items.length : 0,
+      total: sale.total || 0,
+      payment: sale.paymentMethod || "Cash",
+    }));
+
+    // Render report
+    renderReportStats(totalSales, totalOrders, avgOrderValue);
+    renderReportCharts(categoryRevenue, productRevenue);
+    renderReportTableWithGrouping(groupedData);
+
+    showNotification("Report generated successfully", "success");
+  } catch (error) {
+    console.error("Error generating report:", error);
+    showNotification("Error generating report", "error");
+  }
 }
 
 // Group sales data by period
 function groupSalesByPeriod(salesData, groupBy) {
-    const grouped = new Map();
-    
-    salesData.forEach(sale => {
-        const date = new Date(sale.timestamp);
-        let key;
-        let label;
-        
-        if (groupBy === 'day') {
-            key = date.toISOString().split('T')[0];
-            label = key;
-        } else if (groupBy === 'week') {
-            // Get week number
-            const weekStart = new Date(date);
-            weekStart.setDate(date.getDate() - date.getDay());
-            key = weekStart.toISOString().split('T')[0];
-            label = `Week of ${key}`;
-        } else if (groupBy === 'month') {
-            key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-            label = date.toLocaleDateString('default', { month: 'long', year: 'numeric' });
-        } else if (groupBy === 'year') {
-            key = date.getFullYear().toString();
-            label = key;
-        } else {
-            key = date.toISOString().split('T')[0];
-            label = key;
-        }
-        
-        if (!grouped.has(key)) {
-            grouped.set(key, {
-                date: label,
-                orders: 0,
-                total: 0,
-                items: 0
-            });
-        }
-        
-        const group = grouped.get(key);
-        group.orders++;
-        group.total += sale.total || 0;
-        group.items += Array.isArray(sale.items) ? sale.items.length : 0;
-    });
-    
-    // Convert to array and sort by date
-    return Array.from(grouped.values()).sort((a, b) => {
-        return new Date(a.date) - new Date(b.date);
-    });
+  const grouped = new Map();
+
+  salesData.forEach((sale) => {
+    const date = new Date(sale.timestamp);
+    let key;
+    let label;
+
+    if (groupBy === "day") {
+      key = date.toISOString().split("T")[0];
+      label = key;
+    } else if (groupBy === "week") {
+      // Get week number
+      const weekStart = new Date(date);
+      weekStart.setDate(date.getDate() - date.getDay());
+      key = weekStart.toISOString().split("T")[0];
+      label = `Week of ${key}`;
+    } else if (groupBy === "month") {
+      key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+      label = date.toLocaleDateString("default", {
+        month: "long",
+        year: "numeric",
+      });
+    } else if (groupBy === "year") {
+      key = date.getFullYear().toString();
+      label = key;
+    } else {
+      key = date.toISOString().split("T")[0];
+      label = key;
+    }
+
+    if (!grouped.has(key)) {
+      grouped.set(key, {
+        date: label,
+        orders: 0,
+        total: 0,
+        items: 0,
+      });
+    }
+
+    const group = grouped.get(key);
+    group.orders++;
+    group.total += sale.total || 0;
+    group.items += Array.isArray(sale.items) ? sale.items.length : 0;
+  });
+
+  // Convert to array and sort by date
+  return Array.from(grouped.values()).sort((a, b) => {
+    return new Date(a.date) - new Date(b.date);
+  });
 }
 
 // Render report table with grouping
 function renderReportTableWithGrouping(groupedData) {
-    const tableBody = document.getElementById('report-table-body');
-    const tableHeader = document.getElementById('report-table-header');
-    
-    if (!tableBody) return;
-    
-    // Update header
-    if (tableHeader) {
-        const groupBy = document.getElementById('group-by')?.value || 'day';
-        let periodLabel = '';
-        
-        if (groupBy === 'day') periodLabel = 'Day';
-        else if (groupBy === 'week') periodLabel = 'Week';
-        else if (groupBy === 'month') periodLabel = 'Month';
-        else if (groupBy === 'year') periodLabel = 'Year';
-        
-        tableHeader.innerHTML = `
+  const tableBody = document.getElementById("report-table-body");
+  const tableHeader = document.getElementById("report-table-header");
+
+  if (!tableBody) return;
+
+  // Update header
+  if (tableHeader) {
+    const groupBy = document.getElementById("group-by")?.value || "day";
+    let periodLabel = "";
+
+    if (groupBy === "day") periodLabel = "Day";
+    else if (groupBy === "week") periodLabel = "Week";
+    else if (groupBy === "month") periodLabel = "Month";
+    else if (groupBy === "year") periodLabel = "Year";
+
+    tableHeader.innerHTML = `
             <tr>
                 <th class="text-left">${periodLabel}</th>
                 <th class="text-center">Orders</th>
@@ -2734,24 +2914,25 @@ function renderReportTableWithGrouping(groupedData) {
                 <th class="text-right">Total Revenue</th>
             </tr>
         `;
-    }
-    
-    if (!groupedData || groupedData.length === 0) {
-        tableBody.innerHTML = '<tr><td colspan="4" class="loading">No data to display</td></tr>';
-        return;
-    }
-    
-    let html = '';
-    let totalOrders = 0;
-    let totalItems = 0;
-    let totalRevenue = 0;
-    
-    groupedData.forEach(group => {
-        totalOrders += group.orders;
-        totalItems += group.items;
-        totalRevenue += group.total;
-        
-        html += `
+  }
+
+  if (!groupedData || groupedData.length === 0) {
+    tableBody.innerHTML =
+      '<tr><td colspan="4" class="loading">No data to display</td></tr>';
+    return;
+  }
+
+  let html = "";
+  let totalOrders = 0;
+  let totalItems = 0;
+  let totalRevenue = 0;
+
+  groupedData.forEach((group) => {
+    totalOrders += group.orders;
+    totalItems += group.items;
+    totalRevenue += group.total;
+
+    html += `
             <tr>
                 <td class="text-left"><strong>${escapeHtml(group.date)}</strong></td>
                 <td class="text-center">${group.orders}</td>
@@ -2759,10 +2940,10 @@ function renderReportTableWithGrouping(groupedData) {
                 <td class="text-right">${formatPrice(group.total)}</td>
             </tr>
         `;
-    });
-    
-    // Add total row
-    html += `
+  });
+
+  // Add total row
+  html += `
         <tr class="total-row">
             <td class="text-left"><strong>Total</strong></td>
             <td class="text-center"><strong>${totalOrders}</strong></td>
@@ -2770,195 +2951,218 @@ function renderReportTableWithGrouping(groupedData) {
             <td class="text-right"><strong>${formatPrice(totalRevenue)}</strong></td>
         </tr>
     `;
-    
-    tableBody.innerHTML = html;
+
+  tableBody.innerHTML = html;
 }
 
 // Load real report data from database
 async function loadReportData(type, startDate, endDate, groupBy) {
-    const salesData = await getSalesData();
-    const customers = JSON.parse(localStorage.getItem('customers') || '[]');
-    
-    if (!salesData || salesData.length === 0) {
-        return {
-            totalSales: 0,
-            totalOrders: 0,
-            avgOrderValue: 0,
-            uniqueCustomers: 0,
-            totalCustomers: customers.length,
-            salesData: [],
-            categoryData: [],
-            productData: []
-        };
-    }
-    
-    // Filter by date range
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    end.setHours(23, 59, 59, 999);
-    
-    const filtered = salesData.filter(sale => {
-        if (!sale.timestamp) return false;
-        const saleDate = new Date(sale.timestamp);
-        return saleDate >= start && saleDate <= end;
-    });
-    
-    // Store filtered data for table display
-    reportData.data = filtered.map(sale => {
-        // Find customer name from customers list if available
-        let customerName = 'Walk-in';
-        if (sale.customer && sale.customer.id) {
-            const customer = customers.find(c => c.id === sale.customer.id);
-            if (customer) {
-                customerName = customer.name;
-            } else if (sale.customer.name) {
-                customerName = sale.customer.name;
-            }
-        }
-        
-        return {
-            date: sale.date || new Date(sale.timestamp).toLocaleDateString(),
-            order: `#${sale.id}`,
-            customer: customerName,
-            customerId: sale.customer?.id || null,
-            items: Array.isArray(sale.items) ? sale.items.length : 0,
-            total: sale.total || 0,
-            payment: sale.paymentMethod || 'Cash'
-        };
-    });
-    
-    reportData.totalPages = Math.ceil(reportData.data.length / reportData.pageSize);
-    reportData.currentPage = 1;
-    
-    // Calculate summary stats
-    const totalSales = filtered.reduce((sum, sale) => sum + (sale.total || 0), 0);
-    const totalOrders = filtered.length;
-    const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
-    
-    // Calculate unique customers from the filtered sales data
-    // This counts customers that made purchases in the selected period
-    const uniqueCustomerIds = new Set();
-    filtered.forEach(sale => {
-        if (sale.customer && sale.customer.id) {
-            uniqueCustomerIds.add(sale.customer.id);
-        }
-    });
-    const uniqueCustomers = uniqueCustomerIds.size;
-    
-    // Calculate category data
-    const categoryRevenue = calculateCategoryRevenue(filtered);
-    
-    // Calculate product data based on menu items only
-    const productRevenue = calculateProductRevenueFromMenu(filtered);
-    
+  const salesData = await getSalesData();
+  const customers = JSON.parse(localStorage.getItem("customers") || "[]");
+
+  if (!salesData || salesData.length === 0) {
     return {
-        totalSales,
-        totalOrders,
-        avgOrderValue,
-        uniqueCustomers,
-        totalCustomers: customers.length, // Total customers in the system
-        salesData: filtered,
-        categoryData: categoryRevenue,
-        productData: productRevenue
+      totalSales: 0,
+      totalOrders: 0,
+      avgOrderValue: 0,
+      uniqueCustomers: 0,
+      totalCustomers: customers.length,
+      salesData: [],
+      categoryData: [],
+      productData: [],
     };
+  }
+
+  // Filter by date range
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  end.setHours(23, 59, 59, 999);
+
+  const filtered = salesData.filter((sale) => {
+    if (!sale.timestamp) return false;
+    const saleDate = new Date(sale.timestamp);
+    return saleDate >= start && saleDate <= end;
+  });
+
+  // Store filtered data for table display
+  reportData.data = filtered.map((sale) => {
+    // Find customer name from customers list if available
+    let customerName = "Walk-in";
+    if (sale.customer && sale.customer.id) {
+      const customer = customers.find((c) => c.id === sale.customer.id);
+      if (customer) {
+        customerName = customer.name;
+      } else if (sale.customer.name) {
+        customerName = sale.customer.name;
+      }
+    }
+
+    return {
+      date: sale.date || new Date(sale.timestamp).toLocaleDateString(),
+      order: `#${sale.id}`,
+      customer: customerName,
+      customerId: sale.customer?.id || null,
+      items: Array.isArray(sale.items) ? sale.items.length : 0,
+      total: sale.total || 0,
+      payment: sale.paymentMethod || "Cash",
+    };
+  });
+
+  reportData.totalPages = Math.ceil(
+    reportData.data.length / reportData.pageSize,
+  );
+  reportData.currentPage = 1;
+
+  // Calculate summary stats
+  const totalSales = filtered.reduce((sum, sale) => sum + (sale.total || 0), 0);
+  const totalOrders = filtered.length;
+  const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
+
+  // Calculate unique customers from the filtered sales data
+  // This counts customers that made purchases in the selected period
+  const uniqueCustomerIds = new Set();
+  filtered.forEach((sale) => {
+    if (sale.customer && sale.customer.id) {
+      uniqueCustomerIds.add(sale.customer.id);
+    }
+  });
+  const uniqueCustomers = uniqueCustomerIds.size;
+
+  // Calculate category data
+  const categoryRevenue = calculateCategoryRevenue(filtered);
+
+  // Calculate product data based on menu items only
+  const productRevenue = calculateProductRevenueFromMenu(filtered);
+
+  return {
+    totalSales,
+    totalOrders,
+    avgOrderValue,
+    uniqueCustomers,
+    totalCustomers: customers.length, // Total customers in the system
+    salesData: filtered,
+    categoryData: categoryRevenue,
+    productData: productRevenue,
+  };
 }
 
 // Calculate revenue by category from real sales data
 function calculateCategoryRevenue(salesData) {
-    const categoryMap = new Map();
-    const categories = ['Mains', 'Drinks', 'Appetizers', 'Sides', 'Desserts'];
-    categories.forEach(cat => categoryMap.set(cat, 0));
-    
-    const menuItemsList = JSON.parse(localStorage.getItem('menuItems') || '[]');
-    const itemCategoryMap = {};
-    menuItemsList.forEach(item => {
-        if (item && item.name) {
-            itemCategoryMap[item.name.toLowerCase()] = item.category;
+  const categoryMap = new Map();
+  const categories = ["Mains", "Drinks", "Appetizers", "Sides", "Desserts"];
+  categories.forEach((cat) => categoryMap.set(cat, 0));
+
+  const menuItemsList = JSON.parse(localStorage.getItem("menuItems") || "[]");
+  const itemCategoryMap = {};
+  menuItemsList.forEach((item) => {
+    if (item && item.name) {
+      itemCategoryMap[item.name.toLowerCase()] = item.category;
+    }
+  });
+
+  salesData.forEach((sale) => {
+    if (sale.items) {
+      let items = sale.items;
+      if (typeof items === "string") {
+        try {
+          items = JSON.parse(items);
+        } catch (e) {
+          return;
         }
-    });
-    
-    salesData.forEach(sale => {
-        if (sale.items) {
-            let items = sale.items;
-            if (typeof items === 'string') {
-                try { items = JSON.parse(items); } catch(e) { return; }
+      }
+
+      if (Array.isArray(items)) {
+        items.forEach((item) => {
+          const itemName = item.name?.toLowerCase() || "";
+          const category = itemCategoryMap[itemName] || "Other";
+          const price = parseFloat(item.price) || 0;
+
+          if (categoryMap.has(category)) {
+            categoryMap.set(category, categoryMap.get(category) + price);
+          } else if (category === "Other") {
+            if (
+              itemName.includes("beer") ||
+              itemName.includes("soda") ||
+              itemName.includes("juice") ||
+              itemName.includes("chai")
+            ) {
+              categoryMap.set("Drinks", categoryMap.get("Drinks") + price);
+            } else if (
+              itemName.includes("choma") ||
+              itemName.includes("biryani")
+            ) {
+              categoryMap.set("Mains", categoryMap.get("Mains") + price);
+            } else if (
+              itemName.includes("ugali") ||
+              itemName.includes("sukuma")
+            ) {
+              categoryMap.set("Sides", categoryMap.get("Sides") + price);
+            } else {
+              categoryMap.set(
+                "Appetizers",
+                categoryMap.get("Appetizers") + price,
+              );
             }
-            
-            if (Array.isArray(items)) {
-                items.forEach(item => {
-                    const itemName = item.name?.toLowerCase() || '';
-                    const category = itemCategoryMap[itemName] || 'Other';
-                    const price = parseFloat(item.price) || 0;
-                    
-                    if (categoryMap.has(category)) {
-                        categoryMap.set(category, categoryMap.get(category) + price);
-                    } else if (category === 'Other') {
-                        if (itemName.includes('beer') || itemName.includes('soda') || 
-                            itemName.includes('juice') || itemName.includes('chai')) {
-                            categoryMap.set('Drinks', categoryMap.get('Drinks') + price);
-                        } else if (itemName.includes('choma') || itemName.includes('biryani')) {
-                            categoryMap.set('Mains', categoryMap.get('Mains') + price);
-                        } else if (itemName.includes('ugali') || itemName.includes('sukuma')) {
-                            categoryMap.set('Sides', categoryMap.get('Sides') + price);
-                        } else {
-                            categoryMap.set('Appetizers', categoryMap.get('Appetizers') + price);
-                        }
-                    }
-                });
-            }
-        }
-    });
-    
-    return Array.from(categoryMap.entries()).map(([category, revenue]) => ({
-        category,
-        revenue
-    }));
+          }
+        });
+      }
+    }
+  });
+
+  return Array.from(categoryMap.entries()).map(([category, revenue]) => ({
+    category,
+    revenue,
+  }));
 }
 
 // Calculate top products from menu items only
 function calculateProductRevenueFromMenu(salesData) {
-    const productMap = new Map();
-    const menuItemsList = JSON.parse(localStorage.getItem('menuItems') || '[]');
-    
-    menuItemsList.forEach(item => {
-        if (item && item.name) {
-            productMap.set(item.name, 0);
+  const productMap = new Map();
+  const menuItemsList = JSON.parse(localStorage.getItem("menuItems") || "[]");
+
+  menuItemsList.forEach((item) => {
+    if (item && item.name) {
+      productMap.set(item.name, 0);
+    }
+  });
+
+  salesData.forEach((sale) => {
+    if (sale.items) {
+      let items = sale.items;
+      if (typeof items === "string") {
+        try {
+          items = JSON.parse(items);
+        } catch (e) {
+          return;
         }
-    });
-    
-    salesData.forEach(sale => {
-        if (sale.items) {
-            let items = sale.items;
-            if (typeof items === 'string') {
-                try { items = JSON.parse(items); } catch(e) { return; }
-            }
-            
-            if (Array.isArray(items)) {
-                items.forEach(item => {
-                    const itemName = item.name;
-                    const price = parseFloat(item.price) || 0;
-                    if (productMap.has(itemName)) {
-                        productMap.set(itemName, productMap.get(itemName) + price);
-                    }
-                });
-            }
-        }
-    });
-    
-    return Array.from(productMap.entries())
-        .map(([name, revenue]) => ({ name, revenue }))
-        .filter(item => item.revenue > 0)
-        .sort((a, b) => b.revenue - a.revenue)
-        .slice(0, 10);
+      }
+
+      if (Array.isArray(items)) {
+        items.forEach((item) => {
+          const itemName = item.name;
+          const price = parseFloat(item.price) || 0;
+          if (productMap.has(itemName)) {
+            productMap.set(itemName, productMap.get(itemName) + price);
+          }
+        });
+      }
+    }
+  });
+
+  return Array.from(productMap.entries())
+    .map(([name, revenue]) => ({ name, revenue }))
+    .filter((item) => item.revenue > 0)
+    .sort((a, b) => b.revenue - a.revenue)
+    .slice(0, 10);
 }
 
 // Show message when no data is available
 function showNoDataMessage() {
-    const statsDiv = document.getElementById('report-stats');
-    const tableBody = document.getElementById('report-table-body');
-    
-    if (statsDiv) {
-        statsDiv.innerHTML = `
+  const statsDiv = document.getElementById("report-stats");
+  const tableBody = document.getElementById("report-table-body");
+
+  if (statsDiv) {
+    statsDiv.innerHTML = `
             <div class="stat-card-detailed" style="grid-column: 1 / -1; text-align: center; padding: 40px;">
                 <i class="fas fa-chart-bar" style="font-size: 48px; color: #bdc3c7; margin-bottom: 15px;"></i>
                 <h3 style="color: #7f8c8d; margin-bottom: 10px;">No Data Available</h3>
@@ -2966,19 +3170,20 @@ function showNoDataMessage() {
                 <p style="color: #95a5a6; margin-top: 10px;">Complete some transactions to see reports here.</p>
             </div>
         `;
-    }
-    
-    if (tableBody) {
-        tableBody.innerHTML = '<tr><td colspan="6" class="loading">No data to display</td></tr>';
-    }
+  }
+
+  if (tableBody) {
+    tableBody.innerHTML =
+      '<tr><td colspan="6" class="loading">No data to display</td></tr>';
+  }
 }
 
 // Render report statistics with real data
 function renderReportStats(totalSales, totalOrders, avgOrderValue) {
-    const statsDiv = document.getElementById('report-stats');
-    if (!statsDiv) return;
-    
-    statsDiv.innerHTML = `
+  const statsDiv = document.getElementById("report-stats");
+  if (!statsDiv) return;
+
+  statsDiv.innerHTML = `
         <div class="stat-card-detailed primary">
             <div class="stat-label">Total Sales</div>
             <div class="stat-value">${formatPrice(totalSales)}</div>
@@ -2999,187 +3204,213 @@ function renderReportStats(totalSales, totalOrders, avgOrderValue) {
 
 // Render report charts with real data
 function renderReportCharts(categoryData, productData) {
-    // Category chart
-    const categoryCtx = document.getElementById('revenueChart')?.getContext('2d');
-    if (categoryCtx) {
-        if (reportCharts?.revenue) reportCharts.revenue.destroy();
-        
-        reportCharts.revenue = new Chart(categoryCtx, {
-            type: 'pie',
-            data: {
-                labels: categoryData.map(c => c.category),
-                datasets: [{
-                    data: categoryData.map(c => c.revenue),
-                    backgroundColor: ['#3498db', '#27ae60', '#f39c12', '#e74c3c', '#9b59b6'],
-                    borderWidth: 0
-                }]
+  // Category chart
+  const categoryCtx = document.getElementById("revenueChart")?.getContext("2d");
+  if (categoryCtx) {
+    if (reportCharts?.revenue) reportCharts.revenue.destroy();
+
+    reportCharts.revenue = new Chart(categoryCtx, {
+      type: "pie",
+      data: {
+        labels: categoryData.map((c) => c.category),
+        datasets: [
+          {
+            data: categoryData.map((c) => c.revenue),
+            backgroundColor: [
+              "#3498db",
+              "#27ae60",
+              "#f39c12",
+              "#e74c3c",
+              "#9b59b6",
+            ],
+            borderWidth: 0,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: function (context) {
+                const value = context.raw;
+                const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                const percentage =
+                  total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                return `${context.label}: ${formatPrice(value)} (${percentage}%)`;
+              },
             },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    tooltip: {
-                        callbacks: {
-                            label: function(context) {
-                                const value = context.raw;
-                                const total = context.dataset.data.reduce((a, b) => a + b, 0);
-                                const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
-                                return `${context.label}: ${formatPrice(value)} (${percentage}%)`;
-                            }
-                        }
-                    }
-                }
-            }
-        });
-    }
-    
-    // Products chart
-    const productsCtx = document.getElementById('productsChart')?.getContext('2d');
-    if (productsCtx) {
-        if (reportCharts?.products) reportCharts.products.destroy();
-        
-        const topProducts = productData.slice(0, 5);
-        
-        reportCharts.products = new Chart(productsCtx, {
-            type: 'bar',
-            data: {
-                labels: topProducts.map(p => p.name),
-                datasets: [{
-                    label: 'Revenue',
-                    data: topProducts.map(p => p.revenue),
-                    backgroundColor: '#3498db',
-                    borderRadius: 6
-                }]
+          },
+        },
+      },
+    });
+  }
+
+  // Products chart
+  const productsCtx = document
+    .getElementById("productsChart")
+    ?.getContext("2d");
+  if (productsCtx) {
+    if (reportCharts?.products) reportCharts.products.destroy();
+
+    const topProducts = productData.slice(0, 5);
+
+    reportCharts.products = new Chart(productsCtx, {
+      type: "bar",
+      data: {
+        labels: topProducts.map((p) => p.name),
+        datasets: [
+          {
+            label: "Revenue",
+            data: topProducts.map((p) => p.revenue),
+            backgroundColor: "#3498db",
+            borderRadius: 6,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: function (context) {
+                return `Revenue: ${formatPrice(context.raw)}`;
+              },
             },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    tooltip: {
-                        callbacks: {
-                            label: function(context) {
-                                return `Revenue: ${formatPrice(context.raw)}`;
-                            }
-                        }
-                    }
-                },
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        ticks: {
-                            callback: function(value) {
-                                return formatPrice(value);
-                            }
-                        }
-                    }
-                }
-            }
-        });
-    }
+          },
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            ticks: {
+              callback: function (value) {
+                return formatPrice(value);
+              },
+            },
+          },
+        },
+      },
+    });
+  }
 }
 
 // Render report table with real data
 function renderReportTable(salesData) {
-    const tableBody = document.getElementById('report-table-body');
-    if (!tableBody) return;
-    
-    if (!salesData || salesData.length === 0) {
-        tableBody.innerHTML = '<tr><td colspan="6" class="loading">No data to display</td></tr>';
-        return;
-    }
-    
-    let html = '';
-    salesData.slice(0, 20).forEach(sale => {
-        html += '<tr>';
-        html += `<td>${sale.date || new Date(sale.timestamp).toLocaleDateString()}</td>`;
-        html += `<td>#${sale.id || sale.order_id || 'N/A'}</td>`;
-        html += `<td>${sale.customer?.name || 'Walk-in'}</td>`;
-        html += `<td class="text-center">${Array.isArray(sale.items) ? sale.items.length : 0}</td>`;
-        html += `<td class="text-right">${formatPrice(sale.total || 0)}</td>`;
-        html += `<td>${sale.paymentMethod || 'Cash'}</td>`;
-        html += '</tr>';
-    });
-    
-    tableBody.innerHTML = html;
+  const tableBody = document.getElementById("report-table-body");
+  if (!tableBody) return;
+
+  if (!salesData || salesData.length === 0) {
+    tableBody.innerHTML =
+      '<tr><td colspan="6" class="loading">No data to display</td></tr>';
+    return;
+  }
+
+  let html = "";
+  salesData.slice(0, 20).forEach((sale) => {
+    html += "<tr>";
+    html += `<td>${sale.date || new Date(sale.timestamp).toLocaleDateString()}</td>`;
+    html += `<td>#${sale.id || sale.order_id || "N/A"}</td>`;
+    html += `<td>${sale.customer?.name || "Walk-in"}</td>`;
+    html += `<td class="text-center">${Array.isArray(sale.items) ? sale.items.length : 0}</td>`;
+    html += `<td class="text-right">${formatPrice(sale.total || 0)}</td>`;
+    html += `<td>${sale.paymentMethod || "Cash"}</td>`;
+    html += "</tr>";
+  });
+
+  tableBody.innerHTML = html;
 }
 
 // Go to page in report table
 function goToPage(page) {
-    if (page < 1 || page > Math.ceil(reportData.data.length / reportData.pageSize)) return;
-    reportData.currentPage = page;
-    renderReportTable();
+  if (
+    page < 1 ||
+    page > Math.ceil(reportData.data.length / reportData.pageSize)
+  )
+    return;
+  reportData.currentPage = page;
+  renderReportTable();
 }
 
 // Export chart as image/PDF
 function exportChart(format, chartId) {
-    // Map the chartId to the correct canvas ID
-    let canvasId = '';
-    if (chartId === 'revenue-chart') {
-        canvasId = 'revenueChart';
-    } else if (chartId === 'products-chart') {
-        canvasId = 'productsChart';
-    } else {
-        canvasId = chartId;
+  // Map the chartId to the correct canvas ID
+  let canvasId = "";
+  if (chartId === "revenue-chart") {
+    canvasId = "revenueChart";
+  } else if (chartId === "products-chart") {
+    canvasId = "productsChart";
+  } else {
+    canvasId = chartId;
+  }
+
+  // Get the canvas element
+  const canvas = document.getElementById(canvasId);
+
+  // Check if canvas exists
+  if (!canvas) {
+    console.error(`Canvas with id '${canvasId}' not found`);
+    showNotification(
+      "Chart not found. Please generate a report first.",
+      "warning",
+    );
+    return;
+  }
+
+  // Check if chart has data (not just empty)
+  const hasData = reportData.data && reportData.data.length > 0;
+  if (!hasData) {
+    showNotification(
+      "No data to export. Please generate a report with data first.",
+      "warning",
+    );
+    return;
+  }
+
+  if (format === "png") {
+    try {
+      // Create a temporary link to download the PNG
+      const link = document.createElement("a");
+      link.download = `${chartId}-${new Date().toISOString().split("T")[0]}.png`;
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+      showNotification("Chart exported as PNG", "success");
+    } catch (error) {
+      console.error("Error exporting PNG:", error);
+      showNotification("Error exporting chart as PNG", "error");
     }
-    
-    // Get the canvas element
-    const canvas = document.getElementById(canvasId);
-    
-    // Check if canvas exists
-    if (!canvas) {
-        console.error(`Canvas with id '${canvasId}' not found`);
-        showNotification('Chart not found. Please generate a report first.', 'warning');
+  } else if (format === "pdf") {
+    try {
+      // Get chart data URL
+      const imgData = canvas.toDataURL("image/png");
+
+      // Create a printable window
+      const printWindow = window.open("", "_blank", "width=800,height=600");
+      if (!printWindow) {
+        showNotification("Please allow pop-ups for this site", "warning");
         return;
-    }
-    
-    // Check if chart has data (not just empty)
-    const hasData = reportData.data && reportData.data.length > 0;
-    if (!hasData) {
-        showNotification('No data to export. Please generate a report with data first.', 'warning');
-        return;
-    }
-    
-    if (format === 'png') {
-        try {
-            // Create a temporary link to download the PNG
-            const link = document.createElement('a');
-            link.download = `${chartId}-${new Date().toISOString().split('T')[0]}.png`;
-            link.href = canvas.toDataURL('image/png');
-            link.click();
-            showNotification('Chart exported as PNG', 'success');
-        } catch (error) {
-            console.error('Error exporting PNG:', error);
-            showNotification('Error exporting chart as PNG', 'error');
-        }
-        
-    } else if (format === 'pdf') {
-        try {
-            // Get chart data URL
-            const imgData = canvas.toDataURL('image/png');
-            
-            // Create a printable window
-            const printWindow = window.open('', '_blank', 'width=800,height=600');
-            if (!printWindow) {
-                showNotification('Please allow pop-ups for this site', 'warning');
-                return;
-            }
-            
-            // Get chart title based on chartId
-            let chartTitle = '';
-            if (chartId === 'revenue-chart') {
-                chartTitle = 'Revenue Over Time';
-            } else if (chartId === 'products-chart') {
-                chartTitle = 'Top Products';
-            } else {
-                chartTitle = chartId.replace('Chart', '').replace(/([A-Z])/g, ' $1').trim();
-            }
-            
-            // Get period information
-            const startDate = document.getElementById('start-date')?.value || 'N/A';
-            const endDate = document.getElementById('end-date')?.value || 'N/A';
-            
-            // Write printable HTML
-            printWindow.document.write(`
+      }
+
+      // Get chart title based on chartId
+      let chartTitle = "";
+      if (chartId === "revenue-chart") {
+        chartTitle = "Revenue Over Time";
+      } else if (chartId === "products-chart") {
+        chartTitle = "Top Products";
+      } else {
+        chartTitle = chartId
+          .replace("Chart", "")
+          .replace(/([A-Z])/g, " $1")
+          .trim();
+      }
+
+      // Get period information
+      const startDate = document.getElementById("start-date")?.value || "N/A";
+      const endDate = document.getElementById("end-date")?.value || "N/A";
+
+      // Write printable HTML
+      printWindow.document.write(`
                 <!DOCTYPE html>
                 <html>
                 <head>
@@ -3247,161 +3478,180 @@ function exportChart(format, chartId) {
                 </body>
                 </html>
             `);
-            printWindow.document.close();
-            
-            showNotification('Chart ready for printing', 'success');
-            
-        } catch (error) {
-            console.error('Error exporting chart to PDF:', error);
-            showNotification('Error exporting chart. Please try PNG format instead.', 'error');
-        }
+      printWindow.document.close();
+
+      showNotification("Chart ready for printing", "success");
+    } catch (error) {
+      console.error("Error exporting chart to PDF:", error);
+      showNotification(
+        "Error exporting chart. Please try PNG format instead.",
+        "error",
+      );
     }
+  }
 }
 
 // Export data in various formats - FIXED VERSION
 function exportData(format) {
-    const data = reportData.data;
-    
-    if (!data || data.length === 0) {
-        showNotification('No data to export. Please generate a report with data first.', 'warning');
-        return;
+  const data = reportData.data;
+
+  if (!data || data.length === 0) {
+    showNotification(
+      "No data to export. Please generate a report with data first.",
+      "warning",
+    );
+    return;
+  }
+
+  // Get date range for filename
+  const startDate = document.getElementById("start-date")?.value || "start";
+  const endDate = document.getElementById("end-date")?.value || "end";
+  const filename = `report-${startDate}-to-${endDate}`.replace(/\//g, "-");
+
+  if (format === "csv") {
+    try {
+      // Convert to CSV
+      const headers = [
+        "Date",
+        "Order #",
+        "Customer",
+        "Items",
+        "Total",
+        "Payment",
+      ];
+      const csvRows = [];
+      csvRows.push(headers.join(","));
+
+      data.forEach((row) => {
+        const values = [
+          row.date || "",
+          row.order || "",
+          `"${(row.customer || "Walk-in").replace(/"/g, '""')}"`, // Escape quotes in CSV
+          row.items || 0,
+          (row.total || 0).toFixed(2),
+          row.payment || "Cash",
+        ];
+        csvRows.push(values.join(","));
+      });
+
+      const csvString = csvRows.join("\n");
+      const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${filename}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      showNotification("Data exported as CSV", "success");
+    } catch (error) {
+      console.error("Error exporting CSV:", error);
+      showNotification("Error exporting data as CSV", "error");
     }
-    
-    // Get date range for filename
-    const startDate = document.getElementById('start-date')?.value || 'start';
-    const endDate = document.getElementById('end-date')?.value || 'end';
-    const filename = `report-${startDate}-to-${endDate}`.replace(/\//g, '-');
-    
-    if (format === 'csv') {
-        try {
-            // Convert to CSV
-            const headers = ['Date', 'Order #', 'Customer', 'Items', 'Total', 'Payment'];
-            const csvRows = [];
-            csvRows.push(headers.join(','));
-            
-            data.forEach(row => {
-                const values = [
-                    row.date || '',
-                    row.order || '',
-                    `"${(row.customer || 'Walk-in').replace(/"/g, '""')}"`, // Escape quotes in CSV
-                    row.items || 0,
-                    (row.total || 0).toFixed(2),
-                    row.payment || 'Cash'
-                ];
-                csvRows.push(values.join(','));
-            });
-            
-            const csvString = csvRows.join('\n');
-            const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `${filename}.csv`;
-            a.click();
-            URL.revokeObjectURL(url);
-            
-            showNotification('Data exported as CSV', 'success');
-        } catch (error) {
-            console.error('Error exporting CSV:', error);
-            showNotification('Error exporting data as CSV', 'error');
-        }
-        
-    } else if (format === 'excel') {
-        try {
-            // Create HTML table for Excel
-            let html = '<html><head><meta charset="utf-8"><title>Sales Report</title>';
-            html += '<style>';
-            html += 'td,th{padding:8px;border:1px solid #ddd;}';
-            html += 'th{background:#34495e;color:white;font-weight:bold;}';
-            html += 'tr:nth-child(even){background:#f8f9fa;}';
-            html += '.total-row{font-weight:bold;background:#ecf0f1;}';
-            html += '</style>';
-            html += '</head><body>';
-            html += '<h2>Sales Report</h2>';
-            html += `<p>Period: ${startDate} to ${endDate}</p>`;
-            html += `<p>Generated on: ${new Date().toLocaleString()}</p>`;
-            html += '<table border="1" cellspacing="0" cellpadding="5">';
-            html += '<tr><th>Date</th><th>Order #</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th>数量';
-            
-            let totalSum = 0;
-            data.forEach(row => {
-                totalSum += row.total || 0;
-                html += `<tr>
-                    <td>${row.date || ''}数量
-                    <td>${row.order || ''}数量
-                    <td>${row.customer || 'Walk-in'}数量
+  } else if (format === "excel") {
+    try {
+      // Create HTML table for Excel
+      let html =
+        '<html><head><meta charset="utf-8"><title>Sales Report</title>';
+      html += "<style>";
+      html += "td,th{padding:8px;border:1px solid #ddd;}";
+      html += "th{background:#34495e;color:white;font-weight:bold;}";
+      html += "tr:nth-child(even){background:#f8f9fa;}";
+      html += ".total-row{font-weight:bold;background:#ecf0f1;}";
+      html += "</style>";
+      html += "</head><body>";
+      html += "<h2>Sales Report</h2>";
+      html += `<p>Period: ${startDate} to ${endDate}</p>`;
+      html += `<p>Generated on: ${new Date().toLocaleString()}</p>`;
+      html += '<table border="1" cellspacing="0" cellpadding="5">';
+      html +=
+        "<tr><th>Date</th><th>Order #</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th>数量";
+
+      let totalSum = 0;
+      data.forEach((row) => {
+        totalSum += row.total || 0;
+        html += `<tr>
+                    <td>${row.date || ""}数量
+                    <td>${row.order || ""}数量
+                    <td>${row.customer || "Walk-in"}数量
                     <td align="center">${row.items || 0}数量
                     <td align="right">${formatPrice(row.total || 0)}数量
-                    <td>${row.payment || 'Cash'}数量
+                    <td>${row.payment || "Cash"}数量
                 </tr>`;
-            });
-            
-            // Add total row
-            html += `<tr class="total-row">
+      });
+
+      // Add total row
+      html += `<tr class="total-row">
                 <td colspan="4" align="right"><strong>Total:</strong>数量
                 <td align="right"><strong>${formatPrice(totalSum)}</strong>数量
                 <td>数量
              </tr>`;
-            
-            html += '</table>';
-            html += `<p><em>${data.length} orders total</em></p>`;
-            html += '</body></html>';
-            
-            const blob = new Blob([html], { type: 'application/vnd.ms-excel' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `${filename}.xls`;
-            a.click();
-            URL.revokeObjectURL(url);
-            
-            showNotification('Data exported as Excel', 'success');
-        } catch (error) {
-            console.error('Error exporting Excel:', error);
-            showNotification('Error exporting data as Excel', 'error');
+
+      html += "</table>";
+      html += `<p><em>${data.length} orders total</em></p>`;
+      html += "</body></html>";
+
+      const blob = new Blob([html], { type: "application/vnd.ms-excel" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${filename}.xls`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      showNotification("Data exported as Excel", "success");
+    } catch (error) {
+      console.error("Error exporting Excel:", error);
+      showNotification("Error exporting data as Excel", "error");
+    }
+  } else if (format === "pdf" || format === "print") {
+    // Make it an async IIFE to await getRestaurantInfo
+    (async () => {
+      try {
+        // Get restaurant info for header
+        const restaurant = await getRestaurantInfo();
+
+        // Print-friendly version
+        const printWindow = window.open("", "_blank", "width=1000,height=700");
+        if (!printWindow) {
+          showNotification("Please allow pop-ups for this site", "warning");
+          return;
         }
-        
-    } else if (format === 'pdf' || format === 'print') {
-        // Make it an async IIFE to await getRestaurantInfo
-        (async () => {
-            try {
-                // Get restaurant info for header
-                const restaurant = await getRestaurantInfo();
-                
-                // Print-friendly version
-                const printWindow = window.open('', '_blank', 'width=1000,height=700');
-                if (!printWindow) {
-                    showNotification('Please allow pop-ups for this site', 'warning');
-                    return;
-                }
-                
-                // Calculate totals
-                let totalSum = 0;
-                let tableRows = '';
-                data.forEach(row => {
-                    totalSum += row.total || 0;
-                    tableRows += `
+
+        // Calculate totals
+        let totalSum = 0;
+        let tableRows = "";
+        data.forEach((row) => {
+          totalSum += row.total || 0;
+          tableRows += `
                         <tr>
-                            <td>${row.date || 'N/A'}</td>
-                            <td>${row.order || 'N/A'}</td>
-                            <td>${escapeHtml(row.customer || 'Walk-in')}</td>
+                            <td>${row.date || "N/A"}</td>
+                            <td>${row.order || "N/A"}</td>
+                            <td>${escapeHtml(row.customer || "Walk-in")}</td>
                             <td class="text-center">${row.items || 0}</td>
                             <td class="text-right">${formatPrice(row.total || 0)}</td>
-                            <td>${row.payment || 'Cash'}</td>
+                            <td>${row.payment || "Cash"}</td>
                         </tr>
                     `;
-                });
-                
-                // Get report type for title
-                const reportType = document.getElementById('report-type')?.value || 'sales';
-                const reportTypeText = reportType.charAt(0).toUpperCase() + reportType.slice(1) + ' Report';
-                
-                // Format address
-                const fullAddress = [restaurant.address, restaurant.city, restaurant.state, restaurant.zip]
-                    .filter(part => part && part.trim() !== '')
-                    .join(', ');
-                
-                printWindow.document.write(`
+        });
+
+        // Get report type for title
+        const reportType =
+          document.getElementById("report-type")?.value || "sales";
+        const reportTypeText =
+          reportType.charAt(0).toUpperCase() + reportType.slice(1) + " Report";
+
+        // Format address
+        const fullAddress = [
+          restaurant.address,
+          restaurant.city,
+          restaurant.state,
+          restaurant.zip,
+        ]
+          .filter((part) => part && part.trim() !== "")
+          .join(", ");
+
+        printWindow.document.write(`
                     <!DOCTYPE html>
                     <html>
                     <head>
@@ -3514,10 +3764,10 @@ function exportData(format) {
                     </head>
                     <body>
                         <div class="restaurant-header">
-                            <div class="restaurant-name">${escapeHtml(restaurant.name || 'Restaurant POS')}</div>
-                            ${fullAddress ? `<div class="restaurant-address">${escapeHtml(fullAddress)}</div>` : ''}
-                            ${restaurant.phone ? `<div class="restaurant-address">${__('tel')}: ${escapeHtml(restaurant.phone)}</div>` : ''}
-                            ${restaurant.tax_rate ? `<div class="restaurant-address">VAT: ${restaurant.tax_rate}%</div>` : ''}
+                            <div class="restaurant-name">${escapeHtml(restaurant.name || "Restaurant POS")}</div>
+                            ${fullAddress ? `<div class="restaurant-address">${escapeHtml(fullAddress)}</div>` : ""}
+                            ${restaurant.phone ? `<div class="restaurant-address">${__("tel")}: ${escapeHtml(restaurant.phone)}</div>` : ""}
+                            ${restaurant.tax_rate ? `<div class="restaurant-address">VAT: ${restaurant.tax_rate}%</div>` : ""}
                         </div>
                         
                         <h1>${reportTypeText}</h1>
@@ -3561,9 +3811,9 @@ function exportData(format) {
                         </table>
                         
                         <div class="footer">
-                            <p>${escapeHtml(restaurant.name || 'Restaurant POS')}</p>
-                            <p>${__('Thank you for dining with us!')}</p>
-                            <p>${__('Please come again')}</p>
+                            <p>${escapeHtml(restaurant.name || "Restaurant POS")}</p>
+                            <p>${__("Thank you for dining with us!")}</p>
+                            <p>${__("Please come again")}</p>
                         </div>
                         
                         <div class="no-print" style="text-align: center; margin-top: 30px;">
@@ -3577,83 +3827,85 @@ function exportData(format) {
                     </body>
                     </html>
                 `);
-                printWindow.document.close();
-                
-                showNotification('Report ready for printing', 'success');
-            } catch (error) {
-                console.error('Error printing report:', error);
-                showNotification('Error preparing report for printing', 'error');
-            }
-        })(); // Execute the async IIFE
-    }
+        printWindow.document.close();
+
+        showNotification("Report ready for printing", "success");
+      } catch (error) {
+        console.error("Error printing report:", error);
+        showNotification("Error preparing report for printing", "error");
+      }
+    })(); // Execute the async IIFE
+  }
 }
 
 // Print report
 function printReport() {
-    exportData('pdf');
+  exportData("pdf");
 }
 
 // Reset report filters
 function resetReportFilters() {
-    initReportFilters();
-    document.getElementById('report-type').value = 'sales';
-    const groupBy = document.getElementById('group-by');
-    if (groupBy) {
-        groupBy.innerHTML = `
+  initReportFilters();
+  document.getElementById("report-type").value = "sales";
+  const groupBy = document.getElementById("group-by");
+  if (groupBy) {
+    groupBy.innerHTML = `
             <option value="day" data-i18n="day">Day</option>
             <option value="week" data-i18n="week">Week</option>
             <option value="month" data-i18n="month">Month</option>
             <option value="year" data-i18n="year">Year</option>
         `;
-    }
-    generateReport();
+  }
+  generateReport();
 }
 
 // =============================================
 // SECURITY & SESSION MANAGEMENT
 // =============================================
-let sessionTimeout = 30 * 60 * 1000; 
+let sessionTimeout = 30 * 60 * 1000;
 let sessionTimer = null;
 let lastActivity = Date.now();
 let failedLoginAttempts = 0;
 let maxLoginAttempts = 5;
 let lockoutUntil = null;
-let lockoutDuration = 15 * 60 * 1000; 
+let lockoutDuration = 15 * 60 * 1000;
 let auditLogs = [];
-const ENCRYPTION_KEY = 'POS-System-v1'; 
+const ENCRYPTION_KEY = "POS-System-v1";
 
 // =============================================
 // API BASE URL
 // =============================================
-const API_BASE = '';
+const API_BASE = "";
 
 // Function to handle API errors
 async function safeFetch(url, options = {}) {
-    try {
-        const response = await fetch(url, {
-            ...options,
-            credentials: 'include',
-            headers: {
-                'Content-Type': 'application/json',
-                ...options.headers
-            }
-        });
-        
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-        
-        const text = await response.text();
-        // Check if response is HTML (starts with <)
-        if (text.trim().startsWith('<')) {
-            throw new Error('Server returned HTML instead of JSON. Make sure Flask is running.');
-        }
-        
-        return JSON.parse(text);
-    } catch (error) {
-        console.error('API request failed:', error);
-        throw error;
+  try {
+    const response = await fetch(url, {
+      ...options,
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
+
+    const text = await response.text();
+    // Check if response is HTML (starts with <)
+    if (text.trim().startsWith("<")) {
+      throw new Error(
+        "Server returned HTML instead of JSON. Make sure Flask is running.",
+      );
+    }
+
+    return JSON.parse(text);
+  } catch (error) {
+    console.error("API request failed:", error);
+    throw error;
+  }
 }
 
 // =============================================
@@ -3662,37 +3914,44 @@ async function safeFetch(url, options = {}) {
 
 // Simple SHA-256 implementation for PIN hashing
 async function hashPIN(pin) {
-    const encoder = new TextEncoder();
-    const data = encoder.encode(pin + ENCRYPTION_KEY);
-    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-    return hashHex;
+  const encoder = new TextEncoder();
+  const data = encoder.encode(pin + ENCRYPTION_KEY);
+  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  const hashHex = hashArray
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return hashHex;
 }
 
 // Verify PIN against hash
 async function verifyPIN(plainPin, hashedPin) {
-    const hash = await hashPIN(plainPin);
-    return hash === hashedPin;
+  const hash = await hashPIN(plainPin);
+  return hash === hashedPin;
 }
 
 // Migrate existing plain text PINs to hashed
 async function migratePINs() {
-    const users = JSON.parse(localStorage.getItem('users') || '[]');
-    let migrated = false;
-    
-    for (let user of users) {
-        // Check if PIN is plain text (4 digits and not a hash)
-        if (user.pin && user.pin.length === 4 && /^\d+$/.test(user.pin)) {
-            user.pin = await hashPIN(user.pin);
-            migrated = true;
-        }
+  const users = JSON.parse(localStorage.getItem("users") || "[]");
+  let migrated = false;
+
+  for (let user of users) {
+    // Check if PIN is plain text (4 digits and not a hash)
+    if (user.pin && user.pin.length === 4 && /^\d+$/.test(user.pin)) {
+      user.pin = await hashPIN(user.pin);
+      migrated = true;
     }
-    
-    if (migrated) {
-        localStorage.setItem('users', JSON.stringify(users));
-        addAuditLog('System', 'MIGRATE', 'PINs migrated to encrypted format', 'System');
-    }
+  }
+
+  if (migrated) {
+    localStorage.setItem("users", JSON.stringify(users));
+    addAuditLog(
+      "System",
+      "MIGRATE",
+      "PINs migrated to encrypted format",
+      "System",
+    );
+  }
 }
 
 // =============================================
@@ -3701,85 +3960,101 @@ async function migratePINs() {
 
 // Start session timer
 function startSessionTimer() {
-    if (sessionTimer) {
-        clearInterval(sessionTimer);
-    }
-    
-    updateSessionTimer();
-    sessionTimer = setInterval(updateSessionTimer, 1000);
+  if (sessionTimer) {
+    clearInterval(sessionTimer);
+  }
+
+  updateSessionTimer();
+  sessionTimer = setInterval(updateSessionTimer, 1000);
 }
 
 // Update session timer display
 function updateSessionTimer() {
-    const now = Date.now();
-    const elapsed = now - lastActivity;
-    const remaining = Math.max(0, sessionTimeout - elapsed);
-    
-    const minutes = Math.floor(remaining / 60000);
-    const seconds = Math.floor((remaining % 60000) / 1000);
-    
-    const timerDisplay = document.getElementById('session-timer');
-    const indicator = document.getElementById('session-indicator');
-    
-    if (timerDisplay) {
-        timerDisplay.textContent = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+  const now = Date.now();
+  const elapsed = now - lastActivity;
+  const remaining = Math.max(0, sessionTimeout - elapsed);
+
+  const minutes = Math.floor(remaining / 60000);
+  const seconds = Math.floor((remaining % 60000) / 1000);
+
+  const timerDisplay = document.getElementById("session-timer");
+  const indicator = document.getElementById("session-indicator");
+
+  if (timerDisplay) {
+    timerDisplay.textContent = `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
+  }
+
+  // Update indicator color based on remaining time
+  if (indicator) {
+    indicator.classList.remove("warning", "danger");
+    if (remaining < 300000) {
+      // Less than 5 minutes
+      indicator.classList.add("danger");
+    } else if (remaining < 600000) {
+      // Less than 10 minutes
+      indicator.classList.add("warning");
     }
-    
-    // Update indicator color based on remaining time
-    if (indicator) {
-        indicator.classList.remove('warning', 'danger');
-        if (remaining < 300000) { // Less than 5 minutes
-            indicator.classList.add('danger');
-        } else if (remaining < 600000) { // Less than 10 minutes
-            indicator.classList.add('warning');
-        }
-    }
-    
-    if (remaining <= 0) {
-        autoLogout();
-    }
+  }
+
+  if (remaining <= 0) {
+    autoLogout();
+  }
 }
 
 // Reset session on user activity
 function resetSession() {
-    lastActivity = Date.now();
-    updateSessionTimer();
+  lastActivity = Date.now();
+  updateSessionTimer();
 }
 
 // Auto logout due to inactivity
 function autoLogout() {
-    addAuditLog(currentUser?.name || 'Unknown', 'TIMEOUT', 'Session expired due to inactivity');
-    showNotification( __('sessionExpired'), 'warning');
-    logout();
+  addAuditLog(
+    currentUser?.name || "Unknown",
+    "TIMEOUT",
+    "Session expired due to inactivity",
+  );
+  showNotification(__("sessionExpired"), "warning");
+  logout();
 }
 
 // Check if user is locked out
 function isLockedOut() {
-    if (lockoutUntil && Date.now() < lockoutUntil) {
-        const remainingMinutes = Math.ceil((lockoutUntil - Date.now()) / 60000);
-        showNotification( __('accountLocked').replace('{minutes}', remainingMinutes), 'error');
-        return true;
-    }
-    return false;
+  if (lockoutUntil && Date.now() < lockoutUntil) {
+    const remainingMinutes = Math.ceil((lockoutUntil - Date.now()) / 60000);
+    showNotification(
+      __("accountLocked").replace("{minutes}", remainingMinutes),
+      "error",
+    );
+    return true;
+  }
+  return false;
 }
 
 // Record failed login attempt
 function recordFailedAttempt() {
-    failedLoginAttempts++;
-    
-    if (failedLoginAttempts >= maxLoginAttempts) {
-        lockoutUntil = Date.now() + lockoutDuration;
-        addAuditLog('System', 'LOCKOUT', `Account locked for ${lockoutDuration/60000} minutes after ${failedLoginAttempts} failed attempts`);
-        showNotification( __('tooManyAttempts').replace('{minutes}', lockoutDuration/60000), 'error');
-        return true;
-    }
-    return false;
+  failedLoginAttempts++;
+
+  if (failedLoginAttempts >= maxLoginAttempts) {
+    lockoutUntil = Date.now() + lockoutDuration;
+    addAuditLog(
+      "System",
+      "LOCKOUT",
+      `Account locked for ${lockoutDuration / 60000} minutes after ${failedLoginAttempts} failed attempts`,
+    );
+    showNotification(
+      __("tooManyAttempts").replace("{minutes}", lockoutDuration / 60000),
+      "error",
+    );
+    return true;
+  }
+  return false;
 }
 
 // Reset failed attempts on successful login
 function resetFailedAttempts() {
-    failedLoginAttempts = 0;
-    lockoutUntil = null;
+  failedLoginAttempts = 0;
+  lockoutUntil = null;
 }
 
 // =============================================
@@ -3787,112 +4062,119 @@ function resetFailedAttempts() {
 // =============================================
 
 // Add entry to audit log
-function addAuditLog(user, action, details, ip = 'local') {
-    const logEntry = {
-        id: Date.now() + Math.random(),
-        timestamp: new Date().toISOString(),
-        user: user,
-        action: action,
-        details: details,
-        ip: ip
-    };
-    
-    auditLogs.unshift(logEntry);
-    
-    // Keep only last 1000 logs
-    if (auditLogs.length > 1000) {
-        auditLogs = auditLogs.slice(0, 1000);
-    }
-    
-    localStorage.setItem('auditLogs', JSON.stringify(auditLogs));
+function addAuditLog(user, action, details, ip = "local") {
+  const logEntry = {
+    id: Date.now() + Math.random(),
+    timestamp: new Date().toISOString(),
+    user: user,
+    action: action,
+    details: details,
+    ip: ip,
+  };
+
+  auditLogs.unshift(logEntry);
+
+  // Keep only last 1000 logs
+  if (auditLogs.length > 1000) {
+    auditLogs = auditLogs.slice(0, 1000);
+  }
+
+  localStorage.setItem("auditLogs", JSON.stringify(auditLogs));
 }
 
 // Load audit logs
 function loadAuditLogs() {
-    const saved = localStorage.getItem('auditLogs');
-    auditLogs = saved ? JSON.parse(saved) : [];
+  const saved = localStorage.getItem("auditLogs");
+  auditLogs = saved ? JSON.parse(saved) : [];
 }
 
 // View audit logs
 function viewAuditLogs() {
-    renderAuditLogs();
-    document.getElementById('audit-log-modal').style.display = 'flex';
+  renderAuditLogs();
+  document.getElementById("audit-log-modal").style.display = "flex";
 }
 
 // Render audit logs
-function renderAuditLogs(filter = '') {
-    const tbody = document.getElementById('audit-log-body');
-    if (!tbody) return;
-    
-    let filtered = auditLogs;
-    if (filter) {
-        filter = filter.toLowerCase();
-        filtered = auditLogs.filter(log => 
-            (log.user && log.user.toLowerCase().includes(filter)) ||
-            (log.action && log.action.toLowerCase().includes(filter)) ||
-            (log.details && log.details.toLowerCase().includes(filter))
-        );
-    }
-    
-    if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="loading">' + __('noAuditLogs') + '</td></tr>';
-        return;
-    }
-    
-    let html = '';
-    filtered.slice(0, 100).forEach(log => {
-        const date = new Date(log.timestamp);
-        const timeStr = date.toLocaleString();
-        const actionClass = log.action ? log.action.toLowerCase() : '';
-        
-        html += '<tr>';
-        html += '<td>' + timeStr + '</td>';
-        html += '<td>' + escapeHtml(log.user || 'System') + '</td>';
-        html += '<td><span class="log-action ' + actionClass + '">' + (log.action || '') + '</span></td>';
-        html += '<td>' + escapeHtml(log.details || '') + '</td>';
-        html += '<td>' + (log.ip || 'local') + '</td>';
-        html += '</tr>';
-    });
-    
-    tbody.innerHTML = html;
+function renderAuditLogs(filter = "") {
+  const tbody = document.getElementById("audit-log-body");
+  if (!tbody) return;
+
+  let filtered = auditLogs;
+  if (filter) {
+    filter = filter.toLowerCase();
+    filtered = auditLogs.filter(
+      (log) =>
+        (log.user && log.user.toLowerCase().includes(filter)) ||
+        (log.action && log.action.toLowerCase().includes(filter)) ||
+        (log.details && log.details.toLowerCase().includes(filter)),
+    );
+  }
+
+  if (filtered.length === 0) {
+    tbody.innerHTML =
+      '<tr><td colspan="5" class="loading">' + __("noAuditLogs") + "</td></tr>";
+    return;
+  }
+
+  let html = "";
+  filtered.slice(0, 100).forEach((log) => {
+    const date = new Date(log.timestamp);
+    const timeStr = date.toLocaleString();
+    const actionClass = log.action ? log.action.toLowerCase() : "";
+
+    html += "<tr>";
+    html += "<td>" + timeStr + "</td>";
+    html += "<td>" + escapeHtml(log.user || "System") + "</td>";
+    html +=
+      '<td><span class="log-action ' +
+      actionClass +
+      '">' +
+      (log.action || "") +
+      "</span></td>";
+    html += "<td>" + escapeHtml(log.details || "") + "</td>";
+    html += "<td>" + (log.ip || "local") + "</td>";
+    html += "</tr>";
+  });
+
+  tbody.innerHTML = html;
 }
 
 // Filter audit logs
 function filterAuditLogs() {
-    const search = document.getElementById('audit-log-search').value;
-    renderAuditLogs(search);
+  const search = document.getElementById("audit-log-search").value;
+  renderAuditLogs(search);
 }
 
 // Close audit log modal
 function closeAuditLogModal() {
-    document.getElementById('audit-log-modal').style.display = 'none';
+  document.getElementById("audit-log-modal").style.display = "none";
 }
 
 // Export audit logs
 function exportAuditLogs() {
-    const dataStr = JSON.stringify(auditLogs, null, 2);
-    const blob = new Blob([dataStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `audit-logs-${new Date().toISOString().split('T')[0]}.json`;
-    a.click();
-    
-    addAuditLog(currentUser?.name, 'EXPORT', 'Exported audit logs');
-    showNotification( __('auditLogsExported'), 'success');
+  const dataStr = JSON.stringify(auditLogs, null, 2);
+  const blob = new Blob([dataStr], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `audit-logs-${new Date().toISOString().split("T")[0]}.json`;
+  a.click();
+
+  addAuditLog(currentUser?.name, "EXPORT", "Exported audit logs");
+  showNotification(__("auditLogsExported"), "success");
 }
 
 // Clear audit logs
 function clearAuditLogs() {
-    if (!confirm( __('Confirm clear audit logs'))) {
-        return;
-    }
-    
-    auditLogs = [];
-    localStorage.setItem('auditLogs', JSON.stringify(auditLogs));
-    renderAuditLogs();
-    addAuditLog(currentUser?.name, 'CLEAR', 'Cleared audit logs');
-    showNotification( __('Audit logs cleared'), 'success');
+  if (!confirm(__("Confirm clear audit logs"))) {
+    return;
+  }
+
+  auditLogs = [];
+  localStorage.setItem("auditLogs", JSON.stringify(auditLogs));
+  renderAuditLogs();
+  addAuditLog(currentUser?.name, "CLEAR", "Cleared audit logs");
+  showNotification(__("Audit logs cleared"), "success");
 }
 
 // =============================================
@@ -3900,49 +4182,53 @@ function clearAuditLogs() {
 // =============================================
 
 function openSecuritySettings() {
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('accessDenied'), 'error');
-        return;
-    }
-    
-    document.getElementById('session-timeout').value = sessionTimeout / 60000;
-    document.getElementById('max-login-attempts').value = maxLoginAttempts;
-    document.getElementById('lockout-duration').value = lockoutDuration / 60000;
-    
-    document.getElementById('security-settings-modal').style.display = 'flex';
+  if (!hasPermission("settings") && currentUser.role !== "admin") {
+    showNotification(__("accessDenied"), "error");
+    return;
+  }
+
+  document.getElementById("session-timeout").value = sessionTimeout / 60000;
+  document.getElementById("max-login-attempts").value = maxLoginAttempts;
+  document.getElementById("lockout-duration").value = lockoutDuration / 60000;
+
+  document.getElementById("security-settings-modal").style.display = "flex";
 }
 
 function closeSecuritySettingsModal() {
-    document.getElementById('security-settings-modal').style.display = 'none';
+  document.getElementById("security-settings-modal").style.display = "none";
 }
 
 function saveSecuritySettings() {
-    const newTimeout = parseInt(document.getElementById('session-timeout').value) * 60000;
-    const newMaxAttempts = parseInt(document.getElementById('max-login-attempts').value);
-    const newLockoutDuration = parseInt(document.getElementById('lockout-duration').value) * 60000;
-    
-    if (newTimeout < 60000) {
-        showNotification( __('timeoutMinError'), 'error');
-        return;
-    }
-    
-    if (newMaxAttempts < 3 || newMaxAttempts > 10) {
-        showNotification( __('maxAttemptsRangeError'), 'error');
-        return;
-    }
-    
-    sessionTimeout = newTimeout;
-    maxLoginAttempts = newMaxAttempts;
-    lockoutDuration = newLockoutDuration;
-    
-    // Save to localStorage
-    localStorage.setItem('sessionTimeout', sessionTimeout);
-    localStorage.setItem('maxLoginAttempts', maxLoginAttempts);
-    localStorage.setItem('lockoutDuration', lockoutDuration);
-    
-    addAuditLog(currentUser.name, 'UPDATE', 'Updated security settings');
-    closeSecuritySettingsModal();
-    showNotification( __('securitySettingsSaved'), 'success');
+  const newTimeout =
+    parseInt(document.getElementById("session-timeout").value) * 60000;
+  const newMaxAttempts = parseInt(
+    document.getElementById("max-login-attempts").value,
+  );
+  const newLockoutDuration =
+    parseInt(document.getElementById("lockout-duration").value) * 60000;
+
+  if (newTimeout < 60000) {
+    showNotification(__("timeoutMinError"), "error");
+    return;
+  }
+
+  if (newMaxAttempts < 3 || newMaxAttempts > 10) {
+    showNotification(__("maxAttemptsRangeError"), "error");
+    return;
+  }
+
+  sessionTimeout = newTimeout;
+  maxLoginAttempts = newMaxAttempts;
+  lockoutDuration = newLockoutDuration;
+
+  // Save to localStorage
+  localStorage.setItem("sessionTimeout", sessionTimeout);
+  localStorage.setItem("maxLoginAttempts", maxLoginAttempts);
+  localStorage.setItem("lockoutDuration", lockoutDuration);
+
+  addAuditLog(currentUser.name, "UPDATE", "Updated security settings");
+  closeSecuritySettingsModal();
+  showNotification(__("securitySettingsSaved"), "success");
 }
 
 // =============================================
@@ -3950,142 +4236,150 @@ function saveSecuritySettings() {
 // =============================================
 
 function openChangePinModal() {
-    // Clear any previous values
-    document.getElementById('current-pin').value = '';
-    document.getElementById('new-pin').value = '';
-    document.getElementById('confirm-new-pin').value = '';
-    
-    // Show the modal
-    document.getElementById('change-pin-modal').style.display = 'flex';
+  // Clear any previous values
+  document.getElementById("current-pin").value = "";
+  document.getElementById("new-pin").value = "";
+  document.getElementById("confirm-new-pin").value = "";
+
+  // Show the modal
+  document.getElementById("change-pin-modal").style.display = "flex";
 }
 
 function closeChangePinModal() {
-    document.getElementById('change-pin-modal').style.display = 'none';
+  document.getElementById("change-pin-modal").style.display = "none";
 }
 
 // Change PIN function - UPDATED to work with database
 const originalChangePIN = window.changePIN;
-window.changePIN = async function() {
-    const currentPIN = document.getElementById('current-pin').value;
-    const newPIN = document.getElementById('new-pin').value;
-    const confirmPIN = document.getElementById('confirm-new-pin').value;
-    
-    // Validate current PIN
-    const currentValidation = Validators.validatePIN(currentPIN);
-    if (!currentValidation.valid) {
-        showNotification(currentValidation.message, 'error');
-        return;
+window.changePIN = async function () {
+  const currentPIN = document.getElementById("current-pin").value;
+  const newPIN = document.getElementById("new-pin").value;
+  const confirmPIN = document.getElementById("confirm-new-pin").value;
+
+  // Validate current PIN
+  const currentValidation = Validators.validatePIN(currentPIN);
+  if (!currentValidation.valid) {
+    showNotification(currentValidation.message, "error");
+    return;
+  }
+
+  // Validate new PIN
+  const newValidation = Validators.validatePIN(newPIN);
+  if (!newValidation.valid) {
+    showNotification(newValidation.message, "error");
+    return;
+  }
+
+  // Check if PINs match
+  if (newPIN !== confirmPIN) {
+    showNotification("New PINs do not match", "error");
+    return;
+  }
+
+  // Check if new PIN is different from current
+  if (currentPIN === newPIN) {
+    showNotification("New PIN must be different from current PIN", "warning");
+    return;
+  }
+
+  const changeBtn = document.querySelector("#change-pin-modal .btn-primary");
+  const originalText = changeBtn.innerHTML;
+  changeBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Updating...';
+  changeBtn.disabled = true;
+
+  try {
+    const response = await fetch(`${API_BASE}/api/auth/change-pin`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        currentPin: currentPIN,
+        newPin: newPIN,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      closeChangePinModal();
+      showNotification("PIN changed successfully!", "success");
+    } else {
+      showNotification(data.error || "Failed to change PIN", "error");
     }
-    
-    // Validate new PIN
-    const newValidation = Validators.validatePIN(newPIN);
-    if (!newValidation.valid) {
-        showNotification(newValidation.message, 'error');
-        return;
-    }
-    
-    // Check if PINs match
-    if (newPIN !== confirmPIN) {
-        showNotification('New PINs do not match', 'error');
-        return;
-    }
-    
-    // Check if new PIN is different from current
-    if (currentPIN === newPIN) {
-        showNotification('New PIN must be different from current PIN', 'warning');
-        return;
-    }
-    
-    const changeBtn = document.querySelector('#change-pin-modal .btn-primary');
-    const originalText = changeBtn.innerHTML;
-    changeBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Updating...';
-    changeBtn.disabled = true;
-    
-    try {
-        const response = await fetch(`${API_BASE}/api/auth/change-pin`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({
-                currentPin: currentPIN,
-                newPin: newPIN
-            })
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            closeChangePinModal();
-            showNotification('PIN changed successfully!', 'success');
-        } else {
-            showNotification(data.error || 'Failed to change PIN', 'error');
-        }
-    } catch (error) {
-        console.error('Failed to change PIN:', error);
-        showNotification('Network error. Please try again.', 'error');
-    } finally {
-        changeBtn.innerHTML = originalText;
-        changeBtn.disabled = false;
-    }
+  } catch (error) {
+    console.error("Failed to change PIN:", error);
+    showNotification("Network error. Please try again.", "error");
+  } finally {
+    changeBtn.innerHTML = originalText;
+    changeBtn.disabled = false;
+  }
 };
 
 // Helper function to update localStorage PIN
 async function updateLocalStoragePIN(currentPIN, newPIN) {
-    const users = JSON.parse(localStorage.getItem('users') || '[]');
-    const userIndex = users.findIndex(u => u.id === currentUser.id);
-    
-    if (userIndex !== -1) {
-        // Verify current PIN in localStorage
-        const isValid = await verifyPIN(currentPIN, users[userIndex].pin);
-        
-        if (isValid) {
-            // Update to new PIN
-            users[userIndex].pin = await hashPIN(newPIN);
-            localStorage.setItem('users', JSON.stringify(users));
-            console.log('✅ localStorage PIN updated');
-        }
+  const users = JSON.parse(localStorage.getItem("users") || "[]");
+  const userIndex = users.findIndex((u) => u.id === currentUser.id);
+
+  if (userIndex !== -1) {
+    // Verify current PIN in localStorage
+    const isValid = await verifyPIN(currentPIN, users[userIndex].pin);
+
+    if (isValid) {
+      // Update to new PIN
+      users[userIndex].pin = await hashPIN(newPIN);
+      localStorage.setItem("users", JSON.stringify(users));
+      console.log("✅ localStorage PIN updated");
     }
+  }
 }
 
 // Handle offline PIN change (when API is unavailable)
 async function handleOfflinePINChange(currentPIN, newPIN) {
-    const users = JSON.parse(localStorage.getItem('users') || '[]');
-    const userIndex = users.findIndex(u => u.id === currentUser.id);
-    
-    if (userIndex === -1) {
-        showNotification( __('userNotFound'), 'error');
-        return;
-    }
-    
-    // Check if stored PIN is hashed or plain text
-    const storedPin = users[userIndex].pin;
-    let isValid = false;
-    
-    if (storedPin && storedPin.length === 64) {
-        // Hashed PIN
-        const currentHash = await hashPIN(currentPIN);
-        isValid = (currentHash === storedPin);
-    } else {
-        // Plain text PIN (old format)
-        isValid = (currentPIN === storedPin);
-    }
-    
-    if (!isValid) {
-        showNotification( __('incorrectPIN'), 'error');
-        addAuditLog(currentUser.name, 'FAILED_PIN_CHANGE', 'Incorrect current PIN (offline mode)');
-        return;
-    }
-    
-    // Hash the new PIN
-    const newHash = await hashPIN(newPIN);
-    
-    // Update in localStorage
-    users[userIndex].pin = newHash;
-    localStorage.setItem('users', JSON.stringify(users));
-    
-    closeChangePinModal();
-    addAuditLog(currentUser.name, 'PIN_CHANGE', 'PIN changed successfully (offline mode)');
-    showNotification( __('pinChanged') + ' (offline mode)', 'success');
+  const users = JSON.parse(localStorage.getItem("users") || "[]");
+  const userIndex = users.findIndex((u) => u.id === currentUser.id);
+
+  if (userIndex === -1) {
+    showNotification(__("userNotFound"), "error");
+    return;
+  }
+
+  // Check if stored PIN is hashed or plain text
+  const storedPin = users[userIndex].pin;
+  let isValid = false;
+
+  if (storedPin && storedPin.length === 64) {
+    // Hashed PIN
+    const currentHash = await hashPIN(currentPIN);
+    isValid = currentHash === storedPin;
+  } else {
+    // Plain text PIN (old format)
+    isValid = currentPIN === storedPin;
+  }
+
+  if (!isValid) {
+    showNotification(__("incorrectPIN"), "error");
+    addAuditLog(
+      currentUser.name,
+      "FAILED_PIN_CHANGE",
+      "Incorrect current PIN (offline mode)",
+    );
+    return;
+  }
+
+  // Hash the new PIN
+  const newHash = await hashPIN(newPIN);
+
+  // Update in localStorage
+  users[userIndex].pin = newHash;
+  localStorage.setItem("users", JSON.stringify(users));
+
+  closeChangePinModal();
+  addAuditLog(
+    currentUser.name,
+    "PIN_CHANGE",
+    "PIN changed successfully (offline mode)",
+  );
+  showNotification(__("pinChanged") + " (offline mode)", "success");
 }
 
 // =============================================
@@ -4094,132 +4388,135 @@ async function handleOfflinePINChange(currentPIN, newPIN) {
 
 // Initialize currency from localStorage
 function initCurrency() {
-    const savedSymbol = localStorage.getItem('currencySymbol');
-    const savedCode = localStorage.getItem('currencyCode');
-    const savedRate = localStorage.getItem('exchangeRate');
-    
-    if (savedSymbol && savedCode) {
-        currencySymbol = savedSymbol;
-        currencyCode = savedCode;
-        exchangeRate = savedRate ? parseFloat(savedRate) : 1.0000;
-    }
-    
-    // Update UI
-    updateCurrencyPreview();
-    updateAllCurrencyDisplays();
+  const savedSymbol = localStorage.getItem("currencySymbol");
+  const savedCode = localStorage.getItem("currencyCode");
+  const savedRate = localStorage.getItem("exchangeRate");
+
+  if (savedSymbol && savedCode) {
+    currencySymbol = savedSymbol;
+    currencyCode = savedCode;
+    exchangeRate = savedRate ? parseFloat(savedRate) : 1.0;
+  }
+
+  // Update UI
+  updateCurrencyPreview();
+  updateAllCurrencyDisplays();
 }
 
 // Set currency with exchange rate
 function setCurrencyWithRate(symbol, code, rate) {
-    currencySymbol = symbol;
-    currencyCode = code;
-    exchangeRate = rate;
-    
-    // Update form fields
-    document.getElementById('currency-symbol').value = symbol;
-    document.getElementById('currency-code').value = code;
-    document.getElementById('exchange-rate').value = rate.toFixed(4);
-    
-    // Update preview
-    updateCurrencyPreview();
-    
-    showNotification( __('preview') + ': ' + formatPrice(1000), 'info');
+  currencySymbol = symbol;
+  currencyCode = code;
+  exchangeRate = rate;
+
+  // Update form fields
+  document.getElementById("currency-symbol").value = symbol;
+  document.getElementById("currency-code").value = code;
+  document.getElementById("exchange-rate").value = rate.toFixed(4);
+
+  // Update preview
+  updateCurrencyPreview();
+
+  showNotification(__("preview") + ": " + formatPrice(1000), "info");
 }
 
 // Update the preview in currency modal
 function updateCurrencyPreview() {
-    const previewEl = document.getElementById('currency-preview');
-    if (previewEl) {
-        previewEl.textContent = formatPrice(1000);
-    }
+  const previewEl = document.getElementById("currency-preview");
+  if (previewEl) {
+    previewEl.textContent = formatPrice(1000);
+  }
 }
 
 // Format price with current currency (converts from KES stored value)
 function formatPrice(priceInKES) {
-    const convertedValue = priceInKES * exchangeRate;
-    return `${currencySymbol} ${convertedValue.toFixed(2)}`;
+  const convertedValue = priceInKES * exchangeRate;
+  return `${currencySymbol} ${convertedValue.toFixed(2)}`;
 }
 
 // Convert display price back to KES (for storage)
 function parsePriceToKES(displayPrice) {
-    // Remove currency symbol and commas, parse float
-    const numericValue = parseFloat(displayPrice.replace(/[^0-9.-]+/g, ''));
-    if (isNaN(numericValue)) return 0;
-    
-    // Convert back to KES
-    return numericValue / exchangeRate;
+  // Remove currency symbol and commas, parse float
+  const numericValue = parseFloat(displayPrice.replace(/[^0-9.-]+/g, ""));
+  if (isNaN(numericValue)) return 0;
+
+  // Convert back to KES
+  return numericValue / exchangeRate;
 }
 
 // Update all displays with new currency
 function updateAllCurrencyDisplays() {
-    // Update cart
-    updateCartTotals();
-    
-    // Update payment modal if open
-    if (document.getElementById('payment-modal')?.style.display === 'flex') {
-        updatePaymentModal();
+  // Update cart
+  updateCartTotals();
+
+  // Update payment modal if open
+  if (document.getElementById("payment-modal")?.style.display === "flex") {
+    updatePaymentModal();
+  }
+
+  // Update menu
+  renderMenu();
+
+  // Update inventory total
+  const totalValue = calculateTotalInventoryValue();
+  const totalValueEl = document.getElementById("total-inventory-value");
+  if (totalValueEl) totalValueEl.textContent = formatPrice(totalValue);
+
+  // Update KPI displays
+  const todaySales = document.getElementById("today-sales");
+  if (todaySales) {
+    const kesValue = parsePriceToKES(todaySales.textContent);
+    if (!isNaN(kesValue)) {
+      todaySales.textContent = formatPrice(kesValue);
     }
-    
-    // Update menu
-    renderMenu();
-    
-    // Update inventory total
-    const totalValue = calculateTotalInventoryValue();
-    const totalValueEl = document.getElementById('total-inventory-value');
-    if (totalValueEl) totalValueEl.textContent = formatPrice(totalValue);
-    
-    // Update KPI displays
-    const todaySales = document.getElementById('today-sales');
-    if (todaySales) {
-        const kesValue = parsePriceToKES(todaySales.textContent);
-        if (!isNaN(kesValue)) {
-            todaySales.textContent = formatPrice(kesValue);
-        }
+  }
+
+  const avgOrder = document.getElementById("avg-order");
+  if (avgOrder) {
+    const kesValue = parsePriceToKES(avgOrder.textContent);
+    if (!isNaN(kesValue)) {
+      avgOrder.textContent = formatPrice(kesValue);
     }
-    
-    const avgOrder = document.getElementById('avg-order');
-    if (avgOrder) {
-        const kesValue = parsePriceToKES(avgOrder.textContent);
-        if (!isNaN(kesValue)) {
-            avgOrder.textContent = formatPrice(kesValue);
-        }
-    }
-    
-    // Update reports if visible
-    if (document.getElementById('reports-tab').classList.contains('active')) {
-        loadReports();
-    }
+  }
+
+  // Update reports if visible
+  if (document.getElementById("reports-tab").classList.contains("active")) {
+    loadReports();
+  }
 }
 
 // Quick select currency (legacy support)
 function quickSelectCurrency(symbol, code) {
-    document.getElementById('currency-symbol').value = symbol;
-    document.getElementById('currency-code').value = code;
-    
-    // Set default exchange rate if known
-    let rate = 1.0000;
-    if (code === 'USD') rate = 0.0067;
-    else if (code === 'EUR') rate = 0.0062;
-    else if (code === 'GBP') rate = 0.0053;
-    
-    document.getElementById('exchange-rate').value = rate.toFixed(4);
-    updateCurrencyPreview();
-    
-    showNotification( __('preview') + ': ' + symbol + ' 1,000.00', 'info');
+  document.getElementById("currency-symbol").value = symbol;
+  document.getElementById("currency-code").value = code;
+
+  // Set default exchange rate if known
+  let rate = 1.0;
+  if (code === "USD") rate = 0.0067;
+  else if (code === "EUR") rate = 0.0062;
+  else if (code === "GBP") rate = 0.0053;
+
+  document.getElementById("exchange-rate").value = rate.toFixed(4);
+  updateCurrencyPreview();
+
+  showNotification(__("preview") + ": " + symbol + " 1,000.00", "info");
 }
 
 // Set currency (legacy support)
 function setCurrency(symbol, code) {
-    currencySymbol = symbol;
-    currencyCode = code;
-    exchangeRate = 1.0000; // Default to 1:1 if no rate provided
-    
-    localStorage.setItem('currencySymbol', symbol);
-    localStorage.setItem('currencyCode', code);
-    localStorage.setItem('exchangeRate', exchangeRate.toString());
-    
-    updateAllCurrencyDisplays();
-    showNotification( __('currencyChanged') + ' ' + code + ' (' + symbol + ')', 'success');
+  currencySymbol = symbol;
+  currencyCode = code;
+  exchangeRate = 1.0; // Default to 1:1 if no rate provided
+
+  localStorage.setItem("currencySymbol", symbol);
+  localStorage.setItem("currencyCode", code);
+  localStorage.setItem("exchangeRate", exchangeRate.toString());
+
+  updateAllCurrencyDisplays();
+  showNotification(
+    __("currencyChanged") + " " + code + " (" + symbol + ")",
+    "success",
+  );
 }
 
 // =============================================
@@ -4227,62 +4524,76 @@ function setCurrency(symbol, code) {
 // =============================================
 
 function openCurrencySettings() {
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('accessDenied'), 'error');
-        return;
-    }
-    
-    // Load current values
-    document.getElementById('currency-symbol').value = currencySymbol;
-    document.getElementById('currency-code').value = currencyCode;
-    document.getElementById('exchange-rate').value = exchangeRate.toFixed(4);
-    
-    updateCurrencyPreview();
-    
-    document.getElementById('currency-settings-modal').style.display = 'flex';
+  if (!hasPermission("settings") && currentUser.role !== "admin") {
+    showNotification(__("accessDenied"), "error");
+    return;
+  }
+
+  // Load current values
+  document.getElementById("currency-symbol").value = currencySymbol;
+  document.getElementById("currency-code").value = currencyCode;
+  document.getElementById("exchange-rate").value = exchangeRate.toFixed(4);
+
+  updateCurrencyPreview();
+
+  document.getElementById("currency-settings-modal").style.display = "flex";
 }
 
 function closeCurrencySettingsModal() {
-    document.getElementById('currency-settings-modal').style.display = 'none';
+  document.getElementById("currency-settings-modal").style.display = "none";
 }
 
 function saveCurrencySettings() {
-    const symbol = document.getElementById('currency-symbol').value.trim();
-    const code = document.getElementById('currency-code').value.trim().toUpperCase();
-    const rate = parseFloat(document.getElementById('exchange-rate').value);
-    
-    if (!symbol) {
-        showNotification( __('enterCurrencySymbol'), 'error');
-        return;
-    }
-    
-    if (!code || code.length !== 3) {
-        showNotification( __('enterValidCurrencyCode'), 'error');
-        return;
-    }
-    
-    if (isNaN(rate) || rate <= 0) {
-        showNotification( __('enterValidExchangeRate'), 'error');
-        return;
-    }
-    
-    // Sanitize symbol to prevent XSS
-    const sanitizedSymbol = symbol.replace(/[<>]/g, '');
-    
-    // Save to global state and localStorage
-    currencySymbol = sanitizedSymbol;
-    currencyCode = code;
-    exchangeRate = rate;
-    
-    localStorage.setItem('currencySymbol', sanitizedSymbol);
-    localStorage.setItem('currencyCode', code);
-    localStorage.setItem('exchangeRate', rate.toString());
-    
-    // Update all displays
-    updateAllCurrencyDisplays();
-    
-    closeCurrencySettingsModal();
-    showNotification( __('currencyChanged') + ' ' + code + ' (' + sanitizedSymbol + ') ' + __('atRate') + ' ' + rate.toFixed(4), 'success');
+  const symbol = document.getElementById("currency-symbol").value.trim();
+  const code = document
+    .getElementById("currency-code")
+    .value.trim()
+    .toUpperCase();
+  const rate = parseFloat(document.getElementById("exchange-rate").value);
+
+  if (!symbol) {
+    showNotification(__("enterCurrencySymbol"), "error");
+    return;
+  }
+
+  if (!code || code.length !== 3) {
+    showNotification(__("enterValidCurrencyCode"), "error");
+    return;
+  }
+
+  if (isNaN(rate) || rate <= 0) {
+    showNotification(__("enterValidExchangeRate"), "error");
+    return;
+  }
+
+  // Sanitize symbol to prevent XSS
+  const sanitizedSymbol = symbol.replace(/[<>]/g, "");
+
+  // Save to global state and localStorage
+  currencySymbol = sanitizedSymbol;
+  currencyCode = code;
+  exchangeRate = rate;
+
+  localStorage.setItem("currencySymbol", sanitizedSymbol);
+  localStorage.setItem("currencyCode", code);
+  localStorage.setItem("exchangeRate", rate.toString());
+
+  // Update all displays
+  updateAllCurrencyDisplays();
+
+  closeCurrencySettingsModal();
+  showNotification(
+    __("currencyChanged") +
+      " " +
+      code +
+      " (" +
+      sanitizedSymbol +
+      ") " +
+      __("atRate") +
+      " " +
+      rate.toFixed(4),
+    "success",
+  );
 }
 
 // =============================================
@@ -4290,245 +4601,283 @@ function saveCurrencySettings() {
 // =============================================
 
 function initializeCharts() {
-    console.log('Initializing charts...');
-    
-    // Initialize hourly chart
-    const hourlyCtx = document.getElementById('hourlyChart')?.getContext('2d');
-    if (hourlyCtx) {
-        if (hourlyChart) {
-            hourlyChart.destroy();
-        }
-        hourlyChart = new Chart(hourlyCtx, {
-            type: 'line',
-            data: {
-                labels: ['8 AM', '9 AM', '10 AM', '11 AM', '12 PM', '1 PM', '2 PM', '3 PM', '4 PM', '5 PM', '6 PM', '7 PM', '8 PM', '9 PM'],
-                datasets: [{
-                    label: 'Sales',
-                    data: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-                    borderColor: '#3498db',
-                    backgroundColor: 'rgba(52, 152, 219, 0.1)',
-                    tension: 0.4,
-                    fill: true,
-                    pointBackgroundColor: '#3498db',
-                    pointBorderColor: '#fff',
-                    pointBorderWidth: 2,
-                    pointRadius: 4,
-                    pointHoverRadius: 6
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: true, position: 'top' },
-                    tooltip: {
-                        callbacks: {
-                            label: function(context) {
-                                return `Sales: ${formatPrice(context.raw)}`;
-                            }
-                        }
-                    }
-                },
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        ticks: { callback: function(value) { return formatPrice(value); } }
-                    }
-                }
-            }
-        });
-        console.log('✅ Hourly chart initialized');
-    } else {
-        console.log('⚠️ Hourly chart canvas not found');
+  console.log("Initializing charts...");
+
+  // Initialize hourly chart
+  const hourlyCtx = document.getElementById("hourlyChart")?.getContext("2d");
+  if (hourlyCtx) {
+    if (hourlyChart) {
+      hourlyChart.destroy();
     }
-    
-    // Initialize category chart
-    const categoryCtx = document.getElementById('categoryChart')?.getContext('2d');
-    if (categoryCtx) {
-        if (categoryChart) {
-            categoryChart.destroy();
-        }
-        categoryChart = new Chart(categoryCtx, {
-            type: 'doughnut',
-            data: {
-                labels: ['Mains', 'Drinks', 'Appetizers', 'Sides', 'Desserts'],
-                datasets: [{
-                    data: [0, 0, 0, 0, 0],
-                    backgroundColor: ['#3498db', '#27ae60', '#f39c12', '#e74c3c', '#9b59b6'],
-                    borderWidth: 0,
-                    hoverOffset: 10
-                }]
+    hourlyChart = new Chart(hourlyCtx, {
+      type: "line",
+      data: {
+        labels: [
+          "8 AM",
+          "9 AM",
+          "10 AM",
+          "11 AM",
+          "12 PM",
+          "1 PM",
+          "2 PM",
+          "3 PM",
+          "4 PM",
+          "5 PM",
+          "6 PM",
+          "7 PM",
+          "8 PM",
+          "9 PM",
+        ],
+        datasets: [
+          {
+            label: "Sales",
+            data: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            borderColor: "#3498db",
+            backgroundColor: "rgba(52, 152, 219, 0.1)",
+            tension: 0.4,
+            fill: true,
+            pointBackgroundColor: "#3498db",
+            pointBorderColor: "#fff",
+            pointBorderWidth: 2,
+            pointRadius: 4,
+            pointHoverRadius: 6,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: true, position: "top" },
+          tooltip: {
+            callbacks: {
+              label: function (context) {
+                return `Sales: ${formatPrice(context.raw)}`;
+              },
             },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                cutout: '60%',
-                plugins: {
-                    title: {
-                        display: true,
-                        text: 'Sales by Category',
-                        font: { size: 14, weight: 'bold' }
-                    },
-                    legend: { position: 'bottom', labels: { boxWidth: 12, padding: 15, font: { size: 11 } } },
-                    tooltip: {
-                        callbacks: {
-                            label: function(context) {
-                                let label = context.label || '';
-                                let value = context.raw || 0;
-                                let total = context.dataset.data.reduce((a, b) => a + b, 0);
-                                let percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
-                                return `${label}: ${formatPrice(value)} (${percentage}%)`;
-                            }
-                        }
-                    }
-                }
-            }
-        });
-        console.log('✅ Category chart initialized');
-    } else {
-        console.log('⚠️ Category chart canvas not found');
+          },
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            ticks: {
+              callback: function (value) {
+                return formatPrice(value);
+              },
+            },
+          },
+        },
+      },
+    });
+    console.log("✅ Hourly chart initialized");
+  } else {
+    console.log("⚠️ Hourly chart canvas not found");
+  }
+
+  // Initialize category chart
+  const categoryCtx = document
+    .getElementById("categoryChart")
+    ?.getContext("2d");
+  if (categoryCtx) {
+    if (categoryChart) {
+      categoryChart.destroy();
     }
+    categoryChart = new Chart(categoryCtx, {
+      type: "doughnut",
+      data: {
+        labels: ["Mains", "Drinks", "Appetizers", "Sides", "Desserts"],
+        datasets: [
+          {
+            data: [0, 0, 0, 0, 0],
+            backgroundColor: [
+              "#3498db",
+              "#27ae60",
+              "#f39c12",
+              "#e74c3c",
+              "#9b59b6",
+            ],
+            borderWidth: 0,
+            hoverOffset: 10,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: "60%",
+        plugins: {
+          title: {
+            display: true,
+            text: "Sales by Category",
+            font: { size: 14, weight: "bold" },
+          },
+          legend: {
+            position: "bottom",
+            labels: { boxWidth: 12, padding: 15, font: { size: 11 } },
+          },
+          tooltip: {
+            callbacks: {
+              label: function (context) {
+                let label = context.label || "";
+                let value = context.raw || 0;
+                let total = context.dataset.data.reduce((a, b) => a + b, 0);
+                let percentage =
+                  total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                return `${label}: ${formatPrice(value)} (${percentage}%)`;
+              },
+            },
+          },
+        },
+      },
+    });
+    console.log("✅ Category chart initialized");
+  } else {
+    console.log("⚠️ Category chart canvas not found");
+  }
 }
 
 // =============================================
 // INITIALIZATION
 // =============================================
 
-document.addEventListener('DOMContentLoaded', async () => {
-    console.log('DOM loaded, initializing app...');
-    
-    // Initialize language
-    initLanguage();
-    
-    // Load security settings
-    const savedTimeout = localStorage.getItem('sessionTimeout');
-    const savedMaxAttempts = localStorage.getItem('maxLoginAttempts');
-    const savedLockoutDuration = localStorage.getItem('lockoutDuration');
-    
-    if (savedTimeout) sessionTimeout = parseInt(savedTimeout);
-    if (savedMaxAttempts) maxLoginAttempts = parseInt(savedMaxAttempts);
-    if (savedLockoutDuration) lockoutDuration = parseInt(savedLockoutDuration);
-    
-    // Load audit logs
-    loadAuditLogs();
-    
-    // Migrate existing PINs to hashed
-    migratePINs();
-    
-    // Initialize currency from localStorage
-    initCurrency();
-    
-    // Load customers from localStorage
-    loadCustomers();
-    
-    // Load hardware settings
-    loadHardwareSettings();
-    
-    // Initialize report filters
-    initReportFilters();
-    
-    initializeCharts();
-    
-    try {
-        const response = await fetch(`${API_BASE}/api/setup/status`);
-        const data = await response.json();
-        
-        if (!data.has_users) {
-            document.getElementById('startup-screen').style.display = 'flex';
-            document.getElementById('login-screen').style.display = 'none';
-            document.getElementById('dashboard').style.display = 'none';
-        } else {
-            document.getElementById('startup-screen').style.display = 'none';
-            document.getElementById('login-screen').style.display = 'flex';
-            document.getElementById('dashboard').style.display = 'none';
-            loadRestaurantInfo();
-        }
-    } catch (error) {
-        console.error('Failed to check setup status:', error);
-        const users = JSON.parse(localStorage.getItem('users') || '[]');
-        if (users.length === 0) {
-            document.getElementById('startup-screen').style.display = 'flex';
-            document.getElementById('login-screen').style.display = 'none';
-            document.getElementById('dashboard').style.display = 'none';
-        } else {
-            document.getElementById('startup-screen').style.display = 'none';
-            document.getElementById('login-screen').style.display = 'flex';
-            document.getElementById('dashboard').style.display = 'none';
-            loadRestaurantInfo();
-        }
-    }
-    
-    // Add input listeners for currency preview
-    const symbolInput = document.getElementById('currency-symbol');
-    const codeInput = document.getElementById('currency-code');
-    const rateInput = document.getElementById('exchange-rate');
-    
-    if (symbolInput) symbolInput.addEventListener('input', updateCurrencyPreview);
-    if (codeInput) codeInput.addEventListener('input', updateCurrencyPreview);
-    if (rateInput) rateInput.addEventListener('input', updateCurrencyPreview);
-    
-    // Add barcode scanner listener
-    const barcodeInput = document.getElementById('barcode-input');
-    if (barcodeInput) {
-        barcodeInput.addEventListener('keyup', function(e) {
-            if (e.key === 'Enter') {
-                handleBarcodeScan(this.value);
-                this.value = '';
-            }
-        });
-    }
+document.addEventListener("DOMContentLoaded", async () => {
+  console.log("DOM loaded, initializing app...");
 
-    // Load pending sync queue from localStorage
-    loadPendingSyncQueue();
-    
-    // Set up periodic sync check
-    let syncInterval = setInterval(() => {
-        if (navigator.onLine) {
-            console.log('🔄 Running periodic sync check...');
-            processSyncQueue();
-        }
-    }, 30000);
-    
-    // Also sync when coming back online
-    window.addEventListener('online', () => {
-        console.log('🌐 Back online - syncing data...');
-        showNotification('Connection restored. Syncing data...', 'success');
-        processSyncQueue();
+  // Initialize language
+  initLanguage();
+
+  // Load security settings
+  const savedTimeout = localStorage.getItem("sessionTimeout");
+  const savedMaxAttempts = localStorage.getItem("maxLoginAttempts");
+  const savedLockoutDuration = localStorage.getItem("lockoutDuration");
+
+  if (savedTimeout) sessionTimeout = parseInt(savedTimeout);
+  if (savedMaxAttempts) maxLoginAttempts = parseInt(savedMaxAttempts);
+  if (savedLockoutDuration) lockoutDuration = parseInt(savedLockoutDuration);
+
+  // Load audit logs
+  loadAuditLogs();
+
+  // Migrate existing PINs to hashed
+  migratePINs();
+
+  // Initialize currency from localStorage
+  initCurrency();
+
+  // Load customers from localStorage
+  loadCustomers();
+
+  // Load hardware settings
+  loadHardwareSettings();
+
+  // Initialize report filters
+  initReportFilters();
+
+  initializeCharts();
+
+  try {
+    const response = await fetch(`${API_BASE}/api/setup/status`);
+    const data = await response.json();
+
+    if (!data.has_users) {
+      document.getElementById("startup-screen").style.display = "flex";
+      document.getElementById("login-screen").style.display = "none";
+      document.getElementById("dashboard").style.display = "none";
+    } else {
+      document.getElementById("startup-screen").style.display = "none";
+      document.getElementById("login-screen").style.display = "flex";
+      document.getElementById("dashboard").style.display = "none";
+      loadRestaurantInfo();
+    }
+  } catch (error) {
+    console.error("Failed to check setup status:", error);
+    const users = JSON.parse(localStorage.getItem("users") || "[]");
+    if (users.length === 0) {
+      document.getElementById("startup-screen").style.display = "flex";
+      document.getElementById("login-screen").style.display = "none";
+      document.getElementById("dashboard").style.display = "none";
+    } else {
+      document.getElementById("startup-screen").style.display = "none";
+      document.getElementById("login-screen").style.display = "flex";
+      document.getElementById("dashboard").style.display = "none";
+      loadRestaurantInfo();
+    }
+  }
+
+  // Add input listeners for currency preview
+  const symbolInput = document.getElementById("currency-symbol");
+  const codeInput = document.getElementById("currency-code");
+  const rateInput = document.getElementById("exchange-rate");
+
+  if (symbolInput) symbolInput.addEventListener("input", updateCurrencyPreview);
+  if (codeInput) codeInput.addEventListener("input", updateCurrencyPreview);
+  if (rateInput) rateInput.addEventListener("input", updateCurrencyPreview);
+
+  // Add barcode scanner listener
+  const barcodeInput = document.getElementById("barcode-input");
+  if (barcodeInput) {
+    barcodeInput.addEventListener("keyup", function (e) {
+      if (e.key === "Enter") {
+        handleBarcodeScan(this.value);
+        this.value = "";
+      }
+    });
+  }
+
+  // Load pending sync queue from localStorage
+  loadPendingSyncQueue();
+
+  // Set up periodic sync check
+  let syncInterval = setInterval(() => {
+    if (navigator.onLine) {
+      console.log("🔄 Running periodic sync check...");
+      processSyncQueue();
+    }
+  }, 30000);
+
+  // Also sync when coming back online
+  window.addEventListener("online", () => {
+    console.log("🌐 Back online - syncing data...");
+    showNotification("Connection restored. Syncing data...", "success");
+    processSyncQueue();
+    autoSyncAllData();
+  });
+
+  window.addEventListener("offline", () => {
+    console.log("📴 Offline mode - changes will be saved locally");
+    showNotification(
+      "You are offline. Changes will sync when connection returns.",
+      "warning",
+    );
+  });
+
+  // Update sync status indicator
+  updateSyncStatus();
+
+  updateDateTime();
+  setInterval(updateDateTime, 1000);
+
+  // Auto-sync data when page loads (after login)
+  const checkDashboardInterval = setInterval(() => {
+    const dashboard = document.getElementById("dashboard");
+    if (dashboard && dashboard.style.display === "block") {
+      clearInterval(checkDashboardInterval);
+      // Wait 2 seconds after login to sync
+      setTimeout(() => {
         autoSyncAllData();
-    });
-    
-    window.addEventListener('offline', () => {
-        console.log('📴 Offline mode - changes will be saved locally');
-        showNotification('You are offline. Changes will sync when connection returns.', 'warning');
-    });
-    
-    // Update sync status indicator
-    updateSyncStatus();
-    
-    updateDateTime();
-    setInterval(updateDateTime, 1000);
-    
-    // Auto-sync data when page loads (after login)
-    const checkDashboardInterval = setInterval(() => {
-        const dashboard = document.getElementById('dashboard');
-        if (dashboard && dashboard.style.display === 'block') {
-            clearInterval(checkDashboardInterval);
-            // Wait 2 seconds after login to sync
-            setTimeout(() => {
-                autoSyncAllData();
-            }, 2000);
-        }
-    }, 500);
-    
-    // Set up periodic sync to keep data fresh
-    setInterval(async () => {
-        // Only sync if dashboard is visible (user is logged in)
-        const dashboard = document.getElementById('dashboard');
-        if (dashboard && dashboard.style.display === 'block') {
-            console.log('🔄 Running periodic auto-sync...');
-            await autoSyncAllData();
-        }
-    }, 30000); // Sync every 30 seconds
+      }, 2000);
+    }
+  }, 500);
+
+  // Set up periodic sync to keep data fresh
+  setInterval(async () => {
+    // Only sync if dashboard is visible (user is logged in)
+    const dashboard = document.getElementById("dashboard");
+    if (dashboard && dashboard.style.display === "block") {
+      console.log("🔄 Running periodic auto-sync...");
+      await autoSyncAllData();
+    }
+  }, 30000); // Sync every 30 seconds
 });
 
 // =============================================
@@ -4536,158 +4885,172 @@ document.addEventListener('DOMContentLoaded', async () => {
 // =============================================
 
 let currentStep = 1;
-let setupOption = 'empty';
+let setupOption = "empty";
 
 function nextStep() {
-     if (typeof window.nextStep === 'undefined') {
-        console.error('nextStep function not defined');
+  if (typeof window.nextStep === "undefined") {
+    console.error("nextStep function not defined");
+  }
+  if (currentStep === 1) {
+    const name = document.getElementById("admin-full-name").value.trim();
+    const pin = document.getElementById("admin-pin").value;
+    const confirmPin = document.getElementById("admin-confirm-pin").value;
+
+    if (!name) {
+      showNotification(__("Please Enter Admin Name"), "error");
+      return;
     }
-    if (currentStep === 1) {
-        const name = document.getElementById('admin-full-name').value.trim();
-        const pin = document.getElementById('admin-pin').value;
-        const confirmPin = document.getElementById('admin-confirm-pin').value;
-        
-        if (!name) {
-            showNotification( __('Please Enter Admin Name'), 'error');
-            return;
-        }
-        
-        if (!pin || pin.length !== 4) {
-            showNotification( __('Please enter a 4-digit PIN'), 'error');
-            return;
-        }
-        
-        if (pin !== confirmPin) {
-            showNotification( __('PINs Do Not Match'), 'error');
-            return;
-        }
-        
-        document.getElementById('summary-admin').textContent = name;
+
+    if (!pin || pin.length !== 4) {
+      showNotification(__("Please enter a 4-digit PIN"), "error");
+      return;
     }
-    
-    if (currentStep === 2) {
-        const restaurantName = document.getElementById('restaurant-name').value.trim();
-        if (!restaurantName) {
-            showNotification( __('Please Enter Restaurant Name'), 'error');
-            return;
-        }
-        
-        document.getElementById('summary-restaurant').textContent = restaurantName;
-        document.getElementById('summary-tax').textContent = document.getElementById('restaurant-tax-rate').value + '%';
+
+    if (pin !== confirmPin) {
+      showNotification(__("PINs Do Not Match"), "error");
+      return;
     }
-    
-    document.getElementById(`step${currentStep}`).classList.remove('active');
-    document.getElementById(`step${currentStep}-indicator`).classList.remove('active');
-    
-    currentStep++;
-    
-    document.getElementById(`step${currentStep}`).classList.add('active');
-    document.getElementById(`step${currentStep}-indicator`).classList.add('active');
+
+    document.getElementById("summary-admin").textContent = name;
+  }
+
+  if (currentStep === 2) {
+    const restaurantName = document
+      .getElementById("restaurant-name")
+      .value.trim();
+    if (!restaurantName) {
+      showNotification(__("Please Enter Restaurant Name"), "error");
+      return;
+    }
+
+    document.getElementById("summary-restaurant").textContent = restaurantName;
+    document.getElementById("summary-tax").textContent =
+      document.getElementById("restaurant-tax-rate").value + "%";
+  }
+
+  document.getElementById(`step${currentStep}`).classList.remove("active");
+  document
+    .getElementById(`step${currentStep}-indicator`)
+    .classList.remove("active");
+
+  currentStep++;
+
+  document.getElementById(`step${currentStep}`).classList.add("active");
+  document
+    .getElementById(`step${currentStep}-indicator`)
+    .classList.add("active");
 }
 
 function prevStep() {
-    currentStep--;
-    
-    document.getElementById(`step${currentStep + 1}`).classList.remove('active');
-    document.getElementById(`step${currentStep + 1}-indicator`).classList.remove('active');
-    
-    document.getElementById(`step${currentStep}`).classList.add('active');
-    document.getElementById(`step${currentStep}-indicator`).classList.add('active');
+  currentStep--;
+
+  document.getElementById(`step${currentStep + 1}`).classList.remove("active");
+  document
+    .getElementById(`step${currentStep + 1}-indicator`)
+    .classList.remove("active");
+
+  document.getElementById(`step${currentStep}`).classList.add("active");
+  document
+    .getElementById(`step${currentStep}-indicator`)
+    .classList.add("active");
 }
 
 function selectSetupOption(option) {
-    setupOption = option;
-    
-    document.querySelectorAll('.setup-option-card').forEach(card => {
-        card.classList.remove('selected');
-    });
-    document.getElementById(`option-${option}`).classList.add('selected');
-    
-    const optionLabels = {
-        'empty': __('startFresh'),
-    };
-    
-    if (optionLabels[option]) {
-        document.getElementById('summary-option').textContent = optionLabels[option];
-    }
+  setupOption = option;
+
+  document.querySelectorAll(".setup-option-card").forEach((card) => {
+    card.classList.remove("selected");
+  });
+  document.getElementById(`option-${option}`).classList.add("selected");
+
+  const optionLabels = {
+    empty: __("startFresh"),
+  };
+
+  if (optionLabels[option]) {
+    document.getElementById("summary-option").textContent =
+      optionLabels[option];
+  }
 }
 
 async function completeSetup() {
-    const adminName = document.getElementById('admin-full-name').value.trim();
-    const adminPin = document.getElementById('admin-pin').value;
-    const adminEmail = document.getElementById('admin-email').value;
-    
-    const adminUser = {
-        name: adminName,
-        pin: adminPin,
-        email: adminEmail,
-        role: 'admin',
-        permissions: {
-            pos: true,
-            kitchen: true,
-            inventory: true,
-            reports: true,
-            settings: true,
-            manageUsers: true
-        }
-    };
-    
-    const restaurantInfo = {
-        name: document.getElementById('restaurant-name').value.trim(),
-        address: document.getElementById('restaurant-address').value.trim(),
-        city: document.getElementById('restaurant-city').value.trim(),
-        state: document.getElementById('restaurant-state').value.trim(),
-        zip: document.getElementById('restaurant-zip').value.trim(),
-        phone: document.getElementById('restaurant-phone').value.trim(),
-        taxRate: parseFloat(document.getElementById('restaurant-tax-rate').value),
-        logo: null
-    };
-    
-    try {
-        const response = await fetch(`${API_BASE}/api/setup/init`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                admin: adminUser,
-                restaurant: restaurantInfo
-            })
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            document.getElementById('startup-screen').style.display = 'none';
-            document.getElementById('login-screen').style.display = 'flex';
-            document.getElementById('login-restaurant-name').textContent = restaurantInfo.name;
-            
-            showNotification( __('Setup Complete'), 'success');
-        } else {
-            showNotification( __('Setup Failed') + ': ' + data.error, 'error');
-        }
-    } catch (error) {
-        console.error('Setup failed:', error);
-        
-        // Hash the PIN before storing
-        const hashedPin = await hashPIN(adminPin);
-        
-        const adminUserWithId = {
-            id: 1,
-            ...adminUser,
-            pin: hashedPin,
-            createdAt: new Date().toISOString()
-        };
-        
-        localStorage.setItem('users', JSON.stringify([adminUserWithId]));
-        localStorage.setItem('restaurantInfo', JSON.stringify(restaurantInfo));
-        
-        document.getElementById('startup-screen').style.display = 'none';
-        document.getElementById('login-screen').style.display = 'flex';
-        document.getElementById('login-restaurant-name').textContent = restaurantInfo.name;
-        
-        showNotification( __('Setup Complete'), 'success');
+  const adminName = document.getElementById("admin-full-name").value.trim();
+  const adminPin = document.getElementById("admin-pin").value;
+  const adminEmail = document.getElementById("admin-email").value;
+
+  const adminUser = {
+    name: adminName,
+    pin: adminPin,
+    email: adminEmail,
+    role: "admin",
+    permissions: {
+      pos: true,
+      kitchen: true,
+      inventory: true,
+      reports: true,
+      settings: true,
+      manageUsers: true,
+    },
+  };
+
+  const restaurantInfo = {
+    name: document.getElementById("restaurant-name").value.trim(),
+    address: document.getElementById("restaurant-address").value.trim(),
+    city: document.getElementById("restaurant-city").value.trim(),
+    state: document.getElementById("restaurant-state").value.trim(),
+    zip: document.getElementById("restaurant-zip").value.trim(),
+    phone: document.getElementById("restaurant-phone").value.trim(),
+    taxRate: parseFloat(document.getElementById("restaurant-tax-rate").value),
+    logo: null,
+  };
+
+  try {
+    const response = await fetch(`${API_BASE}/api/setup/init`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        admin: adminUser,
+        restaurant: restaurantInfo,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      document.getElementById("startup-screen").style.display = "none";
+      document.getElementById("login-screen").style.display = "flex";
+      document.getElementById("login-restaurant-name").textContent =
+        restaurantInfo.name;
+
+      showNotification(__("Setup Complete"), "success");
+    } else {
+      showNotification(__("Setup Failed") + ": " + data.error, "error");
     }
+  } catch (error) {
+    console.error("Setup failed:", error);
+
+    // Hash the PIN before storing
+    const hashedPin = await hashPIN(adminPin);
+
+    const adminUserWithId = {
+      id: 1,
+      ...adminUser,
+      pin: hashedPin,
+      createdAt: new Date().toISOString(),
+    };
+
+    localStorage.setItem("users", JSON.stringify([adminUserWithId]));
+    localStorage.setItem("restaurantInfo", JSON.stringify(restaurantInfo));
+
+    document.getElementById("startup-screen").style.display = "none";
+    document.getElementById("login-screen").style.display = "flex";
+    document.getElementById("login-restaurant-name").textContent =
+      restaurantInfo.name;
+
+    showNotification(__("Setup Complete"), "success");
+  }
 }
 
 // =============================================
@@ -4701,227 +5064,235 @@ async function completeSetup() {
    clearInterval, fetch, JSON, localStorage, console, document */
 
 function addPin(digit) {
-    if (currentPin.length < 4) {
-        currentPin += digit;
-        document.getElementById('pin-display').textContent = '•'.repeat(currentPin.length).padEnd(4, '•');
-    }
+  if (currentPin.length < 4) {
+    currentPin += digit;
+    document.getElementById("pin-display").textContent = "•"
+      .repeat(currentPin.length)
+      .padEnd(4, "•");
+  }
 }
 
 function clearPin() {
-    currentPin = '';
-    document.getElementById('pin-display').textContent = '••••';
+  currentPin = "";
+  document.getElementById("pin-display").textContent = "••••";
 }
 
 function deletePin() {
-    currentPin = currentPin.slice(0, -1);
-    document.getElementById('pin-display').textContent = '•'.repeat(currentPin.length).padEnd(4, '•');
+  currentPin = currentPin.slice(0, -1);
+  document.getElementById("pin-display").textContent = "•"
+    .repeat(currentPin.length)
+    .padEnd(4, "•");
 }
 
 // Setup activity listeners for session reset
 function setupActivityListeners() {
-    const events = ['mousedown', 'keydown', 'scroll', 'mousemove', 'touchstart'];
-    
-    events.forEach(event => {
-        document.removeEventListener(event, resetSession);
-        document.addEventListener(event, resetSession);
-    });
+  const events = ["mousedown", "keydown", "scroll", "mousemove", "touchstart"];
+
+  events.forEach((event) => {
+    document.removeEventListener(event, resetSession);
+    document.addEventListener(event, resetSession);
+  });
 }
 
 // Add this new function to load restaurant info for login screen
 async function loadLoginScreenRestaurantInfo() {
-    try {
-        // Try API first
-        const response = await fetch(`${API_BASE}/api/restaurant/info`, {
-            credentials: 'include'
-        });
-        const info = await response.json();
-        
-        updateLoginScreenLogo(info);
-        
-    } catch (error) {
-        console.error('Failed to load restaurant info for login screen:', error);
-        
-        // Fallback to localStorage
-        const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
-        updateLoginScreenLogo(info);
-    }
+  try {
+    // Try API first
+    const response = await fetch(`${API_BASE}/api/restaurant/info`, {
+      credentials: "include",
+    });
+    const info = await response.json();
+
+    updateLoginScreenLogo(info);
+  } catch (error) {
+    console.error("Failed to load restaurant info for login screen:", error);
+
+    // Fallback to localStorage
+    const info = JSON.parse(localStorage.getItem("restaurantInfo") || "{}");
+    updateLoginScreenLogo(info);
+  }
 }
 
 // Add this helper function to update login screen logo
 function updateLoginScreenLogo(info) {
-    const loginLogo = document.querySelector('.login-logo');
-    if (!loginLogo) return;
-    
-    if (info.logo) {
-        loginLogo.innerHTML = `<img src="${info.logo}" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">`;
-    } else {
-        loginLogo.innerHTML = '<i class="fas fa-utensils"></i>';
-    }
-    
-    // Also update restaurant name if available
-    const loginRestaurantName = document.getElementById('login-restaurant-name');
-    if (loginRestaurantName && info.name) {
-        loginRestaurantName.textContent = info.name;
-    }
+  const loginLogo = document.querySelector(".login-logo");
+  if (!loginLogo) return;
+
+  if (info.logo) {
+    loginLogo.innerHTML = `<img src="${info.logo}" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">`;
+  } else {
+    loginLogo.innerHTML = '<i class="fas fa-utensils"></i>';
+  }
+
+  // Also update restaurant name if available
+  const loginRestaurantName = document.getElementById("login-restaurant-name");
+  if (loginRestaurantName && info.name) {
+    loginRestaurantName.textContent = info.name;
+  }
 }
 
 // Add this helper function to update sidebar logo
 function updateSidebarLogo(info) {
-    const sidebarLogo = document.getElementById('sidebar-logo');
-    if (!sidebarLogo) return;
-    
-    if (info.logo) {
-        sidebarLogo.innerHTML = `<img src="${info.logo}" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">`;
-    } else {
-        sidebarLogo.innerHTML = '<i class="fas fa-utensils"></i>';
-    }
+  const sidebarLogo = document.getElementById("sidebar-logo");
+  if (!sidebarLogo) return;
+
+  if (info.logo) {
+    sidebarLogo.innerHTML = `<img src="${info.logo}" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">`;
+  } else {
+    sidebarLogo.innerHTML = '<i class="fas fa-utensils"></i>';
+  }
 }
 
 // LOGIN FUNCTION - UPDATED
 async function login() {
-    if (isLockedOut()) {
+  if (isLockedOut()) {
+    clearPin();
+    return;
+  }
+
+  if (currentPin.length !== 4) {
+    showNotification(__("Enter 4 Digit PIN"), "error");
+    return;
+  }
+
+  try {
+    const response = await fetch(`${API_BASE}/api/auth/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      credentials: "include",
+      body: JSON.stringify({ pin: currentPin }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      currentUser = data.user;
+
+      // Reset failed attempts on successful login
+      resetFailedAttempts();
+
+      document.getElementById("staff-name").textContent = currentUser.name;
+      document.getElementById("staff-role").textContent = currentUser.role;
+      document.getElementById("current-staff-name").textContent =
+        currentUser.name;
+
+      applyPermissions();
+      await loadRestaurantInfo();
+
+      // INITIALIZE BRANCHES AFTER LOGIN
+      await initBranches();
+
+      document.getElementById("login-screen").style.display = "none";
+      document.getElementById("dashboard").style.display = "block";
+
+      // Start session timer
+      startSessionTimer();
+
+      // Add activity listeners
+      setupActivityListeners();
+
+      await loadAllData();
+
+      clearPin();
+      addAuditLog(currentUser.name, "LOGIN", "Successful login");
+      showNotification(
+        __("welcome") + ", " + currentUser.name + "!",
+        "success",
+      );
+    } else {
+      // Record failed attempt
+      if (recordFailedAttempt()) {
         clearPin();
-        return;
+      }
+      showNotification(data.error || __("Invalid PIN"), "error");
+      clearPin();
     }
-    
-    if (currentPin.length !== 4) {
-        showNotification( __('Enter 4 Digit PIN'), 'error');
-        return;
+  } catch (error) {
+    console.error("Login failed:", error);
+
+    // Local storage fallback with hashed PIN verification
+    const users = JSON.parse(localStorage.getItem("users") || "[]");
+
+    // Migrate PINs if needed
+    await migratePINs();
+
+    // Reload users after potential migration
+    const updatedUsers = JSON.parse(localStorage.getItem("users") || "[]");
+
+    // Find user by verifying hashed PIN
+    let foundUser = null;
+    for (let user of updatedUsers) {
+      if (await verifyPIN(currentPin, user.pin)) {
+        foundUser = user;
+        break;
+      }
     }
-    
-    try {
-        const response = await fetch(`${API_BASE}/api/auth/login`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            credentials: 'include',
-            body: JSON.stringify({ pin: currentPin })
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            currentUser = data.user;
-            
-            // Reset failed attempts on successful login
-            resetFailedAttempts();
-            
-            document.getElementById('staff-name').textContent = currentUser.name;
-            document.getElementById('staff-role').textContent = currentUser.role;
-            document.getElementById('current-staff-name').textContent = currentUser.name;
-            
-            applyPermissions();
-            await loadRestaurantInfo();
-            
-            // INITIALIZE BRANCHES AFTER LOGIN
-            await initBranches();
-            
-            document.getElementById('login-screen').style.display = 'none';
-            document.getElementById('dashboard').style.display = 'block';
-            
-            // Start session timer
-            startSessionTimer();
-            
-            // Add activity listeners
-            setupActivityListeners();
-            
-            await loadAllData();
-            
-            clearPin();
-            addAuditLog(currentUser.name, 'LOGIN', 'Successful login');
-            showNotification( __('welcome') + ', ' + currentUser.name + '!', 'success');
-        } else {
-            // Record failed attempt
-            if (recordFailedAttempt()) {
-                clearPin();
-            }
-            showNotification(data.error || __('Invalid PIN'), 'error');
-            clearPin();
-        }
-    } catch (error) {
-        console.error('Login failed:', error);
-        
-        // Local storage fallback with hashed PIN verification
-        const users = JSON.parse(localStorage.getItem('users') || '[]');
-        
-        // Migrate PINs if needed
-        await migratePINs();
-        
-        // Reload users after potential migration
-        const updatedUsers = JSON.parse(localStorage.getItem('users') || '[]');
-        
-        // Find user by verifying hashed PIN
-        let foundUser = null;
-        for (let user of updatedUsers) {
-            if (await verifyPIN(currentPin, user.pin)) {
-                foundUser = user;
-                break;
-            }
-        }
-        
-        if (foundUser) {
-            resetFailedAttempts();
-            currentUser = foundUser;
-            
-            document.getElementById('staff-name').textContent = foundUser.name;
-            document.getElementById('staff-role').textContent = foundUser.role;
-            document.getElementById('current-staff-name').textContent = foundUser.name;
-            
-            applyPermissions();
-            await loadRestaurantInfo();
-            
-            // INITIALIZE BRANCHES AFTER LOGIN (OFFLINE MODE)
-            await initBranches();
-            
-            document.getElementById('login-screen').style.display = 'none';
-            document.getElementById('dashboard').style.display = 'block';
-            
-            // Start session timer
-            startSessionTimer();
-            
-            // Add activity listeners
-            setupActivityListeners();
-            
-            loadAllData();
-            
-            clearPin();
-            addAuditLog(currentUser.name, 'LOGIN', 'Successful login (offline mode)');
-            showNotification( __('welcome') + ', ' + foundUser.name + '!', 'success');
-        }
+
+    if (foundUser) {
+      resetFailedAttempts();
+      currentUser = foundUser;
+
+      document.getElementById("staff-name").textContent = foundUser.name;
+      document.getElementById("staff-role").textContent = foundUser.role;
+      document.getElementById("current-staff-name").textContent =
+        foundUser.name;
+
+      applyPermissions();
+      await loadRestaurantInfo();
+
+      // INITIALIZE BRANCHES AFTER LOGIN (OFFLINE MODE)
+      await initBranches();
+
+      document.getElementById("login-screen").style.display = "none";
+      document.getElementById("dashboard").style.display = "block";
+
+      // Start session timer
+      startSessionTimer();
+
+      // Add activity listeners
+      setupActivityListeners();
+
+      loadAllData();
+
+      clearPin();
+      addAuditLog(currentUser.name, "LOGIN", "Successful login (offline mode)");
+      showNotification(__("welcome") + ", " + foundUser.name + "!", "success");
     }
+  }
 }
 
 async function logout() {
-    if (currentUser) {
-        addAuditLog(currentUser.name, 'LOGOUT', 'User logged out');
-    }
-    
-    // Clear session timer
-    if (sessionTimer) {
-        clearInterval(sessionTimer);
-        sessionTimer = null;
-    }
-    
-    try {
-        await fetch(`${API_BASE}/api/auth/logout`, {
-            method: 'POST',
-            credentials: 'include'
-        });
-    } catch (error) {
-        console.error('Logout error:', error);
-    }
-    
-    currentUser = null;
-    cart = [];
-    selectedCustomer = null;
-    
-    // Load restaurant info for login screen BEFORE showing it
-    await loadLoginScreenRestaurantInfo();
-    
-    document.getElementById('login-screen').style.display = 'flex';
-    document.getElementById('dashboard').style.display = 'none';
-    clearPin();
+  if (currentUser) {
+    addAuditLog(currentUser.name, "LOGOUT", "User logged out");
+  }
+
+  // Clear session timer
+  if (sessionTimer) {
+    clearInterval(sessionTimer);
+    sessionTimer = null;
+  }
+
+  try {
+    await fetch(`${API_BASE}/api/auth/logout`, {
+      method: "POST",
+      credentials: "include",
+    });
+  } catch (error) {
+    console.error("Logout error:", error);
+  }
+
+  currentUser = null;
+  cart = [];
+  selectedCustomer = null;
+
+  // Load restaurant info for login screen BEFORE showing it
+  await loadLoginScreenRestaurantInfo();
+
+  document.getElementById("login-screen").style.display = "flex";
+  document.getElementById("dashboard").style.display = "none";
+  clearPin();
 }
 
 // =============================================
@@ -4932,201 +5303,217 @@ let socket = null;
 let socketConnected = false;
 
 function initWebSocket() {
-    if (socket && socket.connected) {
-        console.log('WebSocket already connected');
-        return;
-    }
-    
-    try {
-        // Connect to Socket.IO server
-        socket = io({
-            transports: ['websocket', 'polling'],
-            reconnection: true,
-            reconnectionAttempts: 10,
-            reconnectionDelay: 1000,
-            reconnectionDelayMax: 5000,
-            timeout: 20000
+  if (socket && socket.connected) {
+    console.log("WebSocket already connected");
+    return;
+  }
+
+  try {
+    // Connect to Socket.IO server
+    socket = io({
+      transports: ["websocket", "polling"],
+      reconnection: true,
+      reconnectionAttempts: 10,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      timeout: 20000,
+    });
+
+    // Connection events
+    socket.on("connect", () => {
+      console.log("🔌 WebSocket connected:", socket.id);
+      socketConnected = true;
+      showNotification("Real-time connection established", "success");
+
+      // Join appropriate rooms based on permissions
+      if (hasPermission("kitchen") || currentUser?.role === "cook") {
+        socket.emit("join_kitchen", {});
+      }
+
+      if (hasPermission("pos") || currentUser?.role === "staff") {
+        socket.emit("join_pos", {});
+      }
+    });
+
+    socket.on("disconnect", () => {
+      console.log("🔌 WebSocket disconnected");
+      socketConnected = false;
+      showNotification(
+        "Real-time connection lost. Refresh for updates.",
+        "warning",
+      );
+    });
+
+    socket.on("reconnect", (attemptNumber) => {
+      console.log(`🔄 WebSocket reconnected after ${attemptNumber} attempts`);
+      socketConnected = true;
+      showNotification("Real-time connection restored", "success");
+
+      // Re-join rooms after reconnect
+      if (hasPermission("kitchen") || currentUser?.role === "cook") {
+        socket.emit("join_kitchen", {});
+      }
+      if (hasPermission("pos") || currentUser?.role === "staff") {
+        socket.emit("join_pos", {});
+      }
+    });
+
+    socket.on("reconnect_error", (error) => {
+      console.error("WebSocket reconnect error:", error);
+    });
+
+    // Handle new orders in kitchen
+    socket.on("new_order", (order) => {
+      console.log("🆕 New order received:", order);
+
+      // Add to kitchen orders array
+      const newOrder = {
+        id: order.order_id,
+        table_number: order.table,
+        time: order.time,
+        status: "new",
+        created_by: order.staff,
+        items: order.items,
+      };
+
+      kitchenOrders.unshift(newOrder);
+
+      // Update UI if kitchen tab is active
+      if (document.getElementById("kitchen-tab").classList.contains("active")) {
+        renderKitchenOrders();
+      }
+
+      // Update kitchen badge
+      updateKitchenBadges();
+
+      // Play notification sound
+      playNewOrderSound();
+
+      // Show desktop notification if permitted
+      if (Notification.permission === "granted") {
+        new Notification("New Order!", {
+          body: `Order #${order.order_id} from ${order.table}`,
+          icon: "/static/logo.png",
         });
-        
-        // Connection events
-        socket.on('connect', () => {
-            console.log('🔌 WebSocket connected:', socket.id);
-            socketConnected = true;
-            showNotification('Real-time connection established', 'success');
-            
-            // Join appropriate rooms based on permissions
-            if (hasPermission('kitchen') || currentUser?.role === 'cook') {
-                socket.emit('join_kitchen', {});
-            }
-            
-            if (hasPermission('pos') || currentUser?.role === 'staff') {
-                socket.emit('join_pos', {});
-            }
-        });
-        
-        socket.on('disconnect', () => {
-            console.log('🔌 WebSocket disconnected');
-            socketConnected = false;
-            showNotification('Real-time connection lost. Refresh for updates.', 'warning');
-        });
-        
-        socket.on('reconnect', (attemptNumber) => {
-            console.log(`🔄 WebSocket reconnected after ${attemptNumber} attempts`);
-            socketConnected = true;
-            showNotification('Real-time connection restored', 'success');
-            
-            // Re-join rooms after reconnect
-            if (hasPermission('kitchen') || currentUser?.role === 'cook') {
-                socket.emit('join_kitchen', {});
-            }
-            if (hasPermission('pos') || currentUser?.role === 'staff') {
-                socket.emit('join_pos', {});
-            }
-        });
-        
-        socket.on('reconnect_error', (error) => {
-            console.error('WebSocket reconnect error:', error);
-        });
-        
-        // Handle new orders in kitchen
-        socket.on('new_order', (order) => {
-            console.log('🆕 New order received:', order);
-            
-            // Add to kitchen orders array
-            const newOrder = {
-                id: order.order_id,
-                table_number: order.table,
-                time: order.time,
-                status: 'new',
-                created_by: order.staff,
-                items: order.items
-            };
-            
-            kitchenOrders.unshift(newOrder);
-            
-            // Update UI if kitchen tab is active
-            if (document.getElementById('kitchen-tab').classList.contains('active')) {
-                renderKitchenOrders();
-            }
-            
-            // Update kitchen badge
-            updateKitchenBadges();
-            
-            // Play notification sound
-            playNewOrderSound();
-            
-            // Show desktop notification if permitted
-            if (Notification.permission === 'granted') {
-                new Notification('New Order!', {
-                    body: `Order #${order.order_id} from ${order.table}`,
-                    icon: '/static/logo.png'
-                });
-            }
-            
-            showNotification(`📢 New order #${order.order_id} from ${order.table}!`, 'info');
-        });
-        
-        // Handle inventory updates
-        socket.on('inventory_updated', (data) => {
-            console.log('📦 Inventory update received:', data);
-            
-            // Refresh inventory if inventory tab is open
-            if (document.getElementById('inventory-tab').classList.contains('active')) {
-                loadInventory();
-            }
-            
-            // Update low stock alerts
-            updateLowStockAlerts();
-        });
-        
-        // Handle order status changes
-        socket.on('order_status_changed', (data) => {
-            console.log('🔄 Order status changed:', data);
-            
-            // Update order in kitchen orders
-            const orderIndex = kitchenOrders.findIndex(o => o.id === data.order_id);
-            if (orderIndex !== -1) {
-                kitchenOrders[orderIndex].status = data.status;
-                if (document.getElementById('kitchen-tab').classList.contains('active')) {
-                    renderKitchenOrders();
-                }
-                updateKitchenBadges();
-            }
-        });
-        
-        // Handle menu updates
-        socket.on('menu_updated', (data) => {
-            console.log('📋 Menu updated, refreshing...');
-            loadMenuItems();
-            if (document.getElementById('menu-management-modal').style.display === 'flex') {
-                loadMenuItemsForDisplay();
-            }
-        });
-        
-        // Handle connected confirmation
-        socket.on('connected', (data) => {
-            console.log('✅ Server confirmed connection:', data);
-        });
-        
-    } catch (error) {
-        console.error('Failed to initialize WebSocket:', error);
-        socketConnected = false;
-    }
+      }
+
+      showNotification(
+        `📢 New order #${order.order_id} from ${order.table}!`,
+        "info",
+      );
+    });
+
+    // Handle inventory updates
+    socket.on("inventory_updated", (data) => {
+      console.log("📦 Inventory update received:", data);
+
+      // Refresh inventory if inventory tab is open
+      if (
+        document.getElementById("inventory-tab").classList.contains("active")
+      ) {
+        loadInventory();
+      }
+
+      // Update low stock alerts
+      updateLowStockAlerts();
+    });
+
+    // Handle order status changes
+    socket.on("order_status_changed", (data) => {
+      console.log("🔄 Order status changed:", data);
+
+      // Update order in kitchen orders
+      const orderIndex = kitchenOrders.findIndex((o) => o.id === data.order_id);
+      if (orderIndex !== -1) {
+        kitchenOrders[orderIndex].status = data.status;
+        if (
+          document.getElementById("kitchen-tab").classList.contains("active")
+        ) {
+          renderKitchenOrders();
+        }
+        updateKitchenBadges();
+      }
+    });
+
+    // Handle menu updates
+    socket.on("menu_updated", (data) => {
+      console.log("📋 Menu updated, refreshing...");
+      loadMenuItems();
+      if (
+        document.getElementById("menu-management-modal").style.display ===
+        "flex"
+      ) {
+        loadMenuItemsForDisplay();
+      }
+    });
+
+    // Handle connected confirmation
+    socket.on("connected", (data) => {
+      console.log("✅ Server confirmed connection:", data);
+    });
+  } catch (error) {
+    console.error("Failed to initialize WebSocket:", error);
+    socketConnected = false;
+  }
 }
 
 function playNewOrderSound() {
-    try {
-        // Create a simple beep using Web Audio API
-        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-        const oscillator = audioContext.createOscillator();
-        const gain = audioContext.createGain();
-        
-        oscillator.connect(gain);
-        gain.connect(audioContext.destination);
-        
-        oscillator.frequency.value = 880;
-        gain.gain.value = 0.3;
-        
-        oscillator.start();
-        gain.gain.exponentialRampToValueAtTime(0.00001, audioContext.currentTime + 0.5);
-        oscillator.stop(audioContext.currentTime + 0.5);
-    } catch (e) {
-        console.log('Audio not supported');
-    }
+  try {
+    // Create a simple beep using Web Audio API
+    const audioContext = new (window.AudioContext ||
+      window.webkitAudioContext)();
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+
+    oscillator.frequency.value = 880;
+    gain.gain.value = 0.3;
+
+    oscillator.start();
+    gain.gain.exponentialRampToValueAtTime(
+      0.00001,
+      audioContext.currentTime + 0.5,
+    );
+    oscillator.stop(audioContext.currentTime + 0.5);
+  } catch (e) {
+    console.log("Audio not supported");
+  }
 }
 
 function disconnectWebSocket() {
-    if (socket) {
-        socket.disconnect();
-        socket = null;
-        socketConnected = false;
-    }
+  if (socket) {
+    socket.disconnect();
+    socket = null;
+    socketConnected = false;
+  }
 }
 
 // Request notification permission on page load
 function requestNotificationPermission() {
-    if ('Notification' in window && Notification.permission === 'default') {
-        Notification.requestPermission();
-    }
+  if ("Notification" in window && Notification.permission === "default") {
+    Notification.requestPermission();
+  }
 }
 
 // Override login to initialize WebSocket
 const enhancedLogin = login;
-window.login = async function() {
-    await enhancedLogin();
-    if (currentUser) {
-        setTimeout(() => {
-            initWebSocket();
-            requestNotificationPermission();
-        }, 1000);
-    }
+window.login = async function () {
+  await enhancedLogin();
+  if (currentUser) {
+    setTimeout(() => {
+      initWebSocket();
+      requestNotificationPermission();
+    }, 1000);
+  }
 };
 
 // Override logout to disconnect WebSocket
 const enhancedLogout = logout;
-window.logout = function() {
-    disconnectWebSocket();
-    enhancedLogout();
+window.logout = function () {
+  disconnectWebSocket();
+  enhancedLogout();
 };
 
 // =============================================
@@ -5134,59 +5521,71 @@ window.logout = function() {
 // =============================================
 
 function applyPermissions() {
-    if (!currentUser) return;
-    
-    const perms = currentUser.permissions;
-    
-    document.getElementById('nav-inventory').style.display = perms.inventory ? 'flex' : 'none';
-    document.getElementById('nav-reports').style.display = perms.reports ? 'flex' : 'none';
-    
-    const showSettings = perms.settings || perms.manageUsers || currentUser.role === 'admin';
-    document.getElementById('nav-settings').style.display = showSettings ? 'flex' : 'none';
-    
-    if (currentUser.role === 'cook' || perms.kitchen) {
-        document.getElementById('nav-kitchen').style.display = 'flex';
+  if (!currentUser) return;
+
+  const perms = currentUser.permissions;
+
+  document.getElementById("nav-inventory").style.display = perms.inventory
+    ? "flex"
+    : "none";
+  document.getElementById("nav-reports").style.display = perms.reports
+    ? "flex"
+    : "none";
+
+  const showSettings =
+    perms.settings || perms.manageUsers || currentUser.role === "admin";
+  document.getElementById("nav-settings").style.display = showSettings
+    ? "flex"
+    : "none";
+
+  if (currentUser.role === "cook" || perms.kitchen) {
+    document.getElementById("nav-kitchen").style.display = "flex";
+  } else {
+    document.getElementById("nav-kitchen").style.display = "none";
+  }
+
+  document.getElementById("nav-pos").style.display = perms.pos
+    ? "flex"
+    : "none";
+
+  if (currentUser.role === "cook") {
+    document.getElementById("nav-overview").style.display = "none";
+  } else {
+    document.getElementById("nav-overview").style.display = "flex";
+  }
+
+  if (perms.inventory) {
+    const inventoryActions = document.getElementById("inventory-actions");
+    if (inventoryActions) inventoryActions.style.display = "flex";
+
+    const inventoryActionsHeader = document.getElementById(
+      "inventory-actions-header",
+    );
+    if (inventoryActionsHeader)
+      inventoryActionsHeader.style.display = "table-cell";
+  }
+
+  if (perms.reports) {
+    const reportControls = document.getElementById("report-controls");
+    if (reportControls) reportControls.style.display = "flex";
+  }
+
+  const clearBtn = document.getElementById("clear-completed-btn");
+  if (clearBtn) {
+    if (perms.reports || perms.settings || currentUser.role === "admin") {
+      clearBtn.style.display = "inline-flex";
     } else {
-        document.getElementById('nav-kitchen').style.display = 'none';
+      clearBtn.style.display = "none";
     }
-    
-    document.getElementById('nav-pos').style.display = perms.pos ? 'flex' : 'none';
-    
-    if (currentUser.role === 'cook') {
-        document.getElementById('nav-overview').style.display = 'none';
-    } else {
-        document.getElementById('nav-overview').style.display = 'flex';
-    }
-    
-    if (perms.inventory) {
-        const inventoryActions = document.getElementById('inventory-actions');
-        if (inventoryActions) inventoryActions.style.display = 'flex';
-        
-        const inventoryActionsHeader = document.getElementById('inventory-actions-header');
-        if (inventoryActionsHeader) inventoryActionsHeader.style.display = 'table-cell';
-    }
-    
-    if (perms.reports) {
-        const reportControls = document.getElementById('report-controls');
-        if (reportControls) reportControls.style.display = 'flex';
-    }
-    
-    const clearBtn = document.getElementById('clear-completed-btn');
-    if (clearBtn) {
-        if (perms.reports || perms.settings || currentUser.role === 'admin') {
-            clearBtn.style.display = 'inline-flex';
-        } else {
-            clearBtn.style.display = 'none';
-        }
-    }
+  }
 }
 
 function hasPermission(permission) {
-    if (!currentUser || !currentUser.permissions) return false;
-    
-    if (currentUser.role === 'admin') return true;
-    
-    return currentUser.permissions[permission] === true;
+  if (!currentUser || !currentUser.permissions) return false;
+
+  if (currentUser.role === "admin") return true;
+
+  return currentUser.permissions[permission] === true;
 }
 
 // =============================================
@@ -5198,498 +5597,543 @@ let currentEditUserId = null;
 
 // Load users from API/localStorage
 async function loadUsers() {
-    try {
-        const response = await fetch('/api/users', {
-            credentials: 'include'
-        });
-        const data = await response.json();
-        
-        if (data.success) {
-            users = data.users || [];
-        } else {
-            // Fallback to localStorage
-            const saved = localStorage.getItem('users');
-            users = saved ? JSON.parse(saved) : [];
-        }
-    } catch (error) {
-        console.error('Error loading users:', error);
-        // Fallback to localStorage
-        const saved = localStorage.getItem('users');
-        users = saved ? JSON.parse(saved) : [];
+  try {
+    const response = await fetch("/api/users", {
+      credentials: "include",
+    });
+    const data = await response.json();
+
+    if (data.success) {
+      users = data.users || [];
+    } else {
+      // Fallback to localStorage
+      const saved = localStorage.getItem("users");
+      users = saved ? JSON.parse(saved) : [];
     }
-    
-    return users;
+  } catch (error) {
+    console.error("Error loading users:", error);
+    // Fallback to localStorage
+    const saved = localStorage.getItem("users");
+    users = saved ? JSON.parse(saved) : [];
+  }
+
+  return users;
 }
 
 // Save users to localStorage as fallback
 function saveUsersToLocal() {
-    localStorage.setItem('users', JSON.stringify(users));
+  localStorage.setItem("users", JSON.stringify(users));
 }
 
 // Open user management modal
 async function openUserManagement() {
-    if (!hasPermission('manageUsers') && currentUser.role !== 'admin') {
-        showNotification('Access Denied', 'error');
-        return;
+  if (!hasPermission("manageUsers") && currentUser.role !== "admin") {
+    showNotification("Access Denied", "error");
+    return;
+  }
+
+  // Show loading state
+  document.getElementById("users-list").innerHTML =
+    '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Loading users...</div>';
+
+  // Show modal immediately
+  document.getElementById("user-management-modal").style.display = "flex";
+
+  // Load users
+  await loadUsers();
+
+  // Load branches for the permission section
+  if (typeof branches === "undefined" || branches.length === 0) {
+    if (typeof loadBranches === "function") {
+      await loadBranches();
     }
-    
-    // Show loading state
-    document.getElementById('users-list').innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Loading users...</div>';
-    
-    // Show modal immediately
-    document.getElementById('user-management-modal').style.display = 'flex';
-    
-    // Load users
-    await loadUsers();
-    
-    // Load branches for the permission section
-    if (typeof branches === 'undefined' || branches.length === 0) {
-        if (typeof loadBranches === 'function') {
-            await loadBranches();
-        }
-    }
-    
-    // Populate branch selects
-    populateBranchSelects();
-    
-    // Render users list
-    renderUsersList(users);
-    
-    // Clear add user form
-    clearUserForm();
-    
-    // Update role preview
-    updateRolePreview();
+  }
+
+  // Populate branch selects
+  populateBranchSelects();
+
+  // Render users list
+  renderUsersList(users);
+
+  // Clear add user form
+  clearUserForm();
+
+  // Update role preview
+  updateRolePreview();
 }
 
 // Close user management modal
 function closeUserManagementModal() {
-    document.getElementById('user-management-modal').style.display = 'none';
-    currentEditUserId = null;
+  document.getElementById("user-management-modal").style.display = "none";
+  currentEditUserId = null;
 }
 
 // Populate branch selects in user forms
 function populateBranchSelects() {
-    const newUserSelect = document.getElementById('new-user-assigned-branches');
-    const editUserSelect = document.getElementById('edit-user-assigned-branches');
-    
-    if (!branches || branches.length === 0) {
-        const emptyOption = '<option value="">No branches available</option>';
-        if (newUserSelect) {
-            newUserSelect.innerHTML = emptyOption;
-            newUserSelect.disabled = true;
-        }
-        if (editUserSelect) {
-            editUserSelect.innerHTML = emptyOption;
-            editUserSelect.disabled = true;
-        }
-        return;
-    }
-    
-    let options = '';
-    branches.forEach(branch => {
-        options += `<option value="${branch.id}">${escapeHtml(branch.name)} (${escapeHtml(branch.code)})</option>`;
-    });
-    
+  const newUserSelect = document.getElementById("new-user-assigned-branches");
+  const editUserSelect = document.getElementById("edit-user-assigned-branches");
+
+  if (!branches || branches.length === 0) {
+    const emptyOption = '<option value="">No branches available</option>';
     if (newUserSelect) {
-        newUserSelect.innerHTML = options;
-        newUserSelect.disabled = false;
-        // Add event listener for selected branches display
-        newUserSelect.addEventListener('change', function() {
-            updateSelectedBranchesDisplay('new');
-        });
+      newUserSelect.innerHTML = emptyOption;
+      newUserSelect.disabled = true;
     }
-    
     if (editUserSelect) {
-        editUserSelect.innerHTML = options;
-        editUserSelect.disabled = false;
-        // Add event listener for selected branches display
-        editUserSelect.addEventListener('change', function() {
-            updateSelectedBranchesDisplay('edit');
-        });
+      editUserSelect.innerHTML = emptyOption;
+      editUserSelect.disabled = true;
     }
+    return;
+  }
+
+  let options = "";
+  branches.forEach((branch) => {
+    options += `<option value="${branch.id}">${escapeHtml(branch.name)} (${escapeHtml(branch.code)})</option>`;
+  });
+
+  if (newUserSelect) {
+    newUserSelect.innerHTML = options;
+    newUserSelect.disabled = false;
+    // Add event listener for selected branches display
+    newUserSelect.addEventListener("change", function () {
+      updateSelectedBranchesDisplay("new");
+    });
+  }
+
+  if (editUserSelect) {
+    editUserSelect.innerHTML = options;
+    editUserSelect.disabled = false;
+    // Add event listener for selected branches display
+    editUserSelect.addEventListener("change", function () {
+      updateSelectedBranchesDisplay("edit");
+    });
+  }
 }
 
 // Update selected branches display tags
 function updateSelectedBranchesDisplay(type) {
-    const select = document.getElementById(`${type}-user-assigned-branches`);
-    const container = document.getElementById(`${type}-user-selected-branches`);
-    
-    if (!select || !container) return;
-    
-    const selectedOptions = Array.from(select.selectedOptions).map(opt => ({
-        id: opt.value,
-        name: opt.text.split(' (')[0] // Get branch name without code
-    }));
-    
-    if (selectedOptions.length === 0) {
-        container.style.display = 'none';
-        container.innerHTML = '';
-        return;
-    }
-    
-    let html = '<div class="selected-branches-summary">';
-    selectedOptions.forEach(option => {
-        html += `<span class="branch-tag">${escapeHtml(option.name)} <i class="fas fa-times" onclick="removeSelectedBranch('${type}', '${option.id}')"></i></span>`;
-    });
-    html += '</div>';
-    
-    container.innerHTML = html;
-    container.style.display = 'block';
+  const select = document.getElementById(`${type}-user-assigned-branches`);
+  const container = document.getElementById(`${type}-user-selected-branches`);
+
+  if (!select || !container) return;
+
+  const selectedOptions = Array.from(select.selectedOptions).map((opt) => ({
+    id: opt.value,
+    name: opt.text.split(" (")[0], // Get branch name without code
+  }));
+
+  if (selectedOptions.length === 0) {
+    container.style.display = "none";
+    container.innerHTML = "";
+    return;
+  }
+
+  let html = '<div class="selected-branches-summary">';
+  selectedOptions.forEach((option) => {
+    html += `<span class="branch-tag">${escapeHtml(option.name)} <i class="fas fa-times" onclick="removeSelectedBranch('${type}', '${option.id}')"></i></span>`;
+  });
+  html += "</div>";
+
+  container.innerHTML = html;
+  container.style.display = "block";
 }
 
 // Remove selected branch from multi-select
 function removeSelectedBranch(type, branchId) {
-    const select = document.getElementById(`${type}-user-assigned-branches`);
-    if (!select) return;
-    
-    const options = Array.from(select.options);
-    const optionToRemove = options.find(opt => opt.value === branchId);
-    
-    if (optionToRemove) {
-        optionToRemove.selected = false;
-    }
-    
-    updateSelectedBranchesDisplay(type);
+  const select = document.getElementById(`${type}-user-assigned-branches`);
+  if (!select) return;
+
+  const options = Array.from(select.options);
+  const optionToRemove = options.find((opt) => opt.value === branchId);
+
+  if (optionToRemove) {
+    optionToRemove.selected = false;
+  }
+
+  updateSelectedBranchesDisplay(type);
 }
 
 // Update role preview
 function updateRolePreview() {
-    const role = document.getElementById('new-user-role').value;
-    const preview = document.getElementById('role-permissions');
-    
-    let badges = '';
-    if (role === 'admin') {
-        badges = '<span class="permission-badge admin"><i class="fas fa-crown"></i> Admin Full Access</span>';
-    } else if (role === 'manager') {
-        badges = '<span class="permission-badge pos"><i class="fas fa-cash-register"></i> POS</span><span class="permission-badge kitchen"><i class="fas fa-kitchen-set"></i> Kitchen</span><span class="permission-badge inventory"><i class="fas fa-boxes"></i> Inventory</span><span class="permission-badge reports"><i class="fas fa-chart-line"></i> Reports</span>';
-    } else if (role === 'cook') {
-        badges = '<span class="permission-badge kitchen"><i class="fas fa-utensils"></i> Kitchen Only</span>';
-    } else {
-        badges = '<span class="permission-badge pos"><i class="fas fa-cash-register"></i> POS Only</span>';
-    }
-    
-    preview.innerHTML = badges;
+  const role = document.getElementById("new-user-role").value;
+  const preview = document.getElementById("role-permissions");
+
+  let badges = "";
+  if (role === "admin") {
+    badges =
+      '<span class="permission-badge admin"><i class="fas fa-crown"></i> Admin Full Access</span>';
+  } else if (role === "manager") {
+    badges =
+      '<span class="permission-badge pos"><i class="fas fa-cash-register"></i> POS</span><span class="permission-badge kitchen"><i class="fas fa-kitchen-set"></i> Kitchen</span><span class="permission-badge inventory"><i class="fas fa-boxes"></i> Inventory</span><span class="permission-badge reports"><i class="fas fa-chart-line"></i> Reports</span>';
+  } else if (role === "cook") {
+    badges =
+      '<span class="permission-badge kitchen"><i class="fas fa-utensils"></i> Kitchen Only</span>';
+  } else {
+    badges =
+      '<span class="permission-badge pos"><i class="fas fa-cash-register"></i> POS Only</span>';
+  }
+
+  preview.innerHTML = badges;
 }
 
 // Set role preset for new user - AUTOMATICALLY SETS BRANCH PERMISSIONS
 function setRolePreset(role) {
-    document.getElementById('new-user-role').value = role;
-    updateRolePreview();
-    
-    // Get permission checkboxes
-    const viewAllBranches = document.getElementById('new-user-view-all-branches');
-    const switchBranch = document.getElementById('new-user-switch-branch');
-    const manageBranches = document.getElementById('new-user-manage-branches');
-    const branchSelect = document.getElementById('new-user-assigned-branches');
-    
-    // Auto-set permissions based on role
-    if (role === 'admin') {
-        // Admin: Full access to everything
-        viewAllBranches.checked = true;
-        switchBranch.checked = true;
-        manageBranches.checked = true;
-        
-        // Admin gets ALL branches automatically
-        if (branchSelect) {
-            const options = Array.from(branchSelect.options);
-            options.forEach(opt => opt.selected = true);
-        }
-        
-        showNotification('Admin role selected - full access to all branches', 'info');
-        
-    } else if (role === 'manager') {
-        // Manager: Can view all branches and switch, but not manage
-        viewAllBranches.checked = true;
-        switchBranch.checked = true;
-        manageBranches.checked = false;
-        
-        // Manager gets ALL branches too (since they can view all)
-        if (branchSelect) {
-            const options = Array.from(branchSelect.options);
-            options.forEach(opt => opt.selected = true);
-        }
-        
-        showNotification('Manager role selected - can view and switch between all branches', 'info');
-        
-    } else if (role === 'cook') {
-        // Cook: Kitchen only, usually assigned to specific branch
-        viewAllBranches.checked = false;
-        switchBranch.checked = false;
-        manageBranches.checked = false;
-        
-        // Cook should be assigned to current branch by default
-        if (branchSelect && currentBranch) {
-            const options = Array.from(branchSelect.options);
-            options.forEach(opt => {
-                opt.selected = (opt.value == currentBranch.id);
-            });
-        }
-        
-        showNotification('Cook role selected - kitchen access only, assign to specific branch', 'info');
-        
-    } else { // staff
-        // Staff: POS only, usually assigned to specific branch
-        viewAllBranches.checked = false;
-        switchBranch.checked = false;
-        manageBranches.checked = false;
-        
-        // Staff should be assigned to current branch by default
-        if (branchSelect && currentBranch) {
-            const options = Array.from(branchSelect.options);
-            options.forEach(opt => {
-                opt.selected = (opt.value == currentBranch.id);
-            });
-        }
-        
-        showNotification('Staff role selected - POS only, assign to specific branch', 'info');
+  document.getElementById("new-user-role").value = role;
+  updateRolePreview();
+
+  // Get permission checkboxes
+  const viewAllBranches = document.getElementById("new-user-view-all-branches");
+  const switchBranch = document.getElementById("new-user-switch-branch");
+  const manageBranches = document.getElementById("new-user-manage-branches");
+  const branchSelect = document.getElementById("new-user-assigned-branches");
+
+  // Auto-set permissions based on role
+  if (role === "admin") {
+    // Admin: Full access to everything
+    viewAllBranches.checked = true;
+    switchBranch.checked = true;
+    manageBranches.checked = true;
+
+    // Admin gets ALL branches automatically
+    if (branchSelect) {
+      const options = Array.from(branchSelect.options);
+      options.forEach((opt) => (opt.selected = true));
     }
-    
-    // Update the selected branches display
-    updateSelectedBranchesDisplay('new');
+
+    showNotification(
+      "Admin role selected - full access to all branches",
+      "info",
+    );
+  } else if (role === "manager") {
+    // Manager: Can view all branches and switch, but not manage
+    viewAllBranches.checked = true;
+    switchBranch.checked = true;
+    manageBranches.checked = false;
+
+    // Manager gets ALL branches too (since they can view all)
+    if (branchSelect) {
+      const options = Array.from(branchSelect.options);
+      options.forEach((opt) => (opt.selected = true));
+    }
+
+    showNotification(
+      "Manager role selected - can view and switch between all branches",
+      "info",
+    );
+  } else if (role === "cook") {
+    // Cook: Kitchen only, usually assigned to specific branch
+    viewAllBranches.checked = false;
+    switchBranch.checked = false;
+    manageBranches.checked = false;
+
+    // Cook should be assigned to current branch by default
+    if (branchSelect && currentBranch) {
+      const options = Array.from(branchSelect.options);
+      options.forEach((opt) => {
+        opt.selected = opt.value == currentBranch.id;
+      });
+    }
+
+    showNotification(
+      "Cook role selected - kitchen access only, assign to specific branch",
+      "info",
+    );
+  } else {
+    // staff
+    // Staff: POS only, usually assigned to specific branch
+    viewAllBranches.checked = false;
+    switchBranch.checked = false;
+    manageBranches.checked = false;
+
+    // Staff should be assigned to current branch by default
+    if (branchSelect && currentBranch) {
+      const options = Array.from(branchSelect.options);
+      options.forEach((opt) => {
+        opt.selected = opt.value == currentBranch.id;
+      });
+    }
+
+    showNotification(
+      "Staff role selected - POS only, assign to specific branch",
+      "info",
+    );
+  }
+
+  // Update the selected branches display
+  updateSelectedBranchesDisplay("new");
 }
 
 // Set role preset for edit user - AUTOMATICALLY SETS BRANCH PERMISSIONS
 function setEditRolePreset(role) {
-    document.getElementById('edit-user-role').value = role;
-    
-    // Get permission checkboxes
-    const viewAllBranches = document.getElementById('edit-user-view-all-branches');
-    const switchBranch = document.getElementById('edit-user-switch-branch');
-    const manageBranches = document.getElementById('edit-user-manage-branches');
-    const branchSelect = document.getElementById('edit-user-assigned-branches');
-    
-    // Auto-set permissions based on role
-    if (role === 'admin') {
-        viewAllBranches.checked = true;
-        switchBranch.checked = true;
-        manageBranches.checked = true;
-        
-        // Admin gets ALL branches
-        if (branchSelect) {
-            const options = Array.from(branchSelect.options);
-            options.forEach(opt => opt.selected = true);
-        }
-        
-    } else if (role === 'manager') {
-        viewAllBranches.checked = true;
-        switchBranch.checked = true;
-        manageBranches.checked = false;
-        
-        // Manager gets ALL branches
-        if (branchSelect) {
-            const options = Array.from(branchSelect.options);
-            options.forEach(opt => opt.selected = true);
-        }
-        
-    } else if (role === 'cook') {
-        viewAllBranches.checked = false;
-        switchBranch.checked = false;
-        manageBranches.checked = false;
-        
-        // Keep existing branch selections for cook/staff
-        
-    } else { // staff
-        viewAllBranches.checked = false;
-        switchBranch.checked = false;
-        manageBranches.checked = false;
+  document.getElementById("edit-user-role").value = role;
+
+  // Get permission checkboxes
+  const viewAllBranches = document.getElementById(
+    "edit-user-view-all-branches",
+  );
+  const switchBranch = document.getElementById("edit-user-switch-branch");
+  const manageBranches = document.getElementById("edit-user-manage-branches");
+  const branchSelect = document.getElementById("edit-user-assigned-branches");
+
+  // Auto-set permissions based on role
+  if (role === "admin") {
+    viewAllBranches.checked = true;
+    switchBranch.checked = true;
+    manageBranches.checked = true;
+
+    // Admin gets ALL branches
+    if (branchSelect) {
+      const options = Array.from(branchSelect.options);
+      options.forEach((opt) => (opt.selected = true));
     }
-    
-    // Update the selected branches display
-    updateSelectedBranchesDisplay('edit');
+  } else if (role === "manager") {
+    viewAllBranches.checked = true;
+    switchBranch.checked = true;
+    manageBranches.checked = false;
+
+    // Manager gets ALL branches
+    if (branchSelect) {
+      const options = Array.from(branchSelect.options);
+      options.forEach((opt) => (opt.selected = true));
+    }
+  } else if (role === "cook") {
+    viewAllBranches.checked = false;
+    switchBranch.checked = false;
+    manageBranches.checked = false;
+
+    // Keep existing branch selections for cook/staff
+  } else {
+    // staff
+    viewAllBranches.checked = false;
+    switchBranch.checked = false;
+    manageBranches.checked = false;
+  }
+
+  // Update the selected branches display
+  updateSelectedBranchesDisplay("edit");
 }
 
 // Clear add user form
 function clearUserForm() {
-    document.getElementById('new-user-name').value = '';
-    document.getElementById('new-user-pin').value = '';
-    document.getElementById('new-user-role').value = 'staff';
-    
-    // Reset checkboxes
-    document.getElementById('new-user-view-all-branches').checked = false;
-    document.getElementById('new-user-switch-branch').checked = false;
-    document.getElementById('new-user-manage-branches').checked = false;
-    
-    // Reset branch selection to default based on role (staff = current branch)
-    const branchSelect = document.getElementById('new-user-assigned-branches');
-    if (branchSelect && currentBranch) {
-        const options = Array.from(branchSelect.options);
-        options.forEach(opt => {
-            opt.selected = (opt.value == currentBranch.id);
-        });
-    }
-    
-    updateSelectedBranchesDisplay('new');
-    updateRolePreview();
+  document.getElementById("new-user-name").value = "";
+  document.getElementById("new-user-pin").value = "";
+  document.getElementById("new-user-role").value = "staff";
+
+  // Reset checkboxes
+  document.getElementById("new-user-view-all-branches").checked = false;
+  document.getElementById("new-user-switch-branch").checked = false;
+  document.getElementById("new-user-manage-branches").checked = false;
+
+  // Reset branch selection to default based on role (staff = current branch)
+  const branchSelect = document.getElementById("new-user-assigned-branches");
+  if (branchSelect && currentBranch) {
+    const options = Array.from(branchSelect.options);
+    options.forEach((opt) => {
+      opt.selected = opt.value == currentBranch.id;
+    });
+  }
+
+  updateSelectedBranchesDisplay("new");
+  updateRolePreview();
 }
 
 // Add new user with branch permissions
 async function addNewUser() {
-    const name = document.getElementById('new-user-name').value.trim();
-    const pin = document.getElementById('new-user-pin').value;
-    const role = document.getElementById('new-user-role').value;
-    
-    // Get branch permissions
-    const viewAllBranches = document.getElementById('new-user-view-all-branches').checked;
-    const canSwitchBranch = document.getElementById('new-user-switch-branch').checked;
-    const canManageBranches = document.getElementById('new-user-manage-branches').checked;
-    
-    // Get assigned branches - handle case where no branches exist
-    const branchSelect = document.getElementById('new-user-assigned-branches');
-    let assignedBranches = [];
-    
-    if (branchSelect && branchSelect.options.length > 0) {
-        assignedBranches = Array.from(branchSelect.selectedOptions).map(opt => opt.value);
+  const name = document.getElementById("new-user-name").value.trim();
+  const pin = document.getElementById("new-user-pin").value;
+  const role = document.getElementById("new-user-role").value;
+
+  // Get branch permissions
+  const viewAllBranches = document.getElementById(
+    "new-user-view-all-branches",
+  ).checked;
+  const canSwitchBranch = document.getElementById(
+    "new-user-switch-branch",
+  ).checked;
+  const canManageBranches = document.getElementById(
+    "new-user-manage-branches",
+  ).checked;
+
+  // Get assigned branches - handle case where no branches exist
+  const branchSelect = document.getElementById("new-user-assigned-branches");
+  let assignedBranches = [];
+
+  if (branchSelect && branchSelect.options.length > 0) {
+    assignedBranches = Array.from(branchSelect.selectedOptions).map(
+      (opt) => opt.value,
+    );
+  }
+
+  // If no branches assigned and user is not admin/manager who can view all,
+  // assign to current branch if available
+  if (assignedBranches.length === 0 && !viewAllBranches && currentBranch) {
+    assignedBranches = [currentBranch.id.toString()];
+    console.log("Auto-assigning to current branch:", currentBranch.id);
+  }
+
+  if (!name) {
+    showNotification("Please enter user name", "error");
+    return;
+  }
+
+  if (!pin || pin.length !== 4) {
+    showNotification("Please enter a 4-digit PIN", "error");
+    return;
+  }
+
+  const permissions = getPermissionsForRole(role);
+
+  const newUser = {
+    name: name,
+    pin: pin,
+    role: role,
+    permissions: permissions,
+    branchPermissions: {
+      viewAllBranches: viewAllBranches,
+      canSwitchBranch: canSwitchBranch,
+      canManageBranches: canManageBranches,
+      assignedBranches: assignedBranches,
+    },
+  };
+
+  const addBtn = document.querySelector('button[onclick="addNewUser()"]');
+  const originalText = addBtn.innerHTML;
+  addBtn.innerHTML =
+    '<i class="fas fa-spinner fa-spin"></i> Saving to database...';
+  addBtn.disabled = true;
+
+  try {
+    console.log("Sending user data:", newUser); // Debug log
+
+    const response = await fetch("/api/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(newUser),
+    });
+
+    const data = await response.json();
+    console.log("Response:", data); // Debug log
+
+    if (data.success) {
+      console.log("✅ User saved to DATABASE");
+
+      await loadUsers();
+      renderUsersList(users);
+      clearUserForm();
+
+      showNotification(`User ${name} added to database!`, "success");
+    } else {
+      showNotification(data.error || "Failed to add user", "error");
     }
-    
-    // If no branches assigned and user is not admin/manager who can view all,
-    // assign to current branch if available
-    if (assignedBranches.length === 0 && !viewAllBranches && currentBranch) {
-        assignedBranches = [currentBranch.id.toString()];
-        console.log('Auto-assigning to current branch:', currentBranch.id);
-    }
-    
-    if (!name) {
-        showNotification('Please enter user name', 'error');
-        return;
-    }
-    
-    if (!pin || pin.length !== 4) {
-        showNotification('Please enter a 4-digit PIN', 'error');
-        return;
-    }
-    
-    const permissions = getPermissionsForRole(role);
-    
-    const newUser = {
-        name: name,
-        pin: pin,
-        role: role,
-        permissions: permissions,
-        branchPermissions: {
-            viewAllBranches: viewAllBranches,
-            canSwitchBranch: canSwitchBranch,
-            canManageBranches: canManageBranches,
-            assignedBranches: assignedBranches
-        }
-    };
-    
-    const addBtn = document.querySelector('button[onclick="addNewUser()"]');
-    const originalText = addBtn.innerHTML;
-    addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving to database...';
-    addBtn.disabled = true;
-    
-    try {
-        console.log('Sending user data:', newUser); // Debug log
-        
-        const response = await fetch('/api/users', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify(newUser)
-        });
-        
-        const data = await response.json();
-        console.log('Response:', data); // Debug log
-        
-        if (data.success) {
-            console.log('✅ User saved to DATABASE');
-            
-            await loadUsers();
-            renderUsersList(users);
-            clearUserForm();
-            
-            showNotification(`User ${name} added to database!`, 'success');
-        } else {
-            showNotification(data.error || 'Failed to add user', 'error');
-        }
-    } catch (error) {
-        console.error('Database save failed:', error);
-        showNotification('Database error: ' + error.message, 'error');
-    } finally {
-        addBtn.innerHTML = originalText;
-        addBtn.disabled = false;
-    }
+  } catch (error) {
+    console.error("Database save failed:", error);
+    showNotification("Database error: " + error.message, "error");
+  } finally {
+    addBtn.innerHTML = originalText;
+    addBtn.disabled = false;
+  }
 }
 
 // Get permissions for role
 function getPermissionsForRole(role) {
-    switch(role) {
-        case 'admin':
-            return {
-                pos: true,
-                kitchen: true,
-                inventory: true,
-                reports: true,
-                settings: true,
-                manageUsers: true
-            };
-        case 'manager':
-            return {
-                pos: true,
-                kitchen: true,
-                inventory: true,
-                reports: true,
-                settings: false,
-                manageUsers: false
-            };
-        case 'cook':
-            return {
-                pos: false,
-                kitchen: true,
-                inventory: false,
-                reports: false,
-                settings: false,
-                manageUsers: false
-            };
-        default: // staff
-            return {
-                pos: true,
-                kitchen: false,
-                inventory: false,
-                reports: false,
-                settings: false,
-                manageUsers: false
-            };
-    }
+  switch (role) {
+    case "admin":
+      return {
+        pos: true,
+        kitchen: true,
+        inventory: true,
+        reports: true,
+        settings: true,
+        manageUsers: true,
+      };
+    case "manager":
+      return {
+        pos: true,
+        kitchen: true,
+        inventory: true,
+        reports: true,
+        settings: false,
+        manageUsers: false,
+      };
+    case "cook":
+      return {
+        pos: false,
+        kitchen: true,
+        inventory: false,
+        reports: false,
+        settings: false,
+        manageUsers: false,
+      };
+    default: // staff
+      return {
+        pos: true,
+        kitchen: false,
+        inventory: false,
+        reports: false,
+        settings: false,
+        manageUsers: false,
+      };
+  }
 }
 
 // Render users list with branch information
 function renderUsersList(users) {
-    const list = document.getElementById('users-list');
-    if (!list) return;
-    
-    if (!users || users.length === 0) {
-        list.innerHTML = safeHtml('<div class="empty-state"><i class="fas fa-users" style="font-size: 48px; opacity: 0.3; margin-bottom: 15px;"></i><p>No users found. Add your first user above.</p></div>');
-        return;
+  const list = document.getElementById("users-list");
+  if (!list) return;
+
+  if (!users || users.length === 0) {
+    list.innerHTML = safeHtml(
+      '<div class="empty-state"><i class="fas fa-users" style="font-size: 48px; opacity: 0.3; margin-bottom: 15px;"></i><p>No users found. Add your first user above.</p></div>',
+    );
+    return;
+  }
+
+  let html = "";
+  users.forEach((user) => {
+    const isCurrentUser = currentUser && currentUser.id === user.id;
+    const roleClass =
+      user.role === "admin"
+        ? "danger"
+        : user.role === "manager"
+          ? "warning"
+          : user.role === "cook"
+            ? "success"
+            : "info";
+
+    const roleIcon =
+      user.role === "admin"
+        ? "fa-crown"
+        : user.role === "manager"
+          ? "fa-chart-line"
+          : user.role === "cook"
+            ? "fa-utensils"
+            : "fa-user";
+
+    // SAFE: Build branch text using safeHtml
+    let branchText = "";
+    if (user.branchPermissions) {
+      if (user.branchPermissions.viewAllBranches) {
+        branchText =
+          '<span class="branch-badge all-branches"><i class="fas fa-globe"></i> ' +
+          escapeHtml("All Branches") +
+          "</span>";
+      } else if (
+        user.branchPermissions.assignedBranches &&
+        user.branchPermissions.assignedBranches.length > 0
+      ) {
+        const branchCount = user.branchPermissions.assignedBranches.length;
+        branchText = `<span class="branch-badge"><i class="fas fa-code-branch"></i> ${branchCount} Branch(es)</span>`;
+      } else {
+        branchText =
+          '<span class="branch-badge no-branch"><i class="fas fa-times-circle"></i> ' +
+          escapeHtml("No Branch") +
+          "</span>";
+      }
     }
-    
-    let html = '';
-    users.forEach(user => {
-        const isCurrentUser = currentUser && currentUser.id === user.id;
-        const roleClass = user.role === 'admin' ? 'danger' : 
-                         user.role === 'manager' ? 'warning' : 
-                         user.role === 'cook' ? 'success' : 'info';
-        
-        const roleIcon = user.role === 'admin' ? 'fa-crown' : 
-                        user.role === 'manager' ? 'fa-chart-line' : 
-                        user.role === 'cook' ? 'fa-utensils' : 'fa-user';
-        
-        // SAFE: Build branch text using safeHtml
-        let branchText = '';
-        if (user.branchPermissions) {
-            if (user.branchPermissions.viewAllBranches) {
-                branchText = '<span class="branch-badge all-branches"><i class="fas fa-globe"></i> ' + escapeHtml('All Branches') + '</span>';
-            } else if (user.branchPermissions.assignedBranches && user.branchPermissions.assignedBranches.length > 0) {
-                const branchCount = user.branchPermissions.assignedBranches.length;
-                branchText = `<span class="branch-badge"><i class="fas fa-code-branch"></i> ${branchCount} Branch(es)</span>`;
-            } else {
-                branchText = '<span class="branch-badge no-branch"><i class="fas fa-times-circle"></i> ' + escapeHtml('No Branch') + '</span>';
-            }
-        }
-        
-        html += `
-            <div class="user-item ${isCurrentUser ? 'current-user' : ''}" id="user-item-${user.id}">
+
+    html += `
+            <div class="user-item ${isCurrentUser ? "current-user" : ""}" id="user-item-${user.id}">
                 <div class="user-item-info">
                     <div class="user-item-avatar">
                         <i class="fas fa-user-circle"></i>
@@ -5697,7 +6141,7 @@ function renderUsersList(users) {
                     <div class="user-item-details">
                         <div class="user-item-name">
                             ${escapeHtml(user.name)}
-                            ${isCurrentUser ? '<span class="current-user-badge">' + escapeHtml('(You)') + '</span>' : ''}
+                            ${isCurrentUser ? '<span class="current-user-badge">' + escapeHtml("(You)") + "</span>" : ""}
                         </div>
                         <div class="user-item-metadata">
                             <span class="user-item-role role-${roleClass}">
@@ -5715,382 +6159,444 @@ function renderUsersList(users) {
                     <button class="btn-sm btn-primary" onclick="editUser(${user.id})" title="Edit User">
                         <i class="fas fa-edit"></i>
                     </button>
-                    ${!isCurrentUser ? `
+                    ${
+                      !isCurrentUser
+                        ? `
                         <button class="btn-sm btn-warning" onclick="resetUserPin(${user.id})" title="Reset PIN">
                             <i class="fas fa-key"></i>
                         </button>
                         <button class="btn-sm btn-danger" onclick="deleteUser(${user.id})" title="Delete User">
                             <i class="fas fa-trash"></i>
                         </button>
-                    ` : ''}
+                    `
+                        : ""
+                    }
                 </div>
             </div>
         `;
-    });
-    
-    list.innerHTML = safeHtml(html);
+  });
+
+  list.innerHTML = safeHtml(html);
 }
 
 // Edit user
 async function editUser(userId) {
-    const user = users.find(u => u.id === userId);
-    if (!user) return;
-    
-    currentEditUserId = userId;
-    
-    // Populate edit form
-    document.getElementById('edit-user-id').value = user.id;
-    document.getElementById('edit-user-name').value = user.name || '';
-    document.getElementById('edit-user-pin').value = '';
-    document.getElementById('edit-user-role').value = user.role || 'staff';
-    
-    // Set branch permissions
-    const viewAllBranches = document.getElementById('edit-user-view-all-branches');
-    const switchBranch = document.getElementById('edit-user-switch-branch');
-    const manageBranches = document.getElementById('edit-user-manage-branches');
-    const branchSelect = document.getElementById('edit-user-assigned-branches');
-    
-    if (user.branchPermissions) {
-        viewAllBranches.checked = user.branchPermissions.viewAllBranches || false;
-        switchBranch.checked = user.branchPermissions.canSwitchBranch || false;
-        manageBranches.checked = user.branchPermissions.canManageBranches || false;
-        
-        // Set assigned branches
-        if (branchSelect && user.branchPermissions.assignedBranches) {
-            const options = Array.from(branchSelect.options);
-            options.forEach(opt => {
-                opt.selected = user.branchPermissions.assignedBranches.includes(opt.value);
-            });
-        }
-    } else {
-        // Default for existing users without branch permissions
-        if (user.role === 'admin' || user.role === 'manager') {
-            viewAllBranches.checked = true;
-            switchBranch.checked = true;
-            manageBranches.checked = (user.role === 'admin');
-            
-            // Select all branches
-            if (branchSelect) {
-                const options = Array.from(branchSelect.options);
-                options.forEach(opt => opt.selected = true);
-            }
-        } else {
-            viewAllBranches.checked = false;
-            switchBranch.checked = false;
-            manageBranches.checked = false;
-            
-            // Select current branch by default
-            if (branchSelect && currentBranch) {
-                const options = Array.from(branchSelect.options);
-                options.forEach(opt => {
-                    opt.selected = (opt.value == currentBranch.id);
-                });
-            }
-        }
+  const user = users.find((u) => u.id === userId);
+  if (!user) return;
+
+  currentEditUserId = userId;
+
+  // Populate edit form
+  document.getElementById("edit-user-id").value = user.id;
+  document.getElementById("edit-user-name").value = user.name || "";
+  document.getElementById("edit-user-pin").value = "";
+  document.getElementById("edit-user-role").value = user.role || "staff";
+
+  // Set branch permissions
+  const viewAllBranches = document.getElementById(
+    "edit-user-view-all-branches",
+  );
+  const switchBranch = document.getElementById("edit-user-switch-branch");
+  const manageBranches = document.getElementById("edit-user-manage-branches");
+  const branchSelect = document.getElementById("edit-user-assigned-branches");
+
+  if (user.branchPermissions) {
+    viewAllBranches.checked = user.branchPermissions.viewAllBranches || false;
+    switchBranch.checked = user.branchPermissions.canSwitchBranch || false;
+    manageBranches.checked = user.branchPermissions.canManageBranches || false;
+
+    // Set assigned branches
+    if (branchSelect && user.branchPermissions.assignedBranches) {
+      const options = Array.from(branchSelect.options);
+      options.forEach((opt) => {
+        opt.selected = user.branchPermissions.assignedBranches.includes(
+          opt.value,
+        );
+      });
     }
-    
-    updateSelectedBranchesDisplay('edit');
-    
-    // Close user management modal and open edit modal
-    closeUserManagementModal();
-    document.getElementById('edit-user-modal').style.display = 'flex';
+  } else {
+    // Default for existing users without branch permissions
+    if (user.role === "admin" || user.role === "manager") {
+      viewAllBranches.checked = true;
+      switchBranch.checked = true;
+      manageBranches.checked = user.role === "admin";
+
+      // Select all branches
+      if (branchSelect) {
+        const options = Array.from(branchSelect.options);
+        options.forEach((opt) => (opt.selected = true));
+      }
+    } else {
+      viewAllBranches.checked = false;
+      switchBranch.checked = false;
+      manageBranches.checked = false;
+
+      // Select current branch by default
+      if (branchSelect && currentBranch) {
+        const options = Array.from(branchSelect.options);
+        options.forEach((opt) => {
+          opt.selected = opt.value == currentBranch.id;
+        });
+      }
+    }
+  }
+
+  updateSelectedBranchesDisplay("edit");
+
+  // Close user management modal and open edit modal
+  closeUserManagementModal();
+  document.getElementById("edit-user-modal").style.display = "flex";
 }
 
 // Close edit user modal
 function closeEditUserModal() {
-    document.getElementById('edit-user-modal').style.display = 'none';
-    currentEditUserId = null;
+  document.getElementById("edit-user-modal").style.display = "none";
+  currentEditUserId = null;
 }
 
 // Save user changes
 async function saveUserChanges() {
-    const userId = parseInt(document.getElementById('edit-user-id').value);
-    const name = document.getElementById('edit-user-name').value.trim();
-    const pin = document.getElementById('edit-user-pin').value;
-    const role = document.getElementById('edit-user-role').value;
-    
-    // Get branch permissions
-    const viewAllBranches = document.getElementById('edit-user-view-all-branches').checked;
-    const canSwitchBranch = document.getElementById('edit-user-switch-branch').checked;
-    const canManageBranches = document.getElementById('edit-user-manage-branches').checked;
-    
-    // Get assigned branches
-    const select = document.getElementById('edit-user-assigned-branches');
-    const assignedBranches = select ? Array.from(select.selectedOptions).map(opt => opt.value) : [];
-    
-    if (!name) {
-        showNotification('Please enter user name', 'error');
-        return;
+  const userId = parseInt(document.getElementById("edit-user-id").value);
+  const name = document.getElementById("edit-user-name").value.trim();
+  const pin = document.getElementById("edit-user-pin").value;
+  const role = document.getElementById("edit-user-role").value;
+
+  // Get branch permissions
+  const viewAllBranches = document.getElementById(
+    "edit-user-view-all-branches",
+  ).checked;
+  const canSwitchBranch = document.getElementById(
+    "edit-user-switch-branch",
+  ).checked;
+  const canManageBranches = document.getElementById(
+    "edit-user-manage-branches",
+  ).checked;
+
+  // Get assigned branches
+  const select = document.getElementById("edit-user-assigned-branches");
+  const assignedBranches = select
+    ? Array.from(select.selectedOptions).map((opt) => opt.value)
+    : [];
+
+  if (!name) {
+    showNotification("Please enter user name", "error");
+    return;
+  }
+
+  const permissions = getPermissionsForRole(role);
+
+  const updateData = {
+    name: name,
+    role: role,
+    permissions: permissions,
+    branchPermissions: {
+      viewAllBranches: viewAllBranches,
+      canSwitchBranch: canSwitchBranch,
+      canManageBranches: canManageBranches,
+      assignedBranches: assignedBranches,
+    },
+  };
+
+  // Only include PIN if it was entered
+  if (pin) {
+    if (pin.length !== 4 || !/^\d+$/.test(pin)) {
+      showNotification("PIN must be exactly 4 digits", "error");
+      return;
     }
-    
-    const permissions = getPermissionsForRole(role);
-    
-    const updateData = {
-        name: name,
-        role: role,
-        permissions: permissions,
-        branchPermissions: {
-            viewAllBranches: viewAllBranches,
-            canSwitchBranch: canSwitchBranch,
-            canManageBranches: canManageBranches,
-            assignedBranches: assignedBranches
-        }
-    };
-    
-    // Only include PIN if it was entered
-    if (pin) {
-        if (pin.length !== 4 || !/^\d+$/.test(pin)) {
-            showNotification('PIN must be exactly 4 digits', 'error');
-            return;
-        }
-        updateData.pin = pin;
+    updateData.pin = pin;
+  }
+
+  // Show loading on save button
+  const saveBtn = document.querySelector("#edit-user-modal .btn-primary");
+  const originalText = saveBtn.innerHTML;
+  saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  saveBtn.disabled = true;
+
+  try {
+    const response = await fetch(`/api/users/${userId}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      credentials: "include",
+      body: JSON.stringify(updateData),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      closeEditUserModal();
+      await openUserManagement(); // This will reload the users list
+      addAuditLog(currentUser.name, "UPDATE", `Updated user: ${name}`);
+      showNotification("User updated successfully", "success");
+    } else {
+      showNotification(data.error || "Failed to update user", "error");
+      saveBtn.innerHTML = originalText;
+      saveBtn.disabled = false;
     }
-    
-    // Show loading on save button
-    const saveBtn = document.querySelector('#edit-user-modal .btn-primary');
-    const originalText = saveBtn.innerHTML;
-    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
-    saveBtn.disabled = true;
-    
-    try {
-        const response = await fetch(`/api/users/${userId}`, {
-            method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            credentials: 'include',
-            body: JSON.stringify(updateData)
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            closeEditUserModal();
-            await openUserManagement(); // This will reload the users list
-            addAuditLog(currentUser.name, 'UPDATE', `Updated user: ${name}`);
-            showNotification('User updated successfully', 'success');
-        } else {
-            showNotification(data.error || 'Failed to update user', 'error');
-            saveBtn.innerHTML = originalText;
-            saveBtn.disabled = false;
+  } catch (error) {
+    console.error("Failed to update user:", error);
+
+    // Update in localStorage as fallback
+    const userIndex = users.findIndex((u) => u.id === userId);
+    if (userIndex !== -1) {
+      if (pin) {
+        // Hash the PIN if needed
+        let hashedPin = pin;
+        const sampleUser = users.find((u) => u.pin && u.pin.length === 64);
+        if (sampleUser && typeof hashPIN === "function") {
+          try {
+            hashedPin = await hashPIN(pin);
+          } catch (e) {}
         }
-    } catch (error) {
-        console.error('Failed to update user:', error);
-        
-        // Update in localStorage as fallback
-        const userIndex = users.findIndex(u => u.id === userId);
-        if (userIndex !== -1) {
-            if (pin) {
-                // Hash the PIN if needed
-                let hashedPin = pin;
-                const sampleUser = users.find(u => u.pin && u.pin.length === 64);
-                if (sampleUser && typeof hashPIN === 'function') {
-                    try {
-                        hashedPin = await hashPIN(pin);
-                    } catch (e) {}
-                }
-                users[userIndex].pin = hashedPin;
-            }
-            users[userIndex].name = name;
-            users[userIndex].role = role;
-            users[userIndex].permissions = permissions;
-            users[userIndex].branchPermissions = {
-                viewAllBranches: viewAllBranches,
-                canSwitchBranch: canSwitchBranch,
-                canManageBranches: canManageBranches,
-                assignedBranches: assignedBranches
-            };
-            
-            saveUsersToLocal();
-            
-            closeEditUserModal();
-            await openUserManagement();
-            addAuditLog(currentUser.name, 'UPDATE', `Updated user: ${name} (offline mode)`);
-            showNotification('User updated successfully (offline mode)', 'success');
-        }
+        users[userIndex].pin = hashedPin;
+      }
+      users[userIndex].name = name;
+      users[userIndex].role = role;
+      users[userIndex].permissions = permissions;
+      users[userIndex].branchPermissions = {
+        viewAllBranches: viewAllBranches,
+        canSwitchBranch: canSwitchBranch,
+        canManageBranches: canManageBranches,
+        assignedBranches: assignedBranches,
+      };
+
+      saveUsersToLocal();
+
+      closeEditUserModal();
+      await openUserManagement();
+      addAuditLog(
+        currentUser.name,
+        "UPDATE",
+        `Updated user: ${name} (offline mode)`,
+      );
+      showNotification("User updated successfully (offline mode)", "success");
     }
+  }
 }
 
 // Delete user
 function deleteUser(userId) {
-    itemToDelete = userId;
-    deleteCallback = confirmDeleteUser;
-    document.getElementById('delete-message').textContent = 'Are you sure you want to delete this user?';
-    document.getElementById('delete-confirm-modal').style.display = 'flex';
+  itemToDelete = userId;
+  deleteCallback = confirmDeleteUser;
+  document.getElementById("delete-message").textContent =
+    "Are you sure you want to delete this user?";
+  document.getElementById("delete-confirm-modal").style.display = "flex";
 }
 
 // Confirm delete user - WITH DATABASE SYNC
 async function confirmDeleteUser() {
-    try {
-        const response = await fetch(`/api/users/${itemToDelete}`, {
-            method: 'DELETE',
-            credentials: 'include'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            await loadUsers();
-            renderUsersList(users);
-            addAuditLog(currentUser.name, 'DELETE', `Deleted user ID: ${itemToDelete}`);
-            showNotification('User deleted successfully', 'success');
-        } else {
-            showNotification(data.error || 'Failed to delete user', 'error');
-        }
-    } catch (error) {
-        console.error('Failed to delete user:', error);
-        
-        if (confirm('Server error. Delete locally only? (Will sync when connection returns)')) {
-            const deletedUser = users.find(u => u.id === itemToDelete);
-            users = users.filter(u => u.id !== itemToDelete);
-            saveUsersToLocal();
-            addToPendingSync('delete', 'user', { id: itemToDelete, name: deletedUser?.name });
-            
-            renderUsersList(users);
-            addAuditLog(currentUser.name, 'DELETE', `Deleted user: ${deletedUser?.name} (offline mode - pending sync)`);
-            showNotification('User deleted locally. Will sync when connection returns.', 'warning');
-        }
+  try {
+    const response = await fetch(`/api/users/${itemToDelete}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      await loadUsers();
+      renderUsersList(users);
+      addAuditLog(
+        currentUser.name,
+        "DELETE",
+        `Deleted user ID: ${itemToDelete}`,
+      );
+      showNotification("User deleted successfully", "success");
+    } else {
+      showNotification(data.error || "Failed to delete user", "error");
     }
+  } catch (error) {
+    console.error("Failed to delete user:", error);
+
+    if (
+      confirm(
+        "Server error. Delete locally only? (Will sync when connection returns)",
+      )
+    ) {
+      const deletedUser = users.find((u) => u.id === itemToDelete);
+      users = users.filter((u) => u.id !== itemToDelete);
+      saveUsersToLocal();
+      addToPendingSync("delete", "user", {
+        id: itemToDelete,
+        name: deletedUser?.name,
+      });
+
+      renderUsersList(users);
+      addAuditLog(
+        currentUser.name,
+        "DELETE",
+        `Deleted user: ${deletedUser?.name} (offline mode - pending sync)`,
+      );
+      showNotification(
+        "User deleted locally. Will sync when connection returns.",
+        "warning",
+      );
+    }
+  }
 }
 
 // Reset user PIN (for admin/manager to reset other users' PINs)
 async function resetUserPin(userId) {
-    // Check permission
-    if (!hasPermission('manageUsers') && currentUser.role !== 'admin') {
-        showNotification('Access denied', 'error');
-        return;
+  // Check permission
+  if (!hasPermission("manageUsers") && currentUser.role !== "admin") {
+    showNotification("Access denied", "error");
+    return;
+  }
+
+  const user = users.find((u) => u.id === userId);
+  if (!user) {
+    showNotification("User not found", "error");
+    return;
+  }
+
+  // Don't allow resetting own PIN here (use change PIN modal instead)
+  if (currentUser && currentUser.id === userId) {
+    showNotification(
+      'Use "Change PIN" button to change your own PIN',
+      "warning",
+    );
+    return;
+  }
+
+  // Don't allow resetting primary admin (ID 1) unless user is admin
+  if (userId === 1 && currentUser.role !== "admin") {
+    showNotification("Only admin can reset the primary admin PIN", "error");
+    return;
+  }
+
+  // Prompt for new PIN
+  const newPin = prompt(`Enter new 4-digit PIN for ${user.name}:`, "");
+  if (!newPin) {
+    return; // User cancelled
+  }
+
+  // Validate PIN
+  if (newPin.length !== 4 || !/^\d+$/.test(newPin)) {
+    showNotification("PIN must be exactly 4 digits", "error");
+    return;
+  }
+
+  // Confirm the new PIN
+  const confirmPin = prompt(`Confirm new 4-digit PIN for ${user.name}:`, "");
+  if (newPin !== confirmPin) {
+    showNotification("PINs do not match", "error");
+    return;
+  }
+
+  // Show loading state on the button that was clicked
+  const buttons = document.querySelectorAll(
+    `button[onclick="resetUserPin(${userId})"]`,
+  );
+  let clickedBtn = null;
+  let originalText = "";
+
+  if (buttons.length > 0) {
+    clickedBtn = buttons[0];
+    originalText = clickedBtn.innerHTML;
+    clickedBtn.innerHTML =
+      '<i class="fas fa-spinner fa-spin"></i> Resetting...';
+    clickedBtn.disabled = true;
+  }
+
+  try {
+    // Call the backend API
+    const response = await fetch(`/api/users/${userId}/reset-pin`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      credentials: "include",
+      body: JSON.stringify({ pin: newPin }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      // Update local users array (mask the PIN)
+      const userIndex = users.findIndex((u) => u.id === userId);
+      if (userIndex !== -1) {
+        users[userIndex].pin = "••••"; // Don't store actual PIN in UI state
+      }
+
+      // If the users list is currently rendered, update it
+      if (
+        document.getElementById("user-management-modal").style.display ===
+        "flex"
+      ) {
+        renderUsersList(users);
+      }
+
+      addAuditLog(
+        currentUser.name,
+        "PIN_RESET",
+        `Reset PIN for user: ${user.name}`,
+      );
+      showNotification(`PIN reset for ${user.name} successfully`, "success");
+    } else {
+      showNotification(data.error || "Failed to reset PIN", "error");
     }
-    
-    const user = users.find(u => u.id === userId);
-    if (!user) {
-        showNotification('User not found', 'error');
-        return;
-    }
-    
-    // Don't allow resetting own PIN here (use change PIN modal instead)
-    if (currentUser && currentUser.id === userId) {
-        showNotification('Use "Change PIN" button to change your own PIN', 'warning');
-        return;
-    }
-    
-    // Don't allow resetting primary admin (ID 1) unless user is admin
-    if (userId === 1 && currentUser.role !== 'admin') {
-        showNotification('Only admin can reset the primary admin PIN', 'error');
-        return;
-    }
-    
-    // Prompt for new PIN
-    const newPin = prompt(`Enter new 4-digit PIN for ${user.name}:`, '');
-    if (!newPin) {
-        return; // User cancelled
-    }
-    
-    // Validate PIN
-    if (newPin.length !== 4 || !/^\d+$/.test(newPin)) {
-        showNotification('PIN must be exactly 4 digits', 'error');
-        return;
-    }
-    
-    // Confirm the new PIN
-    const confirmPin = prompt(`Confirm new 4-digit PIN for ${user.name}:`, '');
-    if (newPin !== confirmPin) {
-        showNotification('PINs do not match', 'error');
-        return;
-    }
-    
-    // Show loading state on the button that was clicked
-    const buttons = document.querySelectorAll(`button[onclick="resetUserPin(${userId})"]`);
-    let clickedBtn = null;
-    let originalText = '';
-    
-    if (buttons.length > 0) {
-        clickedBtn = buttons[0];
-        originalText = clickedBtn.innerHTML;
-        clickedBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Resetting...';
-        clickedBtn.disabled = true;
-    }
-    
-    try {
-        // Call the backend API
-        const response = await fetch(`/api/users/${userId}/reset-pin`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            credentials: 'include',
-            body: JSON.stringify({ pin: newPin })
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            // Update local users array (mask the PIN)
-            const userIndex = users.findIndex(u => u.id === userId);
-            if (userIndex !== -1) {
-                users[userIndex].pin = '••••'; // Don't store actual PIN in UI state
-            }
-            
-            // If the users list is currently rendered, update it
-            if (document.getElementById('user-management-modal').style.display === 'flex') {
-                renderUsersList(users);
-            }
-            
-            addAuditLog(currentUser.name, 'PIN_RESET', `Reset PIN for user: ${user.name}`);
-            showNotification(`PIN reset for ${user.name} successfully`, 'success');
-        } else {
-            showNotification(data.error || 'Failed to reset PIN', 'error');
+  } catch (error) {
+    console.error("Failed to reset PIN via API:", error);
+
+    // Fallback to localStorage if API fails
+    if (confirm("Server error. Update PIN locally? (Offline mode)")) {
+      // Hash the new PIN if using hashed PINs
+      let hashedPin = newPin;
+
+      // Check if we're using hashed PINs
+      const sampleUser = users.find((u) => u.pin && u.pin.length === 64);
+      if (sampleUser && typeof hashPIN === "function") {
+        try {
+          hashedPin = await hashPIN(newPin);
+        } catch (e) {
+          console.error("Failed to hash PIN:", e);
+          // Fall back to plain text
         }
-    } catch (error) {
-        console.error('Failed to reset PIN via API:', error);
-        
-        // Fallback to localStorage if API fails
-        if (confirm('Server error. Update PIN locally? (Offline mode)')) {
-            // Hash the new PIN if using hashed PINs
-            let hashedPin = newPin;
-            
-            // Check if we're using hashed PINs
-            const sampleUser = users.find(u => u.pin && u.pin.length === 64);
-            if (sampleUser && typeof hashPIN === 'function') {
-                try {
-                    hashedPin = await hashPIN(newPin);
-                } catch (e) {
-                    console.error('Failed to hash PIN:', e);
-                    // Fall back to plain text
-                }
-            }
-            
-            // Update in localStorage
-            const userIndex = users.findIndex(u => u.id === userId);
-            if (userIndex !== -1) {
-                users[userIndex].pin = hashedPin;
-                saveUsersToLocal();
-                
-                // If the users list is currently rendered, update it
-                if (document.getElementById('user-management-modal').style.display === 'flex') {
-                    renderUsersList(users);
-                }
-                
-                addAuditLog(currentUser.name, 'PIN_RESET', `Reset PIN for user: ${user.name} (offline mode)`);
-                showNotification(`PIN reset for ${user.name} successfully (offline mode)`, 'success');
-            }
+      }
+
+      // Update in localStorage
+      const userIndex = users.findIndex((u) => u.id === userId);
+      if (userIndex !== -1) {
+        users[userIndex].pin = hashedPin;
+        saveUsersToLocal();
+
+        // If the users list is currently rendered, update it
+        if (
+          document.getElementById("user-management-modal").style.display ===
+          "flex"
+        ) {
+          renderUsersList(users);
         }
-    } finally {
-        // Restore button if it exists
-        if (clickedBtn) {
-            clickedBtn.innerHTML = originalText;
-            clickedBtn.disabled = false;
-        }
+
+        addAuditLog(
+          currentUser.name,
+          "PIN_RESET",
+          `Reset PIN for user: ${user.name} (offline mode)`,
+        );
+        showNotification(
+          `PIN reset for ${user.name} successfully (offline mode)`,
+          "success",
+        );
+      }
     }
+  } finally {
+    // Restore button if it exists
+    if (clickedBtn) {
+      clickedBtn.innerHTML = originalText;
+      clickedBtn.disabled = false;
+    }
+  }
 }
 
 // Add CSS for user management
 function addUserManagementStyles() {
-    const styleId = 'user-management-styles';
-    if (document.getElementById(styleId)) return;
-    
-    const style = document.createElement('style');
-    style.id = styleId;
-    style.textContent = `
+  const styleId = "user-management-styles";
+  if (document.getElementById(styleId)) return;
+
+  const style = document.createElement("style");
+  style.id = styleId;
+  style.textContent = `
         .user-item {
             display: flex;
             justify-content: space-between;
@@ -6378,19 +6884,19 @@ function addUserManagementStyles() {
             color: #5e35b1;
         }
     `;
-    document.head.appendChild(style);
+  document.head.appendChild(style);
 }
 
 // Call this on initialization
-document.addEventListener('DOMContentLoaded', function() {
-    addUserManagementStyles();
+document.addEventListener("DOMContentLoaded", function () {
+  addUserManagementStyles();
 });
 
 // Helper to check if PINs are hashed
 function arePinsHashed() {
-    if (users.length === 0) return false;
-    const sampleUser = users.find(u => u.pin && typeof u.pin === 'string');
-    return sampleUser && sampleUser.pin.length === 64;
+  if (users.length === 0) return false;
+  const sampleUser = users.find((u) => u.pin && typeof u.pin === "string");
+  return sampleUser && sampleUser.pin.length === 64;
 }
 
 // =============================================
@@ -6398,129 +6904,149 @@ function arePinsHashed() {
 // =============================================
 
 async function openRestaurantSettings() {
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('Access Denied'), 'error');
-        return;
+  if (!hasPermission("settings") && currentUser.role !== "admin") {
+    showNotification(__("Access Denied"), "error");
+    return;
+  }
+
+  try {
+    const response = await fetch(`${API_BASE}/api/restaurant/info`, {
+      credentials: "include",
+    });
+    const info = await response.json();
+
+    document.getElementById("settings-restaurant-name").value = info.name || "";
+    document.getElementById("settings-restaurant-address").value =
+      info.address || "";
+    document.getElementById("settings-restaurant-city").value = info.city || "";
+    document.getElementById("settings-restaurant-state").value =
+      info.state || "";
+    document.getElementById("settings-restaurant-zip").value = info.zip || "";
+    document.getElementById("settings-restaurant-phone").value =
+      info.phone || "";
+
+    if (info.logo) {
+      document.getElementById("logo-preview").src = info.logo;
+      document.getElementById("logo-preview").style.display = "block";
+      document.getElementById("logo-placeholder").style.display = "none";
+      document.getElementById("remove-logo-btn").style.display = "inline-flex";
+      window.tempLogoData = info.logo;
+    } else {
+      document.getElementById("logo-preview").style.display = "none";
+      document.getElementById("logo-placeholder").style.display = "flex";
+      document.getElementById("remove-logo-btn").style.display = "none";
+      window.tempLogoData = null;
     }
-    
-    try {
-        const response = await fetch(`${API_BASE}/api/restaurant/info`, {
-            credentials: 'include'
-        });
-        const info = await response.json();
-        
-        document.getElementById('settings-restaurant-name').value = info.name || '';
-        document.getElementById('settings-restaurant-address').value = info.address || '';
-        document.getElementById('settings-restaurant-city').value = info.city || '';
-        document.getElementById('settings-restaurant-state').value = info.state || '';
-        document.getElementById('settings-restaurant-zip').value = info.zip || '';
-        document.getElementById('settings-restaurant-phone').value = info.phone || '';
-        
-        if (info.logo) {
-            document.getElementById('logo-preview').src = info.logo;
-            document.getElementById('logo-preview').style.display = 'block';
-            document.getElementById('logo-placeholder').style.display = 'none';
-            document.getElementById('remove-logo-btn').style.display = 'inline-flex';
-            window.tempLogoData = info.logo;
-        } else {
-            document.getElementById('logo-preview').style.display = 'none';
-            document.getElementById('logo-placeholder').style.display = 'flex';
-            document.getElementById('remove-logo-btn').style.display = 'none';
-            window.tempLogoData = null;
-        }
-    } catch (error) {
-        console.error('Failed to load restaurant info:', error);
-        
-        const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
-        
-        document.getElementById('settings-restaurant-name').value = info.name || '';
-        document.getElementById('settings-restaurant-address').value = info.address || '';
-        document.getElementById('settings-restaurant-city').value = info.city || '';
-        document.getElementById('settings-restaurant-state').value = info.state || '';
-        document.getElementById('settings-restaurant-zip').value = info.zip || '';
-        document.getElementById('settings-restaurant-phone').value = info.phone || '';
-        
-        if (info.logo) {
-            document.getElementById('logo-preview').src = info.logo;
-            document.getElementById('logo-preview').style.display = 'block';
-            document.getElementById('logo-placeholder').style.display = 'none';
-            document.getElementById('remove-logo-btn').style.display = 'inline-flex';
-            window.tempLogoData = info.logo;
-        } else {
-            document.getElementById('logo-preview').style.display = 'none';
-            document.getElementById('logo-placeholder').style.display = 'flex';
-            document.getElementById('remove-logo-btn').style.display = 'none';
-            window.tempLogoData = null;
-        }
+  } catch (error) {
+    console.error("Failed to load restaurant info:", error);
+
+    const info = JSON.parse(localStorage.getItem("restaurantInfo") || "{}");
+
+    document.getElementById("settings-restaurant-name").value = info.name || "";
+    document.getElementById("settings-restaurant-address").value =
+      info.address || "";
+    document.getElementById("settings-restaurant-city").value = info.city || "";
+    document.getElementById("settings-restaurant-state").value =
+      info.state || "";
+    document.getElementById("settings-restaurant-zip").value = info.zip || "";
+    document.getElementById("settings-restaurant-phone").value =
+      info.phone || "";
+
+    if (info.logo) {
+      document.getElementById("logo-preview").src = info.logo;
+      document.getElementById("logo-preview").style.display = "block";
+      document.getElementById("logo-placeholder").style.display = "none";
+      document.getElementById("remove-logo-btn").style.display = "inline-flex";
+      window.tempLogoData = info.logo;
+    } else {
+      document.getElementById("logo-preview").style.display = "none";
+      document.getElementById("logo-placeholder").style.display = "flex";
+      document.getElementById("remove-logo-btn").style.display = "none";
+      window.tempLogoData = null;
     }
-    
-    document.getElementById('restaurant-settings-modal').style.display = 'flex';
+  }
+
+  document.getElementById("restaurant-settings-modal").style.display = "flex";
 }
 
 function closeRestaurantSettingsModal() {
-    document.getElementById('restaurant-settings-modal').style.display = 'none';
+  document.getElementById("restaurant-settings-modal").style.display = "none";
 }
 
 const originalSaveRestaurantSettings = window.saveRestaurantSettings;
-window.saveRestaurantSettings = async function() {
-    const info = {
-        name: document.getElementById('settings-restaurant-name').value.trim(),
-        address: document.getElementById('settings-restaurant-address').value.trim(),
-        city: document.getElementById('settings-restaurant-city').value.trim(),
-        state: document.getElementById('settings-restaurant-state').value.trim(),
-        zip: document.getElementById('settings-restaurant-zip').value.trim(),
-        phone: document.getElementById('settings-restaurant-phone').value.trim(),
-        email: document.getElementById('settings-restaurant-email')?.value.trim() || '',
-        tax_rate: parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0'),
-        receiptFooter: document.getElementById('settings-receipt-footer')?.value.trim() || 'Thank you for dining with us!',
-        logo: window.tempLogoData || null
-    };
-    
-    const saveBtn = document.querySelector('#restaurant-settings-modal .btn-primary');
-    const originalText = saveBtn.innerHTML;
-    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving to database...';
-    saveBtn.disabled = true;
-    
-    try {
-        const response = await fetch('/api/restaurant/info', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify(info)
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            console.log('✅ Restaurant settings saved to DATABASE');
-            
-            // Update cache
-            restaurantInfoCache = info;
-            localStorage.setItem('restaurantInfo', JSON.stringify(info));
-            
-            // Update UI displays
-            document.getElementById('restaurant-name-display').textContent = info.name;
-            document.getElementById('login-restaurant-name').textContent = info.name;
-            updateLogoDisplay(info.logo);
-            
-            closeRestaurantSettingsModal();
-            showNotification('Restaurant settings saved to database!', 'success');
-        } else {
-            throw new Error(data.error);
-        }
-    } catch (error) {
-        console.error('Database save failed:', error);
-        showNotification('Database error! Settings saved locally only.', 'error');
-        
-        // Fallback to localStorage
-        localStorage.setItem('restaurantInfo', JSON.stringify(info));
-        restaurantInfoCache = info;
-        closeRestaurantSettingsModal();
-        showNotification('Settings saved locally. Will sync when connection is available.', 'warning');
-    } finally {
-        saveBtn.innerHTML = originalText;
-        saveBtn.disabled = false;
+window.saveRestaurantSettings = async function () {
+  const info = {
+    name: document.getElementById("settings-restaurant-name").value.trim(),
+    address: document
+      .getElementById("settings-restaurant-address")
+      .value.trim(),
+    city: document.getElementById("settings-restaurant-city").value.trim(),
+    state: document.getElementById("settings-restaurant-state").value.trim(),
+    zip: document.getElementById("settings-restaurant-zip").value.trim(),
+    phone: document.getElementById("settings-restaurant-phone").value.trim(),
+    email:
+      document.getElementById("settings-restaurant-email")?.value.trim() || "",
+    tax_rate: parseFloat(
+      document.getElementById("tax-rate-display")?.textContent || "16.0",
+    ),
+    receiptFooter:
+      document.getElementById("settings-receipt-footer")?.value.trim() ||
+      "Thank you for dining with us!",
+    logo: window.tempLogoData || null,
+  };
+
+  const saveBtn = document.querySelector(
+    "#restaurant-settings-modal .btn-primary",
+  );
+  const originalText = saveBtn.innerHTML;
+  saveBtn.innerHTML =
+    '<i class="fas fa-spinner fa-spin"></i> Saving to database...';
+  saveBtn.disabled = true;
+
+  try {
+    const response = await fetch("/api/restaurant/info", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(info),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      console.log("✅ Restaurant settings saved to DATABASE");
+
+      // Update cache
+      restaurantInfoCache = info;
+      localStorage.setItem("restaurantInfo", JSON.stringify(info));
+
+      // Update UI displays
+      document.getElementById("restaurant-name-display").textContent =
+        info.name;
+      document.getElementById("login-restaurant-name").textContent = info.name;
+      updateLogoDisplay(info.logo);
+
+      closeRestaurantSettingsModal();
+      showNotification("Restaurant settings saved to database!", "success");
+    } else {
+      throw new Error(data.error);
     }
+  } catch (error) {
+    console.error("Database save failed:", error);
+    showNotification("Database error! Settings saved locally only.", "error");
+
+    // Fallback to localStorage
+    localStorage.setItem("restaurantInfo", JSON.stringify(info));
+    restaurantInfoCache = info;
+    closeRestaurantSettingsModal();
+    showNotification(
+      "Settings saved locally. Will sync when connection is available.",
+      "warning",
+    );
+  } finally {
+    saveBtn.innerHTML = originalText;
+    saveBtn.disabled = false;
+  }
 };
 
 // =============================================
@@ -6528,721 +7054,766 @@ window.saveRestaurantSettings = async function() {
 // =============================================
 
 function handleLogoUpload(event) {
-    const file = event.target.files[0];
-    if (!file) return;
-    
-    if (file.size > 2 * 1024 * 1024) {
-        showNotification( __('Logo Too Large'), 'error');
-        return;
-    }
-    
-    if (!file.type.match('image.*')) {
-        showNotification( __('Please Select Image'), 'error');
-        return;
-    }
-    
-    const reader = new FileReader();
-    reader.onload = function(e) {
-        const logoData = e.target.result;
-        
-        document.getElementById('logo-preview').src = logoData;
-        document.getElementById('logo-preview').style.display = 'block';
-        document.getElementById('logo-placeholder').style.display = 'none';
-        document.getElementById('remove-logo-btn').style.display = 'inline-flex';
-        
-        window.tempLogoData = logoData;
-    };
-    reader.readAsDataURL(file);
+  const file = event.target.files[0];
+  if (!file) return;
+
+  if (file.size > 2 * 1024 * 1024) {
+    showNotification(__("Logo Too Large"), "error");
+    return;
+  }
+
+  if (!file.type.match("image.*")) {
+    showNotification(__("Please Select Image"), "error");
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = function (e) {
+    const logoData = e.target.result;
+
+    document.getElementById("logo-preview").src = logoData;
+    document.getElementById("logo-preview").style.display = "block";
+    document.getElementById("logo-placeholder").style.display = "none";
+    document.getElementById("remove-logo-btn").style.display = "inline-flex";
+
+    window.tempLogoData = logoData;
+  };
+  reader.readAsDataURL(file);
 }
 
 function removeLogo() {
-    document.getElementById('logo-preview').style.display = 'none';
-    document.getElementById('logo-preview').src = '';
-    document.getElementById('logo-placeholder').style.display = 'flex';
-    document.getElementById('remove-logo-btn').style.display = 'none';
-    
-    window.tempLogoData = null;
-    
-    document.getElementById('logo-upload').value = '';
+  document.getElementById("logo-preview").style.display = "none";
+  document.getElementById("logo-preview").src = "";
+  document.getElementById("logo-placeholder").style.display = "flex";
+  document.getElementById("remove-logo-btn").style.display = "none";
+
+  window.tempLogoData = null;
+
+  document.getElementById("logo-upload").value = "";
 }
 
 function updateLogoDisplay(logoData) {
-    // Update sidebar logo
-    const sidebarLogo = document.getElementById('sidebar-logo');
-    if (sidebarLogo) {
-        if (logoData) {
-            sidebarLogo.innerHTML = `<img src="${logoData}" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">`;
-        } else {
-            sidebarLogo.innerHTML = '<i class="fas fa-utensils"></i>';
-        }
+  // Update sidebar logo
+  const sidebarLogo = document.getElementById("sidebar-logo");
+  if (sidebarLogo) {
+    if (logoData) {
+      sidebarLogo.innerHTML = `<img src="${logoData}" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">`;
+    } else {
+      sidebarLogo.innerHTML = '<i class="fas fa-utensils"></i>';
     }
-    
-    // Update login screen logo
-    const loginLogo = document.querySelector('.login-logo');
-    if (loginLogo) {
-        if (logoData) {
-            loginLogo.innerHTML = `<img src="${logoData}" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">`;
-        } else {
-            loginLogo.innerHTML = '<i class="fas fa-utensils"></i>';
-        }
+  }
+
+  // Update login screen logo
+  const loginLogo = document.querySelector(".login-logo");
+  if (loginLogo) {
+    if (logoData) {
+      loginLogo.innerHTML = `<img src="${logoData}" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">`;
+    } else {
+      loginLogo.innerHTML = '<i class="fas fa-utensils"></i>';
     }
-    
-    // Update receipt logo preview in settings modal if open
-    const logoPreview = document.getElementById('logo-preview');
-    if (logoPreview) {
-        if (logoData) {
-            logoPreview.src = logoData;
-            logoPreview.style.display = 'block';
-            document.getElementById('logo-placeholder').style.display = 'none';
-            document.getElementById('remove-logo-btn').style.display = 'inline-flex';
-        } else {
-            logoPreview.style.display = 'none';
-            document.getElementById('logo-placeholder').style.display = 'flex';
-            document.getElementById('remove-logo-btn').style.display = 'none';
-        }
+  }
+
+  // Update receipt logo preview in settings modal if open
+  const logoPreview = document.getElementById("logo-preview");
+  if (logoPreview) {
+    if (logoData) {
+      logoPreview.src = logoData;
+      logoPreview.style.display = "block";
+      document.getElementById("logo-placeholder").style.display = "none";
+      document.getElementById("remove-logo-btn").style.display = "inline-flex";
+    } else {
+      logoPreview.style.display = "none";
+      document.getElementById("logo-placeholder").style.display = "flex";
+      document.getElementById("remove-logo-btn").style.display = "none";
     }
+  }
 }
 
 async function loadRestaurantInfo() {
-    try {
-        const response = await fetch('/api/restaurant/info', {
-            credentials: 'include'
-        });
-        
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-        }
-        
-        const text = await response.text();
-        if (text.trim().startsWith('<')) {
-            throw new Error('Server returned HTML');
-        }
-        
-        const info = JSON.parse(text);
-        
-        // Update cache
-        restaurantInfoCache = info;
-        localStorage.setItem('restaurantInfo', JSON.stringify(info));
-        
-        // Update UI elements
-        if (info.name) {
-            document.getElementById('login-restaurant-name').textContent = info.name;
-        }
-        
-        const dashboardNameDisplay = document.getElementById('restaurant-name-display');
-        if (dashboardNameDisplay) {
-            dashboardNameDisplay.textContent = info.name || 'Restaurant POS';
-        }
-        
-        if (info.logo) {
-            updateLogoDisplay(info.logo);
-        }
-        
-        if (info.tax_rate) {
-            const taxDisplay = document.getElementById('tax-rate-display');
-            if (taxDisplay) {
-                taxDisplay.textContent = info.tax_rate;
-            }
-        }
-        
-        console.log('✅ Restaurant info loaded:', info.name);
-    } catch (error) {
-        console.error('Failed to load restaurant info:', error);
-        
-        // Fallback to localStorage
-        const saved = localStorage.getItem('restaurantInfo');
-        if (saved) {
-            try {
-                const info = JSON.parse(saved);
-                restaurantInfoCache = info;
-                
-                if (info.name) {
-                    document.getElementById('login-restaurant-name').textContent = info.name;
-                }
-                
-                const dashboardNameDisplay = document.getElementById('restaurant-name-display');
-                if (dashboardNameDisplay) {
-                    dashboardNameDisplay.textContent = info.name || 'Restaurant POS';
-                }
-                
-                if (info.logo) {
-                    updateLogoDisplay(info.logo);
-                }
-                
-                if (info.tax_rate) {
-                    const taxDisplay = document.getElementById('tax-rate-display');
-                    if (taxDisplay) {
-                        taxDisplay.textContent = info.tax_rate;
-                    }
-                }
-            } catch (e) {
-                console.error('Error parsing cached restaurant info:', e);
-            }
-        }
+  try {
+    const response = await fetch("/api/restaurant/info", {
+      credentials: "include",
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
     }
+
+    const text = await response.text();
+    if (text.trim().startsWith("<")) {
+      throw new Error("Server returned HTML");
+    }
+
+    const info = JSON.parse(text);
+
+    // Update cache
+    restaurantInfoCache = info;
+    localStorage.setItem("restaurantInfo", JSON.stringify(info));
+
+    // Update UI elements
+    if (info.name) {
+      document.getElementById("login-restaurant-name").textContent = info.name;
+    }
+
+    const dashboardNameDisplay = document.getElementById(
+      "restaurant-name-display",
+    );
+    if (dashboardNameDisplay) {
+      dashboardNameDisplay.textContent = info.name || "Restaurant POS";
+    }
+
+    if (info.logo) {
+      updateLogoDisplay(info.logo);
+    }
+
+    if (info.tax_rate) {
+      const taxDisplay = document.getElementById("tax-rate-display");
+      if (taxDisplay) {
+        taxDisplay.textContent = info.tax_rate;
+      }
+    }
+
+    console.log("✅ Restaurant info loaded:", info.name);
+  } catch (error) {
+    console.error("Failed to load restaurant info:", error);
+
+    // Fallback to localStorage
+    const saved = localStorage.getItem("restaurantInfo");
+    if (saved) {
+      try {
+        const info = JSON.parse(saved);
+        restaurantInfoCache = info;
+
+        if (info.name) {
+          document.getElementById("login-restaurant-name").textContent =
+            info.name;
+        }
+
+        const dashboardNameDisplay = document.getElementById(
+          "restaurant-name-display",
+        );
+        if (dashboardNameDisplay) {
+          dashboardNameDisplay.textContent = info.name || "Restaurant POS";
+        }
+
+        if (info.logo) {
+          updateLogoDisplay(info.logo);
+        }
+
+        if (info.tax_rate) {
+          const taxDisplay = document.getElementById("tax-rate-display");
+          if (taxDisplay) {
+            taxDisplay.textContent = info.tax_rate;
+          }
+        }
+      } catch (e) {
+        console.error("Error parsing cached restaurant info:", e);
+      }
+    }
+  }
 }
 
 // =============================================
-// MENU MANAGEMENT 
+// MENU MANAGEMENT
 // =============================================
 
-window.openMenuManagement = function() {
-    console.log("🔵 Opening menu management");
-    
-    const modal = document.getElementById('menu-management-modal');
-    if (!modal) {
-        console.error("❌ Menu modal not found");
-        showNotification('Error: Menu modal not found', 'error');
-        return;
-    }
-    
-    modal.style.display = 'flex';
-    
-    // Load fresh menu items for display
-    loadMenuItemsForDisplay();
+window.openMenuManagement = function () {
+  console.log("🔵 Opening menu management");
+
+  const modal = document.getElementById("menu-management-modal");
+  if (!modal) {
+    console.error("❌ Menu modal not found");
+    showNotification("Error: Menu modal not found", "error");
+    return;
+  }
+
+  modal.style.display = "flex";
+
+  // Load fresh menu items for display
+  loadMenuItemsForDisplay();
 };
 
-window.closeMenuManagementModal = function() {
-    console.log("🔵 Closing menu management");
-    const modal = document.getElementById('menu-management-modal');
-    if (modal) {
-        modal.style.display = 'none';
-    }
-    
-    // Reset form
-    const nameInput = document.getElementById('new-menu-name');
-    const priceInput = document.getElementById('new-menu-price');
-    const categorySelect = document.getElementById('new-menu-category');
-    
-    if (nameInput) nameInput.value = '';
-    if (priceInput) priceInput.value = '';
-    if (categorySelect) categorySelect.value = 'Mains';
+window.closeMenuManagementModal = function () {
+  console.log("🔵 Closing menu management");
+  const modal = document.getElementById("menu-management-modal");
+  if (modal) {
+    modal.style.display = "none";
+  }
+
+  // Reset form
+  const nameInput = document.getElementById("new-menu-name");
+  const priceInput = document.getElementById("new-menu-price");
+  const categorySelect = document.getElementById("new-menu-category");
+
+  if (nameInput) nameInput.value = "";
+  if (priceInput) priceInput.value = "";
+  if (categorySelect) categorySelect.value = "Mains";
 };
 
 // Load menu items for display
 function loadMenuItemsForDisplay() {
-    console.log("🔵 Loading menu items for display");
-    
-    const list = document.getElementById('menu-items-list');
-    if (!list) {
-        console.error("❌ Menu items list element not found");
+  console.log("🔵 Loading menu items for display");
+
+  const list = document.getElementById("menu-items-list");
+  if (!list) {
+    console.error("❌ Menu items list element not found");
+    return;
+  }
+
+  // Use the global menuItems array if it has data
+  if (menuItems && menuItems.length > 0) {
+    displayMenuItems(menuItems);
+    return;
+  }
+
+  list.innerHTML = '<div class="loading">Loading menu items...</div>';
+
+  // Try to load from localStorage first
+  try {
+    const savedItems = localStorage.getItem("menuItems");
+    if (savedItems) {
+      const items = JSON.parse(savedItems);
+      if (items.length > 0) {
+        displayMenuItems(items);
+        menuItems = items;
         return;
+      }
     }
-    
-    // Use the global menuItems array if it has data
-    if (menuItems && menuItems.length > 0) {
-        displayMenuItems(menuItems);
-        return;
-    }
-    
-    list.innerHTML = '<div class="loading">Loading menu items...</div>';
-    
-    // Try to load from localStorage first
-    try {
-        const savedItems = localStorage.getItem('menuItems');
-        if (savedItems) {
-            const items = JSON.parse(savedItems);
-            if (items.length > 0) {
-                displayMenuItems(items);
-                menuItems = items;
-            }
-        }
-    } catch (e) {
-        console.log('Error loading from localStorage:', e);
-    }
-    
-    // Then try API to get latest data
-    fetch('/api/menu-items', {
-        credentials: 'include',
-        headers: {
-            'Cache-Control': 'no-cache'
-        }
+  } catch (e) {
+    console.log("Error loading from localStorage:", e);
+  }
+
+  // Then try API to get latest data
+  fetch("/api/menu-items", {
+    credentials: "include",
+    headers: {
+      "Cache-Control": "no-cache",
+    },
+  })
+    .then((response) => {
+      if (!response.ok) {
+        throw new Error("Network response was not ok");
+      }
+      return response.json();
     })
-    .then(response => {
-        if (!response.ok) {
-            throw new Error('Network response was not ok');
-        }
-        return response.json();
+    .then((data) => {
+      console.log("✅ Menu items loaded from API:", data);
+      if (data.items && data.items.length > 0) {
+        displayMenuItems(data.items);
+        menuItems = data.items;
+        localStorage.setItem("menuItems", JSON.stringify(data.items));
+      } else if (data.success === false) {
+        console.log("API returned error, using localStorage");
+      }
     })
-    .then(data => {
-        console.log("✅ Menu items loaded from API:", data);
-        if (data.items && data.items.length > 0) {
-            displayMenuItems(data.items);
-            menuItems = data.items;
-            localStorage.setItem('menuItems', JSON.stringify(data.items));
-        } else if (data.success === false) {
-            console.log("API returned error, using localStorage");
-        }
-    })
-    .catch(error => {
-        console.log('Using localStorage (API error):', error);
+    .catch((error) => {
+      console.log("Using localStorage (API error):", error);
     });
 }
 
 // Display menu items in the list
 function displayMenuItems(items) {
-    const list = document.getElementById('menu-items-list');
-    if (!list) return;
-    
-    if (!items || items.length === 0) {
-        list.innerHTML = safeHtml('<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>');
-        return;
-    }
-    
-    let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
-    
-    items.forEach(item => {
-        // Ensure all dynamic content is escaped
-        const safeName = escapeHtml(item.name);
-        const safeCategory = escapeHtml(item.category);
-        const safePrice = escapeHtml(formatPrice(item.price));
-        
-        html += '<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border: 1px solid #e0e0e0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">';
-        html += '<div style="display: flex; align-items: center; gap: 15px;">';
-        html += '<div style="width: 40px; height: 40px; background: #e8f5e9; border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
-        html += '<i class="fas fa-utensils" style="color: #27ae60; font-size: 20px;"></i>';
-        html += '</div>';
-        html += '<div>';
-        html += '<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">' + safeName + '</div>';
-        html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
-        html += '<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">' + safeCategory + '</span>';
-        html += '<span style="color: #7f8c8d; font-size: 12px;">ID: ' + item.id + '</span>';
-        html += '</div>';
-        html += '</div>';
-        html += '</div>';
-        html += '<div style="display: flex; align-items: center; gap: 20px;">';
-        html += '<span style="font-weight: bold; color: #27ae60; font-size: 20px;">' + safePrice + '</span>';
-        html += '<button onclick="deleteMenuItem(' + item.id + ')" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">';
-        html += '<i class="fas fa-trash"></i>';
-        html += '</button>';
-        html += '</div>';
-        html += '</div>';
-    });
-    
-    html += '</div>';
-    list.innerHTML = safeHtml(html);
+  const list = document.getElementById("menu-items-list");
+  if (!list) return;
+
+  if (!items || items.length === 0) {
+    list.innerHTML = safeHtml(
+      '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>',
+    );
+    return;
+  }
+
+  let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
+
+  items.forEach((item) => {
+    // Ensure all dynamic content is escaped
+    const safeName = escapeHtml(item.name);
+    const safeCategory = escapeHtml(item.category);
+    const safePrice = escapeHtml(formatPrice(item.price));
+
+    html +=
+      '<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border: 1px solid #e0e0e0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);" data-item-id="' +
+      item.id +
+      '">';
+    html += '<div style="display: flex; align-items: center; gap: 15px;">';
+    html +=
+      '<div style="width: 40px; height: 40px; background: #e8f5e9; border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
+    html +=
+      '<i class="fas fa-utensils" style="color: #27ae60; font-size: 20px;"></i>';
+    html += "</div>";
+    html += "<div>";
+    html +=
+      '<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">' +
+      safeName +
+      "</div>";
+    html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
+    html +=
+      '<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">' +
+      safeCategory +
+      "</span>";
+    html +=
+      '<span style="color: #7f8c8d; font-size: 12px;">ID: ' +
+      item.id +
+      "</span>";
+    html += "</div>";
+    html += "</div>";
+    html += "</div>";
+    html += '<div style="display: flex; align-items: center; gap: 20px;">';
+    html +=
+      '<span style="font-weight: bold; color: #27ae60; font-size: 20px;">' +
+      safePrice +
+      "</span>";
+    html +=
+      '<button class="delete-menu-item-btn" data-item-id="' +
+      item.id +
+      '" data-item-name="' +
+      safeName +
+      '" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">';
+    html += '<i class="fas fa-trash"></i>';
+    html += "</button>";
+    html += "</div>";
+    html += "</div>";
+  });
+
+  html += "</div>";
+  list.innerHTML = safeHtml(html);
+
+  // Attach event listeners to all delete buttons
+  const deleteButtons = list.querySelectorAll(".delete-menu-item-btn");
+  deleteButtons.forEach((btn) => {
+    btn.removeEventListener("click", handleDeleteClick);
+    btn.addEventListener("click", handleDeleteClick);
+  });
+}
+
+// Separate handler function for delete clicks
+function handleDeleteClick(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  const button = event.currentTarget;
+  const itemId = button.getAttribute("data-item-id");
+  const itemName = button.getAttribute("data-item-name");
+
+  if (itemId) {
+    console.log("Delete button clicked for item ID:", itemId);
+    // Call the delete function
+    deleteMenuItem(parseInt(itemId));
+  }
 }
 
 // Add new menu item
 async function addMenuItem() {
-    const name = document.getElementById('new-menu-name').value.trim();
-    const price = parseFloat(document.getElementById('new-menu-price').value);
-    const category = document.getElementById('new-menu-category').value;
-    
-    if (!name || isNaN(price) || price <= 0) {
-        showNotification('Please enter valid item details', 'error');
-        return;
-    }
-    
-    const newItem = { name, price, category };
-    
-    const addBtn = document.querySelector('#menu-management-modal .btn-primary');
-    const originalText = addBtn.innerHTML;
-    addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
-    addBtn.disabled = true;
-    
-    try {
-        const response = await fetch('/api/menu-items', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify(newItem)
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            console.log('✅ Menu item saved to DATABASE');
-            
-            // Clear form
-            document.getElementById('new-menu-name').value = '';
-            document.getElementById('new-menu-price').value = '';
-            document.getElementById('new-menu-category').value = 'Mains';
-            
-            // Refresh menu items from database
-            await loadMenuItems();
-            
-            // CRITICAL FIX: Update the modal display immediately WITHOUT CLOSING IT
-            const modal = document.getElementById('menu-management-modal');
-            if (modal && modal.style.display === 'flex') {
-                // Get current menu items from the global array (already updated by loadMenuItems)
-                const currentItems = menuItems;
-                
-                // Update the modal display directly
-                const listContainer = document.getElementById('menu-items-list');
-                if (listContainer) {
-                    if (currentItems.length === 0) {
-                        listContainer.innerHTML = '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
-                    } else {
-                        // Build HTML for current items
-                        let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
-                        currentItems.forEach(item => {
-                            html += '<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border: 1px solid #e0e0e0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">';
-                            html += '<div style="display: flex; align-items: center; gap: 15px;">';
-                            html += '<div style="width: 40px; height: 40px; background: #e8f5e9; border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
-                            html += '<i class="fas fa-utensils" style="color: #27ae60; font-size: 20px;"></i>';
-                            html += '</div>';
-                            html += '<div>';
-                            html += '<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">' + escapeHtml(item.name) + '</div>';
-                            html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
-                            html += '<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">' + escapeHtml(item.category) + '</span>';
-                            html += '<span style="color: #7f8c8d; font-size: 12px;">ID: ' + item.id + '</span>';
-                            html += '</div>';
-                            html += '</div>';
-                            html += '</div>';
-                            html += '<div style="display: flex; align-items: center; gap: 20px;">';
-                            html += '<span style="font-weight: bold; color: #27ae60; font-size: 20px;">' + formatPrice(item.price) + '</span>';
-                            html += '<button onclick="deleteMenuItem(' + item.id + ')" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">';
-                            html += '<i class="fas fa-trash"></i>';
-                            html += '</button>';
-                            html += '</div>';
-                            html += '</div>';
-                        });
-                        html += '</div>';
-                        listContainer.innerHTML = html;
-                    }
-                }
-            }
-            
-            // Update POS menu
-            renderMenu();
-            
-            showNotification('Menu item added successfully!', 'success');
-        } else {
-            throw new Error(data.error);
+  const name = document.getElementById("new-menu-name").value.trim();
+  const price = parseFloat(document.getElementById("new-menu-price").value);
+  const category = document.getElementById("new-menu-category").value;
+
+  if (!name || isNaN(price) || price <= 0) {
+    showNotification("Please enter valid item details", "error");
+    return;
+  }
+
+  const newItem = { name, price, category };
+
+  const addBtn = document.querySelector("#menu-management-modal .btn-primary");
+  const originalText = addBtn.innerHTML;
+  addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  addBtn.disabled = true;
+
+  try {
+    const response = await fetch("/api/menu-items", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(newItem),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      console.log("✅ Menu item saved to DATABASE");
+
+      // Clear form
+      document.getElementById("new-menu-name").value = "";
+      document.getElementById("new-menu-price").value = "";
+      document.getElementById("new-menu-category").value = "Mains";
+
+      // Refresh menu items from database
+      await loadMenuItems();
+
+      // CRITICAL FIX: Update the modal display immediately WITHOUT CLOSING IT
+      const modal = document.getElementById("menu-management-modal");
+      if (modal && modal.style.display === "flex") {
+        // Get current menu items from the global array (already updated by loadMenuItems)
+        const currentItems = menuItems;
+
+        // Update the modal display directly using displayMenuItems function
+        const listContainer = document.getElementById("menu-items-list");
+        if (listContainer) {
+          if (currentItems.length === 0) {
+            listContainer.innerHTML =
+              '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
+          } else {
+            displayMenuItems(currentItems);
+          }
         }
-    } catch (error) {
-        console.error('Database save failed:', error);
-        showNotification('Database error! Please check your connection.', 'error');
-    } finally {
-        addBtn.innerHTML = originalText;
-        addBtn.disabled = false;
+      }
+
+      // Update POS menu
+      renderMenu();
+
+      showNotification("Menu item added successfully!", "success");
+    } else {
+      throw new Error(data.error);
     }
+  } catch (error) {
+    console.error("Database save failed:", error);
+    showNotification("Database error! Please check your connection.", "error");
+  } finally {
+    addBtn.innerHTML = originalText;
+    addBtn.disabled = false;
+  }
 }
 
 // Delete menu item
 async function deleteMenuItem(itemId) {
-    // Find the item in our current menuItems array
-    const itemToDelete = menuItems.find(item => item.id === itemId);
-    
-    if (!itemToDelete) {
-        showNotification('Item not found. Refreshing menu...', 'warning');
-        await loadMenuItems();
-        renderMenu();
-        if (document.getElementById('menu-management-modal').style.display === 'flex') {
-            loadMenuItemsForDisplay();
-        }
-        return;
-    }
-    
-    if (!confirm(`Are you sure you want to delete "${itemToDelete.name}"? This action cannot be undone.`)) {
-        return;
-    }
-    
-    // Show loading state on the delete button
-    const deleteBtn = document.querySelector(`button[onclick="deleteMenuItem(${itemId})"]`);
-    let originalText = '';
-    if (deleteBtn) {
-        originalText = deleteBtn.innerHTML;
-        deleteBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
-        deleteBtn.disabled = true;
-    }
-    
-    try {
-        // Try to delete from database
-        const response = await fetch(`/api/menu-items/${itemId}`, {
-            method: 'DELETE',
-            credentials: 'include'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            console.log('✅ Menu item deleted from database');
-            
-            // IMPORTANT: Remove from menuItems array FIRST
-            menuItems = menuItems.filter(item => item.id !== itemId);
-            
-            // Update localStorage
-            localStorage.setItem('menuItems', JSON.stringify(menuItems));
-            
-            // CRITICAL FIX: Update the modal display immediately
-            const modal = document.getElementById('menu-management-modal');
-            if (modal && modal.style.display === 'flex') {
-                const listContainer = document.getElementById('menu-items-list');
-                if (listContainer) {
-                    if (menuItems.length === 0) {
-                        listContainer.innerHTML = '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
-                    } else {
-                        // Rebuild the HTML with remaining items
-                        let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
-                        menuItems.forEach(item => {
-                            html += '<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border: 1px solid #e0e0e0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">';
-                            html += '<div style="display: flex; align-items: center; gap: 15px;">';
-                            html += '<div style="width: 40px; height: 40px; background: #e8f5e9; border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
-                            html += '<i class="fas fa-utensils" style="color: #27ae60; font-size: 20px;"></i>';
-                            html += '</div>';
-                            html += '<div>';
-                            html += '<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">' + escapeHtml(item.name) + '</div>';
-                            html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
-                            html += '<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">' + escapeHtml(item.category) + '</span>';
-                            html += '<span style="color: #7f8c8d; font-size: 12px;">ID: ' + item.id + '</span>';
-                            html += '</div>';
-                            html += '</div>';
-                            html += '</div>';
-                            html += '<div style="display: flex; align-items: center; gap: 20px;">';
-                            html += '<span style="font-weight: bold; color: #27ae60; font-size: 20px;">' + formatPrice(item.price) + '</span>';
-                            html += '<button onclick="deleteMenuItem(' + item.id + ')" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">';
-                            html += '<i class="fas fa-trash"></i>';
-                            html += '</button>';
-                            html += '</div>';
-                            html += '</div>';
-                        });
-                        html += '</div>';
-                        listContainer.innerHTML = html;
-                    }
-                }
-            }
-            
-            // Refresh POS menu
-            renderMenu();
-            
-            // Also refresh the menu grid if on POS tab
-            if (document.getElementById('pos-tab').classList.contains('active')) {
-                filterMenu(currentFilter);
-            }
-            
-            showNotification(`"${itemToDelete.name}" deleted successfully`, 'success');
-            
-        } else {
-            // If item not found in database, delete from cache only
-            if (data.error === 'Menu item not found') {
-                console.log('Item not in database, removing from cache only');
-                
-                // Remove from menuItems array
-                menuItems = menuItems.filter(item => item.id !== itemId);
-                
-                // Update localStorage
-                localStorage.setItem('menuItems', JSON.stringify(menuItems));
-                
-                // Update modal display
-                const modal = document.getElementById('menu-management-modal');
-                if (modal && modal.style.display === 'flex') {
-                    const listContainer = document.getElementById('menu-items-list');
-                    if (listContainer) {
-                        if (menuItems.length === 0) {
-                            listContainer.innerHTML = '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
-                        } else {
-                            let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
-                            menuItems.forEach(item => {
-                                html += '<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border: 1px solid #e0e0e0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">';
-                                html += '<div style="display: flex; align-items: center; gap: 15px;">';
-                                html += '<div style="width: 40px; height: 40px; background: #e8f5e9; border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
-                                html += '<i class="fas fa-utensils" style="color: #27ae60; font-size: 20px;"></i>';
-                                html += '</div>';
-                                html += '<div>';
-                                html += '<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">' + escapeHtml(item.name) + '</div>';
-                                html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
-                                html += '<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">' + escapeHtml(item.category) + '</span>';
-                                html += '<span style="color: #7f8c8d; font-size: 12px;">ID: ' + item.id + '</span>';
-                                html += '</div>';
-                                html += '</div>';
-                                html += '</div>';
-                                html += '<div style="display: flex; align-items: center; gap: 20px;">';
-                                html += '<span style="font-weight: bold; color: #27ae60; font-size: 20px;">' + formatPrice(item.price) + '</span>';
-                                html += '<button onclick="deleteMenuItem(' + item.id + ')" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">';
-                                html += '<i class="fas fa-trash"></i>';
-                                html += '</button>';
-                                html += '</div>';
-                                html += '</div>';
-                            });
-                            html += '</div>';
-                            listContainer.innerHTML = html;
-                        }
-                    }
-                }
-                
-                renderMenu();
-                if (document.getElementById('pos-tab').classList.contains('active')) {
-                    filterMenu(currentFilter);
-                }
-                
-                showNotification(`"${escapeHtml(itemToDelete.name)}" removed from local cache`, 'warning');
-            } else {
-                throw new Error(data.error || 'Database delete failed');
-            }
-        }
-    } catch (error) {
-        console.error('Database delete failed:', error);
-        showNotification(`Failed to delete "${itemToDelete.name}". Please try again.`, 'error');
-    } finally {
-        // Restore button
-        if (deleteBtn) {
-            deleteBtn.innerHTML = originalText;
-            deleteBtn.disabled = false;
-        }
-    }
-}
-async function syncCacheToDatabase() {
-    showNotification('Syncing cache to database...', 'info');
-    
-    const cachedItems = JSON.parse(localStorage.getItem('menuItems') || '[]');
-    
-    if (cachedItems.length === 0) {
-        showNotification('No items in cache to sync', 'info');
-        return;
-    }
-    
-    let synced = 0;
-    let failed = 0;
-    
-    for (const item of cachedItems) {
-        try {
-            // Check if item exists in database
-            const checkResponse = await fetch('/api/menu-items', {
-                credentials: 'include'
-            });
-            const data = await checkResponse.json();
-            
-            const exists = data.items?.some(dbItem => 
-                dbItem.name.toLowerCase() === item.name.toLowerCase()
-            );
-            
-            if (!exists) {
-                // Add to database
-                const addResponse = await fetch('/api/menu-items', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify({
-                        name: item.name,
-                        price: item.price,
-                        category: item.category
-                    })
-                });
-                
-                const addData = await addResponse.json();
-                if (addData.success) {
-                    synced++;
-                    console.log(`Synced: ${item.name}`);
-                } else {
-                    failed++;
-                }
-            } else {
-                console.log(`Already exists: ${item.name}`);
-            }
-        } catch (error) {
-            console.error(`Failed to sync ${item.name}:`, error);
-            failed++;
-        }
-    }
-    
-    // Refresh menu from database
+  // Find the item in our current menuItems array
+  const itemToDelete = menuItems.find((item) => item.id === itemId);
+
+  if (!itemToDelete) {
+    showNotification("Item not found. Refreshing menu...", "warning");
     await loadMenuItems();
     renderMenu();
-    if (document.getElementById('menu-management-modal').style.display === 'flex') {
-        loadMenuItemsForDisplay();
+    if (
+      document.getElementById("menu-management-modal").style.display === "flex"
+    ) {
+      loadMenuItemsForDisplay();
     }
-    
-    showNotification(`Sync complete! Added ${synced} items, ${failed} failed.`, synced > 0 ? 'success' : 'info');
+    return;
+  }
+
+  if (
+    !confirm(
+      `Are you sure you want to delete "${itemToDelete.name}"? This action cannot be undone.`,
+    )
+  ) {
+    return;
+  }
+
+  // Show loading state on the delete button
+  const deleteBtn = document.querySelector(`button[data-item-id="${itemId}"]`);
+  let originalText = "";
+  if (deleteBtn) {
+    originalText = deleteBtn.innerHTML;
+    deleteBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+    deleteBtn.disabled = true;
+  }
+
+  // Check if user is logged in
+  if (!currentUser) {
+    showNotification("You must be logged in to delete items", "error");
+    if (deleteBtn) {
+      deleteBtn.innerHTML = originalText;
+      deleteBtn.disabled = false;
+    }
+    return;
+  }
+
+  console.log("Current user:", currentUser);
+  console.log("Has settings permission:", hasPermission("settings"));
+
+  try {
+    // Try to delete from database
+    console.log(`Attempting to delete menu item ${itemId} from API...`);
+
+    const response = await fetch(`/api/menu-items/${itemId}`, {
+      method: "DELETE",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "XMLHttpRequest",
+      },
+    });
+
+    // Check if response is ok
+    if (!response.ok) {
+      // Try to parse error response
+      let errorMessage = `HTTP ${response.status}: ${response.statusText}`;
+      try {
+        const errorData = await response.json();
+        if (errorData.error) {
+          errorMessage = errorData.error;
+        }
+      } catch (e) {
+        // If response is not JSON, get text
+        const text = await response.text();
+        if (text) {
+          errorMessage = text;
+        }
+      }
+      console.error("Delete response error:", errorMessage);
+      throw new Error(errorMessage);
+    }
+
+    const data = await response.json();
+    console.log("Delete response:", data);
+
+    if (data.success) {
+      console.log("✅ Menu item deleted from database");
+
+      // IMPORTANT: Remove from menuItems array FIRST
+      menuItems = menuItems.filter((item) => item.id !== itemId);
+
+      // Update localStorage
+      localStorage.setItem("menuItems", JSON.stringify(menuItems));
+
+      // CRITICAL FIX: Update the modal display immediately
+      const modal = document.getElementById("menu-management-modal");
+      if (modal && modal.style.display === "flex") {
+        const listContainer = document.getElementById("menu-items-list");
+        if (listContainer) {
+          if (menuItems.length === 0) {
+            listContainer.innerHTML =
+              '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
+          } else {
+            // Use displayMenuItems to rebuild with proper event binding
+            displayMenuItems(menuItems);
+          }
+        }
+      }
+
+      // Refresh POS menu
+      renderMenu();
+
+      // Also refresh the menu grid if on POS tab
+      if (document.getElementById("pos-tab").classList.contains("active")) {
+        filterMenu(currentFilter);
+      }
+
+      showNotification(
+        `"${itemToDelete.name}" deleted successfully`,
+        "success",
+      );
+    } else {
+      // If item not found in database, delete from cache only
+      if (data.error && data.error.includes("not found")) {
+        console.log("Item not in database, removing from cache only");
+
+        // Remove from menuItems array
+        menuItems = menuItems.filter((item) => item.id !== itemId);
+
+        // Update localStorage
+        localStorage.setItem("menuItems", JSON.stringify(menuItems));
+
+        // Update modal display
+        const modal = document.getElementById("menu-management-modal");
+        if (modal && modal.style.display === "flex") {
+          const listContainer = document.getElementById("menu-items-list");
+          if (listContainer) {
+            if (menuItems.length === 0) {
+              listContainer.innerHTML =
+                '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
+            } else {
+              displayMenuItems(menuItems);
+            }
+          }
+        }
+
+        renderMenu();
+        if (document.getElementById("pos-tab").classList.contains("active")) {
+          filterMenu(currentFilter);
+        }
+
+        showNotification(
+          `"${escapeHtml(itemToDelete.name)}" removed from local cache`,
+          "warning",
+        );
+      } else {
+        throw new Error(data.error || "Database delete failed");
+      }
+    }
+  } catch (error) {
+    console.error("Database delete failed:", error);
+    showNotification(
+      `Failed to delete "${itemToDelete.name}". Error: ${error.message}`,
+      "error",
+    );
+  } finally {
+    // Restore button
+    if (deleteBtn) {
+      deleteBtn.innerHTML = originalText;
+      deleteBtn.disabled = false;
+    }
+  }
+}
+
+async function syncCacheToDatabase() {
+  showNotification("Syncing cache to database...", "info");
+
+  const cachedItems = JSON.parse(localStorage.getItem("menuItems") || "[]");
+
+  if (cachedItems.length === 0) {
+    showNotification("No items in cache to sync", "info");
+    return;
+  }
+
+  let synced = 0;
+  let failed = 0;
+
+  for (const item of cachedItems) {
+    try {
+      // Check if item exists in database
+      const checkResponse = await fetch("/api/menu-items", {
+        credentials: "include",
+      });
+      const data = await checkResponse.json();
+
+      const exists = data.items?.some(
+        (dbItem) => dbItem.name.toLowerCase() === item.name.toLowerCase(),
+      );
+
+      if (!exists) {
+        // Add to database
+        const addResponse = await fetch("/api/menu-items", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            name: item.name,
+            price: item.price,
+            category: item.category,
+          }),
+        });
+
+        const addData = await addResponse.json();
+        if (addData.success) {
+          synced++;
+          console.log(`Synced: ${item.name}`);
+        } else {
+          failed++;
+        }
+      } else {
+        console.log(`Already exists: ${item.name}`);
+      }
+    } catch (error) {
+      console.error(`Failed to sync ${item.name}:`, error);
+      failed++;
+    }
+  }
+
+  // Refresh menu from database
+  await loadMenuItems();
+  renderMenu();
+  if (
+    document.getElementById("menu-management-modal").style.display === "flex"
+  ) {
+    loadMenuItemsForDisplay();
+  }
+
+  showNotification(
+    `Sync complete! Added ${synced} items, ${failed} failed.`,
+    synced > 0 ? "success" : "info",
+  );
 }
 
 // Add a button to call this function
 function addSyncButton() {
-    const allCards = document.querySelectorAll('.settings-card');
-    let backupCard = null;
-    
-    for (let card of allCards) {
-        const header = card.querySelector('.settings-card-header h3');
-        if (header && header.textContent.includes('Backup & Restore')) {
-            backupCard = card;
-            break;
-        }
+  const allCards = document.querySelectorAll(".settings-card");
+  let backupCard = null;
+
+  for (let card of allCards) {
+    const header = card.querySelector(".settings-card-header h3");
+    if (header && header.textContent.includes("Backup & Restore")) {
+      backupCard = card;
+      break;
     }
-    
-    if (backupCard) {
-        const body = backupCard.querySelector('.settings-card-body');
-        if (body && !body.querySelector('.sync-cache-btn')) {
-            // Add a separator line
-            const separator = document.createElement('hr');
-            separator.style.margin = '15px 0';
-            body.appendChild(separator);
-            
-            // Create sync cache button
-            const syncBtn = document.createElement('button');
-            syncBtn.className = 'btn btn-warning sync-cache-btn';
-            syncBtn.style.marginTop = '10px';
-            syncBtn.style.width = '100%';
-            syncBtn.innerHTML = '<i class="fas fa-cloud-upload-alt"></i> Sync Cache to Database';
-            syncBtn.onclick = syncCacheToDatabase;
-            body.appendChild(syncBtn);
-            
-            // Add hint text
-            const hint = document.createElement('small');
-            hint.className = 'input-hint';
-            hint.style.display = 'block';
-            hint.style.marginTop = '5px';
-            hint.textContent = 'Sync locally cached menu items to database';
-            body.appendChild(hint);
-        }
+  }
+
+  if (backupCard) {
+    const body = backupCard.querySelector(".settings-card-body");
+    if (body && !body.querySelector(".sync-cache-btn")) {
+      // Add a separator line
+      const separator = document.createElement("hr");
+      separator.style.margin = "15px 0";
+      body.appendChild(separator);
+
+      // Create sync cache button
+      const syncBtn = document.createElement("button");
+      syncBtn.className = "btn btn-warning sync-cache-btn";
+      syncBtn.style.marginTop = "10px";
+      syncBtn.style.width = "100%";
+      syncBtn.innerHTML =
+        '<i class="fas fa-cloud-upload-alt"></i> Sync Cache to Database';
+      syncBtn.onclick = syncCacheToDatabase;
+      body.appendChild(syncBtn);
+
+      // Add hint text
+      const hint = document.createElement("small");
+      hint.className = "input-hint";
+      hint.style.display = "block";
+      hint.style.marginTop = "5px";
+      hint.textContent = "Sync locally cached menu items to database";
+      body.appendChild(hint);
     }
+  }
 }
 
 // Call addSyncButton when settings tab becomes active
-document.addEventListener('DOMContentLoaded', function() {
-    // ... existing code ...
-    
-    // Add sync button when settings tab is shown
-    const observer = new MutationObserver(function(mutations) {
-        mutations.forEach(function(mutation) {
-            if (mutation.target.id === 'settings-tab' && 
-                mutation.target.classList.contains('active')) {
-                setTimeout(addSyncButton, 500);
-            }
-        });
+document.addEventListener("DOMContentLoaded", function () {
+  // ... existing code ...
+
+  // Add sync button when settings tab is shown
+  const observer = new MutationObserver(function (mutations) {
+    mutations.forEach(function (mutation) {
+      if (
+        mutation.target.id === "settings-tab" &&
+        mutation.target.classList.contains("active")
+      ) {
+        setTimeout(addSyncButton, 500);
+      }
     });
-    
-    observer.observe(document.getElementById('settings-tab'), {
-        attributes: true,
-        attributeFilter: ['class']
-    });
+  });
+
+  observer.observe(document.getElementById("settings-tab"), {
+    attributes: true,
+    attributeFilter: ["class"],
+  });
 });
 
 // Helper function to escape HTML
 function escapeHtml(str) {
-    if (!str) return '';
-    if (typeof str !== 'string') str = String(str);
-    return str
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;')
-        .replace(/\//g, '&#x2F;')
-        .replace(/`/g, '&#x60;')
-        .replace(/=/g, '&#x3D;');
+  if (!str) return "";
+  if (typeof str !== "string") str = String(str);
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .replace(/\//g, "&#x2F;")
+    .replace(/`/g, "&#x60;")
+    .replace(/=/g, "&#x3D;");
 }
 
 // Safe text content
 function safeText(str) {
-    if (!str) return '';
-    return String(str).replace(/[&<>]/g, function(m) {
-        if (m === '&') return '&amp;';
-        if (m === '<') return '&lt;';
-        if (m === '>') return '&gt;';
-        return m;
-    });
+  if (!str) return "";
+  return String(str).replace(/[&<>]/g, function (m) {
+    if (m === "&") return "&amp;";
+    if (m === "<") return "&lt;";
+    if (m === ">") return "&gt;";
+    return m;
+  });
 }
 
 // Safe attribute values
 function safeAttr(str) {
-    if (!str) return '';
-    return String(str).replace(/[&"']/g, function(m) {
-        if (m === '&') return '&amp;';
-        if (m === '"') return '&quot;';
-        if (m === "'") return '&#39;';
-        return m;
-    });
+  if (!str) return "";
+  return String(str).replace(/[&"']/g, function (m) {
+    if (m === "&") return "&amp;";
+    if (m === '"') return "&quot;";
+    if (m === "'") return "&#39;";
+    return m;
+  });
 }
 
 // =============================================
@@ -7250,82 +7821,86 @@ function safeAttr(str) {
 // =============================================
 
 async function openTaxSettings() {
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('Access Denied'), 'error');
-        return;
-    }
-    
-    try {
-        const response = await fetch(`${API_BASE}/api/restaurant/info`, {
-            credentials: 'include'
-        });
-        const info = await response.json();
-        document.getElementById('tax-rate').value = info.tax_rate || 16.0;
-    } catch (error) {
-        console.error('Failed to load tax rate:', error);
-        const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
-        document.getElementById('tax-rate').value = info.taxRate || 16.0;
-    }
-    
-    document.getElementById('tax-settings-modal').style.display = 'flex';
+  if (!hasPermission("settings") && currentUser.role !== "admin") {
+    showNotification(__("Access Denied"), "error");
+    return;
+  }
+
+  try {
+    const response = await fetch(`${API_BASE}/api/restaurant/info`, {
+      credentials: "include",
+    });
+    const info = await response.json();
+    document.getElementById("tax-rate").value = info.tax_rate || 16.0;
+  } catch (error) {
+    console.error("Failed to load tax rate:", error);
+    const info = JSON.parse(localStorage.getItem("restaurantInfo") || "{}");
+    document.getElementById("tax-rate").value = info.taxRate || 16.0;
+  }
+
+  document.getElementById("tax-settings-modal").style.display = "flex";
 }
 
 function closeTaxSettingsModal() {
-    document.getElementById('tax-settings-modal').style.display = 'none';
+  document.getElementById("tax-settings-modal").style.display = "none";
 }
 
 async function saveTaxSettings() {
-    const taxRate = parseFloat(document.getElementById('tax-rate').value);
-    
-    const saveBtn = document.querySelector('#tax-settings-modal .btn-primary');
-    const originalText = saveBtn.innerHTML;
-    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving to database...';
-    saveBtn.disabled = true;
-    
-    try {
-        // First get current restaurant info
-        const getResponse = await fetch('/api/restaurant/info', {
-            credentials: 'include'
-        });
-        let info = await getResponse.json();
-        
-        info.tax_rate = taxRate;
-        
-        // DATABASE FIRST - Update restaurant info with new tax rate
-        const saveResponse = await fetch('/api/restaurant/info', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify(info)
-        });
-        
-        const data = await saveResponse.json();
-        
-        if (data.success) {
-            console.log('✅ Tax rate saved to DATABASE');
-            
-            document.getElementById('tax-rate-display').textContent = taxRate;
-            closeTaxSettingsModal();
-            showNotification('Tax rate saved to database!', 'success');
-        } else {
-            throw new Error(data.error);
-        }
-    } catch (error) {
-        console.error('Database save failed:', error);
-        showNotification('Database error! Tax rate saved locally only.', 'error');
-        
-        // Fallback to localStorage
-        const info = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
-        info.taxRate = taxRate;
-        localStorage.setItem('restaurantInfo', JSON.stringify(info));
-        
-        document.getElementById('tax-rate-display').textContent = taxRate;
-        closeTaxSettingsModal();
-        showNotification('Tax rate saved locally. Will sync when connection is available.', 'warning');
-    } finally {
-        saveBtn.innerHTML = originalText;
-        saveBtn.disabled = false;
+  const taxRate = parseFloat(document.getElementById("tax-rate").value);
+
+  const saveBtn = document.querySelector("#tax-settings-modal .btn-primary");
+  const originalText = saveBtn.innerHTML;
+  saveBtn.innerHTML =
+    '<i class="fas fa-spinner fa-spin"></i> Saving to database...';
+  saveBtn.disabled = true;
+
+  try {
+    // First get current restaurant info
+    const getResponse = await fetch("/api/restaurant/info", {
+      credentials: "include",
+    });
+    let info = await getResponse.json();
+
+    info.tax_rate = taxRate;
+
+    // DATABASE FIRST - Update restaurant info with new tax rate
+    const saveResponse = await fetch("/api/restaurant/info", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(info),
+    });
+
+    const data = await saveResponse.json();
+
+    if (data.success) {
+      console.log("✅ Tax rate saved to DATABASE");
+
+      document.getElementById("tax-rate-display").textContent = taxRate;
+      closeTaxSettingsModal();
+      showNotification("Tax rate saved to database!", "success");
+    } else {
+      throw new Error(data.error);
     }
+  } catch (error) {
+    console.error("Database save failed:", error);
+    showNotification("Database error! Tax rate saved locally only.", "error");
+
+    // Fallback to localStorage
+    const info = JSON.parse(localStorage.getItem("restaurantInfo") || "{}");
+    info.taxRate = taxRate;
+    localStorage.setItem("restaurantInfo", JSON.stringify(info));
+
+    document.getElementById("tax-rate-display").textContent = taxRate;
+    closeTaxSettingsModal();
+    showNotification(
+      "Tax rate saved locally. Will sync when connection is available.",
+      "warning",
+    );
+  } finally {
+    saveBtn.innerHTML = originalText;
+    saveBtn.disabled = false;
+  }
 }
 
 // =============================================
@@ -7333,36 +7908,38 @@ async function saveTaxSettings() {
 // =============================================
 
 function exportAllData() {
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('Access Denied'), 'error');
-        return;
-    }
-    
-    const data = {
-        users: JSON.parse(localStorage.getItem('users') || '[]'),
-        restaurantInfo: JSON.parse(localStorage.getItem('restaurantInfo') || '{}'),
-        menuItems: JSON.parse(localStorage.getItem('menuItems') || '[]'),
-        inventoryItems: JSON.parse(localStorage.getItem('inventoryItems') || '[]'),
-        kitchenOrders: JSON.parse(localStorage.getItem('kitchenOrders') || '[]'),
-        dailySales: JSON.parse(localStorage.getItem('dailySales') || '[]'),
-        customers: JSON.parse(localStorage.getItem('customers') || '[]'),
-        auditLogs: auditLogs,
-        hardwareSettings: hardwareSettings,
-        currencySymbol: currencySymbol,
-        currencyCode: currencyCode,
-        exchangeRate: exchangeRate,
-        exportDate: new Date().toISOString()
-    };
-    
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `pos-backup-${new Date().toISOString().split('T')[0]}.json`;
-    a.click();
-    
-    addAuditLog(currentUser.name, 'EXPORT', 'Exported all data');
-    showNotification( __('Data Exported'), 'success');
+  if (!hasPermission("settings") && currentUser.role !== "admin") {
+    showNotification(__("Access Denied"), "error");
+    return;
+  }
+
+  const data = {
+    users: JSON.parse(localStorage.getItem("users") || "[]"),
+    restaurantInfo: JSON.parse(localStorage.getItem("restaurantInfo") || "{}"),
+    menuItems: JSON.parse(localStorage.getItem("menuItems") || "[]"),
+    inventoryItems: JSON.parse(localStorage.getItem("inventoryItems") || "[]"),
+    kitchenOrders: JSON.parse(localStorage.getItem("kitchenOrders") || "[]"),
+    dailySales: JSON.parse(localStorage.getItem("dailySales") || "[]"),
+    customers: JSON.parse(localStorage.getItem("customers") || "[]"),
+    auditLogs: auditLogs,
+    hardwareSettings: hardwareSettings,
+    currencySymbol: currencySymbol,
+    currencyCode: currencyCode,
+    exchangeRate: exchangeRate,
+    exportDate: new Date().toISOString(),
+  };
+
+  const blob = new Blob([JSON.stringify(data, null, 2)], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `pos-backup-${new Date().toISOString().split("T")[0]}.json`;
+  a.click();
+
+  addAuditLog(currentUser.name, "EXPORT", "Exported all data");
+  showNotification(__("Data Exported"), "success");
 }
 
 // =============================================
@@ -7371,29 +7948,29 @@ function exportAllData() {
 
 // Open restore modal
 function openRestoreModal() {
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification('Access denied', 'error');
-        return;
-    }
-    
-    // Create modal if it doesn't exist
-    if (!document.getElementById('restore-modal')) {
-        createRestoreModal();
-    }
-    
-    document.getElementById('restore-modal').style.display = 'flex';
+  if (!hasPermission("settings") && currentUser.role !== "admin") {
+    showNotification("Access denied", "error");
+    return;
+  }
+
+  // Create modal if it doesn't exist
+  if (!document.getElementById("restore-modal")) {
+    createRestoreModal();
+  }
+
+  document.getElementById("restore-modal").style.display = "flex";
 }
 
 // Create restore modal
 function createRestoreModal() {
-    const modal = document.createElement('div');
-    modal.id = 'restore-modal';
-    modal.className = 'modal';
-    modal.setAttribute('role', 'dialog');
-    modal.setAttribute('aria-modal', 'true');
-    modal.setAttribute('aria-labelledby', 'restore-title');
-    
-    modal.innerHTML = `
+  const modal = document.createElement("div");
+  modal.id = "restore-modal";
+  modal.className = "modal";
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.setAttribute("aria-labelledby", "restore-title");
+
+  modal.innerHTML = `
         <div class="modal-content" style="max-width: 500px;">
             <div class="modal-header modal-header-orange">
                 <h3 id="restore-title">📥 Restore from Backup</h3>
@@ -7422,60 +7999,62 @@ function createRestoreModal() {
             </div>
         </div>
     `;
-    
-    document.body.appendChild(modal);
-    
-    // Add event listener for file selection
-    document.getElementById('restore-file').addEventListener('change', function(e) {
-        const file = e.target.files[0];
-        const restoreBtn = document.getElementById('restore-btn');
-        
-        if (file) {
-            // Preview backup contents
-            previewBackup(file);
-            restoreBtn.disabled = false;
-        } else {
-            document.getElementById('restore-preview').style.display = 'none';
-            restoreBtn.disabled = true;
-        }
+
+  document.body.appendChild(modal);
+
+  // Add event listener for file selection
+  document
+    .getElementById("restore-file")
+    .addEventListener("change", function (e) {
+      const file = e.target.files[0];
+      const restoreBtn = document.getElementById("restore-btn");
+
+      if (file) {
+        // Preview backup contents
+        previewBackup(file);
+        restoreBtn.disabled = false;
+      } else {
+        document.getElementById("restore-preview").style.display = "none";
+        restoreBtn.disabled = true;
+      }
     });
 }
 
 // Close restore modal
 function closeRestoreModal() {
-    const modal = document.getElementById('restore-modal');
-    if (modal) {
-        modal.style.display = 'none';
-        document.getElementById('restore-file').value = '';
-        document.getElementById('restore-preview').style.display = 'none';
-        document.getElementById('restore-btn').disabled = true;
-    }
+  const modal = document.getElementById("restore-modal");
+  if (modal) {
+    modal.style.display = "none";
+    document.getElementById("restore-file").value = "";
+    document.getElementById("restore-preview").style.display = "none";
+    document.getElementById("restore-btn").disabled = true;
+  }
 }
 
 // Preview backup file
 function previewBackup(file) {
-    const reader = new FileReader();
-    
-    reader.onload = function(e) {
-        try {
-            const backup = JSON.parse(e.target.result);
-            const preview = document.getElementById('restore-preview');
-            const summary = document.getElementById('restore-summary');
-            
-            // Count items in backup
-            const counts = {
-                users: backup.users?.length || 0,
-                menuItems: backup.menuItems?.length || 0,
-                inventoryItems: backup.inventoryItems?.length || 0,
-                customers: backup.customers?.length || 0,
-                dailySales: backup.dailySales?.length || 0,
-                auditLogs: backup.auditLogs?.length || 0
-            };
-            
-            summary.innerHTML = `
+  const reader = new FileReader();
+
+  reader.onload = function (e) {
+    try {
+      const backup = JSON.parse(e.target.result);
+      const preview = document.getElementById("restore-preview");
+      const summary = document.getElementById("restore-summary");
+
+      // Count items in backup
+      const counts = {
+        users: backup.users?.length || 0,
+        menuItems: backup.menuItems?.length || 0,
+        inventoryItems: backup.inventoryItems?.length || 0,
+        customers: backup.customers?.length || 0,
+        dailySales: backup.dailySales?.length || 0,
+        auditLogs: backup.auditLogs?.length || 0,
+      };
+
+      summary.innerHTML = `
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                     <div><strong>Export Date:</strong></div>
-                    <div>${backup.exportDate || 'Unknown'}</div>
+                    <div>${backup.exportDate || "Unknown"}</div>
                     
                     <div><strong>Users:</strong></div>
                     <div>${counts.users}</div>
@@ -7499,272 +8078,327 @@ function previewBackup(file) {
                     ⚠️ This will replace ALL current data!
                 </p>
             `;
-            
-            preview.style.display = 'block';
-            
-        } catch (error) {
-            showNotification('Invalid backup file: ' + error.message, 'error');
-            document.getElementById('restore-btn').disabled = true;
-        }
-    };
-    
-    reader.readAsText(file);
+
+      preview.style.display = "block";
+    } catch (error) {
+      showNotification("Invalid backup file: " + error.message, "error");
+      document.getElementById("restore-btn").disabled = true;
+    }
+  };
+
+  reader.readAsText(file);
 }
 
 // Restore from backup
 async function restoreFromBackup() {
-    if (!confirm('⚠️ WARNING: This will overwrite ALL current data. Are you ABSOLUTELY sure?')) {
-        return;
+  if (
+    !confirm(
+      "⚠️ WARNING: This will overwrite ALL current data. Are you ABSOLUTELY sure?",
+    )
+  ) {
+    return;
+  }
+
+  const fileInput = document.getElementById("restore-file");
+  const file = fileInput.files[0];
+
+  if (!file) {
+    showNotification("Please select a backup file", "error");
+    return;
+  }
+
+  const reader = new FileReader();
+
+  reader.onload = async function (e) {
+    try {
+      const backup = JSON.parse(e.target.result);
+
+      showNotification("Restoring data...", "info");
+
+      // Try API first (if you have backend endpoints)
+      try {
+        await restoreViaAPI(backup);
+      } catch (apiError) {
+        console.log("API restore failed, using localStorage:", apiError);
+        restoreToLocalStorage(backup);
+      }
+
+      closeRestoreModal();
+      showNotification(
+        "✅ System restored successfully! Page will reload...",
+        "success",
+      );
+
+      // Reload page after 2 seconds
+      setTimeout(() => {
+        window.location.reload();
+      }, 2000);
+    } catch (error) {
+      showNotification("Failed to restore: " + error.message, "error");
     }
-    
-    const fileInput = document.getElementById('restore-file');
-    const file = fileInput.files[0];
-    
-    if (!file) {
-        showNotification('Please select a backup file', 'error');
-        return;
-    }
-    
-    const reader = new FileReader();
-    
-    reader.onload = async function(e) {
-        try {
-            const backup = JSON.parse(e.target.result);
-            
-            showNotification('Restoring data...', 'info');
-            
-            // Try API first (if you have backend endpoints)
-            try {
-                await restoreViaAPI(backup);
-            } catch (apiError) {
-                console.log('API restore failed, using localStorage:', apiError);
-                restoreToLocalStorage(backup);
-            }
-            
-            closeRestoreModal();
-            showNotification('✅ System restored successfully! Page will reload...', 'success');
-            
-            // Reload page after 2 seconds
-            setTimeout(() => {
-                window.location.reload();
-            }, 2000);
-            
-        } catch (error) {
-            showNotification('Failed to restore: ' + error.message, 'error');
-        }
-    };
-    
-    reader.readAsText(file);
+  };
+
+  reader.readAsText(file);
 }
 
 // Restore to localStorage (offline mode)
 function restoreToLocalStorage(backup) {
-    // Restore all data to localStorage
-    if (backup.users) localStorage.setItem('users', JSON.stringify(backup.users));
-    if (backup.restaurantInfo) localStorage.setItem('restaurantInfo', JSON.stringify(backup.restaurantInfo));
-    if (backup.menuItems) localStorage.setItem('menuItems', JSON.stringify(backup.menuItems));
-    if (backup.inventoryItems) localStorage.setItem('inventoryItems', JSON.stringify(backup.inventoryItems));
-    if (backup.kitchenOrders) localStorage.setItem('kitchenOrders', JSON.stringify(backup.kitchenOrders));
-    if (backup.dailySales) localStorage.setItem('dailySales', JSON.stringify(backup.dailySales));
-    if (backup.customers) localStorage.setItem('customers', JSON.stringify(backup.customers));
-    if (backup.auditLogs) localStorage.setItem('auditLogs', JSON.stringify(backup.auditLogs));
-    if (backup.hardwareSettings) localStorage.setItem('hardwareSettings', JSON.stringify(backup.hardwareSettings));
-    if (backup.currencySymbol) localStorage.setItem('currencySymbol', backup.currencySymbol);
-    if (backup.currencyCode) localStorage.setItem('currencyCode', backup.currencyCode);
-    if (backup.exchangeRate) localStorage.setItem('exchangeRate', backup.exchangeRate);
-    
-    console.log('✅ Data restored to localStorage');
+  // Restore all data to localStorage
+  if (backup.users) localStorage.setItem("users", JSON.stringify(backup.users));
+  if (backup.restaurantInfo)
+    localStorage.setItem(
+      "restaurantInfo",
+      JSON.stringify(backup.restaurantInfo),
+    );
+  if (backup.menuItems)
+    localStorage.setItem("menuItems", JSON.stringify(backup.menuItems));
+  if (backup.inventoryItems)
+    localStorage.setItem(
+      "inventoryItems",
+      JSON.stringify(backup.inventoryItems),
+    );
+  if (backup.kitchenOrders)
+    localStorage.setItem("kitchenOrders", JSON.stringify(backup.kitchenOrders));
+  if (backup.dailySales)
+    localStorage.setItem("dailySales", JSON.stringify(backup.dailySales));
+  if (backup.customers)
+    localStorage.setItem("customers", JSON.stringify(backup.customers));
+  if (backup.auditLogs)
+    localStorage.setItem("auditLogs", JSON.stringify(backup.auditLogs));
+  if (backup.hardwareSettings)
+    localStorage.setItem(
+      "hardwareSettings",
+      JSON.stringify(backup.hardwareSettings),
+    );
+  if (backup.currencySymbol)
+    localStorage.setItem("currencySymbol", backup.currencySymbol);
+  if (backup.currencyCode)
+    localStorage.setItem("currencyCode", backup.currencyCode);
+  if (backup.exchangeRate)
+    localStorage.setItem("exchangeRate", backup.exchangeRate);
+
+  console.log("✅ Data restored to localStorage");
 }
 
 // Restore via API (requires backend endpoints to handle each data type)
 async function restoreViaAPI(backup) {
-    const promises = [];
-    
-    // Users (with PIN hashing handled by server)
-    if (backup.users && backup.users.length > 0) {
-        promises.push(fetch('/api/restore/users', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ users: backup.users })
-        }));
-    }
-    
-    // Restaurant Info
-    if (backup.restaurantInfo) {
-        promises.push(fetch('/api/restore/restaurant-info', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(backup.restaurantInfo)
-        }));
-    }
-    
-    // Menu Items
-    if (backup.menuItems && backup.menuItems.length > 0) {
-        promises.push(fetch('/api/restore/menu-items', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ items: backup.menuItems })
-        }));
-    }
-    
-    // Inventory Items
-    if (backup.inventoryItems && backup.inventoryItems.length > 0) {
-        promises.push(fetch('/api/restore/inventory', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ items: backup.inventoryItems })
-        }));
-    }
-    
-    // Kitchen Orders
-    if (backup.kitchenOrders && backup.kitchenOrders.length > 0) {
-        promises.push(fetch('/api/restore/kitchen-orders', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ orders: backup.kitchenOrders })
-        }));
-    }
-    
-    // Daily Sales / Order History
-    if (backup.dailySales && backup.dailySales.length > 0) {
-        promises.push(fetch('/api/restore/sales', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sales: backup.dailySales })
-        }));
-    }
-    
-    // Customers
-    if (backup.customers && backup.customers.length > 0) {
-        promises.push(fetch('/api/restore/customers', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ customers: backup.customers })
-        }));
-    }
-    
-    // Audit Logs
-    if (backup.auditLogs && backup.auditLogs.length > 0) {
-        promises.push(fetch('/api/restore/audit-logs', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ logs: backup.auditLogs })
-        }));
-    }
-    
-    // Hardware Settings
-    if (backup.hardwareSettings) {
-        promises.push(fetch('/api/restore/hardware-settings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(backup.hardwareSettings)
-        }));
-    }
-    
-    // Currency Settings
-    if (backup.currencySymbol || backup.currencyCode || backup.exchangeRate) {
-        promises.push(fetch('/api/restore/currency-settings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                symbol: backup.currencySymbol || 'KSh',
-                code: backup.currencyCode || 'KES',
-                rate: backup.exchangeRate || 1.0000
-            })
-        }));
-    }
-    
-    // Inventory Transactions (if present)
-    if (backup.inventoryTransactions && backup.inventoryTransactions.length > 0) {
-        promises.push(fetch('/api/restore/inventory-transactions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ transactions: backup.inventoryTransactions })
-        }));
-    }
-    
-    // Wait for all restore operations to complete
-    if (promises.length > 0) {
-        try {
-            const results = await Promise.allSettled(promises);
-            
-            // Log any failures
-            results.forEach((result, index) => {
-                if (result.status === 'rejected') {
-                    console.error(`Restore operation ${index} failed:`, result.reason);
-                }
-            });
-            
-            console.log(`✅ Data restored via API: ${results.filter(r => r.status === 'fulfilled').length}/${promises.length} operations successful`);
-        } catch (error) {
-            console.error('Error during API restore:', error);
-            throw error; // Re-throw to trigger localStorage fallback
+  const promises = [];
+
+  // Users (with PIN hashing handled by server)
+  if (backup.users && backup.users.length > 0) {
+    promises.push(
+      fetch("/api/restore/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ users: backup.users }),
+      }),
+    );
+  }
+
+  // Restaurant Info
+  if (backup.restaurantInfo) {
+    promises.push(
+      fetch("/api/restore/restaurant-info", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(backup.restaurantInfo),
+      }),
+    );
+  }
+
+  // Menu Items
+  if (backup.menuItems && backup.menuItems.length > 0) {
+    promises.push(
+      fetch("/api/restore/menu-items", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: backup.menuItems }),
+      }),
+    );
+  }
+
+  // Inventory Items
+  if (backup.inventoryItems && backup.inventoryItems.length > 0) {
+    promises.push(
+      fetch("/api/restore/inventory", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: backup.inventoryItems }),
+      }),
+    );
+  }
+
+  // Kitchen Orders
+  if (backup.kitchenOrders && backup.kitchenOrders.length > 0) {
+    promises.push(
+      fetch("/api/restore/kitchen-orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orders: backup.kitchenOrders }),
+      }),
+    );
+  }
+
+  // Daily Sales / Order History
+  if (backup.dailySales && backup.dailySales.length > 0) {
+    promises.push(
+      fetch("/api/restore/sales", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sales: backup.dailySales }),
+      }),
+    );
+  }
+
+  // Customers
+  if (backup.customers && backup.customers.length > 0) {
+    promises.push(
+      fetch("/api/restore/customers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ customers: backup.customers }),
+      }),
+    );
+  }
+
+  // Audit Logs
+  if (backup.auditLogs && backup.auditLogs.length > 0) {
+    promises.push(
+      fetch("/api/restore/audit-logs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ logs: backup.auditLogs }),
+      }),
+    );
+  }
+
+  // Hardware Settings
+  if (backup.hardwareSettings) {
+    promises.push(
+      fetch("/api/restore/hardware-settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(backup.hardwareSettings),
+      }),
+    );
+  }
+
+  // Currency Settings
+  if (backup.currencySymbol || backup.currencyCode || backup.exchangeRate) {
+    promises.push(
+      fetch("/api/restore/currency-settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          symbol: backup.currencySymbol || "KSh",
+          code: backup.currencyCode || "KES",
+          rate: backup.exchangeRate || 1.0,
+        }),
+      }),
+    );
+  }
+
+  // Inventory Transactions (if present)
+  if (backup.inventoryTransactions && backup.inventoryTransactions.length > 0) {
+    promises.push(
+      fetch("/api/restore/inventory-transactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transactions: backup.inventoryTransactions }),
+      }),
+    );
+  }
+
+  // Wait for all restore operations to complete
+  if (promises.length > 0) {
+    try {
+      const results = await Promise.allSettled(promises);
+
+      // Log any failures
+      results.forEach((result, index) => {
+        if (result.status === "rejected") {
+          console.error(`Restore operation ${index} failed:`, result.reason);
         }
-    } else {
-        console.log('No data to restore via API');
+      });
+
+      console.log(
+        `✅ Data restored via API: ${results.filter((r) => r.status === "fulfilled").length}/${promises.length} operations successful`,
+      );
+    } catch (error) {
+      console.error("Error during API restore:", error);
+      throw error; // Re-throw to trigger localStorage fallback
     }
+  } else {
+    console.log("No data to restore via API");
+  }
 }
 
 // Add restore button to Settings page
 function addRestoreButton() {
-    // Find the specific backup card
-    const backupCard = Array.from(document.querySelectorAll('.settings-card')).find(card => {
-        const header = card.querySelector('.settings-card-header h3');
-        return header && header.textContent.includes('Backup & Restore');
-    });
-    
-    if (backupCard) {
-        const body = backupCard.querySelector('.settings-card-body');
-        
-        // Check if button already exists to prevent duplicates
-        if (body && !body.querySelector('.restore-backup-btn')) {
-            // Add a separator line
-            const separator = document.createElement('hr');
-            separator.style.margin = '15px 0';
-            body.appendChild(separator);
-            
-            // Create container for better layout
-            const restoreContainer = document.createElement('div');
-            restoreContainer.style.marginTop = '10px';
-            
-            // Create restore button
-            const restoreBtn = document.createElement('button');
-            restoreBtn.className = 'btn btn-danger restore-backup-btn';
-            restoreBtn.innerHTML = '<i class="fas fa-upload"></i> Restore from Backup';
-            restoreBtn.onclick = openRestoreModal;
-            
-            // Add hint text
-            const hint = document.createElement('small');
-            hint.className = 'input-hint';
-            hint.style.display = 'block';
-            hint.style.marginTop = '5px';
-            hint.textContent = 'Restore data from a previous backup (overwrites all current data)';
-            
-            restoreContainer.appendChild(restoreBtn);
-            restoreContainer.appendChild(hint);
-            body.appendChild(restoreContainer);
-        }
+  // Find the specific backup card
+  const backupCard = Array.from(
+    document.querySelectorAll(".settings-card"),
+  ).find((card) => {
+    const header = card.querySelector(".settings-card-header h3");
+    return header && header.textContent.includes("Backup & Restore");
+  });
+
+  if (backupCard) {
+    const body = backupCard.querySelector(".settings-card-body");
+
+    // Check if button already exists to prevent duplicates
+    if (body && !body.querySelector(".restore-backup-btn")) {
+      // Add a separator line
+      const separator = document.createElement("hr");
+      separator.style.margin = "15px 0";
+      body.appendChild(separator);
+
+      // Create container for better layout
+      const restoreContainer = document.createElement("div");
+      restoreContainer.style.marginTop = "10px";
+
+      // Create restore button
+      const restoreBtn = document.createElement("button");
+      restoreBtn.className = "btn btn-danger restore-backup-btn";
+      restoreBtn.innerHTML =
+        '<i class="fas fa-upload"></i> Restore from Backup';
+      restoreBtn.onclick = openRestoreModal;
+
+      // Add hint text
+      const hint = document.createElement("small");
+      hint.className = "input-hint";
+      hint.style.display = "block";
+      hint.style.marginTop = "5px";
+      hint.textContent =
+        "Restore data from a previous backup (overwrites all current data)";
+
+      restoreContainer.appendChild(restoreBtn);
+      restoreContainer.appendChild(hint);
+      body.appendChild(restoreContainer);
     }
+  }
 }
 
 // Call this after DOM loads
-document.addEventListener('DOMContentLoaded', function() {
-    // Your existing code...
-    
-    // Add restore button when settings tab is shown
-    const observer = new MutationObserver(function(mutations) {
-        mutations.forEach(function(mutation) {
-            if (mutation.target.id === 'settings-tab' && 
-                mutation.target.classList.contains('active')) {
-                setTimeout(addRestoreButton, 500);
-            }
-        });
+document.addEventListener("DOMContentLoaded", function () {
+  // Your existing code...
+
+  // Add restore button when settings tab is shown
+  const observer = new MutationObserver(function (mutations) {
+    mutations.forEach(function (mutation) {
+      if (
+        mutation.target.id === "settings-tab" &&
+        mutation.target.classList.contains("active")
+      ) {
+        setTimeout(addRestoreButton, 500);
+      }
     });
-    
-    observer.observe(document.getElementById('settings-tab'), {
-        attributes: true,
-        attributeFilter: ['class']
-    });
+  });
+
+  observer.observe(document.getElementById("settings-tab"), {
+    attributes: true,
+    attributeFilter: ["class"],
+  });
 });
 
 // =============================================
@@ -7772,44 +8406,44 @@ document.addEventListener('DOMContentLoaded', function() {
 // =============================================
 
 function loadReports() {
-    console.log('Loading reports...');
-    initReportFilters();
-    generateReport();
+  console.log("Loading reports...");
+  initReportFilters();
+  generateReport();
 }
 
 async function loadAllData() {
-    await loadMenuItems();
-    await loadInventory();
-    await loadSavedKitchenOrders();
-    await updateDashboardMetrics();
-    
-    const salesData = await getSalesData();
-    if (salesData && salesData.length > 0) {
-        updateCharts();
-        updateTopItems();
-    } else {
-        updateCharts();
-    }
-    
-    updateLowStockAlerts();
-    
-    if (hasPermission('reports')) {
-        loadReports();
-    }
+  await loadMenuItems();
+  await loadInventory();
+  await loadSavedKitchenOrders();
+  await updateDashboardMetrics();
+
+  const salesData = await getSalesData();
+  if (salesData && salesData.length > 0) {
+    updateCharts();
+    updateTopItems();
+  } else {
+    updateCharts();
+  }
+
+  updateLowStockAlerts();
+
+  if (hasPermission("reports")) {
+    loadReports();
+  }
 }
 
 async function refreshData() {
-    await loadInventory();
-    await loadSavedKitchenOrders();
-    await updateDashboardMetrics();
-    
-    const salesData = await getSalesData();
-    
-    updateCharts();
-    updateTopItems();
-    
-    updateLowStockAlerts();
-    showNotification( __('Data Refreshed'), 'success');
+  await loadInventory();
+  await loadSavedKitchenOrders();
+  await updateDashboardMetrics();
+
+  const salesData = await getSalesData();
+
+  updateCharts();
+  updateTopItems();
+
+  updateLowStockAlerts();
+  showNotification(__("Data Refreshed"), "success");
 }
 
 // =============================================
@@ -7817,79 +8451,87 @@ async function refreshData() {
 // =============================================
 
 function switchTab(tabName, event) {
-    if (tabName === 'inventory' && !hasPermission('inventory')) {
-        showNotification( __('Access Denied'), 'error');
-        return;
-    }
-    if (tabName === 'reports' && !hasPermission('reports')) {
-        showNotification( __('Access Denied'), 'error');
-        return;
-    }
-    if (tabName === 'settings' && !hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('Access Denied'), 'error');
-        return;
-    }
-    if (tabName === 'kitchen' && !hasPermission('kitchen') && currentUser.role !== 'cook') {
-        showNotification( __('Access Denied'), 'error');
-        return;
-    }
-    if (tabName === 'pos' && !hasPermission('pos')) {
-        showNotification( __('Access Denied'), 'error');
-        return;
-    }
-    
-    document.querySelectorAll('.nav-item').forEach(item => {
-        item.classList.remove('active');
-    });
-    if (event) {
-        event.currentTarget.classList.add('active');
-    }
-    
-    document.querySelectorAll('.tab-content').forEach(tab => {
-        tab.classList.remove('active');
-    });
-    document.getElementById(`${tabName}-tab`).classList.add('active');
-    
-    const titles = {
-        'overview': __('overview'),
-        'pos': __('pointOfSale'),
-        'kitchen': __('kitchenDisplay'),
-        'inventory': __('inventory'),
-        'reports': __('reports'),
-        'settings': __('settings')
-    };
-    document.getElementById('page-title').textContent = titles[tabName];
-    
-    if (tabName === 'inventory') {
-        loadInventory();
-    }
-    if (tabName === 'reports') {
-        loadReports();
-        generateReport(); // Generate default report
-    }
-    if (tabName === 'overview') {
-        setTimeout(async () => {
-            const salesData = await getSalesData();
-            updateDashboardMetrics();
-            updateCharts();
-            updateTopItems();
-            updateLowStockAlerts();
-        }, 100);
-    }
-    if (tabName === 'kitchen') {
-        renderKitchenOrders();
-    }
+  if (tabName === "inventory" && !hasPermission("inventory")) {
+    showNotification(__("Access Denied"), "error");
+    return;
+  }
+  if (tabName === "reports" && !hasPermission("reports")) {
+    showNotification(__("Access Denied"), "error");
+    return;
+  }
+  if (
+    tabName === "settings" &&
+    !hasPermission("settings") &&
+    currentUser.role !== "admin"
+  ) {
+    showNotification(__("Access Denied"), "error");
+    return;
+  }
+  if (
+    tabName === "kitchen" &&
+    !hasPermission("kitchen") &&
+    currentUser.role !== "cook"
+  ) {
+    showNotification(__("Access Denied"), "error");
+    return;
+  }
+  if (tabName === "pos" && !hasPermission("pos")) {
+    showNotification(__("Access Denied"), "error");
+    return;
+  }
+
+  document.querySelectorAll(".nav-item").forEach((item) => {
+    item.classList.remove("active");
+  });
+  if (event) {
+    event.currentTarget.classList.add("active");
+  }
+
+  document.querySelectorAll(".tab-content").forEach((tab) => {
+    tab.classList.remove("active");
+  });
+  document.getElementById(`${tabName}-tab`).classList.add("active");
+
+  const titles = {
+    overview: __("overview"),
+    pos: __("pointOfSale"),
+    kitchen: __("kitchenDisplay"),
+    inventory: __("inventory"),
+    reports: __("reports"),
+    settings: __("settings"),
+  };
+  document.getElementById("page-title").textContent = titles[tabName];
+
+  if (tabName === "inventory") {
+    loadInventory();
+  }
+  if (tabName === "reports") {
+    loadReports();
+    generateReport(); // Generate default report
+  }
+  if (tabName === "overview") {
+    setTimeout(async () => {
+      const salesData = await getSalesData();
+      updateDashboardMetrics();
+      updateCharts();
+      updateTopItems();
+      updateLowStockAlerts();
+    }, 100);
+  }
+  if (tabName === "kitchen") {
+    renderKitchenOrders();
+  }
 }
 
 // Auto-sync when tab becomes visible again
-document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) {
-        const dashboard = document.getElementById('dashboard');
-        if (dashboard && dashboard.style.display === 'block') {
-            console.log('👁️ Tab visible - auto-syncing...');
-            autoSyncAllData();
-        }
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    const dashboard = document.getElementById("dashboard");
+    if (dashboard && dashboard.style.display === "block") {
+      console.log("👁️ Tab visible - auto-syncing...");
+      autoSyncAllData();
     }
+  }
 });
 
 // =============================================
@@ -7897,110 +8539,113 @@ document.addEventListener('visibilitychange', () => {
 // =============================================
 
 async function loadMenuItems() {
-    console.log('🔵 Loading menu items...');
-    
-    try {
-        const response = await fetch(`${API_BASE}/api/menu-items`, {
-            credentials: 'include',
-            headers: {
-                'Cache-Control': 'no-cache',
-                'Pragma': 'no-cache'
-            }
-        });
-        
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-        
-        const data = await response.json();
-        
-        if (data.success === false) {
-            throw new Error(data.error || 'API returned error');
-        }
-        
-        if (data.items && Array.isArray(data.items)) {
-            menuItems = data.items;
-            console.log(`✅ Menu auto-synced: ${menuItems.length} items from API`);
-            localStorage.setItem('menuItems', JSON.stringify(menuItems));
-        } else {
-            // Fallback to localStorage
-            const saved = localStorage.getItem('menuItems');
-            menuItems = saved ? JSON.parse(saved) : [];
-            console.log(`⚠️ Using cached menu: ${menuItems.length} items`);
-        }
-        
-        filterMenu('all');
-        
-    } catch (error) {
-        console.error('Failed to load menu items:', error);
-        
-        // Fallback to localStorage
-        const saved = localStorage.getItem('menuItems');
-        if (saved) {
-            try {
-                menuItems = JSON.parse(saved);
-                filterMenu('all');
-                console.log(`⚠️ Offline mode - using cached menu: ${menuItems.length} items`);
-            } catch (e) {
-                console.error('Failed to parse cached menu items:', e);
-                menuItems = [];
-            }
-        } else {
-            menuItems = [];
-        }
+  console.log("🔵 Loading menu items...");
+
+  try {
+    const response = await fetch(`${API_BASE}/api/menu-items`, {
+      credentials: "include",
+      headers: {
+        "Cache-Control": "no-cache",
+        Pragma: "no-cache",
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
+
+    const data = await response.json();
+
+    if (data.success === false) {
+      throw new Error(data.error || "API returned error");
+    }
+
+    if (data.items && Array.isArray(data.items)) {
+      menuItems = data.items;
+      console.log(`✅ Menu auto-synced: ${menuItems.length} items from API`);
+      localStorage.setItem("menuItems", JSON.stringify(menuItems));
+    } else {
+      // Fallback to localStorage
+      const saved = localStorage.getItem("menuItems");
+      menuItems = saved ? JSON.parse(saved) : [];
+      console.log(`⚠️ Using cached menu: ${menuItems.length} items`);
+    }
+
+    filterMenu("all");
+  } catch (error) {
+    console.error("Failed to load menu items:", error);
+
+    // Fallback to localStorage
+    const saved = localStorage.getItem("menuItems");
+    if (saved) {
+      try {
+        menuItems = JSON.parse(saved);
+        filterMenu("all");
+        console.log(
+          `⚠️ Offline mode - using cached menu: ${menuItems.length} items`,
+        );
+      } catch (e) {
+        console.error("Failed to parse cached menu items:", e);
+        menuItems = [];
+      }
+    } else {
+      menuItems = [];
+    }
+  }
 }
 
 function filterMenu(category, event) {
-    currentFilter = category;
-    
-    document.querySelectorAll('.category-btn').forEach(btn => {
-        btn.classList.remove('active');
-    });
-    
-    if (event && event.currentTarget) {
-        event.currentTarget.classList.add('active');
-    }
-    
-    renderMenu();
+  currentFilter = category;
+
+  document.querySelectorAll(".category-btn").forEach((btn) => {
+    btn.classList.remove("active");
+  });
+
+  if (event && event.currentTarget) {
+    event.currentTarget.classList.add("active");
+  }
+
+  renderMenu();
 }
 
 function searchMenu() {
-    renderMenu();
+  renderMenu();
 }
 
 function renderMenu() {
-    const grid = document.getElementById('menu-grid');
-    if (!grid) return;
-    
-    const searchTerm = document.getElementById('menu-search')?.value.toLowerCase() || '';
-    
-    let filtered = menuItems;  // Use the global menuItems array
-    
-    if (currentFilter !== 'all') {
-        filtered = filtered.filter(item => item.category === currentFilter);
-    }
-    
-    if (searchTerm) {
-        filtered = filtered.filter(item => 
-            item.name.toLowerCase().includes(searchTerm)
-        );
-    }
-    
-    if (filtered.length === 0) {
-        grid.innerHTML = '<div class="loading">' + __('No Menu Items Found') + '</div>';
-        return;
-    }
-    
-    let html = '';
-    filtered.forEach(item => {
-        html += '<div class="menu-item" onclick="addToCart(' + item.id + ')">';
-        html += '<div class="menu-item-name">' + escapeHtml(item.name) + '</div>';
-        html += '<div class="price">' + formatPrice(item.price) + '</div>';
-        html += '</div>';
-    });
-    
-    grid.innerHTML = html;
+  const grid = document.getElementById("menu-grid");
+  if (!grid) return;
+
+  const searchTerm =
+    document.getElementById("menu-search")?.value.toLowerCase() || "";
+
+  let filtered = menuItems; // Use the global menuItems array
+
+  if (currentFilter !== "all") {
+    filtered = filtered.filter((item) => item.category === currentFilter);
+  }
+
+  if (searchTerm) {
+    filtered = filtered.filter((item) =>
+      item.name.toLowerCase().includes(searchTerm),
+    );
+  }
+
+  if (filtered.length === 0) {
+    grid.innerHTML =
+      '<div class="loading">' + __("No Menu Items Found") + "</div>";
+    return;
+  }
+
+  let html = "";
+  filtered.forEach((item) => {
+    html += '<div class="menu-item" onclick="addToCart(' + item.id + ')">';
+    html += '<div class="menu-item-name">' + escapeHtml(item.name) + "</div>";
+    html += '<div class="price">' + formatPrice(item.price) + "</div>";
+    html += "</div>";
+  });
+
+  grid.innerHTML = html;
 }
 
 // =============================================
@@ -8008,187 +8653,197 @@ function renderMenu() {
 // =============================================
 
 const originalAddToCart = window.addToCart;
-window.addToCart = function(itemId) {
-    const item = menuItems.find(i => i.id === itemId);
-    if (item) {
-        // Validate price
-        const price = parseFloat(item.price);
-        if (isNaN(price) || price <= 0) {
-            showNotification(`Invalid price for ${item.name}`, 'error');
-            return;
-        }
-        
-        const itemToAdd = {
-            id: item.id,
-            name: item.name,
-            price: price,
-            category: item.category
-        };
-        cart.push(itemToAdd);
-        renderCart();
-        document.getElementById('checkout-btn').disabled = false;
-        showNotification(`${escapeHtml(item.name)} added to cart`, 'success');
+window.addToCart = function (itemId) {
+  const item = menuItems.find((i) => i.id === itemId);
+  if (item) {
+    // Validate price
+    const price = parseFloat(item.price);
+    if (isNaN(price) || price <= 0) {
+      showNotification(`Invalid price for ${item.name}`, "error");
+      return;
     }
+
+    const itemToAdd = {
+      id: item.id,
+      name: item.name,
+      price: price,
+      category: item.category,
+    };
+    cart.push(itemToAdd);
+    renderCart();
+    document.getElementById("checkout-btn").disabled = false;
+    showNotification(`${escapeHtml(item.name)} added to cart`, "success");
+  }
 };
 
 function renderCart() {
-    const cartDiv = document.getElementById('cart-items');
-    if (!cartDiv) return;
-    
-    if (cart.length === 0) {
-        cartDiv.innerHTML = '<div class="empty-cart">' + __('No Items In Cart') + '</div>';
-        updateCartTotals();
-        return;
-    }
-    
-    // Group identical items for display
-    const itemMap = new Map();
-    cart.forEach(item => {
-        const key = `${item.id}-${item.name}`;
-        const price = parseFloat(item.price) || 0;
-        
-        if (itemMap.has(key)) {
-            const existing = itemMap.get(key);
-            existing.quantity += 1;
-        } else {
-            itemMap.set(key, {
-                id: item.id,
-                name: item.name,
-                price: price,
-                quantity: 1
-            });
-        }
-    });
-    
-    const groupedCart = Array.from(itemMap.values());
-    
-    let html = '';
-    groupedCart.forEach(item => {
-        const itemTotal = item.price * item.quantity;
-        html += '<div class="cart-item">';
-        html += '<div class="cart-item-info">';
-        html += '<div class="cart-item-name">' + escapeHtml(item.name) + (item.quantity > 1 ? ' (x' + item.quantity + ')' : '') + '</div>';
-        html += '</div>';
-        html += '<div class="cart-item-price">' + formatPrice(itemTotal) + '</div>';
-        html += '<div class="cart-item-actions">';
-        html += '<button onclick="removeFromCartByItemId(' + item.id + ')"><i class="fas fa-trash"></i></button>';
-        html += '</div>';
-        html += '</div>';
-    });
-    
-    cartDiv.innerHTML = html;
+  const cartDiv = document.getElementById("cart-items");
+  if (!cartDiv) return;
+
+  if (cart.length === 0) {
+    cartDiv.innerHTML =
+      '<div class="empty-cart">' + __("No Items In Cart") + "</div>";
     updateCartTotals();
+    return;
+  }
+
+  // Group identical items for display
+  const itemMap = new Map();
+  cart.forEach((item) => {
+    const key = `${item.id}-${item.name}`;
+    const price = parseFloat(item.price) || 0;
+
+    if (itemMap.has(key)) {
+      const existing = itemMap.get(key);
+      existing.quantity += 1;
+    } else {
+      itemMap.set(key, {
+        id: item.id,
+        name: item.name,
+        price: price,
+        quantity: 1,
+      });
+    }
+  });
+
+  const groupedCart = Array.from(itemMap.values());
+
+  let html = "";
+  groupedCart.forEach((item) => {
+    const itemTotal = item.price * item.quantity;
+    html += '<div class="cart-item">';
+    html += '<div class="cart-item-info">';
+    html +=
+      '<div class="cart-item-name">' +
+      escapeHtml(item.name) +
+      (item.quantity > 1 ? " (x" + item.quantity + ")" : "") +
+      "</div>";
+    html += "</div>";
+    html += '<div class="cart-item-price">' + formatPrice(itemTotal) + "</div>";
+    html += '<div class="cart-item-actions">';
+    html +=
+      '<button onclick="removeFromCartByItemId(' +
+      item.id +
+      ')"><i class="fas fa-trash"></i></button>';
+    html += "</div>";
+    html += "</div>";
+  });
+
+  cartDiv.innerHTML = html;
+  updateCartTotals();
 }
 
 function removeFromCartByItemId(itemId) {
-    // Find the item in cart
-    const itemIndex = cart.findIndex(item => item.id === itemId);
-    
-    if (itemIndex !== -1) {
-        const itemName = cart[itemIndex].name;
-        cart.splice(itemIndex, 1); // Remove the item
-        renderCart();
-        document.getElementById('checkout-btn').disabled = cart.length === 0;
-        showNotification(`${itemName} removed from cart`, 'info');
-    }
+  // Find the item in cart
+  const itemIndex = cart.findIndex((item) => item.id === itemId);
+
+  if (itemIndex !== -1) {
+    const itemName = cart[itemIndex].name;
+    cart.splice(itemIndex, 1); // Remove the item
+    renderCart();
+    document.getElementById("checkout-btn").disabled = cart.length === 0;
+    showNotification(`${itemName} removed from cart`, "info");
+  }
 }
 
 function clearCart() {
-    cart = [];
-    selectedCustomer = null;
-    hideCustomerSelection();
-    renderCart();
-    document.getElementById('checkout-btn').disabled = true;
+  cart = [];
+  selectedCustomer = null;
+  hideCustomerSelection();
+  renderCart();
+  document.getElementById("checkout-btn").disabled = true;
 }
 
 // Calculate loyalty discount based on customer points
 function calculateLoyaltyDiscount() {
-    if (!selectedCustomer) return 0;
-    
-    const points = selectedCustomer.loyaltyPoints || 0;
-    
-    // Tier system: Bronze (0-499): 0%, Silver (500-999): 5%, Gold (1000+): 10%
-    if (points >= 1000) {
-        return 0.10; // 10% discount for Gold tier
-    } else if (points >= 500) {
-        return 0.05; // 5% discount for Silver tier
-    }
-    return 0; // No discount for Bronze
+  if (!selectedCustomer) return 0;
+
+  const points = selectedCustomer.loyaltyPoints || 0;
+
+  // Tier system: Bronze (0-499): 0%, Silver (500-999): 5%, Gold (1000+): 10%
+  if (points >= 1000) {
+    return 0.1; // 10% discount for Gold tier
+  } else if (points >= 500) {
+    return 0.05; // 5% discount for Silver tier
+  }
+  return 0; // No discount for Bronze
 }
 
 // Calculate points to earn based on subtotal
 function calculatePointsToEarn(subtotal) {
-    // 1 point per 100 KSh spent
-    return Math.floor(subtotal / 100);
+  // 1 point per 100 KSh spent
+  return Math.floor(subtotal / 100);
 }
 
 // Get customer tier name
 function getCustomerTier(points) {
-    if (points >= 1000) return __('gold');
-    if (points >= 500) return __('silver');
-    return __('bronze');
+  if (points >= 1000) return __("gold");
+  if (points >= 500) return __("silver");
+  return __("bronze");
 }
 
 function updateCartTotals() {
-    // Ensure all prices are numbers
-    const subtotalKES = cart.reduce((sum, item) => {
-        const price = parseFloat(item.price) || 0;
-        return sum + price;
-    }, 0);
-    
-    const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
-    
-    // Calculate loyalty discount
-    let loyaltyDiscount = 0;
-    const discountRate = calculateLoyaltyDiscount();
-    if (discountRate > 0) {
-        loyaltyDiscount = subtotalKES * discountRate;
+  // Ensure all prices are numbers
+  const subtotalKES = cart.reduce((sum, item) => {
+    const price = parseFloat(item.price) || 0;
+    return sum + price;
+  }, 0);
+
+  const taxRate = parseFloat(
+    document.getElementById("tax-rate-display")?.textContent || "16.0",
+  );
+
+  // Calculate loyalty discount
+  let loyaltyDiscount = 0;
+  const discountRate = calculateLoyaltyDiscount();
+  if (discountRate > 0) {
+    loyaltyDiscount = subtotalKES * discountRate;
+  }
+
+  const discountedSubtotalKES = subtotalKES - loyaltyDiscount;
+  const taxKES = discountedSubtotalKES * (taxRate / 100);
+  const totalKES = discountedSubtotalKES + taxKES;
+
+  // Calculate points to earn
+  const pointsEarned = calculatePointsToEarn(subtotalKES);
+
+  // Update display with converted prices
+  const cartSubtotal = document.getElementById("cart-subtotal");
+  if (cartSubtotal) {
+    cartSubtotal.textContent = formatPrice(subtotalKES);
+  }
+
+  const discountRow = document.getElementById("discount-row");
+  const cartDiscount = document.getElementById("cart-discount");
+  if (discountRow && cartDiscount) {
+    if (loyaltyDiscount > 0) {
+      discountRow.style.display = "flex";
+      cartDiscount.textContent = "-" + formatPrice(loyaltyDiscount);
+    } else {
+      discountRow.style.display = "none";
     }
-    
-    const discountedSubtotalKES = subtotalKES - loyaltyDiscount;
-    const taxKES = discountedSubtotalKES * (taxRate / 100);
-    const totalKES = discountedSubtotalKES + taxKES;
-    
-    // Calculate points to earn
-    const pointsEarned = calculatePointsToEarn(subtotalKES);
-    
-    // Update display with converted prices
-    const cartSubtotal = document.getElementById('cart-subtotal');
-    if (cartSubtotal) {
-        cartSubtotal.textContent = formatPrice(subtotalKES);
+  }
+
+  const cartTax = document.getElementById("cart-tax");
+  if (cartTax) {
+    cartTax.textContent = formatPrice(taxKES);
+  }
+
+  const cartTotal = document.getElementById("cart-total");
+  if (cartTotal) {
+    cartTotal.textContent = formatPrice(totalKES);
+  }
+
+  const pointsRow = document.getElementById("points-to-earn-row");
+  const pointsSpan = document.getElementById("points-to-earn");
+  if (pointsRow && pointsSpan) {
+    if (selectedCustomer && pointsEarned > 0) {
+      pointsRow.style.display = "flex";
+      pointsSpan.textContent = pointsEarned;
+    } else {
+      pointsRow.style.display = "none";
     }
-    
-    const discountRow = document.getElementById('discount-row');
-    const cartDiscount = document.getElementById('cart-discount');
-    if (discountRow && cartDiscount) {
-        if (loyaltyDiscount > 0) {
-            discountRow.style.display = 'flex';
-            cartDiscount.textContent = '-' + formatPrice(loyaltyDiscount);
-        } else {
-            discountRow.style.display = 'none';
-        }
-    }
-    
-    const cartTax = document.getElementById('cart-tax');
-    if (cartTax) {
-        cartTax.textContent = formatPrice(taxKES);
-    }
-    
-    const cartTotal = document.getElementById('cart-total');
-    if (cartTotal) {
-        cartTotal.textContent = formatPrice(totalKES);
-    }
-    
-    const pointsRow = document.getElementById('points-to-earn-row');
-    const pointsSpan = document.getElementById('points-to-earn');
-    if (pointsRow && pointsSpan) {
-        if (selectedCustomer && pointsEarned > 0) {
-            pointsRow.style.display = 'flex';
-            pointsSpan.textContent = pointsEarned;
-        } else {
-            pointsRow.style.display = 'none';
-        }
-    }
+  }
 }
 
 // =============================================
@@ -8196,674 +8851,798 @@ function updateCartTotals() {
 // =============================================
 
 async function loadInventory() {
-    try {
-        // Always fetch fresh data from API first
-        const response = await fetch(`${API_BASE}/api/inventory`, {
-            credentials: 'include',
-            headers: {
-                'Cache-Control': 'no-cache',
-                'Pragma': 'no-cache'
-            }
-        });
-        
-        const data = await response.json();
-        
-        if (data.success && data.inventory) {
-            // Update global variable
-            inventoryItems = data.inventory;
-            // Update localStorage with fresh data
-            localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
-            console.log(`✅ Inventory auto-synced: ${inventoryItems.length} items from API`);
-        } else {
-            // Fallback to localStorage if API fails
-            const saved = localStorage.getItem('inventoryItems');
-            inventoryItems = saved ? JSON.parse(saved) : [];
-            console.log(`⚠️ Using cached inventory: ${inventoryItems.length} items`);
-        }
-    } catch (error) {
-        console.error('Failed to load inventory from API:', error);
-        // Fallback to localStorage
-        const saved = localStorage.getItem('inventoryItems');
-        inventoryItems = saved ? JSON.parse(saved) : [];
-        console.log(`⚠️ Offline mode - using cached inventory: ${inventoryItems.length} items`);
+  try {
+    // Always fetch fresh data from API first
+    const response = await fetch(`${API_BASE}/api/inventory`, {
+      credentials: "include",
+      headers: {
+        "Cache-Control": "no-cache",
+        Pragma: "no-cache",
+      },
+    });
+
+    const data = await response.json();
+
+    if (data.success && data.inventory) {
+      // Update global variable
+      inventoryItems = data.inventory;
+      // Update localStorage with fresh data
+      localStorage.setItem("inventoryItems", JSON.stringify(inventoryItems));
+      console.log(
+        `✅ Inventory auto-synced: ${inventoryItems.length} items from API`,
+      );
+    } else {
+      // Fallback to localStorage if API fails
+      const saved = localStorage.getItem("inventoryItems");
+      inventoryItems = saved ? JSON.parse(saved) : [];
+      console.log(`⚠️ Using cached inventory: ${inventoryItems.length} items`);
     }
-    
-    // Update UI
-    renderInventory(inventoryItems);
-    populateInventoryDropdown();
+  } catch (error) {
+    console.error("Failed to load inventory from API:", error);
+    // Fallback to localStorage
+    const saved = localStorage.getItem("inventoryItems");
+    inventoryItems = saved ? JSON.parse(saved) : [];
+    console.log(
+      `⚠️ Offline mode - using cached inventory: ${inventoryItems.length} items`,
+    );
+  }
+
+  // Update UI
+  renderInventory(inventoryItems);
+  populateInventoryDropdown();
 }
 
 function renderInventory(items) {
-    const tbody = document.getElementById('inventory-body');
-    if (!tbody) return;
-    
-    if (!items || items.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="loading">' + __('No Inventory Items Found') + '</td></tr>';
-        
-        const totalValueEl = document.getElementById('total-inventory-value');
-        if (totalValueEl) totalValueEl.textContent = formatPrice(0);
-        
-        const lowStockCountEl = document.getElementById('low-stock-count');
-        if (lowStockCountEl) lowStockCountEl.textContent = '0';
-        
-        const badge = document.getElementById('inventory-badge');
-        if (badge) {
-            badge.textContent = '0';
-            badge.style.display = 'none';
-        }
-        return;
-    }
-    
-    // Calculate counts
-    const lowStock = items.filter(item => item.stock > 0 && item.stock <= item.reorder).length;
-    const outOfStock = items.filter(item => item.stock <= 0).length;
-    const totalValueKES = calculateTotalInventoryValue();
-    
-    const lowStockCountEl = document.getElementById('low-stock-count');
-    if (lowStockCountEl) lowStockCountEl.textContent = lowStock + outOfStock;
-    
-    const totalValueEl = document.getElementById('total-inventory-value');
-    if (totalValueEl) totalValueEl.textContent = formatPrice(totalValueKES);
-    
-    const alertCount = lowStock + outOfStock;
-    const badge = document.getElementById('inventory-badge');
+  const tbody = document.getElementById("inventory-body");
+  if (!tbody) return;
+
+  if (!items || items.length === 0) {
+    tbody.innerHTML =
+      '<tr><td colspan="5" class="loading">' +
+      __("No Inventory Items Found") +
+      "</td></tr>";
+
+    const totalValueEl = document.getElementById("total-inventory-value");
+    if (totalValueEl) totalValueEl.textContent = formatPrice(0);
+
+    const lowStockCountEl = document.getElementById("low-stock-count");
+    if (lowStockCountEl) lowStockCountEl.textContent = "0";
+
+    const badge = document.getElementById("inventory-badge");
     if (badge) {
-        badge.textContent = alertCount;
-        badge.style.display = alertCount > 0 ? 'inline-block' : 'none';
+      badge.textContent = "0";
+      badge.style.display = "none";
     }
-    
-    // Build HTML with proper table structure
-    let html = '';
-    items.forEach(item => {
-        if (!item) return;
-        
-        let statusClass = 'badge-success';
-        let statusText = __('In Stock');
-        
-        if (item.stock <= 0) {
-            statusClass = 'badge-danger';
-            statusText = __('Out Of Stock');
-        } else if (item.stock <= item.reorder) {
-            statusClass = 'badge-warning';
-            statusText = __('Low Stock');
-        }
-        
-        // Format stock display based on unit type
-        let stockDisplay = item.stock;
-        if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
-            stockDisplay = parseFloat(item.stock).toFixed(1);
-        } else {
-            stockDisplay = Math.round(item.stock);
-        }
-        
-        // Unit display mapping
-        const unitMap = {
-            'kg': 'kg',
-            'g': 'g',
-            'liter': 'L',
-            'ml': 'ml',
-            'piece': 'pcs',
-            'bunch': __('bunches'),
-            'head': __('heads'),
-            'crate': __('crates'),
-            'bottle': __('bottles'),
-            'pack': __('packs'),
-            'meter': 'm',
-            'whole': __('whole')
-        };
-        const unitDisplay = unitMap[item.unit] || item.unit;
-        
-        // Check if item is on menu
-        const matchingMenuItem = menuItems.find(menuItem => 
-            menuItem && menuItem.name && item.name && 
-            menuItem.name.toLowerCase().includes(item.name.toLowerCase())
-        );
-        
-        const warningIcon = (item.stock <= 0 && matchingMenuItem) ? 
-            '<span class="warning-icon" title="' + escapeHtml(__('No Menu Item Found')) + '"><i class="fas fa-exclamation-triangle"></i></span> ' : '';
-        
-        // CRITICAL FIX: Build proper table row with individual cells
-        html += '<tr>';
-        html += '<td>' + warningIcon + escapeHtml(item.name || __('unnamed')) + '</td>';
-        html += '<td>' + stockDisplay + '</td>';
-        html += '<td>' + escapeHtml(unitDisplay) + '</td>';
-        html += '<td><span class="' + statusClass + '">' + escapeHtml(statusText) + '</span></td>';
-        html += '<td>';
-        
-        if (hasPermission('inventory')) {
-            html += '<div class="action-buttons" style="display: flex; gap: 5px;">';
-            html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">' + escapeHtml(__('Receive')) + '</button>';
-            html += '<button class="delete-btn" onclick="showDeleteModal(' + item.id + ')"><i class="fas fa-trash"></i></button>';
-            html += '</div>';
-        } else {
-            html += '-';
-        }
-        
-        html += '</td>';
-        html += '</tr>';
-    });
-    
-    tbody.innerHTML = html;
+    return;
+  }
+
+  // Calculate counts
+  const lowStock = items.filter(
+    (item) => item.stock > 0 && item.stock <= item.reorder,
+  ).length;
+  const outOfStock = items.filter((item) => item.stock <= 0).length;
+  const totalValueKES = calculateTotalInventoryValue();
+
+  const lowStockCountEl = document.getElementById("low-stock-count");
+  if (lowStockCountEl) lowStockCountEl.textContent = lowStock + outOfStock;
+
+  const totalValueEl = document.getElementById("total-inventory-value");
+  if (totalValueEl) totalValueEl.textContent = formatPrice(totalValueKES);
+
+  const alertCount = lowStock + outOfStock;
+  const badge = document.getElementById("inventory-badge");
+  if (badge) {
+    badge.textContent = alertCount;
+    badge.style.display = alertCount > 0 ? "inline-block" : "none";
+  }
+
+  // Build HTML with proper table structure
+  let html = "";
+  items.forEach((item) => {
+    if (!item) return;
+
+    let statusClass = "badge-success";
+    let statusText = __("In Stock");
+
+    if (item.stock <= 0) {
+      statusClass = "badge-danger";
+      statusText = __("Out Of Stock");
+    } else if (item.stock <= item.reorder) {
+      statusClass = "badge-warning";
+      statusText = __("Low Stock");
+    }
+
+    // Format stock display based on unit type
+    let stockDisplay = item.stock;
+    if (
+      item.unit === "kg" ||
+      item.unit === "liter" ||
+      item.unit === "g" ||
+      item.unit === "ml"
+    ) {
+      stockDisplay = parseFloat(item.stock).toFixed(1);
+    } else {
+      stockDisplay = Math.round(item.stock);
+    }
+
+    // Unit display mapping
+    const unitMap = {
+      kg: "kg",
+      g: "g",
+      liter: "L",
+      ml: "ml",
+      piece: "pcs",
+      bunch: __("bunches"),
+      head: __("heads"),
+      crate: __("crates"),
+      bottle: __("bottles"),
+      pack: __("packs"),
+      meter: "m",
+      whole: __("whole"),
+    };
+    const unitDisplay = unitMap[item.unit] || item.unit;
+
+    // Check if item is on menu
+    const matchingMenuItem = menuItems.find(
+      (menuItem) =>
+        menuItem &&
+        menuItem.name &&
+        item.name &&
+        menuItem.name.toLowerCase().includes(item.name.toLowerCase()),
+    );
+
+    const warningIcon =
+      item.stock <= 0 && matchingMenuItem
+        ? '<span class="warning-icon" title="' +
+          escapeHtml(__("No Menu Item Found")) +
+          '"><i class="fas fa-exclamation-triangle"></i></span> '
+        : "";
+
+    // CRITICAL FIX: Build proper table row with individual cells
+    html += "<tr>";
+    html +=
+      "<td>" + warningIcon + escapeHtml(item.name || __("unnamed")) + "</td>";
+    html += "<td>" + stockDisplay + "</td>";
+    html += "<td>" + escapeHtml(unitDisplay) + "</td>";
+    html +=
+      '<td><span class="' +
+      statusClass +
+      '">' +
+      escapeHtml(statusText) +
+      "</span></td>";
+    html += "<td>";
+
+    if (hasPermission("inventory")) {
+      html += '<div class="action-buttons" style="display: flex; gap: 5px;">';
+      html +=
+        '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' +
+        item.id +
+        ')">' +
+        escapeHtml(__("Receive")) +
+        "</button>";
+      html +=
+        '<button class="delete-btn" onclick="showDeleteModal(' +
+        item.id +
+        ')"><i class="fas fa-trash"></i></button>';
+      html += "</div>";
+    } else {
+      html += "-";
+    }
+
+    html += "</td>";
+    html += "</tr>";
+  });
+
+  tbody.innerHTML = html;
 }
 
 function calculateTotalInventoryValue() {
-    if (!inventoryItems.length) return 0;
-    return inventoryItems.reduce((sum, item) => sum + ((item.cost || 0) * (item.stock || 0)), 0);
+  if (!inventoryItems.length) return 0;
+  return inventoryItems.reduce(
+    (sum, item) => sum + (item.cost || 0) * (item.stock || 0),
+    0,
+  );
 }
 
 function populateInventoryDropdown() {
-    const select = document.getElementById('receive-item');
-    if (!select) return;
-    
-    if (!inventoryItems.length) {
-        select.innerHTML = '<option value="">' + __('No Items Available') + '</option>';
-        return;
+  const select = document.getElementById("receive-item");
+  if (!select) return;
+
+  if (!inventoryItems.length) {
+    select.innerHTML =
+      '<option value="">' + __("No Items Available") + "</option>";
+    return;
+  }
+
+  let options = '<option value="">' + __("Select Item") + "</option>";
+  inventoryItems.forEach((item) => {
+    let stockDisplay = item.stock;
+    if (
+      item.unit === "kg" ||
+      item.unit === "liter" ||
+      item.unit === "g" ||
+      item.unit === "ml"
+    ) {
+      stockDisplay = parseFloat(item.stock).toFixed(1);
+    } else {
+      stockDisplay = Math.round(item.stock);
     }
-    
-    let options = '<option value="">' + __('Select Item') + '</option>';
-    inventoryItems.forEach(item => {
-        let stockDisplay = item.stock;
-        if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
-            stockDisplay = parseFloat(item.stock).toFixed(1);
-        } else {
-            stockDisplay = Math.round(item.stock);
-        }
-        
-        const stockStatus = item.stock <= 0 ? __('Out Of Stock') : 
-                           (item.stock <= item.reorder ? __('Low Stock') : '');
-        
-        const statusText = stockStatus ? ` [${stockStatus}]` : '';
-        
-        options += `<option value="${item.id}">${escapeHtml(item.name)} (${__('Current')}: ${stockDisplay} ${item.unit})${statusText}</option>`;
-    });
-    
-    select.innerHTML = options;
+
+    const stockStatus =
+      item.stock <= 0
+        ? __("Out Of Stock")
+        : item.stock <= item.reorder
+          ? __("Low Stock")
+          : "";
+
+    const statusText = stockStatus ? ` [${stockStatus}]` : "";
+
+    options += `<option value="${item.id}">${escapeHtml(item.name)} (${__("Current")}: ${stockDisplay} ${item.unit})${statusText}</option>`;
+  });
+
+  select.innerHTML = options;
 }
 
 function showAddInventoryModal() {
-    if (!hasPermission('inventory')) {
-        showNotification( __('Access Denied'), 'error');
-        return;
-    }
-    
-    const unitSelect = document.getElementById('new-item-unit');
-    if (unitSelect) {
-        unitSelect.innerHTML = `
-            <option value="kg">${__('kilograms')}</option>
-            <option value="g">${__('grams')}</option>
-            <option value="liter">${__('liters')}</option>
-            <option value="ml">${__('milliliters')}</option>
-            <option value="piece">${__('pieces')}</option>
-            <option value="bunch">${__('bunches')}</option>
-            <option value="head">${__('heads')}</option>
-            <option value="crate">${__('crates')}</option>
-            <option value="bottle">${__('bottles')}</option>
-            <option value="pack">${__('packs')}</option>
-            <option value="meter">${__('meters')}</option>
-            <option value="whole">${__('whole')}</option>
+  if (!hasPermission("inventory")) {
+    showNotification(__("Access Denied"), "error");
+    return;
+  }
+
+  const unitSelect = document.getElementById("new-item-unit");
+  if (unitSelect) {
+    unitSelect.innerHTML = `
+            <option value="kg">${__("kilograms")}</option>
+            <option value="g">${__("grams")}</option>
+            <option value="liter">${__("liters")}</option>
+            <option value="ml">${__("milliliters")}</option>
+            <option value="piece">${__("pieces")}</option>
+            <option value="bunch">${__("bunches")}</option>
+            <option value="head">${__("heads")}</option>
+            <option value="crate">${__("crates")}</option>
+            <option value="bottle">${__("bottles")}</option>
+            <option value="pack">${__("packs")}</option>
+            <option value="meter">${__("meters")}</option>
+            <option value="whole">${__("whole")}</option>
         `;
-    }
-    
-    // Clear form
-    document.getElementById('new-item-name').value = '';
-    document.getElementById('new-item-reorder').value = '';
-    document.getElementById('new-item-cost').value = '';
-    
-    // Remove old suggestions element if it exists
-    const oldSuggestions = document.getElementById('inventory-suggestions');
-    if (oldSuggestions) {
-        oldSuggestions.remove();
-    }
-    
-    // IMPORTANT: Refresh inventory items from localStorage first
-    const savedInventory = localStorage.getItem('inventoryItems');
-    if (savedInventory) {
-        inventoryItems = JSON.parse(savedInventory);
-    }
-    
-    // Also refresh menu items
-    const savedMenu = localStorage.getItem('menuItems');
-    if (savedMenu) {
-        menuItems = JSON.parse(savedMenu);
-    }
-    
-    // Call suggestInventoryItems to create fresh suggestions
-    suggestInventoryItems();
-    
-    // Show modal
-    document.getElementById('add-inventory-modal').style.display = 'flex';
+  }
+
+  // Clear form
+  document.getElementById("new-item-name").value = "";
+  document.getElementById("new-item-reorder").value = "";
+  document.getElementById("new-item-cost").value = "";
+
+  // Remove old suggestions element if it exists
+  const oldSuggestions = document.getElementById("inventory-suggestions");
+  if (oldSuggestions) {
+    oldSuggestions.remove();
+  }
+
+  // IMPORTANT: Refresh inventory items from localStorage first
+  const savedInventory = localStorage.getItem("inventoryItems");
+  if (savedInventory) {
+    inventoryItems = JSON.parse(savedInventory);
+  }
+
+  // Also refresh menu items
+  const savedMenu = localStorage.getItem("menuItems");
+  if (savedMenu) {
+    menuItems = JSON.parse(savedMenu);
+  }
+
+  // Call suggestInventoryItems to create fresh suggestions
+  suggestInventoryItems();
+
+  // Show modal
+  document.getElementById("add-inventory-modal").style.display = "flex";
 }
 
 function suggestInventoryItems() {
-    // Get current menu items and inventory items from localStorage (fresh data)
-    const currentMenuItems = JSON.parse(localStorage.getItem('menuItems') || '[]');
-    const currentInventoryItems = JSON.parse(localStorage.getItem('inventoryItems') || '[]');
-    
-    console.log('=== INVENTORY SUGGESTIONS DEBUG ===');
-    console.log('Menu items:', currentMenuItems.map(i => i.name));
-    console.log('Inventory items:', currentInventoryItems.map(i => i.name));
-    
-    // Find menu items that DON'T have inventory tracking
-    const missingInventory = currentMenuItems.filter(menuItem => {
-        // Check if this menu item has a matching inventory item (case insensitive)
-        const hasInventory = currentInventoryItems.some(invItem => 
-            invItem.name && invItem.name.toLowerCase() === menuItem.name.toLowerCase()
-        );
-        return !hasInventory;
-    });
-    
-    console.log('Missing inventory items:', missingInventory.map(i => i.name));
-    
-    let suggestionsEl = document.getElementById('inventory-suggestions');
-    
-    // Create suggestions element if it doesn't exist
-    if (!suggestionsEl) {
-        const modalBody = document.querySelector('#add-inventory-modal .modal-body');
-        if (modalBody) {
-            const suggestions = document.createElement('div');
-            suggestions.id = 'inventory-suggestions';
-            suggestions.className = 'inventory-suggestions';
-            suggestions.style.marginBottom = '20px';
-            suggestions.style.padding = '15px';
-            suggestions.style.background = '#e8f4fd';
-            suggestions.style.borderRadius = '8px';
-            suggestions.style.borderLeft = '4px solid #3498db';
-            modalBody.insertBefore(suggestions, modalBody.firstChild);
-            suggestionsEl = suggestions;
-        }
+  // Get current menu items and inventory items from localStorage (fresh data)
+  const currentMenuItems = JSON.parse(
+    localStorage.getItem("menuItems") || "[]",
+  );
+  const currentInventoryItems = JSON.parse(
+    localStorage.getItem("inventoryItems") || "[]",
+  );
+
+  console.log("=== INVENTORY SUGGESTIONS DEBUG ===");
+  console.log(
+    "Menu items:",
+    currentMenuItems.map((i) => i.name),
+  );
+  console.log(
+    "Inventory items:",
+    currentInventoryItems.map((i) => i.name),
+  );
+
+  // Find menu items that DON'T have inventory tracking
+  const missingInventory = currentMenuItems.filter((menuItem) => {
+    // Check if this menu item has a matching inventory item (case insensitive)
+    const hasInventory = currentInventoryItems.some(
+      (invItem) =>
+        invItem.name &&
+        invItem.name.toLowerCase() === menuItem.name.toLowerCase(),
+    );
+    return !hasInventory;
+  });
+
+  console.log(
+    "Missing inventory items:",
+    missingInventory.map((i) => i.name),
+  );
+
+  let suggestionsEl = document.getElementById("inventory-suggestions");
+
+  // Create suggestions element if it doesn't exist
+  if (!suggestionsEl) {
+    const modalBody = document.querySelector(
+      "#add-inventory-modal .modal-body",
+    );
+    if (modalBody) {
+      const suggestions = document.createElement("div");
+      suggestions.id = "inventory-suggestions";
+      suggestions.className = "inventory-suggestions";
+      suggestions.style.marginBottom = "20px";
+      suggestions.style.padding = "15px";
+      suggestions.style.background = "#e8f4fd";
+      suggestions.style.borderRadius = "8px";
+      suggestions.style.borderLeft = "4px solid #3498db";
+      modalBody.insertBefore(suggestions, modalBody.firstChild);
+      suggestionsEl = suggestions;
     }
-    
-    if (suggestionsEl) {
-        // Case 1: No menu items exist at all
-        if (currentMenuItems.length === 0) {
-            suggestionsEl.innerHTML = '<h4 style="margin: 0 0 5px 0; color: #f39c12; font-size: 14px;">' +
-                '<i class="fas fa-info-circle"></i> No Menu Items Found</h4>' +
-                '<p style="margin: 0; color: #2c3e50; font-size: 13px;">' +
-                'Add menu items first to see inventory suggestions.</p>';
-            suggestionsEl.style.display = 'block';
-            return;
-        }
-        
-        // Case 2: There are menu items that need inventory tracking
-        if (missingInventory.length > 0) {
-            let html = '<h4 style="margin: 0 0 10px 0; color: #2c3e50; font-size: 14px;">';
-            html += '<i class="fas fa-lightbulb" style="color: #f39c12;"></i> Suggested Items to Add to Inventory';
-            html += '</h4>';
-            html += '<p style="margin: 0 0 10px 0; color: #2c3e50; font-size: 13px;">';
-            html += 'These menu items don\'t have inventory tracking yet. Click to add them:';
-            html += '</p>';
-            html += '<div style="display: flex; flex-wrap: wrap; gap: 8px;">';
-            
-            missingInventory.forEach(item => {
-                const suggestedCost = (item.price * 0.3).toFixed(2);
-                html += '<button class="btn-sm btn-secondary" onclick="quickAddInventoryItem(\'' + escapeHtml(item.name) + '\', \'kg\', 10, ' + suggestedCost + ')">';
-                html += '<i class="fas fa-plus"></i> ' + escapeHtml(item.name) + ' (KSh ' + suggestedCost + ')';
-                html += '</button>';
-            });
-            
-            html += '</div>';
-            suggestionsEl.innerHTML = html;
-            suggestionsEl.style.display = 'block';
-            return;
-        }
-        
-        // Case 3: All menu items have inventory tracking
-        if (missingInventory.length === 0 && currentMenuItems.length > 0) {
-            suggestionsEl.innerHTML = '<h4 style="margin: 0 0 5px 0; color: #27ae60; font-size: 14px;">' +
-                '<i class="fas fa-check-circle"></i> All Items Tracked</h4>' +
-                '<p style="margin: 0; color: #2c3e50; font-size: 13px;">' +
-                'All ' + currentMenuItems.length + ' menu items have inventory tracking. You can still add more inventory items if needed.</p>';
-            suggestionsEl.style.display = 'block';
-            return;
-        }
-        
-        // Default: hide
-        suggestionsEl.style.display = 'none';
+  }
+
+  if (suggestionsEl) {
+    // Case 1: No menu items exist at all
+    if (currentMenuItems.length === 0) {
+      suggestionsEl.innerHTML =
+        '<h4 style="margin: 0 0 5px 0; color: #f39c12; font-size: 14px;">' +
+        '<i class="fas fa-info-circle"></i> No Menu Items Found</h4>' +
+        '<p style="margin: 0; color: #2c3e50; font-size: 13px;">' +
+        "Add menu items first to see inventory suggestions.</p>";
+      suggestionsEl.style.display = "block";
+      return;
     }
+
+    // Case 2: There are menu items that need inventory tracking
+    if (missingInventory.length > 0) {
+      let html =
+        '<h4 style="margin: 0 0 10px 0; color: #2c3e50; font-size: 14px;">';
+      html +=
+        '<i class="fas fa-lightbulb" style="color: #f39c12;"></i> Suggested Items to Add to Inventory';
+      html += "</h4>";
+      html +=
+        '<p style="margin: 0 0 10px 0; color: #2c3e50; font-size: 13px;">';
+      html +=
+        "These menu items don't have inventory tracking yet. Click to add them:";
+      html += "</p>";
+      html += '<div style="display: flex; flex-wrap: wrap; gap: 8px;">';
+
+      missingInventory.forEach((item) => {
+        const suggestedCost = (item.price * 0.3).toFixed(2);
+        html +=
+          '<button class="btn-sm btn-secondary" onclick="quickAddInventoryItem(\'' +
+          escapeHtml(item.name) +
+          "', 'kg', 10, " +
+          suggestedCost +
+          ')">';
+        html +=
+          '<i class="fas fa-plus"></i> ' +
+          escapeHtml(item.name) +
+          " (KSh " +
+          suggestedCost +
+          ")";
+        html += "</button>";
+      });
+
+      html += "</div>";
+      suggestionsEl.innerHTML = html;
+      suggestionsEl.style.display = "block";
+      return;
+    }
+
+    // Case 3: All menu items have inventory tracking
+    if (missingInventory.length === 0 && currentMenuItems.length > 0) {
+      suggestionsEl.innerHTML =
+        '<h4 style="margin: 0 0 5px 0; color: #27ae60; font-size: 14px;">' +
+        '<i class="fas fa-check-circle"></i> All Items Tracked</h4>' +
+        '<p style="margin: 0; color: #2c3e50; font-size: 13px;">' +
+        "All " +
+        currentMenuItems.length +
+        " menu items have inventory tracking. You can still add more inventory items if needed.</p>";
+      suggestionsEl.style.display = "block";
+      return;
+    }
+
+    // Default: hide
+    suggestionsEl.style.display = "none";
+  }
 }
 
 function quickAddInventoryItem(name, unit, reorder, cost) {
-    document.getElementById('new-item-name').value = name;
-    document.getElementById('new-item-unit').value = unit;
-    document.getElementById('new-item-reorder').value = reorder;
-    document.getElementById('new-item-cost').value = cost;
-    
-    showNotification( __('Ready To Add') + ' ' + name, 'success');
+  document.getElementById("new-item-name").value = name;
+  document.getElementById("new-item-unit").value = unit;
+  document.getElementById("new-item-reorder").value = reorder;
+  document.getElementById("new-item-cost").value = cost;
+
+  showNotification(__("Ready To Add") + " " + name, "success");
 }
 
 function closeAddInventoryModal() {
-    document.getElementById('add-inventory-modal').style.display = 'none';
-    document.getElementById('new-item-name').value = '';
-    document.getElementById('new-item-unit').value = 'kg';
-    document.getElementById('new-item-reorder').value = '';
-    document.getElementById('new-item-cost').value = '';
-    
-    const suggestionsEl = document.getElementById('inventory-suggestions');
-    if (suggestionsEl) {
-        suggestionsEl.remove();
-    }
+  document.getElementById("add-inventory-modal").style.display = "none";
+  document.getElementById("new-item-name").value = "";
+  document.getElementById("new-item-unit").value = "kg";
+  document.getElementById("new-item-reorder").value = "";
+  document.getElementById("new-item-cost").value = "";
+
+  const suggestionsEl = document.getElementById("inventory-suggestions");
+  if (suggestionsEl) {
+    suggestionsEl.remove();
+  }
 }
 
 const originalAddInventoryItem = window.addInventoryItem;
-window.addInventoryItem = async function() {
-    const name = document.getElementById('new-item-name').value.trim();
-    const unit = document.getElementById('new-item-unit').value;
-    const reorder = parseInt(document.getElementById('new-item-reorder').value);
-    const cost = parseFloat(document.getElementById('new-item-cost').value);
-    
-    // Validate name
-    const nameValidation = Validators.validateName(name);
-    if (!nameValidation.valid) {
-        showNotification(nameValidation.message, 'error');
-        return;
+window.addInventoryItem = async function () {
+  const name = document.getElementById("new-item-name").value.trim();
+  const unit = document.getElementById("new-item-unit").value;
+  const reorder = parseInt(document.getElementById("new-item-reorder").value);
+  const cost = parseFloat(document.getElementById("new-item-cost").value);
+
+  // Validate name
+  const nameValidation = Validators.validateName(name);
+  if (!nameValidation.valid) {
+    showNotification(nameValidation.message, "error");
+    return;
+  }
+
+  // Validate reorder level
+  if (isNaN(reorder) || reorder <= 0) {
+    showNotification("Please enter a valid reorder level", "error");
+    return;
+  }
+
+  // Validate cost
+  const costValidation = Validators.validatePrice(cost);
+  if (!costValidation.valid) {
+    showNotification(costValidation.message, "error");
+    return;
+  }
+
+  const newItem = { name, unit, reorder, cost };
+
+  const addBtn = document.querySelector("#add-inventory-modal .btn-primary");
+  const originalText = addBtn.innerHTML;
+  addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  addBtn.disabled = true;
+
+  try {
+    const response = await fetch("/api/inventory", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(newItem),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      console.log("✅ Inventory item saved to database");
+
+      // Clear form
+      document.getElementById("new-item-name").value = "";
+      document.getElementById("new-item-unit").value = "kg";
+      document.getElementById("new-item-reorder").value = "";
+      document.getElementById("new-item-cost").value = "";
+
+      // Refresh from database
+      await loadInventory();
+
+      // Refresh suggestions
+      suggestInventoryItems();
+
+      closeAddInventoryModal();
+      showNotification("Inventory item added successfully!", "success");
+    } else {
+      throw new Error(data.error || "Failed to save");
     }
-    
-    // Validate reorder level
-    if (isNaN(reorder) || reorder <= 0) {
-        showNotification('Please enter a valid reorder level', 'error');
-        return;
-    }
-    
-    // Validate cost
-    const costValidation = Validators.validatePrice(cost);
-    if (!costValidation.valid) {
-        showNotification(costValidation.message, 'error');
-        return;
-    }
-    
-    const newItem = { name, unit, reorder, cost };
-    
-    const addBtn = document.querySelector('#add-inventory-modal .btn-primary');
-    const originalText = addBtn.innerHTML;
-    addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
-    addBtn.disabled = true;
-    
-    try {
-        const response = await fetch('/api/inventory', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify(newItem)
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            console.log('✅ Inventory item saved to database');
-            
-            // Clear form
-            document.getElementById('new-item-name').value = '';
-            document.getElementById('new-item-unit').value = 'kg';
-            document.getElementById('new-item-reorder').value = '';
-            document.getElementById('new-item-cost').value = '';
-            
-            // Refresh from database
-            await loadInventory();
-            
-            // Refresh suggestions
-            suggestInventoryItems();
-            
-            closeAddInventoryModal();
-            showNotification('Inventory item added successfully!', 'success');
-        } else {
-            throw new Error(data.error || 'Failed to save');
-        }
-    } catch (error) {
-        console.error('Failed to add inventory item:', error);
-        showNotification(error.message || 'Failed to add inventory item', 'error');
-    } finally {
-        addBtn.innerHTML = originalText;
-        addBtn.disabled = false;
-    }
+  } catch (error) {
+    console.error("Failed to add inventory item:", error);
+    showNotification(error.message || "Failed to add inventory item", "error");
+  } finally {
+    addBtn.innerHTML = originalText;
+    addBtn.disabled = false;
+  }
 };
 
 function showReceiveStockModal(itemId = null) {
-    if (!hasPermission('inventory')) {
-        showNotification( __('Access Denied'), 'error');
-        return;
-    }
-    
-    populateInventoryDropdown();
-    
-    if (itemId) {
-        document.getElementById('receive-item').value = itemId;
-    }
-    
-    document.getElementById('receive-stock-modal').style.display = 'flex';
+  if (!hasPermission("inventory")) {
+    showNotification(__("Access Denied"), "error");
+    return;
+  }
+
+  populateInventoryDropdown();
+
+  if (itemId) {
+    document.getElementById("receive-item").value = itemId;
+  }
+
+  document.getElementById("receive-stock-modal").style.display = "flex";
 }
 
 function closeReceiveStockModal() {
-    document.getElementById('receive-stock-modal').style.display = 'none';
-    document.getElementById('receive-quantity').value = '';
+  document.getElementById("receive-stock-modal").style.display = "none";
+  document.getElementById("receive-quantity").value = "";
 }
 
-window.receiveStock = async function() {
-    const itemId = document.getElementById('receive-item').value;
-    const quantityInput = document.getElementById('receive-quantity').value;
-    
-    if (!itemId) {
-        showNotification('Please select an item', 'error');
-        return;
+window.receiveStock = async function () {
+  const itemId = document.getElementById("receive-item").value;
+  const quantityInput = document.getElementById("receive-quantity").value;
+
+  if (!itemId) {
+    showNotification("Please select an item", "error");
+    return;
+  }
+
+  // Validate quantity
+  const quantityValidation = Validators.validateQuantity(quantityInput);
+  if (!quantityValidation.valid) {
+    showNotification(quantityValidation.message, "error");
+    return;
+  }
+
+  const quantity = parseFloat(quantityInput);
+
+  // Get the selected item name for better error messages
+  const selectedOption = document.querySelector(
+    `#receive-item option[value="${itemId}"]`,
+  );
+  const itemName = selectedOption ? selectedOption.text.split(" (")[0] : "item";
+
+  // Show loading state
+  const receiveBtn = document.querySelector(
+    "#receive-stock-modal .btn-primary",
+  );
+  const originalText = receiveBtn.innerHTML;
+  receiveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
+  receiveBtn.disabled = true;
+
+  try {
+    const response = await fetch(
+      `${API_BASE}/api/inventory/${itemId}/receive`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ quantity: quantity }),
+      },
+    );
+
+    const data = await response.json();
+
+    if (data.success) {
+      await loadInventory();
+      closeReceiveStockModal();
+      showNotification(`✅ Received ${quantity} of ${itemName}`, "success");
+    } else {
+      showNotification(data.error || "Failed to receive stock", "error");
     }
-    
-    // Validate quantity
-    const quantityValidation = Validators.validateQuantity(quantityInput);
-    if (!quantityValidation.valid) {
-        showNotification(quantityValidation.message, 'error');
-        return;
-    }
-    
-    const quantity = parseFloat(quantityInput);
-    
-    // Get the selected item name for better error messages
-    const selectedOption = document.querySelector(`#receive-item option[value="${itemId}"]`);
-    const itemName = selectedOption ? selectedOption.text.split(' (')[0] : 'item';
-    
-    // Show loading state
-    const receiveBtn = document.querySelector('#receive-stock-modal .btn-primary');
-    const originalText = receiveBtn.innerHTML;
-    receiveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
-    receiveBtn.disabled = true;
-    
-    try {
-        const response = await fetch(`${API_BASE}/api/inventory/${itemId}/receive`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ quantity: quantity })
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            await loadInventory();
-            closeReceiveStockModal();
-            showNotification(`✅ Received ${quantity} of ${itemName}`, 'success');
-        } else {
-            showNotification(data.error || 'Failed to receive stock', 'error');
-        }
-    } catch (error) {
-        console.error('Failed to receive stock:', error);
-        showNotification('Network error. Please check your connection.', 'error');
-    } finally {
-        receiveBtn.innerHTML = originalText;
-        receiveBtn.disabled = false;
-        document.getElementById('receive-quantity').value = '';
-    }
+  } catch (error) {
+    console.error("Failed to receive stock:", error);
+    showNotification("Network error. Please check your connection.", "error");
+  } finally {
+    receiveBtn.innerHTML = originalText;
+    receiveBtn.disabled = false;
+    document.getElementById("receive-quantity").value = "";
+  }
 };
 
 function showDeleteModal(itemId) {
-    itemToDelete = itemId;
-    deleteCallback = confirmDeleteItem;
-    document.getElementById('delete-message').textContent = __('Confirm Delete Inventory');
-    document.getElementById('delete-confirm-modal').style.display = 'flex';
+  itemToDelete = itemId;
+  deleteCallback = confirmDeleteItem;
+  document.getElementById("delete-message").textContent = __(
+    "Confirm Delete Inventory",
+  );
+  document.getElementById("delete-confirm-modal").style.display = "flex";
 }
 
 function closeDeleteModal() {
-    document.getElementById('delete-confirm-modal').style.display = 'none';
-    itemToDelete = null;
-    deleteCallback = null;
+  document.getElementById("delete-confirm-modal").style.display = "none";
+  itemToDelete = null;
+  deleteCallback = null;
 }
 
 function confirmDelete() {
-    if (deleteCallback) {
-        deleteCallback();
-    }
-    closeDeleteModal();
+  if (deleteCallback) {
+    deleteCallback();
+  }
+  closeDeleteModal();
 }
 
 // Confirm delete inventory item - WITH DATABASE SYNC
 async function confirmDeleteItem() {
-    try {
-        const response = await fetch(`${API_BASE}/api/inventory/${itemToDelete}`, {
-            method: 'DELETE',
-            credentials: 'include'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            const deletedItem = inventoryItems.find(i => i.id === itemToDelete);
-            const deletedItemName = deletedItem?.name || 'Unknown item';
-            
-            // Remove from global array
-            inventoryItems = inventoryItems.filter(i => i.id !== itemToDelete);
-            
-            // Update localStorage
-            localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
-            
-            // IMMEDIATELY UPDATE ALL UI COMPONENTS
-            renderInventory(inventoryItems);
-            populateInventoryDropdown();
-            updateLowStockAlerts();
-            
-            // Update inventory total value
-            const totalValue = calculateTotalInventoryValue();
-            const totalValueEl = document.getElementById('total-inventory-value');
-            if (totalValueEl) {
-                totalValueEl.textContent = formatPrice(totalValue);
-            }
-            
-            // Update badge count
-            const lowStockCount = inventoryItems.filter(i => i.stock > 0 && i.stock <= i.reorder).length;
-            const outOfStockCount = inventoryItems.filter(i => i.stock <= 0).length;
-            const alertCount = lowStockCount + outOfStockCount;
-            const badge = document.getElementById('inventory-badge');
-            if (badge) {
-                badge.textContent = alertCount;
-                badge.style.display = alertCount > 0 ? 'inline-block' : 'none';
-            }
-            
-            const lowStockCountEl = document.getElementById('low-stock-count');
-            if (lowStockCountEl) {
-                lowStockCountEl.textContent = alertCount;
-            }
-            
-            // CRITICAL: Refresh the inventory suggestions since this menu item now needs inventory
-            // Check if the inventory modal is open, if so refresh suggestions
-            const inventoryModal = document.getElementById('add-inventory-modal');
-            if (inventoryModal && inventoryModal.style.display === 'flex') {
-                // Remove old suggestions element
-                const oldSuggestions = document.getElementById('inventory-suggestions');
-                if (oldSuggestions) {
-                    oldSuggestions.remove();
-                }
-                // Refresh suggestions
-                suggestInventoryItems();
-            } else {
-                // Still refresh the data for when modal opens next time
-                suggestInventoryItems();
-            }
-            
-            addAuditLog(currentUser.name, 'DELETE', `Deleted inventory item: ${deletedItemName}`);
-            showNotification(`✅ "${deletedItemName}" removed from inventory. It will now appear in inventory suggestions.`, 'success');
-            
-        } else {
-            showNotification(data.error || 'Failed to delete item', 'error');
+  try {
+    const response = await fetch(`${API_BASE}/api/inventory/${itemToDelete}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      const deletedItem = inventoryItems.find((i) => i.id === itemToDelete);
+      const deletedItemName = deletedItem?.name || "Unknown item";
+
+      // Remove from global array
+      inventoryItems = inventoryItems.filter((i) => i.id !== itemToDelete);
+
+      // Update localStorage
+      localStorage.setItem("inventoryItems", JSON.stringify(inventoryItems));
+
+      // IMMEDIATELY UPDATE ALL UI COMPONENTS
+      renderInventory(inventoryItems);
+      populateInventoryDropdown();
+      updateLowStockAlerts();
+
+      // Update inventory total value
+      const totalValue = calculateTotalInventoryValue();
+      const totalValueEl = document.getElementById("total-inventory-value");
+      if (totalValueEl) {
+        totalValueEl.textContent = formatPrice(totalValue);
+      }
+
+      // Update badge count
+      const lowStockCount = inventoryItems.filter(
+        (i) => i.stock > 0 && i.stock <= i.reorder,
+      ).length;
+      const outOfStockCount = inventoryItems.filter((i) => i.stock <= 0).length;
+      const alertCount = lowStockCount + outOfStockCount;
+      const badge = document.getElementById("inventory-badge");
+      if (badge) {
+        badge.textContent = alertCount;
+        badge.style.display = alertCount > 0 ? "inline-block" : "none";
+      }
+
+      const lowStockCountEl = document.getElementById("low-stock-count");
+      if (lowStockCountEl) {
+        lowStockCountEl.textContent = alertCount;
+      }
+
+      // CRITICAL: Refresh the inventory suggestions since this menu item now needs inventory
+      // Check if the inventory modal is open, if so refresh suggestions
+      const inventoryModal = document.getElementById("add-inventory-modal");
+      if (inventoryModal && inventoryModal.style.display === "flex") {
+        // Remove old suggestions element
+        const oldSuggestions = document.getElementById("inventory-suggestions");
+        if (oldSuggestions) {
+          oldSuggestions.remove();
         }
-    } catch (error) {
-        console.error('Failed to delete inventory item via API:', error);
-        
-        const deletedItem = inventoryItems.find(i => i.id === itemToDelete);
-        const deletedItemName = deletedItem?.name || 'Unknown item';
-        
-        if (deletedItem) {
-            if (confirm('Server error. Delete locally only? (Will sync when connection returns)')) {
-                // Remove from local arrays
-                inventoryItems = inventoryItems.filter(i => i.id !== itemToDelete);
-                localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
-                addToPendingSync('delete', 'inventory-item', { id: itemToDelete, name: deletedItem.name });
-                
-                // IMMEDIATELY UPDATE ALL UI COMPONENTS
-                renderInventory(inventoryItems);
-                populateInventoryDropdown();
-                updateLowStockAlerts();
-                
-                // Update counts
-                const alertCount = inventoryItems.filter(i => i.stock <= i.reorder).length;
-                const badge = document.getElementById('inventory-badge');
-                if (badge) {
-                    badge.textContent = alertCount;
-                    badge.style.display = alertCount > 0 ? 'inline-block' : 'none';
-                }
-                
-                const lowStockCountEl = document.getElementById('low-stock-count');
-                if (lowStockCountEl) {
-                    lowStockCountEl.textContent = alertCount;
-                }
-                
-                const totalValue = calculateTotalInventoryValue();
-                const totalValueEl = document.getElementById('total-inventory-value');
-                if (totalValueEl) {
-                    totalValueEl.textContent = formatPrice(totalValue);
-                }
-                
-                // Refresh inventory suggestions
-                const inventoryModal = document.getElementById('add-inventory-modal');
-                if (inventoryModal && inventoryModal.style.display === 'flex') {
-                    const oldSuggestions = document.getElementById('inventory-suggestions');
-                    if (oldSuggestions) {
-                        oldSuggestions.remove();
-                    }
-                    suggestInventoryItems();
-                } else {
-                    suggestInventoryItems();
-                }
-                
-                addAuditLog(currentUser.name, 'DELETE', `Deleted inventory item: ${deletedItem.name} (offline mode - pending sync)`);
-                showNotification(`"${deletedItem.name}" removed from inventory. It will appear in suggestions when sync completes.`, 'warning');
-            }
-        } else {
-            showNotification('Item not found', 'error');
-        }
+        // Refresh suggestions
+        suggestInventoryItems();
+      } else {
+        // Still refresh the data for when modal opens next time
+        suggestInventoryItems();
+      }
+
+      addAuditLog(
+        currentUser.name,
+        "DELETE",
+        `Deleted inventory item: ${deletedItemName}`,
+      );
+      showNotification(
+        `✅ "${deletedItemName}" removed from inventory. It will now appear in inventory suggestions.`,
+        "success",
+      );
+    } else {
+      showNotification(data.error || "Failed to delete item", "error");
     }
-    closeDeleteModal();
+  } catch (error) {
+    console.error("Failed to delete inventory item via API:", error);
+
+    const deletedItem = inventoryItems.find((i) => i.id === itemToDelete);
+    const deletedItemName = deletedItem?.name || "Unknown item";
+
+    if (deletedItem) {
+      if (
+        confirm(
+          "Server error. Delete locally only? (Will sync when connection returns)",
+        )
+      ) {
+        // Remove from local arrays
+        inventoryItems = inventoryItems.filter((i) => i.id !== itemToDelete);
+        localStorage.setItem("inventoryItems", JSON.stringify(inventoryItems));
+        addToPendingSync("delete", "inventory-item", {
+          id: itemToDelete,
+          name: deletedItem.name,
+        });
+
+        // IMMEDIATELY UPDATE ALL UI COMPONENTS
+        renderInventory(inventoryItems);
+        populateInventoryDropdown();
+        updateLowStockAlerts();
+
+        // Update counts
+        const alertCount = inventoryItems.filter(
+          (i) => i.stock <= i.reorder,
+        ).length;
+        const badge = document.getElementById("inventory-badge");
+        if (badge) {
+          badge.textContent = alertCount;
+          badge.style.display = alertCount > 0 ? "inline-block" : "none";
+        }
+
+        const lowStockCountEl = document.getElementById("low-stock-count");
+        if (lowStockCountEl) {
+          lowStockCountEl.textContent = alertCount;
+        }
+
+        const totalValue = calculateTotalInventoryValue();
+        const totalValueEl = document.getElementById("total-inventory-value");
+        if (totalValueEl) {
+          totalValueEl.textContent = formatPrice(totalValue);
+        }
+
+        // Refresh inventory suggestions
+        const inventoryModal = document.getElementById("add-inventory-modal");
+        if (inventoryModal && inventoryModal.style.display === "flex") {
+          const oldSuggestions = document.getElementById(
+            "inventory-suggestions",
+          );
+          if (oldSuggestions) {
+            oldSuggestions.remove();
+          }
+          suggestInventoryItems();
+        } else {
+          suggestInventoryItems();
+        }
+
+        addAuditLog(
+          currentUser.name,
+          "DELETE",
+          `Deleted inventory item: ${deletedItem.name} (offline mode - pending sync)`,
+        );
+        showNotification(
+          `"${deletedItem.name}" removed from inventory. It will appear in suggestions when sync completes.`,
+          "warning",
+        );
+      }
+    } else {
+      showNotification("Item not found", "error");
+    }
+  }
+  closeDeleteModal();
 }
 
 function checkInventoryWarnings() {
-    if (!inventoryItems || !menuItems) return;
-    
-    const outOfStockMenuItems = menuItems.filter(menuItem => {
-        const inventoryItem = inventoryItems.find(invItem => 
-            invItem.name && invItem.name.toLowerCase() === menuItem.name.toLowerCase()
-        );
-        return inventoryItem && inventoryItem.stock <= 0;
-    });
-    
-    if (outOfStockMenuItems.length > 0) {
-        const items = outOfStockMenuItems.map(i => i.name).join(', ');
-        showNotification( __('Out Of Stock Warning') + ': ' + items, 'error');
-    }
-    
-    const lowStockItems = inventoryItems.filter(item => 
-        item.stock > 0 && item.stock <= item.reorder && 
-        menuItems.some(menuItem => menuItem.name.toLowerCase() === item.name.toLowerCase())
+  if (!inventoryItems || !menuItems) return;
+
+  const outOfStockMenuItems = menuItems.filter((menuItem) => {
+    const inventoryItem = inventoryItems.find(
+      (invItem) =>
+        invItem.name &&
+        invItem.name.toLowerCase() === menuItem.name.toLowerCase(),
     );
-    
-    if (lowStockItems.length > 0) {
-        const items = lowStockItems.map(i => i.name).join(', ');
-        showNotification( __('Low Stock Warning') + ': ' + items, 'warning');
-    }
+    return inventoryItem && inventoryItem.stock <= 0;
+  });
+
+  if (outOfStockMenuItems.length > 0) {
+    const items = outOfStockMenuItems.map((i) => i.name).join(", ");
+    showNotification(__("Out Of Stock Warning") + ": " + items, "error");
+  }
+
+  const lowStockItems = inventoryItems.filter(
+    (item) =>
+      item.stock > 0 &&
+      item.stock <= item.reorder &&
+      menuItems.some(
+        (menuItem) => menuItem.name.toLowerCase() === item.name.toLowerCase(),
+      ),
+  );
+
+  if (lowStockItems.length > 0) {
+    const items = lowStockItems.map((i) => i.name).join(", ");
+    showNotification(__("Low Stock Warning") + ": " + items, "warning");
+  }
 }
 
 // =============================================
@@ -8872,154 +9651,190 @@ function checkInventoryWarnings() {
 
 // Load inventory transactions
 async function loadInventoryTransactions() {
-    try {
-        // Try to get from API first
-        const response = await fetch('/api/inventory/transactions', {
-            credentials: 'include'
-        });
-        
-        if (response.ok) {
-            const data = await response.json();
-            if (data.success) {
-                inventoryTransactions = data.transactions || [];
-                localStorage.setItem('inventoryTransactions', JSON.stringify(inventoryTransactions));
-                console.log(`✅ Loaded ${inventoryTransactions.length} transactions from API`);
-                return;
-            }
-        }
-        throw new Error('API failed');
-    } catch (error) {
-        console.log('Loading transactions from localStorage');
-        const saved = localStorage.getItem('inventoryTransactions');
-        inventoryTransactions = saved ? JSON.parse(saved) : [];
+  try {
+    // Try to get from API first
+    const response = await fetch("/api/inventory/transactions", {
+      credentials: "include",
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      if (data.success) {
+        inventoryTransactions = data.transactions || [];
+        localStorage.setItem(
+          "inventoryTransactions",
+          JSON.stringify(inventoryTransactions),
+        );
+        console.log(
+          `✅ Loaded ${inventoryTransactions.length} transactions from API`,
+        );
+        return;
+      }
     }
+    throw new Error("API failed");
+  } catch (error) {
+    console.log("Loading transactions from localStorage");
+    const saved = localStorage.getItem("inventoryTransactions");
+    inventoryTransactions = saved ? JSON.parse(saved) : [];
+  }
 }
 
 // Show inventory transactions modal
 async function showInventoryTransactions() {
-    if (!hasPermission('inventory') && currentUser?.role !== 'admin') {
-        showNotification('Access denied', 'error');
-        return;
-    }
-    
-    await loadInventoryTransactions();
-    renderInventoryTransactions();
-    document.getElementById('inventory-transactions-modal').style.display = 'flex';
+  if (!hasPermission("inventory") && currentUser?.role !== "admin") {
+    showNotification("Access denied", "error");
+    return;
+  }
+
+  await loadInventoryTransactions();
+  renderInventoryTransactions();
+  document.getElementById("inventory-transactions-modal").style.display =
+    "flex";
 }
 
 function closeInventoryTransactionsModal() {
-    document.getElementById('inventory-transactions-modal').style.display = 'none';
+  document.getElementById("inventory-transactions-modal").style.display =
+    "none";
 }
 
 function renderInventoryTransactions() {
-    const tbody = document.getElementById('transactions-body');
-    if (!tbody) return;
-    
-    if (!inventoryTransactions || inventoryTransactions.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="loading">No transactions found</td></tr>';
-        return;
-    }
-    
-    let html = '';
-    // Show most recent first
-    const sorted = [...inventoryTransactions].reverse().slice(0, 200);
-    
-    sorted.forEach(trans => {
-        const typeClass = trans.type === 'received' ? 'badge-success' : 
-                         trans.type === 'sold' ? 'badge-warning' : 'badge-info';
-        const typeIcon = trans.type === 'received' ? '⬇️' : 
-                        trans.type === 'sold' ? '⬆️' : '✏️';
-        
-        html += '<tr>';
-        html += `<td>${escapeHtml(trans.timestamp || new Date(trans.created_at).toLocaleString())}</td>`;
-        html += `<td><strong>${escapeHtml(trans.item_name || 'Unknown')}</strong></td>`;
-        html += `<td><span class="${typeClass}">${typeIcon} ${escapeHtml(trans.type)}</span></td>`;
-        html += `<td>${trans.quantity} ${trans.unit || ''}</td>`;
-        html += `<td>${escapeHtml(trans.staff || 'System')}</td>`;
-        html += `<td>${trans.order_id || '-'}</td>`;
-        html += '</tr>';
-    });
-    
-    tbody.innerHTML = html;
+  const tbody = document.getElementById("transactions-body");
+  if (!tbody) return;
+
+  if (!inventoryTransactions || inventoryTransactions.length === 0) {
+    tbody.innerHTML =
+      '<tr><td colspan="6" class="loading">No transactions found</td></tr>';
+    return;
+  }
+
+  let html = "";
+  // Show most recent first
+  const sorted = [...inventoryTransactions].reverse().slice(0, 200);
+
+  sorted.forEach((trans) => {
+    const typeClass =
+      trans.type === "received"
+        ? "badge-success"
+        : trans.type === "sold"
+          ? "badge-warning"
+          : "badge-info";
+    const typeIcon =
+      trans.type === "received" ? "⬇️" : trans.type === "sold" ? "⬆️" : "✏️";
+
+    html += "<tr>";
+    html += `<td>${escapeHtml(trans.timestamp || new Date(trans.created_at).toLocaleString())}</td>`;
+    html += `<td><strong>${escapeHtml(trans.item_name || "Unknown")}</strong></td>`;
+    html += `<td><span class="${typeClass}">${typeIcon} ${escapeHtml(trans.type)}</span></td>`;
+    html += `<td>${trans.quantity} ${trans.unit || ""}</td>`;
+    html += `<td>${escapeHtml(trans.staff || "System")}</td>`;
+    html += `<td>${trans.order_id || "-"}</td>`;
+    html += "</tr>";
+  });
+
+  tbody.innerHTML = html;
 }
 
 function filterTransactions() {
-    const searchTerm = document.getElementById('transaction-search').value.toLowerCase();
-    const rows = document.querySelectorAll('#transactions-body tr');
-    
-    rows.forEach(row => {
-        const text = row.textContent.toLowerCase();
-        row.style.display = text.includes(searchTerm) ? '' : 'none';
-    });
+  const searchTerm = document
+    .getElementById("transaction-search")
+    .value.toLowerCase();
+  const rows = document.querySelectorAll("#transactions-body tr");
+
+  rows.forEach((row) => {
+    const text = row.textContent.toLowerCase();
+    row.style.display = text.includes(searchTerm) ? "" : "none";
+  });
 }
 
 function exportInventoryTransactions() {
-    if (!inventoryTransactions || inventoryTransactions.length === 0) {
-        showNotification('No transactions to export', 'warning');
-        return;
-    }
-    
-    // Prepare CSV data
-    const headers = ['Date', 'Item', 'Type', 'Quantity', 'Unit', 'Staff', 'Order ID'];
-    const csvRows = [headers.join(',')];
-    
-    inventoryTransactions.forEach(trans => {
-        const row = [
-            `"${trans.timestamp || ''}"`,
-            `"${trans.item_name || ''}"`,
-            trans.type || '',
-            trans.quantity || 0,
-            trans.unit || '',
-            `"${trans.staff || ''}"`,
-            trans.order_id || ''
-        ];
-        csvRows.push(row.join(','));
-    });
-    
-    const csvString = csvRows.join('\n');
-    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `inventory-transactions-${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    
-    showNotification('Transactions exported successfully', 'success');
+  if (!inventoryTransactions || inventoryTransactions.length === 0) {
+    showNotification("No transactions to export", "warning");
+    return;
+  }
+
+  // Prepare CSV data
+  const headers = [
+    "Date",
+    "Item",
+    "Type",
+    "Quantity",
+    "Unit",
+    "Staff",
+    "Order ID",
+  ];
+  const csvRows = [headers.join(",")];
+
+  inventoryTransactions.forEach((trans) => {
+    const row = [
+      `"${trans.timestamp || ""}"`,
+      `"${trans.item_name || ""}"`,
+      trans.type || "",
+      trans.quantity || 0,
+      trans.unit || "",
+      `"${trans.staff || ""}"`,
+      trans.order_id || "",
+    ];
+    csvRows.push(row.join(","));
+  });
+
+  const csvString = csvRows.join("\n");
+  const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `inventory-transactions-${new Date().toISOString().split("T")[0]}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+
+  showNotification("Transactions exported successfully", "success");
 }
 
 // Add transaction when stock is received
-function addInventoryTransaction(itemId, itemName, quantity, type, staff, orderId = null, unit = 'each', costPerUnit = 0) {
-    const transaction = {
-        id: Date.now(),
-        item_id: itemId,
-        item_name: itemName,
-        quantity: quantity,
-        type: type,
-        staff: staff,
-        order_id: orderId,
-        unit: unit,
-        cost_per_unit: costPerUnit,
-        timestamp: new Date().toLocaleString(),
-        created_at: new Date().toISOString()
-    };
-    
-    inventoryTransactions.unshift(transaction);
-    
-    // Keep only last 1000 transactions
-    if (inventoryTransactions.length > 1000) {
-        inventoryTransactions = inventoryTransactions.slice(0, 1000);
-    }
-    
-    localStorage.setItem('inventoryTransactions', JSON.stringify(inventoryTransactions));
-    
-    // Try to save to API
-    fetch('/api/inventory/transactions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(transaction)
-    }).catch(error => console.error('Failed to save transaction to API:', error));
+function addInventoryTransaction(
+  itemId,
+  itemName,
+  quantity,
+  type,
+  staff,
+  orderId = null,
+  unit = "each",
+  costPerUnit = 0,
+) {
+  const transaction = {
+    id: Date.now(),
+    item_id: itemId,
+    item_name: itemName,
+    quantity: quantity,
+    type: type,
+    staff: staff,
+    order_id: orderId,
+    unit: unit,
+    cost_per_unit: costPerUnit,
+    timestamp: new Date().toLocaleString(),
+    created_at: new Date().toISOString(),
+  };
+
+  inventoryTransactions.unshift(transaction);
+
+  // Keep only last 1000 transactions
+  if (inventoryTransactions.length > 1000) {
+    inventoryTransactions = inventoryTransactions.slice(0, 1000);
+  }
+
+  localStorage.setItem(
+    "inventoryTransactions",
+    JSON.stringify(inventoryTransactions),
+  );
+
+  // Try to save to API
+  fetch("/api/inventory/transactions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(transaction),
+  }).catch((error) =>
+    console.error("Failed to save transaction to API:", error),
+  );
 }
 
 // =============================================
@@ -9027,636 +9842,794 @@ function addInventoryTransaction(itemId, itemName, quantity, type, staff, orderI
 // =============================================
 
 async function updateDashboardMetrics() {
-    console.log('Updating dashboard metrics...');
-    
-    // Get sales data
-    const salesData = await getSalesData();
-    
-    if (!salesData || salesData.length === 0) {
-        console.log('No sales data found');
-        document.getElementById('today-sales').textContent = formatPrice(0);
-        document.getElementById('today-orders').textContent = '0';
-        document.getElementById('avg-order').textContent = formatPrice(0);
-        return;
-    }
-    
-    // Get today's date in multiple formats for comparison
-    const now = new Date();
-    const todayDate = now.toLocaleDateString(); // e.g., "3/25/2026"
-    
-    // Also get formatted date without leading zeros for comparison
-    const todayYear = now.getFullYear();
-    const todayMonth = now.getMonth() + 1;
-    const todayDay = now.getDate();
-    const todayFormatted = `${todayMonth}/${todayDay}/${todayYear}`;
-    
-    console.log(`Today's date: ${todayDate} (or ${todayFormatted})`);
-    
-    // Filter today's sales - try multiple date formats
-    const todaySales = salesData.filter(sale => {
-        const saleDate = sale.date || new Date(sale.timestamp).toLocaleDateString();
-        
-        // Try both date formats
-        return saleDate === todayDate || 
-               saleDate === todayFormatted ||
-               saleDate.includes(todayFormatted) ||
-               saleDate.includes(todayDate);
-    });
-    
-    console.log(`Today's sales: ${todaySales.length} orders`);
-    
-    // Also show sample dates for debugging
-    if (todaySales.length === 0 && salesData.length > 0) {
-        console.log('Sample sale dates:', salesData.slice(0, 3).map(s => s.date || new Date(s.timestamp).toLocaleDateString()));
-    }
-    
-    // Calculate totals
-    const todayTotalKES = todaySales.reduce((sum, sale) => {
-        const total = parseFloat(sale.total) || 0;
-        return sum + total;
-    }, 0);
-    
-    const todayOrders = todaySales.length;
-    const avgOrderValueKES = todayOrders > 0 ? todayTotalKES / todayOrders : 0;
-    
-    // Update UI
-    const todaySalesEl = document.getElementById('today-sales');
-    if (todaySalesEl) {
-        todaySalesEl.textContent = formatPrice(todayTotalKES);
-    }
-    
-    const todayOrdersEl = document.getElementById('today-orders');
-    if (todayOrdersEl) {
-        todayOrdersEl.textContent = todayOrders;
-    }
-    
-    const avgOrderEl = document.getElementById('avg-order');
-    if (avgOrderEl) {
-        avgOrderEl.textContent = formatPrice(avgOrderValueKES);
-    }
-    
-    const activeTablesEl = document.getElementById('active-tables');
-    if (activeTablesEl && kitchenOrders) {
-        activeTablesEl.textContent = `${kitchenOrders.length}/8`;
-    }
-    
-    console.log(`Dashboard updated: Total: ${formatPrice(todayTotalKES)}, Orders: ${todayOrders}, Avg: ${formatPrice(avgOrderValueKES)}`);
+  console.log("Updating dashboard metrics...");
+
+  // Get sales data
+  const salesData = await getSalesData();
+
+  if (!salesData || salesData.length === 0) {
+    console.log("No sales data found");
+    document.getElementById("today-sales").textContent = formatPrice(0);
+    document.getElementById("today-orders").textContent = "0";
+    document.getElementById("avg-order").textContent = formatPrice(0);
+    return;
+  }
+
+  // Get today's date in multiple formats for comparison
+  const now = new Date();
+  const todayDate = now.toLocaleDateString(); // e.g., "3/25/2026"
+
+  // Also get formatted date without leading zeros for comparison
+  const todayYear = now.getFullYear();
+  const todayMonth = now.getMonth() + 1;
+  const todayDay = now.getDate();
+  const todayFormatted = `${todayMonth}/${todayDay}/${todayYear}`;
+
+  console.log(`Today's date: ${todayDate} (or ${todayFormatted})`);
+
+  // Filter today's sales - try multiple date formats
+  const todaySales = salesData.filter((sale) => {
+    const saleDate = sale.date || new Date(sale.timestamp).toLocaleDateString();
+
+    // Try both date formats
+    return (
+      saleDate === todayDate ||
+      saleDate === todayFormatted ||
+      saleDate.includes(todayFormatted) ||
+      saleDate.includes(todayDate)
+    );
+  });
+
+  console.log(`Today's sales: ${todaySales.length} orders`);
+
+  // Also show sample dates for debugging
+  if (todaySales.length === 0 && salesData.length > 0) {
+    console.log(
+      "Sample sale dates:",
+      salesData
+        .slice(0, 3)
+        .map((s) => s.date || new Date(s.timestamp).toLocaleDateString()),
+    );
+  }
+
+  // Calculate totals
+  const todayTotalKES = todaySales.reduce((sum, sale) => {
+    const total = parseFloat(sale.total) || 0;
+    return sum + total;
+  }, 0);
+
+  const todayOrders = todaySales.length;
+  const avgOrderValueKES = todayOrders > 0 ? todayTotalKES / todayOrders : 0;
+
+  // Update UI
+  const todaySalesEl = document.getElementById("today-sales");
+  if (todaySalesEl) {
+    todaySalesEl.textContent = formatPrice(todayTotalKES);
+  }
+
+  const todayOrdersEl = document.getElementById("today-orders");
+  if (todayOrdersEl) {
+    todayOrdersEl.textContent = todayOrders;
+  }
+
+  const avgOrderEl = document.getElementById("avg-order");
+  if (avgOrderEl) {
+    avgOrderEl.textContent = formatPrice(avgOrderValueKES);
+  }
+
+  const activeTablesEl = document.getElementById("active-tables");
+  if (activeTablesEl && kitchenOrders) {
+    activeTablesEl.textContent = `${kitchenOrders.length}/8`;
+  }
+
+  console.log(
+    `Dashboard updated: Total: ${formatPrice(todayTotalKES)}, Orders: ${todayOrders}, Avg: ${formatPrice(avgOrderValueKES)}`,
+  );
 }
 
 async function updateTopItems() {
-    const tbody = document.getElementById('top-items-body');
-    if (!tbody) return;
-    
-    const salesData = await getSalesData();
-    
-    if (!menuItems || menuItems.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="3" class="loading">No menu items</td></tr>';
-        return;
-    }
-    
-    if (!salesData || salesData.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="3" class="loading">No sales data</td></tr>';
-        return;
-    }
-    
-    console.log(`Processing ${salesData.length} sales records for top items`);
-    
-    // Create a map to track sales by menu item name
-    const itemSales = new Map();
-    
-    // Initialize all menu items with zero sales
-    menuItems.forEach(item => {
-        itemSales.set(item.name, {
-            name: item.name,
-            quantity: 0,
-            revenue: 0
-        });
+  const tbody = document.getElementById("top-items-body");
+  if (!tbody) return;
+
+  const salesData = await getSalesData();
+
+  if (!menuItems || menuItems.length === 0) {
+    tbody.innerHTML =
+      '<tr><td colspan="3" class="loading">No menu items</td></tr>';
+    return;
+  }
+
+  if (!salesData || salesData.length === 0) {
+    tbody.innerHTML =
+      '<tr><td colspan="3" class="loading">No sales data</td></tr>';
+    return;
+  }
+
+  console.log(`Processing ${salesData.length} sales records for top items`);
+
+  // Create a map to track sales by menu item name
+  const itemSales = new Map();
+
+  // Initialize all menu items with zero sales
+  menuItems.forEach((item) => {
+    itemSales.set(item.name, {
+      name: item.name,
+      quantity: 0,
+      revenue: 0,
     });
-    
-    // Process sales data
-    salesData.forEach(sale => {
-        if (sale.items) {
-            let items = sale.items;
-            
-            if (typeof items === 'string') {
-                try {
-                    items = JSON.parse(items);
-                } catch (e) {
-                    return;
-                }
-            }
-            
-            if (Array.isArray(items)) {
-                items.forEach(item => {
-                    const itemName = item.name;
-                    const price = parseFloat(item.price) || 0;
-                    
-                    if (itemSales.has(itemName)) {
-                        const existing = itemSales.get(itemName);
-                        existing.quantity += 1;
-                        existing.revenue += price;
-                    }
-                });
-            }
+  });
+
+  // Process sales data
+  salesData.forEach((sale) => {
+    if (sale.items) {
+      let items = sale.items;
+
+      if (typeof items === "string") {
+        try {
+          items = JSON.parse(items);
+        } catch (e) {
+          return;
         }
-    });
-    
-    // Convert to array and filter out items with zero sales
-    const itemsWithSales = Array.from(itemSales.values())
-        .filter(item => item.quantity > 0)
-        .sort((a, b) => b.revenue - a.revenue);
-    
-    if (itemsWithSales.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="3" class="loading">No sales data</td></tr>';
-        return;
+      }
+
+      if (Array.isArray(items)) {
+        items.forEach((item) => {
+          const itemName = item.name;
+          const price = parseFloat(item.price) || 0;
+
+          if (itemSales.has(itemName)) {
+            const existing = itemSales.get(itemName);
+            existing.quantity += 1;
+            existing.revenue += price;
+          }
+        });
+      }
     }
-    
-    // Take top 5 items
-    const topItems = itemsWithSales.slice(0, 5);
-    
-    let html = '';
-    topItems.forEach((item, index) => {
-        html += '<tr>';
-        html += '<td>';
-        if (index === 0) html += '🥇 ';
-        else if (index === 1) html += '🥈 ';
-        else if (index === 2) html += '🥉 ';
-        html += '<strong>' + escapeHtml(item.name) + '</strong>';
-        html += '</td>';
-        html += '<td>' + item.quantity + '</td>';
-        html += '<td>' + formatPrice(item.revenue) + '</td>';
-        html += '</tr>';
-    });
-    
-    tbody.innerHTML = html;
-    console.log(`Top items updated: ${topItems.length} items displayed`);
+  });
+
+  // Convert to array and filter out items with zero sales
+  const itemsWithSales = Array.from(itemSales.values())
+    .filter((item) => item.quantity > 0)
+    .sort((a, b) => b.revenue - a.revenue);
+
+  if (itemsWithSales.length === 0) {
+    tbody.innerHTML =
+      '<tr><td colspan="3" class="loading">No sales data</td></tr>';
+    return;
+  }
+
+  // Take top 5 items
+  const topItems = itemsWithSales.slice(0, 5);
+
+  let html = "";
+  topItems.forEach((item, index) => {
+    html += "<tr>";
+    html += "<td>";
+    if (index === 0) html += "🥇 ";
+    else if (index === 1) html += "🥈 ";
+    else if (index === 2) html += "🥉 ";
+    html += "<strong>" + escapeHtml(item.name) + "</strong>";
+    html += "</td>";
+    html += "<td>" + item.quantity + "</td>";
+    html += "<td>" + formatPrice(item.revenue) + "</td>";
+    html += "</tr>";
+  });
+
+  tbody.innerHTML = html;
+  console.log(`Top items updated: ${topItems.length} items displayed`);
 }
 
 function updateLowStockAlerts() {
-    const alertsDiv = document.getElementById('low-stock-alerts');
-    if (!alertsDiv) return;
-    
-    alertsDiv.innerHTML = '';
-    
-    // If no inventory items, show message
-    if (!inventoryItems || inventoryItems.length === 0) {
-        alertsDiv.innerHTML = '<div class="alert alert-info">No Inventory Items</div>';
-        return;
+  const alertsDiv = document.getElementById("low-stock-alerts");
+  if (!alertsDiv) return;
+
+  alertsDiv.innerHTML = "";
+
+  // If no inventory items, show message
+  if (!inventoryItems || inventoryItems.length === 0) {
+    alertsDiv.innerHTML =
+      '<div class="alert alert-info">No Inventory Items</div>';
+    return;
+  }
+
+  // Get low stock and out of stock items
+  const lowStock = inventoryItems.filter(
+    (item) => item.stock > 0 && item.stock <= item.reorder,
+  );
+  const outOfStock = inventoryItems.filter((item) => item.stock <= 0);
+
+  if (lowStock.length === 0 && outOfStock.length === 0) {
+    alertsDiv.innerHTML =
+      '<div class="alert alert-success"><i class="fas fa-check-square"></i> All Stock Good</div>';
+    return;
+  }
+
+  // Show out of stock items first (red alerts)
+  outOfStock.forEach((item) => {
+    const isOnMenu = menuItems.some(
+      (menuItem) =>
+        menuItem.name &&
+        menuItem.name.toLowerCase() === (item.name || "").toLowerCase(),
+    );
+    const menuWarning = isOnMenu
+      ? ' <i class="fas fa-tag" style="color: #3498db;"></i> On Menu'
+      : "";
+
+    const alertItem = document.createElement("div");
+    alertItem.className = "alert alert-danger";
+
+    let stockDisplay = item.stock;
+    if (
+      item.unit === "kg" ||
+      item.unit === "liter" ||
+      item.unit === "g" ||
+      item.unit === "ml"
+    ) {
+      stockDisplay = parseFloat(item.stock).toFixed(1);
+    } else {
+      stockDisplay = Math.round(item.stock);
     }
-    
-    // Get low stock and out of stock items
-    const lowStock = inventoryItems.filter(item => item.stock > 0 && item.stock <= item.reorder);
-    const outOfStock = inventoryItems.filter(item => item.stock <= 0);
-    
-    if (lowStock.length === 0 && outOfStock.length === 0) {
-        alertsDiv.innerHTML = '<div class="alert alert-success"><i class="fas fa-check-square"></i> All Stock Good</div>';
-        return;
+
+    let html =
+      '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
+    html +=
+      '<i class="fas fa-exclamation-triangle" style="color: #e74c3c;"></i>';
+    html += '<div style="flex: 1;">';
+    html += "<strong>" + escapeHtml(item.name || "Unnamed Item") + "</strong>";
+    html +=
+      '<span style="color: #7f8c8d; margin-left: 5px;">- Out of Stock!' +
+      menuWarning +
+      "</span>";
+    html += "</div>";
+
+    if (hasPermission("inventory")) {
+      html +=
+        '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' +
+        item.id +
+        ')">';
+      html += '<i class="fas fa-plus"></i> Order Stock';
+      html += "</button>";
     }
-    
-    // Show out of stock items first (red alerts)
-    outOfStock.forEach(item => {
-        const isOnMenu = menuItems.some(menuItem => 
-            menuItem.name && menuItem.name.toLowerCase() === (item.name || '').toLowerCase()
-        );
-        const menuWarning = isOnMenu ? ' <i class="fas fa-tag" style="color: #3498db;"></i> On Menu' : '';
-        
-        const alertItem = document.createElement('div');
-        alertItem.className = 'alert alert-danger';
-        
-        let stockDisplay = item.stock;
-        if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
-            stockDisplay = parseFloat(item.stock).toFixed(1);
-        } else {
-            stockDisplay = Math.round(item.stock);
-        }
-        
-        let html = '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
-        html += '<i class="fas fa-exclamation-triangle" style="color: #e74c3c;"></i>';
-        html += '<div style="flex: 1;">';
-        html += '<strong>' + escapeHtml(item.name || 'Unnamed Item') + '</strong>';
-        html += '<span style="color: #7f8c8d; margin-left: 5px;">- Out of Stock!' + menuWarning + '</span>';
-        html += '</div>';
-        
-        if (hasPermission('inventory')) {
-            html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">';
-            html += '<i class="fas fa-plus"></i> Order Stock';
-            html += '</button>';
-        }
-        
-        html += '</div>';
-        alertItem.innerHTML = html;
-        alertsDiv.appendChild(alertItem);
-    });
-    
-    // Show low stock items (yellow alerts)
-    lowStock.forEach(item => {
-        const alertItem = document.createElement('div');
-        alertItem.className = 'alert alert-warning';
-        
-        let stockDisplay = item.stock;
-        if (item.unit === 'kg' || item.unit === 'liter' || item.unit === 'g' || item.unit === 'ml') {
-            stockDisplay = parseFloat(item.stock).toFixed(1);
-        } else {
-            stockDisplay = Math.round(item.stock);
-        }
-        
-        let html = '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
-        html += '<i class="fas fa-exclamation-circle" style="color: #f39c12;"></i>';
-        html += '<div style="flex: 1;">';
-        html += '<strong>' + escapeHtml(item.name || 'Unnamed Item') + '</strong>';
-        html += '<span style="color: #7f8c8d; margin-left: 5px;">- Low Stock: ' + stockDisplay + ' ' + (item.unit || '') + ' remaining (Reorder at: ' + item.reorder + ')</span>';
-        html += '</div>';
-        
-        if (hasPermission('inventory')) {
-            html += '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' + item.id + ')">';
-            html += '<i class="fas fa-plus"></i> Order Stock';
-            html += '</button>';
-        }
-        
-        html += '</div>';
-        alertItem.innerHTML = html;
-        alertsDiv.appendChild(alertItem);
-    });
+
+    html += "</div>";
+    alertItem.innerHTML = html;
+    alertsDiv.appendChild(alertItem);
+  });
+
+  // Show low stock items (yellow alerts)
+  lowStock.forEach((item) => {
+    const alertItem = document.createElement("div");
+    alertItem.className = "alert alert-warning";
+
+    let stockDisplay = item.stock;
+    if (
+      item.unit === "kg" ||
+      item.unit === "liter" ||
+      item.unit === "g" ||
+      item.unit === "ml"
+    ) {
+      stockDisplay = parseFloat(item.stock).toFixed(1);
+    } else {
+      stockDisplay = Math.round(item.stock);
+    }
+
+    let html =
+      '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
+    html += '<i class="fas fa-exclamation-circle" style="color: #f39c12;"></i>';
+    html += '<div style="flex: 1;">';
+    html += "<strong>" + escapeHtml(item.name || "Unnamed Item") + "</strong>";
+    html +=
+      '<span style="color: #7f8c8d; margin-left: 5px;">- Low Stock: ' +
+      stockDisplay +
+      " " +
+      (item.unit || "") +
+      " remaining (Reorder at: " +
+      item.reorder +
+      ")</span>";
+    html += "</div>";
+
+    if (hasPermission("inventory")) {
+      html +=
+        '<button class="btn-sm btn-primary" onclick="showReceiveStockModal(' +
+        item.id +
+        ')">';
+      html += '<i class="fas fa-plus"></i> Order Stock';
+      html += "</button>";
+    }
+
+    html += "</div>";
+    alertItem.innerHTML = html;
+    alertsDiv.appendChild(alertItem);
+  });
 }
 
 // Helper function to check inventory warnings (called from other parts of the system)
 function checkInventoryWarnings() {
-    if (!inventoryItems || !menuItems) return;
-    
-    const outOfStockMenuItems = menuItems.filter(menuItem => {
-        const inventoryItem = inventoryItems.find(invItem => 
-            invItem.name && invItem.name.toLowerCase() === (menuItem.name || '').toLowerCase()
-        );
-        return inventoryItem && inventoryItem.stock <= 0;
-    });
-    
-    if (outOfStockMenuItems.length > 0) {
-        const items = outOfStockMenuItems.map(i => i.name).join(', ');
-        showNotification( __('Out of Stock') + ': ' + items, 'error');
-    }
-    
-    const lowStockItems = inventoryItems.filter(item => 
-        item.stock > 0 && item.stock <= item.reorder && 
-        menuItems.some(menuItem => (menuItem.name || '').toLowerCase() === (item.name || '').toLowerCase())
+  if (!inventoryItems || !menuItems) return;
+
+  const outOfStockMenuItems = menuItems.filter((menuItem) => {
+    const inventoryItem = inventoryItems.find(
+      (invItem) =>
+        invItem.name &&
+        invItem.name.toLowerCase() === (menuItem.name || "").toLowerCase(),
     );
-    
-    if (lowStockItems.length > 0) {
-        const items = lowStockItems.map(i => i.name).join(', ');
-        showNotification( __('Low Stock') + ': ' + items, 'warning');
-    }
+    return inventoryItem && inventoryItem.stock <= 0;
+  });
+
+  if (outOfStockMenuItems.length > 0) {
+    const items = outOfStockMenuItems.map((i) => i.name).join(", ");
+    showNotification(__("Out of Stock") + ": " + items, "error");
+  }
+
+  const lowStockItems = inventoryItems.filter(
+    (item) =>
+      item.stock > 0 &&
+      item.stock <= item.reorder &&
+      menuItems.some(
+        (menuItem) =>
+          (menuItem.name || "").toLowerCase() ===
+          (item.name || "").toLowerCase(),
+      ),
+  );
+
+  if (lowStockItems.length > 0) {
+    const items = lowStockItems.map((i) => i.name).join(", ");
+    showNotification(__("Low Stock") + ": " + items, "warning");
+  }
 }
 
 // Make sure to call updateLowStockAlerts whenever inventory changes
 // Add this to your loadInventory function
 const originalLoadInventory = loadInventory;
-loadInventory = async function() {
-    await originalLoadInventory();
-    updateLowStockAlerts();
+loadInventory = async function () {
+  await originalLoadInventory();
+  updateLowStockAlerts();
 };
 
 // Also update when receiving stock
 const originalReceiveStock = receiveStock;
-receiveStock = async function() {
-    await originalReceiveStock();
-    updateLowStockAlerts();
-};  
+receiveStock = async function () {
+  await originalReceiveStock();
+  updateLowStockAlerts();
+};
 
 // =============================================
 // KITCHEN FUNCTIONS
 // =============================================
 
 async function loadSavedKitchenOrders() {
-    try {
-        const response = await fetch(`${API_BASE}/api/kitchen-orders`, {
-            credentials: 'include'
-        });
-        const data = await response.json();
-        
-        if (data.orders && data.orders.length > 0) {
-            kitchenOrders = data.orders;
-        } else {
-            const saved = localStorage.getItem('kitchenOrders');
-            kitchenOrders = saved ? JSON.parse(saved) : [];
-        }
-    } catch (error) {
-        console.error('Failed to load kitchen orders:', error);
-        const saved = localStorage.getItem('kitchenOrders');
-        kitchenOrders = saved ? JSON.parse(saved) : [];
+  try {
+    const response = await fetch(`${API_BASE}/api/kitchen-orders`, {
+      credentials: "include",
+    });
+    const data = await response.json();
+
+    if (data.orders && data.orders.length > 0) {
+      kitchenOrders = data.orders;
+    } else {
+      const saved = localStorage.getItem("kitchenOrders");
+      kitchenOrders = saved ? JSON.parse(saved) : [];
     }
-    
-    renderKitchenOrders();
+  } catch (error) {
+    console.error("Failed to load kitchen orders:", error);
+    const saved = localStorage.getItem("kitchenOrders");
+    kitchenOrders = saved ? JSON.parse(saved) : [];
+  }
+
+  renderKitchenOrders();
 }
 
 function saveKitchenOrders() {
-    localStorage.setItem('kitchenOrders', JSON.stringify(kitchenOrders));
+  localStorage.setItem("kitchenOrders", JSON.stringify(kitchenOrders));
 }
 
 // Render kitchen orders - UPDATED
 function renderKitchenOrders() {
-    const container = document.getElementById('kitchen-orders');
-    if (!container) return;
-    
-    // Check if user has permission to clear completed orders
-    const canClearCompleted = hasPermission('reports') || hasPermission('settings') || currentUser.role === 'admin';
-    const clearBtn = document.getElementById('clear-completed-btn');
-    
-    if (clearBtn) {
-        // Count completed orders (ready, completed, done)
-        const completedCount = kitchenOrders.filter(o => 
-            o.status === 'ready' || o.status === 'completed' || o.status === 'done'
-        ).length;
-        
-        if (canClearCompleted && completedCount > 0) {
-            clearBtn.style.display = 'inline-flex';
-            clearBtn.innerHTML = `<i class="fas fa-trash"></i> Clear Completed (${completedCount})`;
-        } else {
-            clearBtn.style.display = 'none';
-        }
+  const container = document.getElementById("kitchen-orders");
+  if (!container) return;
+
+  // Check if user has permission to clear completed orders
+  const canClearCompleted =
+    hasPermission("reports") ||
+    hasPermission("settings") ||
+    currentUser.role === "admin";
+  const clearBtn = document.getElementById("clear-completed-btn");
+
+  if (clearBtn) {
+    // Count completed orders (ready, completed, done)
+    const completedCount = kitchenOrders.filter(
+      (o) =>
+        o.status === "ready" || o.status === "completed" || o.status === "done",
+    ).length;
+
+    if (canClearCompleted && completedCount > 0) {
+      clearBtn.style.display = "inline-flex";
+      clearBtn.style.marginTop = "15px";
+      clearBtn.innerHTML = `<i class="fas fa-trash"></i> Clear Completed (${completedCount})`;
+    } else {
+      clearBtn.style.display = "none";
     }
-    
-    if (!kitchenOrders || kitchenOrders.length === 0) {
-        container.innerHTML = '<div class="loading">' + __('No Active Orders') + '</div>';
-        updateKitchenBadges();
-        return;
-    }
-    
-    // Sort orders: new first, then preparing, then ready
-    const sortedOrders = [...kitchenOrders].sort((a, b) => {
-        const statusOrder = { 'new': 0, 'preparing': 1, 'ready': 2, 'completed': 3, 'done': 3 };
-        const statusA = statusOrder[a.status] || 999;
-        const statusB = statusOrder[b.status] || 999;
-        
-        if (statusA !== statusB) {
-            return statusA - statusB;
-        }
-        // If same status, sort by time (newest first)
-        return new Date(`1970/01/01 ${b.time}`) - new Date(`1970/01/01 ${a.time}`);
-    });
-    
+  }
+
+  if (!kitchenOrders || kitchenOrders.length === 0) {
+    container.innerHTML =
+      '<div class="loading">' + __("No Active Orders") + "</div>";
     updateKitchenBadges();
-    
-    let html = '';
-    sortedOrders.forEach(order => {
-        const canUpdate = hasPermission('kitchen') || currentUser?.role === 'cook';
-        
-        // Map status to display text
-        let statusDisplay = order.status;
-        if (order.status === 'new') statusDisplay = '🆕 New';
-        else if (order.status === 'preparing') statusDisplay = '👨‍🍳 Preparing';
-        else if (order.status === 'ready') statusDisplay = '✅ Ready';
-        else if (order.status === 'completed') statusDisplay = '✅ Completed';
-        else if (order.status === 'done') statusDisplay = '✅ Done';
-        
-        const printOrder = {
-            id: order.id,
-            table: order.table_number === 'Takeout' ? 'takeout' : 
-                   order.table_number === 'Delivery' ? 'delivery' : 
-                   order.table_number.replace('Table ', ''),
-            items: order.items.map(item => ({
-                name: item.name,
-                quantity: item.quantity
-            })),
-            staff: order.created_by
-        };
-        
-        const printOrderJson = JSON.stringify(printOrder).replace(/'/g, "\\'");
-        
-        html += '<div class="kitchen-order-card ' + order.status + '">';
-        html += '<div class="kitchen-order-header">';
-        html += '<span class="kitchen-order-table">' + escapeHtml(order.table_number || __('unknown')) + '</span>';
-        html += '<span class="kitchen-order-time">' + (order.time || '') + '</span>';
-        html += '</div>';
-        html += '<div class="kitchen-order-items">';
-        
-        if (order.items && order.items.length > 0) {
-            order.items.forEach(item => {
-                html += '<div class="kitchen-order-item">' + (item.quantity || 1) + 'x ' + escapeHtml(item.name || __('unknown')) + '</div>';
-            });
-        } else {
-            html += '<div class="kitchen-order-item">' + __('No Items') + '</div>';
+    return;
+  }
+
+  // Sort orders: new first, then preparing, then ready
+  const sortedOrders = [...kitchenOrders].sort((a, b) => {
+    const statusOrder = {
+      new: 0,
+      preparing: 1,
+      ready: 2,
+      completed: 3,
+      done: 3,
+    };
+    const statusA = statusOrder[a.status] || 999;
+    const statusB = statusOrder[b.status] || 999;
+
+    if (statusA !== statusB) {
+      return statusA - statusB;
+    }
+    // If same status, sort by time (newest first)
+    return new Date(`1970/01/01 ${b.time}`) - new Date(`1970/01/01 ${a.time}`);
+  });
+
+  updateKitchenBadges();
+
+  let html = "";
+  sortedOrders.forEach((order) => {
+    const canUpdate = hasPermission("kitchen") || currentUser?.role === "cook";
+
+    // Map status to display text
+    let statusDisplay = order.status;
+    if (order.status === "new") statusDisplay = "🆕 New";
+    else if (order.status === "preparing") statusDisplay = "👨‍🍳 Preparing";
+    else if (order.status === "ready") statusDisplay = "✅ Ready";
+    else if (order.status === "completed") statusDisplay = "✅ Completed";
+    else if (order.status === "done") statusDisplay = "✅ Done";
+
+    const printOrder = {
+      id: order.id,
+      table:
+        order.table_number === "Takeout"
+          ? "takeout"
+          : order.table_number === "Delivery"
+            ? "delivery"
+            : order.table_number.replace("Table ", ""),
+      items: order.items.map((item) => ({
+        name: item.name,
+        quantity: item.quantity,
+      })),
+      staff: order.created_by,
+    };
+
+    const printOrderJson = JSON.stringify(printOrder).replace(/'/g, "\\'");
+
+    html += '<div class="kitchen-order-card ' + order.status + '">';
+    html += '<div class="kitchen-order-header">';
+    html +=
+      '<span class="kitchen-order-table">' +
+      escapeHtml(order.table_number || __("unknown")) +
+      "</span>";
+    html +=
+      '<span class="kitchen-order-time">' + (order.time || "") + "</span>";
+    html += "</div>";
+    html += '<div class="kitchen-order-items">';
+
+    if (order.items && order.items.length > 0) {
+      order.items.forEach((item) => {
+        html +=
+          '<div class="kitchen-order-item">' +
+          (item.quantity || 1) +
+          "x " +
+          escapeHtml(item.name || __("unknown")) +
+          "</div>";
+      });
+    } else {
+      html += '<div class="kitchen-order-item">' + __("No Items") + "</div>";
+    }
+
+    html += "</div>";
+    html += '<div class="kitchen-order-footer">';
+    html +=
+      '<i class="fas fa-user"></i> ' +
+      __("Taken By") +
+      ": " +
+      escapeHtml(order.created_by || __("unknown"));
+    html += "<br><small>Status: " + statusDisplay + "</small>";
+    html += "</div>";
+
+    // Only show action buttons for non-completed orders
+    if (order.status !== "completed" && order.status !== "done") {
+      html += '<div class="kitchen-order-actions">';
+
+      if (canUpdate) {
+        if (order.status === "new") {
+          html +=
+            '<button class="btn-secondary" onclick="updateOrderStatus(' +
+            order.id +
+            ", 'preparing')\">" +
+            __("Start Preparing") +
+            "</button>";
+        } else if (order.status === "preparing") {
+          html +=
+            '<button class="btn-primary" onclick="updateOrderStatus(' +
+            order.id +
+            ", 'ready')\">" +
+            __("Mark Ready") +
+            "</button>";
         }
-        
-        html += '</div>';
-        html += '<div class="kitchen-order-footer">';
-        html += '<i class="fas fa-user"></i> ' + __('Taken By') + ': ' + escapeHtml(order.created_by || __('unknown'));
-        html += '<br><small>Status: ' + statusDisplay + '</small>';
-        html += '</div>';
-        
-        // Only show action buttons for non-completed orders
-        if (order.status !== 'completed' && order.status !== 'done') {
-            html += '<div class="kitchen-order-actions">';
-            
-            if (canUpdate) {
-                if (order.status === 'new') {
-                    html += '<button class="btn-secondary" onclick="updateOrderStatus(' + order.id + ', \'preparing\')">' + __('Start Preparing') + '</button>';
-                } else if (order.status === 'preparing') {
-                    html += '<button class="btn-primary" onclick="updateOrderStatus(' + order.id + ', \'ready\')">' + __('Mark Ready') + '</button>';
-                }
-            }
-            
-            html += '<button class="btn-info" onclick=\'printKitchenTicket(' + printOrderJson + ')\' style="margin-left: 5px;">';
-            html += '<i class="fas fa-print"></i> ' + __('print');
-            html += '</button>';
-            html += '</div>';
-        } else {
-            // Show completed badge
-            html += '<div style="text-align: center; margin-top: 10px; padding: 5px; background: #e8f5e9; border-radius: 4px;">';
-            html += '<span style="color: #27ae60;"><i class="fas fa-check-circle"></i> Completed</span>';
-            html += '</div>';
-        }
-        
-        html += '</div>';
-    });
-    
-    container.innerHTML = html;
+      }
+
+      html +=
+        '<button class="btn-info" onclick=\'printKitchenTicket(' +
+        printOrderJson +
+        ')\' style="margin-left: 5px;">';
+      html += '<i class="fas fa-print"></i> ' + __("print");
+      html += "</button>";
+      html += "</div>";
+    } else {
+      // Show completed badge
+      html +=
+        '<div style="text-align: center; margin-top: 10px; padding: 5px; background: #e8f5e9; border-radius: 4px;">';
+      html +=
+        '<span style="color: #27ae60;"><i class="fas fa-check-circle"></i> Completed</span>';
+      html += "</div>";
+    }
+
+    html += "</div>";
+  });
+
+  container.innerHTML = html;
 }
 
 // Update kitchen badges
 function updateKitchenBadges() {
-    const newCount = kitchenOrders.filter(o => o.status === 'new').length;
-    const preparingCount = kitchenOrders.filter(o => o.status === 'preparing').length;
-    const readyCount = kitchenOrders.filter(o => o.status === 'ready').length;
-    const completedCount = kitchenOrders.filter(o => o.status === 'completed' || o.status === 'done').length;
-    
-    const kitchenBadge = document.getElementById('kitchen-badge');
-    if (kitchenBadge) {
-        const activeOrders = newCount + preparingCount + readyCount;
-        kitchenBadge.textContent = activeOrders;
-        kitchenBadge.style.display = activeOrders > 0 ? 'inline-block' : 'none';
-    }
-    
-    const newCountEl = document.getElementById('new-count');
-    if (newCountEl) newCountEl.textContent = newCount;
-    
-    const preparingCountEl = document.getElementById('preparing-count');
-    if (preparingCountEl) preparingCountEl.textContent = preparingCount;
-    
-    const readyCountEl = document.getElementById('ready-count');
-    if (readyCountEl) readyCountEl.textContent = readyCount;
+  const newCount = kitchenOrders.filter((o) => o.status === "new").length;
+  const preparingCount = kitchenOrders.filter(
+    (o) => o.status === "preparing",
+  ).length;
+  const readyCount = kitchenOrders.filter((o) => o.status === "ready").length;
+  const completedCount = kitchenOrders.filter(
+    (o) => o.status === "completed" || o.status === "done",
+  ).length;
+
+  const kitchenBadge = document.getElementById("kitchen-badge");
+  if (kitchenBadge) {
+    const activeOrders = newCount + preparingCount + readyCount;
+    kitchenBadge.textContent = activeOrders;
+    kitchenBadge.style.display = activeOrders > 0 ? "inline-block" : "none";
+  }
+
+  const newCountEl = document.getElementById("new-count");
+  if (newCountEl) newCountEl.textContent = newCount;
+
+  const preparingCountEl = document.getElementById("preparing-count");
+  if (preparingCountEl) preparingCountEl.textContent = preparingCount;
+
+  const readyCountEl = document.getElementById("ready-count");
+  if (readyCountEl) readyCountEl.textContent = readyCount;
 }
 
-// Update order status 
+// Update order status
 async function updateOrderStatus(orderId, newStatus) {
-    const orderIndex = kitchenOrders.findIndex(o => o.id === orderId);
-    if (orderIndex === -1) {
-        showNotification( __('Order Not Found'), 'error');
-        return;
+  const orderIndex = kitchenOrders.findIndex((o) => o.id === orderId);
+  if (orderIndex === -1) {
+    showNotification(__("Order Not Found"), "error");
+    return;
+  }
+
+  const oldStatus = kitchenOrders[orderIndex].status;
+  kitchenOrders[orderIndex].status = newStatus;
+
+  // Re-render immediately for better UX
+  renderKitchenOrders();
+  saveKitchenOrders();
+
+  addAuditLog(
+    currentUser.name,
+    "UPDATE",
+    "Updated kitchen order " +
+      orderId +
+      " from " +
+      oldStatus +
+      " to " +
+      newStatus,
+  );
+  showNotification(`Order status updated to ${newStatus}`, "success");
+
+  // If marked as ready, auto-remove after 5 minutes
+  if (newStatus === "ready") {
+    setTimeout(() => {
+      const orderStillReady = kitchenOrders.find(
+        (o) => o.id === orderId && o.status === "ready",
+      );
+      if (orderStillReady) {
+        // Auto-complete the order
+        kitchenOrders[orderIndex].status = "completed";
+        renderKitchenOrders();
+        saveKitchenOrders();
+        showNotification(`Order #${orderId} auto-completed`, "info");
+      }
+    }, 300000); // 5 minutes
+  }
+
+  // Try to update via API
+  try {
+    const response = await fetch(
+      `${API_BASE}/api/kitchen-orders/${orderId}/status`,
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "include",
+        body: JSON.stringify({ status: newStatus }),
+      },
+    );
+
+    const data = await response.json();
+
+    if (!data.success) {
+      console.error("Failed to update order status via API:", data.error);
     }
-    
-    const oldStatus = kitchenOrders[orderIndex].status;
-    kitchenOrders[orderIndex].status = newStatus;
-    
-    // Re-render immediately for better UX
-    renderKitchenOrders();
-    saveKitchenOrders();
-    
-    addAuditLog(currentUser.name, 'UPDATE', 'Updated kitchen order ' + orderId + ' from ' + oldStatus + ' to ' + newStatus);
-    showNotification( `Order status updated to ${newStatus}`, 'success');
-    
-    // If marked as ready, auto-remove after 5 minutes
-    if (newStatus === 'ready') {
-        setTimeout(() => {
-            const orderStillReady = kitchenOrders.find(o => o.id === orderId && o.status === 'ready');
-            if (orderStillReady) {
-                // Auto-complete the order
-                kitchenOrders[orderIndex].status = 'completed';
-                renderKitchenOrders();
-                saveKitchenOrders();
-                showNotification(`Order #${orderId} auto-completed`, 'info');
-            }
-        }, 300000); // 5 minutes
-    }
-    
-    // Try to update via API
-    try {
-        const response = await fetch(`${API_BASE}/api/kitchen-orders/${orderId}/status`, {
-            method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            credentials: 'include',
-            body: JSON.stringify({ status: newStatus })
-        });
-        
-        const data = await response.json();
-        
-        if (!data.success) {
-            console.error('Failed to update order status via API:', data.error);
-        }
-    } catch (error) {
-        console.error('Failed to update order status via API:', error);
-    }
+  } catch (error) {
+    console.error("Failed to update order status via API:", error);
+  }
 }
 
 // Add to kitchen function
 const originalAddOrderToKitchen = window.addOrderToKitchen;
-window.addOrderToKitchen = function(order) {
-    // Ensure order has all necessary fields
-    const enhancedOrder = {
-        id: order.id,
-        table_number: order.table === 'takeout' ? 'Takeout' : 
-                       order.table === 'delivery' ? 'Delivery' : 
-                       `Table ${order.table}`,
-        time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-        status: 'new',
-        created_by: order.staff,
-        items: order.items.map(item => ({
-            name: item.name,
-            quantity: 1
-        })),
-        notes: order.notes || ''
-    };
-    
-    kitchenOrders.unshift(enhancedOrder);
-    renderKitchenOrders();
-    saveKitchenOrders();
-    
-    // Auto-print kitchen ticket if enabled
-    if (hardwareSettings.printer.autoPrintKitchen && hardwareSettings.printer.type !== 'none') {
-        setTimeout(() => printKitchenTicket(order), 500);
-    }
-    
-    addAuditLog(currentUser.name, 'CREATE', 'Sent order ' + order.id + ' to kitchen');
-    showNotification('Order Sent To Kitchen', 'success');
+window.addOrderToKitchen = function (order) {
+  // Ensure order has all necessary fields
+  const enhancedOrder = {
+    id: order.id,
+    table_number:
+      order.table === "takeout"
+        ? "Takeout"
+        : order.table === "delivery"
+          ? "Delivery"
+          : `Table ${order.table}`,
+    time: new Date().toLocaleTimeString("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    status: "new",
+    created_by: order.staff,
+    items: order.items.map((item) => ({
+      name: item.name,
+      quantity: 1,
+    })),
+    notes: order.notes || "",
+  };
+
+  kitchenOrders.unshift(enhancedOrder);
+  renderKitchenOrders();
+  saveKitchenOrders();
+
+  // Auto-print kitchen ticket if enabled
+  if (
+    hardwareSettings.printer.autoPrintKitchen &&
+    hardwareSettings.printer.type !== "none"
+  ) {
+    setTimeout(() => printKitchenTicket(order), 500);
+  }
+
+  addAuditLog(
+    currentUser.name,
+    "CREATE",
+    "Sent order " + order.id + " to kitchen",
+  );
+  showNotification("Order Sent To Kitchen", "success");
 };
 
 // Clear completed orders
 async function clearCompletedOrders() {
-    if (!hasPermission('reports') && !hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('Access Denied'), 'error');
-        return;
+  if (
+    !hasPermission("reports") &&
+    !hasPermission("settings") &&
+    currentUser.role !== "admin"
+  ) {
+    showNotification(__("Access Denied"), "error");
+    return;
+  }
+
+  // Count orders that are ready/completed
+  const completedOrders = kitchenOrders.filter(
+    (o) =>
+      o.status === "ready" || o.status === "completed" || o.status === "done",
+  );
+
+  if (completedOrders.length === 0) {
+    showNotification(__("No Completed Orders"), "info");
+    return;
+  }
+
+  if (
+    !confirm(
+      `Are you sure you want to clear ${completedOrders.length} completed orders?`,
+    )
+  ) {
+    return;
+  }
+
+  // Show loading on button
+  const clearBtn = document.getElementById("clear-completed-btn");
+  const originalText = clearBtn ? clearBtn.innerHTML : "";
+  if (clearBtn) {
+    clearBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Clearing...';
+    clearBtn.disabled = true;
+  }
+
+  try {
+    const response = await fetch(`${API_BASE}/api/kitchen-orders/completed`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      // Remove completed orders from local array
+      kitchenOrders = kitchenOrders.filter(
+        (o) =>
+          o.status !== "ready" &&
+          o.status !== "completed" &&
+          o.status !== "done",
+      );
+
+      // Save to localStorage
+      saveKitchenOrders();
+
+      // Re-render kitchen orders
+      renderKitchenOrders();
+
+      // Update dashboard metrics
+      updateDashboardMetrics();
+
+      addAuditLog(
+        currentUser.name,
+        "DELETE",
+        "Cleared " + completedOrders.length + " completed orders",
+      );
+      showNotification(
+        `✅ Cleared ${completedOrders.length} completed orders`,
+        "success",
+      );
+    } else {
+      showNotification(data.error || "Failed to clear orders", "error");
     }
-    
-    // Count orders that are ready/completed
-    const completedOrders = kitchenOrders.filter(o => 
-        o.status === 'ready' || o.status === 'completed' || o.status === 'done'
+  } catch (error) {
+    console.error("Failed to clear completed orders:", error);
+
+    // Fallback: remove locally
+    kitchenOrders = kitchenOrders.filter(
+      (o) =>
+        o.status !== "ready" && o.status !== "completed" && o.status !== "done",
     );
-    
-    if (completedOrders.length === 0) {
-        showNotification( __('No Completed Orders'), 'info');
-        return;
-    }
-    
-    if (!confirm(`Are you sure you want to clear ${completedOrders.length} completed orders?`)) {
-        return;
-    }
-    
-    // Show loading on button
-    const clearBtn = document.getElementById('clear-completed-btn');
-    const originalText = clearBtn ? clearBtn.innerHTML : '';
+    saveKitchenOrders();
+    renderKitchenOrders();
+    updateDashboardMetrics();
+
+    addAuditLog(
+      currentUser.name,
+      "DELETE",
+      "Cleared " + completedOrders.length + " completed orders (offline mode)",
+    );
+    showNotification(
+      `Cleared ${completedOrders.length} completed orders (offline mode)`,
+      "success",
+    );
+  } finally {
+    // Restore button
     if (clearBtn) {
-        clearBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Clearing...';
-        clearBtn.disabled = true;
+      clearBtn.innerHTML = originalText;
+      clearBtn.disabled = false;
     }
-    
-    try {
-        const response = await fetch(`${API_BASE}/api/kitchen-orders/completed`, {
-            method: 'DELETE',
-            credentials: 'include'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            // Remove completed orders from local array
-            kitchenOrders = kitchenOrders.filter(o => 
-                o.status !== 'ready' && o.status !== 'completed' && o.status !== 'done'
-            );
-            
-            // Save to localStorage
-            saveKitchenOrders();
-            
-            // Re-render kitchen orders
-            renderKitchenOrders();
-            
-            // Update dashboard metrics
-            updateDashboardMetrics();
-            
-            addAuditLog(currentUser.name, 'DELETE', 'Cleared ' + completedOrders.length + ' completed orders');
-            showNotification(`✅ Cleared ${completedOrders.length} completed orders`, 'success');
-        } else {
-            showNotification(data.error || 'Failed to clear orders', 'error');
-        }
-    } catch (error) {
-        console.error('Failed to clear completed orders:', error);
-        
-        // Fallback: remove locally
-        kitchenOrders = kitchenOrders.filter(o => 
-            o.status !== 'ready' && o.status !== 'completed' && o.status !== 'done'
-        );
-        saveKitchenOrders();
-        renderKitchenOrders();
-        updateDashboardMetrics();
-        
-        addAuditLog(currentUser.name, 'DELETE', 'Cleared ' + completedOrders.length + ' completed orders (offline mode)');
-        showNotification(`Cleared ${completedOrders.length} completed orders (offline mode)`, 'success');
-    } finally {
-        // Restore button
-        if (clearBtn) {
-            clearBtn.innerHTML = originalText;
-            clearBtn.disabled = false;
-        }
-    }
+  }
 }
 
 // =============================================
@@ -9665,141 +10638,147 @@ async function clearCompletedOrders() {
 
 // Load customers from localStorage (fallback)
 function loadCustomers() {
-    const saved = localStorage.getItem('customers');
-    customers = saved ? JSON.parse(saved) : [];
-    console.log('📋 Customers loaded from localStorage:', customers.length);
-    return customers;
+  const saved = localStorage.getItem("customers");
+  customers = saved ? JSON.parse(saved) : [];
+  console.log("📋 Customers loaded from localStorage:", customers.length);
+  return customers;
 }
 
 // Refresh customers from database
 async function refreshCustomers() {
-    try {
-        const response = await fetch('/api/customers', {
-            credentials: 'include'
-        });
-        const data = await response.json();
-        console.log('📋 API Response for customers:', data);
-        
-        if (data.success && data.customers) {
-            customers = data.customers;
-            localStorage.setItem('customers', JSON.stringify(customers));
-            console.log(`✅ Loaded ${customers.length} customers from database`);
-            return customers;
-        } else {
-            console.log('⚠️ No customers from API, using localStorage');
-            throw new Error('Failed to load customers');
-        }
-    } catch (error) {
-        console.error('Failed to load customers from API:', error);
-        const saved = localStorage.getItem('customers');
-        customers = saved ? JSON.parse(saved) : [];
-        console.log(`⚠️ Using cached customers: ${customers.length} customers`);
-        return customers;
+  try {
+    const response = await fetch("/api/customers", {
+      credentials: "include",
+    });
+    const data = await response.json();
+
+    if (data.success && data.customers) {
+      // Map database field names to frontend field names
+      customers = data.customers.map((customer) => ({
+        id: customer.id,
+        name: customer.name,
+        phone: customer.phone,
+        email: customer.email,
+        birthday: customer.birthday,
+        loyaltyPoints: customer.loyalty_points || 0, // Map snake_case to camelCase
+        totalSpent: customer.total_spent || 0, // Map snake_case to camelCase
+        visitCount: customer.visit_count || 0, // Map snake_case to camelCase
+        createdAt: customer.created_at,
+        updatedAt: customer.updated_at,
+      }));
+      localStorage.setItem("customers", JSON.stringify(customers));
+      console.log(`✅ Loaded ${customers.length} customers from database`);
+      return customers;
+    } else {
+      console.log("⚠️ No customers from API, using localStorage");
+      throw new Error("Failed to load customers");
     }
+  } catch (error) {
+    console.error("Failed to load customers from API:", error);
+    const saved = localStorage.getItem("customers");
+    customers = saved ? JSON.parse(saved) : [];
+    console.log(`⚠️ Using cached customers: ${customers.length} customers`);
+    return customers;
+  }
 }
 
 // Save customers to localStorage
 function saveCustomers() {
-    localStorage.setItem('customers', JSON.stringify(customers));
+  localStorage.setItem("customers", JSON.stringify(customers));
 }
 
 // Open customer management modal (from settings)
 function openCustomerManagement() {
-    if (!hasPermission('settings') && currentUser.role !== 'admin') {
-        showNotification( __('Access Denied'), 'error');
-        return;
-    }
-    
-    renderCustomersTable();
-    document.getElementById('customer-management-modal').style.display = 'flex';
+  if (!hasPermission("settings") && currentUser.role !== "admin") {
+    showNotification(__("Access Denied"), "error");
+    return;
+  }
+
+  renderCustomersTable();
+  document.getElementById("customer-management-modal").style.display = "flex";
 }
 
 function closeCustomerManagementModal() {
-    document.getElementById('customer-management-modal').style.display = 'none';
+  document.getElementById("customer-management-modal").style.display = "none";
 }
 
 // Render customers table in management modal
 function renderCustomersTable() {
-    const tbody = document.getElementById('customers-table-body');
-    if (!tbody) return;
-    
-    if (!customers || customers.length === 0) {
-        tbody.innerHTML = `
-            <tr>
-                <td colspan="7" class="loading">
-                    <i class="fas fa-users" style="font-size: 24px; margin-bottom: 10px; display: block;"></i>
-                    No customers found. Click "Add New Customer" to create one.
+  const tbody = document.getElementById("customers-table-body");
+  if (!tbody) return;
+
+  if (!customers || customers.length === 0) {
+    tbody.innerHTML = `
+            <tr class="empty-row">
+                <td colspan="7">
+                    <i class="fas fa-users"></i>
+                    <p>No customers found. Click "Add New Customer" to create one.</p>
                 </td>
             </tr>
         `;
-        return;
-    }
-    
-    let html = '';
-    customers.forEach(customer => {
-        const tier = getCustomerTier(customer.loyaltyPoints || 0);
-        const tierClass = tier === 'Gold' ? 'badge-gold' : 
-                         tier === 'Silver' ? 'badge-silver' : 'badge-bronze';
-        
-        // Format tier display
-        const tierDisplay = tier === 'Gold' ? '🥇 Gold' : 
-                           tier === 'Silver' ? '🥈 Silver' : '🥉 Bronze';
-        
-        html += `
+    return;
+  }
+
+  let html = "";
+  customers.forEach((customer) => {
+    const tier = getCustomerTier(customer.loyaltyPoints || 0);
+    const tierClass =
+      tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
+
+    const tierDisplay =
+      tier === "Gold"
+        ? "🥇 Gold"
+        : tier === "Silver"
+          ? "🥈 Silver"
+          : "🥉 Bronze";
+
+    html += `
             <tr>
-                <td>
-                    <strong>${escapeHtml(customer.name || 'Unknown')}</strong>
-                </td>
-                <td>${escapeHtml(customer.phone || '-')}</td>
-                <td>${escapeHtml(customer.email || '-')}</td>
-                <td>
-                    <span style="font-weight: 600; color: #f39c12;">
-                        ${(customer.loyaltyPoints || 0).toLocaleString()} pts
-                    </span>
-                </td>
-                <td>
-                    <span class="${tierClass}">${tierDisplay}</span>
-                </td>
-                <td>
-                    <span style="font-weight: 600; color: #27ae60;">
-                        ${formatPrice(customer.totalSpent || 0)}
-                    </span>
-                </td>
-                <td class="actions">
-                    <button class="btn-sm btn-primary" onclick="editCustomer(${customer.id})" title="Edit Customer">
+                <td class="customer-name">${escapeHtml(customer.name || "Unknown")}</td>
+                <td class="customer-phone">${escapeHtml(customer.phone || "-")}</td>
+                <td class="customer-email">${escapeHtml(customer.email || "-")}</td>
+                <td class="loyalty-points">${(customer.loyaltyPoints || 0).toLocaleString()} pts</td>
+                <td><span class="tier-badge ${tierClass}">${tierDisplay}</span></td>
+                <td class="total-spent">${formatPrice(customer.totalSpent || 0)}</td>
+                <td class="action-buttons">
+                    <button class="btn-sm btn-primary" onclick="editCustomer(${customer.id})">
                         <i class="fas fa-edit"></i> Edit
                     </button>
-                    <button class="btn-sm btn-danger" onclick="deleteCustomer(${customer.id})" title="Delete Customer">
+                    <button class="btn-sm btn-danger" onclick="deleteCustomer(${customer.id})">
                         <i class="fas fa-trash"></i> Delete
                     </button>
                 </td>
             </tr>
         `;
-    });
-    
-    tbody.innerHTML = safeHtml(html);
+  });
+
+  tbody.innerHTML = html;
 }
 
 // Search customers in management modal
 function searchManagementCustomers() {
-    const searchTerm = document.getElementById('customer-management-search').value.toLowerCase().trim();
-    const tbody = document.getElementById('customers-table-body');
-    
-    if (!tbody) return;
-    
-    if (!searchTerm) {
-        renderCustomersTable();
-        return;
-    }
-    
-    const filtered = customers.filter(c => 
-        (c.name && c.name.toLowerCase().includes(searchTerm)) ||
-        (c.phone && c.phone.toLowerCase().includes(searchTerm)) ||
-        (c.email && c.email.toLowerCase().includes(searchTerm))
-    );
-    
-    if (filtered.length === 0) {
-        tbody.innerHTML = `
+  const searchTerm = document
+    .getElementById("customer-management-search")
+    .value.toLowerCase()
+    .trim();
+  const tbody = document.getElementById("customers-table-body");
+
+  if (!tbody) return;
+
+  if (!searchTerm) {
+    renderCustomersTable();
+    return;
+  }
+
+  const filtered = customers.filter(
+    (c) =>
+      (c.name && c.name.toLowerCase().includes(searchTerm)) ||
+      (c.phone && c.phone.toLowerCase().includes(searchTerm)) ||
+      (c.email && c.email.toLowerCase().includes(searchTerm)),
+  );
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `
             <tr>
                 <td colspan="7" class="loading">
                     <i class="fas fa-search" style="font-size: 24px; margin-bottom: 10px; display: block;"></i>
@@ -9807,22 +10786,30 @@ function searchManagementCustomers() {
                 </td>
             </tr>
         `;
-        return;
-    }
-    
-    let html = '';
-    filtered.forEach(customer => {
-        const tier = getCustomerTier(customer.loyaltyPoints || 0);
-        const tierClass = tier === 'Gold' ? 'badge-gold' : 
-                         tier === 'Silver' ? 'badge-silver' : 'badge-bronze';
-        const tierDisplay = tier === 'Gold' ? '🥇 Gold' : 
-                           tier === 'Silver' ? '🥈 Silver' : '🥉 Bronze';
-        
-        html += `
+    return;
+  }
+
+  let html = "";
+  filtered.forEach((customer) => {
+    const tier = getCustomerTier(customer.loyaltyPoints || 0);
+    const tierClass =
+      tier === "Gold"
+        ? "badge-gold"
+        : tier === "Silver"
+          ? "badge-silver"
+          : "badge-bronze";
+    const tierDisplay =
+      tier === "Gold"
+        ? "🥇 Gold"
+        : tier === "Silver"
+          ? "🥈 Silver"
+          : "🥉 Bronze";
+
+    html += `
             <tr>
-                <td><strong>${escapeHtml(customer.name || 'Unknown')}</strong></td>
-                <td>${escapeHtml(customer.phone || '-')}</td>
-                <td>${escapeHtml(customer.email || '-')}</td>
+                <td><strong>${escapeHtml(customer.name || "Unknown")}</strong></td>
+                <td>${escapeHtml(customer.phone || "-")}</td>
+                <td>${escapeHtml(customer.email || "-")}</td>
                 <td><span style="font-weight: 600; color: #f39c12;">${(customer.loyaltyPoints || 0).toLocaleString()} pts</span></td>
                 <td><span class="${tierClass}">${tierDisplay}</span></td>
                 <td><span style="font-weight: 600; color: #27ae60;">${formatPrice(customer.totalSpent || 0)}</span></td>
@@ -9832,551 +10819,635 @@ function searchManagementCustomers() {
                 </td>
             </tr>
         `;
-    });
-    
-    tbody.innerHTML = safeHtml(html);
+  });
+
+  tbody.innerHTML = safeHtml(html);
 }
 
 // Show add customer modal
 function showAddCustomerModal() {
-    // Reset form
-    document.getElementById('customer-id').value = '';
-    document.getElementById('customer-name').value = '';
-    document.getElementById('customer-phone').value = '';
-    document.getElementById('customer-email').value = '';
-    document.getElementById('customer-birthday').value = '';
-    document.getElementById('customer-points').value = '0';
-    document.getElementById('loyalty-points-group').style.display = 'none';
-    document.getElementById('customer-modal-title').textContent = __('Add New Customer');
-    
-    // If we're in POS, hide the customer management modal if it's open
-    const managementModal = document.getElementById('customer-management-modal');
-    if (managementModal && managementModal.style.display === 'flex') {
-        managementModal.style.display = 'none';
-    }
-    
-    // Show the modal
-    const modal = document.getElementById('customer-modal');
-    if (modal) {
-        modal.style.display = 'flex';
-    }
+  // Reset form
+  document.getElementById("customer-id").value = "";
+  document.getElementById("customer-name").value = "";
+  document.getElementById("customer-phone").value = "";
+  document.getElementById("customer-email").value = "";
+  document.getElementById("customer-birthday").value = "";
+  document.getElementById("customer-points").value = "0";
+  document.getElementById("loyalty-points-group").style.display = "none";
+  document.getElementById("customer-modal-title").textContent =
+    __("Add New Customer");
+
+  // If we're in POS, hide the customer management modal if it's open
+  const managementModal = document.getElementById("customer-management-modal");
+  if (managementModal && managementModal.style.display === "flex") {
+    managementModal.style.display = "none";
+  }
+
+  // Show the modal
+  const modal = document.getElementById("customer-modal");
+  if (modal) {
+    modal.style.display = "flex";
+  }
 }
 
 // Edit customer
 function editCustomer(customerId) {
-    const customer = customers.find(c => c.id === customerId);
-    if (!customer) {
-        showNotification('Customer not found', 'error');
-        return;
-    }
-    
-    document.getElementById('customer-id').value = customer.id;
-    document.getElementById('customer-name').value = customer.name || '';
-    document.getElementById('customer-phone').value = customer.phone || '';
-    document.getElementById('customer-email').value = customer.email || '';
-    document.getElementById('customer-birthday').value = customer.birthday || '';
-    document.getElementById('customer-points').value = customer.loyaltyPoints || 0;
-    document.getElementById('loyalty-points-group').style.display = 'block';
-    document.getElementById('customer-modal-title').textContent = __('Edit Customer');
-    
-    // Close management modal if open
-    const managementModal = document.getElementById('customer-management-modal');
-    if (managementModal && managementModal.style.display === 'flex') {
-        managementModal.style.display = 'none';
-    }
-    
-    // Show the modal
-    const modal = document.getElementById('customer-modal');
-    if (modal) {
-        modal.style.display = 'flex';
-    }
+  const customer = customers.find((c) => c.id === customerId);
+  if (!customer) {
+    showNotification("Customer not found", "error");
+    return;
+  }
+
+  document.getElementById("customer-id").value = customer.id;
+  document.getElementById("customer-name").value = customer.name || "";
+  document.getElementById("customer-phone").value = customer.phone || "";
+  document.getElementById("customer-email").value = customer.email || "";
+  document.getElementById("customer-birthday").value = customer.birthday || "";
+  document.getElementById("customer-points").value =
+    customer.loyaltyPoints || 0;
+  document.getElementById("loyalty-points-group").style.display = "block";
+  document.getElementById("customer-modal-title").textContent =
+    __("Edit Customer");
+
+  // Close management modal if open
+  const managementModal = document.getElementById("customer-management-modal");
+  if (managementModal && managementModal.style.display === "flex") {
+    managementModal.style.display = "none";
+  }
+
+  // Show the modal
+  const modal = document.getElementById("customer-modal");
+  if (modal) {
+    modal.style.display = "flex";
+  }
 }
 
 // Close customer modal
 function closeCustomerModal() {
-    document.getElementById('customer-modal').style.display = 'none';
+  document.getElementById("customer-modal").style.display = "none";
 }
 
 // Save customer (add or edit)
 async function saveCustomer() {
-    const id = document.getElementById('customer-id').value;
-    const name = document.getElementById('customer-name').value.trim();
-    const phone = document.getElementById('customer-phone').value.trim();
-    const email = document.getElementById('customer-email').value.trim();
-    const birthday = document.getElementById('customer-birthday').value;
-    const points = parseInt(document.getElementById('customer-points').value) || 0;
-    
-    if (!name) {
-        showNotification('Please enter customer name', 'error');
-        return;
+  const id = document.getElementById("customer-id").value;
+  const name = document.getElementById("customer-name").value.trim();
+  const phone = document.getElementById("customer-phone").value.trim();
+  const email = document.getElementById("customer-email").value.trim();
+  const birthday = document.getElementById("customer-birthday").value;
+  const points =
+    parseInt(document.getElementById("customer-points").value) || 0;
+
+  if (!name) {
+    showNotification("Please enter customer name", "error");
+    return;
+  }
+
+  // Prepare birthday - send null if empty, otherwise send the date
+  let birthdayValue = null;
+  if (birthday && birthday.trim() !== "") {
+    birthdayValue = birthday;
+  }
+
+  const customerData = {
+    name: name,
+    phone: phone || null,
+    email: email || null,
+    birthday: birthdayValue,
+    loyaltyPoints: points,
+  };
+
+  const saveBtn = document.querySelector("#customer-modal .btn-primary");
+  const originalText = saveBtn.innerHTML;
+  saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  saveBtn.disabled = true;
+
+  try {
+    let response;
+
+    if (id) {
+      // Update existing customer
+      response = await fetch(`/api/customers/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(customerData),
+      });
+    } else {
+      // Create new customer
+      response = await fetch("/api/customers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(customerData),
+      });
     }
-    
-    // Prepare birthday - send null if empty, otherwise send the date
-    let birthdayValue = null;
-    if (birthday && birthday.trim() !== '') {
-        birthdayValue = birthday;
-    }
-    
-    const customerData = {
-        name: name,
-        phone: phone || null,
-        email: email || null,
-        birthday: birthdayValue,
-        loyaltyPoints: points
-    };
-    
-    const saveBtn = document.querySelector('#customer-modal .btn-primary');
-    const originalText = saveBtn.innerHTML;
-    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
-    saveBtn.disabled = true;
-    
-    try {
-        let response;
-        
-        if (id) {
-            // Update existing customer
-            response = await fetch(`/api/customers/${id}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify(customerData)
-            });
+
+    const data = await response.json();
+
+    if (data.success) {
+      console.log("✅ Customer saved to DATABASE");
+
+      closeCustomerModal();
+
+      // Refresh the customers array from database
+      await refreshCustomers();
+
+      // If the customer management modal is open, refresh its display
+      const managementModal = document.getElementById(
+        "customer-management-modal",
+      );
+      if (managementModal && managementModal.style.display === "flex") {
+        renderCustomersTable();
+      }
+
+      // If POS customer search area is visible, refresh the search results
+      const searchArea = document.getElementById("customer-search-area");
+      if (searchArea && searchArea.style.display === "block") {
+        // Refresh the customer search results
+        const searchTerm = document.getElementById("customer-search").value;
+        if (searchTerm) {
+          searchCustomers();
         } else {
-            // Create new customer
-            response = await fetch('/api/customers', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify(customerData)
-            });
+          // Show recent customers
+          searchCustomers();
         }
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            console.log('✅ Customer saved to DATABASE');
-            
-            closeCustomerModal();
-            
-            // Refresh the customers array from database
-            await refreshCustomers();
-            
-            // If the customer management modal is open, refresh its display
-            const managementModal = document.getElementById('customer-management-modal');
-            if (managementModal && managementModal.style.display === 'flex') {
-                renderCustomersTable();
-            }
-            
-            // If POS customer search area is visible, refresh the search results
-            const searchArea = document.getElementById('customer-search-area');
-            if (searchArea && searchArea.style.display === 'block') {
-                // Refresh the customer search results
-                const searchTerm = document.getElementById('customer-search').value;
-                if (searchTerm) {
-                    searchCustomers();
-                } else {
-                    // Show recent customers
-                    searchCustomers();
-                }
-            }
-            
-            showNotification(`Customer ${id ? 'updated' : 'added'} successfully!`, 'success');
-        } else {
-            throw new Error(data.error || 'Failed to save customer');
-        }
-    } catch (error) {
-        console.error('Database save failed:', error);
-        showNotification(error.message || 'Failed to save customer. Please try again.', 'error');
-    } finally {
-        saveBtn.innerHTML = originalText;
-        saveBtn.disabled = false;
+      }
+
+      showNotification(
+        `Customer ${id ? "updated" : "added"} successfully!`,
+        "success",
+      );
+    } else {
+      throw new Error(data.error || "Failed to save customer");
     }
+  } catch (error) {
+    console.error("Database save failed:", error);
+    showNotification(
+      error.message || "Failed to save customer. Please try again.",
+      "error",
+    );
+  } finally {
+    saveBtn.innerHTML = originalText;
+    saveBtn.disabled = false;
+  }
 }
 
 // Delete customer
 function deleteCustomer(customerId) {
-    const customer = customers.find(c => c.id === customerId);
-    if (!customer) {
-        showNotification('Customer not found', 'error');
-        return;
-    }
-    
-    itemToDelete = customerId;
-    deleteCallback = confirmDeleteCustomer;
-    document.getElementById('delete-message').textContent = `Are you sure you want to delete "${customer.name}"?`;
-    document.getElementById('delete-confirm-modal').style.display = 'flex';
+  const customer = customers.find((c) => c.id === customerId);
+  if (!customer) {
+    showNotification("Customer not found", "error");
+    return;
+  }
+
+  itemToDelete = customerId;
+  deleteCallback = confirmDeleteCustomer;
+  document.getElementById("delete-message").textContent =
+    `Are you sure you want to delete "${customer.name}"?`;
+  document.getElementById("delete-confirm-modal").style.display = "flex";
 }
 
 // Confirm delete customer - WITH DATABASE SYNC
 function confirmDeleteCustomer() {
-    const deletedCustomer = customers.find(c => c.id === itemToDelete);
-    
-    if (!deletedCustomer) {
-        showNotification('Customer not found', 'error');
-        closeDeleteModal();
-        return;
-    }
-    
-    // Show loading state on delete button
-    const deleteBtn = document.querySelector('#delete-confirm-modal .btn-danger');
-    const originalText = deleteBtn ? deleteBtn.innerHTML : 'Delete';
-    if (deleteBtn) {
-        deleteBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Deleting...';
-        deleteBtn.disabled = true;
-    }
-    
-    // Try API first
-    fetch(`/api/customers/${itemToDelete}`, {
-        method: 'DELETE',
-        credentials: 'include'
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            // Remove from local array
-            customers = customers.filter(c => c.id !== itemToDelete);
-            saveCustomers();
-            
-            // If this customer was selected in POS, clear selection
-            if (selectedCustomer && selectedCustomer.id === itemToDelete) {
-                selectedCustomer = null;
-                hideCustomerSelection();
-                updateCartTotals();
-            }
-            
-            // Update UI if management modal is open
-            if (document.getElementById('customer-management-modal').style.display === 'flex') {
-                renderCustomersTable();
-            }
-            
-            // Update POS customer search if open
-            const searchArea = document.getElementById('customer-search-area');
-            if (searchArea && searchArea.style.display === 'block') {
-                searchCustomers();
-            }
-            
-            addAuditLog(currentUser.name, 'DELETE', `Deleted customer: ${deletedCustomer.name}`);
-            showNotification(`Customer "${escapeHtml(deletedCustomer.name)}" deleted successfully`, 'success');
-        } else {
-            showNotification(data.error || 'Failed to delete customer', 'error');
+  const deletedCustomer = customers.find((c) => c.id === itemToDelete);
+
+  if (!deletedCustomer) {
+    showNotification("Customer not found", "error");
+    closeDeleteModal();
+    return;
+  }
+
+  // Show loading state on delete button
+  const deleteBtn = document.querySelector("#delete-confirm-modal .btn-danger");
+  const originalText = deleteBtn ? deleteBtn.innerHTML : "Delete";
+  if (deleteBtn) {
+    deleteBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Deleting...';
+    deleteBtn.disabled = true;
+  }
+
+  // Try API first
+  fetch(`/api/customers/${itemToDelete}`, {
+    method: "DELETE",
+    credentials: "include",
+  })
+    .then((response) => response.json())
+    .then((data) => {
+      if (data.success) {
+        // Remove from local array
+        customers = customers.filter((c) => c.id !== itemToDelete);
+        saveCustomers();
+
+        // If this customer was selected in POS, clear selection
+        if (selectedCustomer && selectedCustomer.id === itemToDelete) {
+          selectedCustomer = null;
+          hideCustomerSelection();
+          updateCartTotals();
         }
-    })
-    .catch(error => {
-        console.error('API delete failed:', error);
-        
-        if (confirm('Server error. Delete locally only? (Will sync when connection returns)')) {
-            // Remove from local arrays
-            customers = customers.filter(c => c.id !== itemToDelete);
-            saveCustomers();
-            addToPendingSync('delete', 'customer', { id: itemToDelete, name: deletedCustomer.name });
-            
-            // If this customer was selected in POS, clear selection
-            if (selectedCustomer && selectedCustomer.id === itemToDelete) {
-                selectedCustomer = null;
-                hideCustomerSelection();
-                updateCartTotals();
-            }
-            
-            // Update UI if management modal is open
-            if (document.getElementById('customer-management-modal').style.display === 'flex') {
-                renderCustomersTable();
-            }
-            
-            // Update POS customer search if open
-            const searchArea = document.getElementById('customer-search-area');
-            if (searchArea && searchArea.style.display === 'block') {
-                searchCustomers();
-            }
-            
-            addAuditLog(currentUser.name, 'DELETE', `Deleted customer: ${deletedCustomer.name} (offline mode - pending sync)`);
-            showNotification(`Customer "${deletedCustomer.name}" deleted locally. Will sync when connection returns.`, 'warning');
+
+        // Update UI if management modal is open
+        if (
+          document.getElementById("customer-management-modal").style.display ===
+          "flex"
+        ) {
+          renderCustomersTable();
         }
+
+        // Update POS customer search if open
+        const searchArea = document.getElementById("customer-search-area");
+        if (searchArea && searchArea.style.display === "block") {
+          searchCustomers();
+        }
+
+        addAuditLog(
+          currentUser.name,
+          "DELETE",
+          `Deleted customer: ${deletedCustomer.name}`,
+        );
+        showNotification(
+          `Customer "${escapeHtml(deletedCustomer.name)}" deleted successfully`,
+          "success",
+        );
+      } else {
+        showNotification(data.error || "Failed to delete customer", "error");
+      }
+    })
+    .catch((error) => {
+      console.error("API delete failed:", error);
+
+      if (
+        confirm(
+          "Server error. Delete locally only? (Will sync when connection returns)",
+        )
+      ) {
+        // Remove from local arrays
+        customers = customers.filter((c) => c.id !== itemToDelete);
+        saveCustomers();
+        addToPendingSync("delete", "customer", {
+          id: itemToDelete,
+          name: deletedCustomer.name,
+        });
+
+        // If this customer was selected in POS, clear selection
+        if (selectedCustomer && selectedCustomer.id === itemToDelete) {
+          selectedCustomer = null;
+          hideCustomerSelection();
+          updateCartTotals();
+        }
+
+        // Update UI if management modal is open
+        if (
+          document.getElementById("customer-management-modal").style.display ===
+          "flex"
+        ) {
+          renderCustomersTable();
+        }
+
+        // Update POS customer search if open
+        const searchArea = document.getElementById("customer-search-area");
+        if (searchArea && searchArea.style.display === "block") {
+          searchCustomers();
+        }
+
+        addAuditLog(
+          currentUser.name,
+          "DELETE",
+          `Deleted customer: ${deletedCustomer.name} (offline mode - pending sync)`,
+        );
+        showNotification(
+          `Customer "${deletedCustomer.name}" deleted locally. Will sync when connection returns.`,
+          "warning",
+        );
+      }
     })
     .finally(() => {
-        // Restore button
-        if (deleteBtn) {
-            deleteBtn.innerHTML = originalText;
-            deleteBtn.disabled = false;
-        }
-        closeDeleteModal();
+      // Restore button
+      if (deleteBtn) {
+        deleteBtn.innerHTML = originalText;
+        deleteBtn.disabled = false;
+      }
+      closeDeleteModal();
     });
 }
 
 // Toggle customer search in POS
 function toggleCustomerSearch() {
-    const searchArea = document.getElementById('customer-search-area');
-    const selectedBadge = document.getElementById('selected-customer-badge');
-    
-    console.log('Toggling customer search - Current state:', searchArea.style.display);
-    
-    if (searchArea.style.display === 'none' || searchArea.style.display === '') {
-        searchArea.style.display = 'block';
-        document.getElementById('customer-search').focus();
-        
-        // Load and display customers
-        if (customers.length === 0) {
-            console.log('No customers loaded, refreshing...');
-            refreshCustomers().then(() => {
-                searchCustomers();
-            });
-        } else {
-            searchCustomers();
-        }
-        
-        // Hide selected badge if showing
-        if (selectedBadge) {
-            selectedBadge.style.display = 'none';
-        }
+  const searchArea = document.getElementById("customer-search-area");
+  const selectedBadge = document.getElementById("selected-customer-badge");
+
+  console.log(
+    "Toggling customer search - Current state:",
+    searchArea.style.display,
+  );
+
+  if (searchArea.style.display === "none" || searchArea.style.display === "") {
+    searchArea.style.display = "block";
+    document.getElementById("customer-search").focus();
+
+    // Load and display customers
+    if (customers.length === 0) {
+      console.log("No customers loaded, refreshing...");
+      refreshCustomers().then(() => {
+        searchCustomers();
+      });
     } else {
-        searchArea.style.display = 'none';
+      searchCustomers();
     }
+
+    // Hide selected badge if showing
+    if (selectedBadge) {
+      selectedBadge.style.display = "none";
+    }
+  } else {
+    searchArea.style.display = "none";
+  }
 }
 // Search customers in POS
 function searchCustomers() {
-    const searchTerm = document.getElementById('customer-search').value.toLowerCase();
-    const resultsDiv = document.getElementById('customer-search-results');
-    
-    console.log('🔍 Searching customers - Term:', searchTerm, 'Total customers:', customers.length);
-    
-    if (!resultsDiv) {
-        console.error('❌ Results div not found!');
-        return;
-    }
-    
-    if (!customers || customers.length === 0) {
-        resultsDiv.innerHTML = safeHtml('<div style="padding: 10px; text-align: center; color: #7f8c8d;">No customers found. Click "New Customer" to add one.</div>');
-        return;
-    }
-    
-    let filteredCustomers = [];
-    
-    if (!searchTerm) {
-        // Show recent customers (last 5 added)
-        filteredCustomers = [...customers].sort((a, b) => {
-            const dateA = a.updatedAt ? new Date(a.updatedAt) : new Date(0);
-            const dateB = b.updatedAt ? new Date(b.updatedAt) : new Date(0);
-            return dateB - dateA;
-        }).slice(0, 5);
-    } else {
-        // Filter customers by search term
-        filteredCustomers = customers.filter(c => 
-            (c.name && c.name.toLowerCase().includes(searchTerm)) ||
-            (c.phone && c.phone.toLowerCase().includes(searchTerm))
-        ).slice(0, 10);
-    }
-    
-    console.log('🔍 Found customers to display:', filteredCustomers.length);
-    
-    if (filteredCustomers.length === 0) {
-        resultsDiv.innerHTML = safeHtml('<div style="padding: 10px; text-align: center; color: #7f8c8d;">No customers found. <a href="#" onclick="showAddCustomerModal(); return false;">Add New Customer</a>?</div>');
-        return;
-    }
-    
-    // Build HTML with proper onclick handlers
-    let html = '';
-    filteredCustomers.forEach(customer => {
-        // Use a data attribute instead of inline onclick for better debugging
-        html += `<div class="customer-result-item" data-customer-id="${customer.id}" style="cursor: pointer;">`;
-        html += '<div class="customer-result-info">';
-        html += '<span class="customer-result-name">' + escapeHtml(customer.name) + '</span>';
-        html += '<span class="customer-result-phone">' + escapeHtml(customer.phone || 'No Phone') + '</span>';
-        html += '</div>';
-        html += '<div class="customer-result-points">' + escapeHtml(customer.loyaltyPoints || 0) + ' pts</div>';
-        html += '</div>';
+  const searchTerm = document
+    .getElementById("customer-search")
+    .value.toLowerCase();
+  const resultsDiv = document.getElementById("customer-search-results");
+
+  console.log(
+    "🔍 Searching customers - Term:",
+    searchTerm,
+    "Total customers:",
+    customers.length,
+  );
+
+  if (!resultsDiv) {
+    console.error("❌ Results div not found!");
+    return;
+  }
+
+  if (!customers || customers.length === 0) {
+    resultsDiv.innerHTML = safeHtml(
+      '<div style="padding: 10px; text-align: center; color: #7f8c8d;">No customers found. Click "New Customer" to add one.</div>',
+    );
+    return;
+  }
+
+  let filteredCustomers = [];
+
+  if (!searchTerm) {
+    // Show recent customers (last 5 added)
+    filteredCustomers = [...customers]
+      .sort((a, b) => {
+        const dateA = a.updatedAt ? new Date(a.updatedAt) : new Date(0);
+        const dateB = b.updatedAt ? new Date(b.updatedAt) : new Date(0);
+        return dateB - dateA;
+      })
+      .slice(0, 5);
+  } else {
+    // Filter customers by search term
+    filteredCustomers = customers
+      .filter(
+        (c) =>
+          (c.name && c.name.toLowerCase().includes(searchTerm)) ||
+          (c.phone && c.phone.toLowerCase().includes(searchTerm)),
+      )
+      .slice(0, 10);
+  }
+
+  console.log("🔍 Found customers to display:", filteredCustomers.length);
+
+  if (filteredCustomers.length === 0) {
+    resultsDiv.innerHTML = safeHtml(
+      '<div style="padding: 10px; text-align: center; color: #7f8c8d;">No customers found. <a href="#" onclick="showAddCustomerModal(); return false;">Add New Customer</a>?</div>',
+    );
+    return;
+  }
+
+  // Build HTML with proper onclick handlers
+  let html = "";
+  filteredCustomers.forEach((customer) => {
+    // Use a data attribute instead of inline onclick for better debugging
+    html += `<div class="customer-result-item" data-customer-id="${customer.id}" style="cursor: pointer;">`;
+    html += '<div class="customer-result-info">';
+    html +=
+      '<span class="customer-result-name">' +
+      escapeHtml(customer.name) +
+      "</span>";
+    html +=
+      '<span class="customer-result-phone">' +
+      escapeHtml(customer.phone || "No Phone") +
+      "</span>";
+    html += "</div>";
+    html +=
+      '<div class="customer-result-points">' +
+      escapeHtml(customer.loyaltyPoints || 0) +
+      " pts</div>";
+    html += "</div>";
+  });
+
+  resultsDiv.innerHTML = safeHtml(html);
+
+  // Add click event listeners to each result item
+  const resultItems = resultsDiv.querySelectorAll(".customer-result-item");
+  console.log("🔍 Found result items:", resultItems.length);
+
+  resultItems.forEach((item) => {
+    const customerId = item.getAttribute("data-customer-id");
+    console.log("🔍 Adding click listener for customer ID:", customerId);
+
+    // Remove any existing listeners
+    const newItem = item.cloneNode(true);
+    item.parentNode.replaceChild(newItem, item);
+
+    // Add new click listener
+    newItem.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = this.getAttribute("data-customer-id");
+      console.log("👆 Customer clicked! ID:", id);
+      selectCustomer(id);
     });
-    
-    resultsDiv.innerHTML = safeHtml(html);
-    
-    // Add click event listeners to each result item
-    const resultItems = resultsDiv.querySelectorAll('.customer-result-item');
-    console.log('🔍 Found result items:', resultItems.length);
-    
-    resultItems.forEach(item => {
-        const customerId = item.getAttribute('data-customer-id');
-        console.log('🔍 Adding click listener for customer ID:', customerId);
-        
-        // Remove any existing listeners
-        const newItem = item.cloneNode(true);
-        item.parentNode.replaceChild(newItem, item);
-        
-        // Add new click listener
-        newItem.addEventListener('click', function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            const id = this.getAttribute('data-customer-id');
-            console.log('👆 Customer clicked! ID:', id);
-            selectCustomer(id);
-        });
-        
-        // Add hover effect
-        newItem.style.cursor = 'pointer';
-        newItem.onmouseover = function() { this.style.backgroundColor = '#e3f2fd'; };
-        newItem.onmouseout = function() { this.style.backgroundColor = ''; };
-    });
+
+    // Add hover effect
+    newItem.style.cursor = "pointer";
+    newItem.onmouseover = function () {
+      this.style.backgroundColor = "#e3f2fd";
+    };
+    newItem.onmouseout = function () {
+      this.style.backgroundColor = "";
+    };
+  });
 }
 
 function forceShowCustomerSearch() {
-    console.log('🔧 Force showing customer search');
-    
-    const searchArea = document.getElementById('customer-search-area');
-    const selectedBadge = document.getElementById('selected-customer-badge');
-    
-    if (searchArea) {
-        searchArea.style.display = 'block';
-        document.getElementById('customer-search').focus();
-    }
-    
-    if (selectedBadge) {
-        selectedBadge.style.display = 'none';
-    }
-    
-    // Refresh customers
-    refreshCustomers().then(() => {
-        searchCustomers();
-    });
+  console.log("🔧 Force showing customer search");
+
+  const searchArea = document.getElementById("customer-search-area");
+  const selectedBadge = document.getElementById("selected-customer-badge");
+
+  if (searchArea) {
+    searchArea.style.display = "block";
+    document.getElementById("customer-search").focus();
+  }
+
+  if (selectedBadge) {
+    selectedBadge.style.display = "none";
+  }
+
+  // Refresh customers
+  refreshCustomers().then(() => {
+    searchCustomers();
+  });
 }
 
 // Override the toggle function for debugging
 const originalToggle = window.toggleCustomerSearch;
-window.toggleCustomerSearch = function() {
-    console.log('🔘 Toggle Customer Search clicked');
-    originalToggle();
+window.toggleCustomerSearch = function () {
+  console.log("🔘 Toggle Customer Search clicked");
+  originalToggle();
 };
 
 // Select a customer for the current order
 function selectCustomer(customerId) {
-    console.log('🔍 selectCustomer called with ID:', customerId);
-    console.log('🔍 Current customers array:', customers);
-    
-    // Ensure customerId is a number
-    const id = parseInt(customerId);
-    
-    const customer = customers.find(c => c.id === id);
-    console.log('🔍 Found customer:', customer);
-    
-    if (!customer) {
-        console.error('❌ Customer not found for ID:', id);
-        showNotification('Customer not found', 'error');
-        return;
-    }
-    
-    console.log('✅ Customer selected:', customer);
-    
-    selectedCustomer = customer;
-    
-    // Update UI elements
-    const searchArea = document.getElementById('customer-search-area');
-    const selectedBadge = document.getElementById('selected-customer-badge');
-    const selectedNameDisplay = document.getElementById('selected-customer-name-display');
-    const selectedPhoneDisplay = document.getElementById('selected-customer-phone-display');
-    const selectedPointsDisplay = document.getElementById('selected-customer-points-display');
-    const loyaltyBenefits = document.getElementById('loyalty-benefits');
-    const selectedCustomerNameSpan = document.getElementById('selected-customer-name');
-    
-    console.log('🔍 UI Elements found:', {
-        searchArea: !!searchArea,
-        selectedBadge: !!selectedBadge,
-        selectedNameDisplay: !!selectedNameDisplay,
-        selectedPhoneDisplay: !!selectedPhoneDisplay,
-        selectedPointsDisplay: !!selectedPointsDisplay,
-        loyaltyBenefits: !!loyaltyBenefits
-    });
-    
-    // Hide search area
-    if (searchArea) {
-        searchArea.style.display = 'none';
-        console.log('✅ Hidden search area');
-    }
-    
-    // Show selected customer badge
-    if (selectedBadge) {
-        selectedBadge.style.display = 'flex';
-        console.log('✅ Showing selected badge');
-    }
-    
-    // Update customer info
-    if (selectedNameDisplay) {
-        selectedNameDisplay.textContent = escapeHtml(customer.name);
-        console.log('✅ Updated name:', customer.name);
-    }
-    
-    if (selectedPhoneDisplay) {
-        selectedPhoneDisplay.textContent = customer.phone || 'No Phone';
-        console.log('✅ Updated phone:', customer.phone);
-    }
-    
-    if (selectedPointsDisplay) {
-        selectedPointsDisplay.textContent = (customer.loyaltyPoints || 0) + ' pts';
-        console.log('✅ Updated points:', customer.loyaltyPoints);
-    }
-    
-    if (selectedCustomerNameSpan) {
-        selectedCustomerNameSpan.textContent = escapeHtml(customer.name);
-        selectedCustomerNameSpan.style.display = 'inline';
-        console.log('✅ Updated selected name span');
-    }
-    
-    // Show loyalty benefits
-    if (loyaltyBenefits) {
-        loyaltyBenefits.style.display = 'block';
-        console.log('✅ Showing loyalty benefits');
-    }
-    
-    // Update cart totals with discount
-    console.log('🔄 Updating cart totals...');
-    updateCartTotals();
-    
-    // Update payment modal if open
-    if (document.getElementById('payment-modal') && 
-        document.getElementById('payment-modal').style.display === 'flex') {
-        updatePaymentModal();
-        console.log('✅ Updated payment modal');
-    }
-    
-    // Force a cart render to show discount
-    renderCart();
-    
-    showNotification(`✅ Customer selected: ${customer.name}`, 'success');
+  console.log("🔍 selectCustomer called with ID:", customerId);
+  console.log("🔍 Current customers array:", customers);
+
+  // Ensure customerId is a number
+  const id = parseInt(customerId);
+
+  const customer = customers.find((c) => c.id === id);
+  console.log("🔍 Found customer:", customer);
+
+  if (!customer) {
+    console.error("❌ Customer not found for ID:", id);
+    showNotification("Customer not found", "error");
+    return;
+  }
+
+  console.log("✅ Customer selected:", customer);
+
+  selectedCustomer = customer;
+
+  // Update UI elements
+  const searchArea = document.getElementById("customer-search-area");
+  const selectedBadge = document.getElementById("selected-customer-badge");
+  const selectedNameDisplay = document.getElementById(
+    "selected-customer-name-display",
+  );
+  const selectedPhoneDisplay = document.getElementById(
+    "selected-customer-phone-display",
+  );
+  const selectedPointsDisplay = document.getElementById(
+    "selected-customer-points-display",
+  );
+  const loyaltyBenefits = document.getElementById("loyalty-benefits");
+  const selectedCustomerNameSpan = document.getElementById(
+    "selected-customer-name",
+  );
+
+  console.log("🔍 UI Elements found:", {
+    searchArea: !!searchArea,
+    selectedBadge: !!selectedBadge,
+    selectedNameDisplay: !!selectedNameDisplay,
+    selectedPhoneDisplay: !!selectedPhoneDisplay,
+    selectedPointsDisplay: !!selectedPointsDisplay,
+    loyaltyBenefits: !!loyaltyBenefits,
+  });
+
+  // Hide search area
+  if (searchArea) {
+    searchArea.style.display = "none";
+    console.log("✅ Hidden search area");
+  }
+
+  // Show selected customer badge
+  if (selectedBadge) {
+    selectedBadge.style.display = "flex";
+    console.log("✅ Showing selected badge");
+  }
+
+  // Update customer info
+  if (selectedNameDisplay) {
+    selectedNameDisplay.textContent = escapeHtml(customer.name);
+    console.log("✅ Updated name:", customer.name);
+  }
+
+  if (selectedPhoneDisplay) {
+    selectedPhoneDisplay.textContent = customer.phone || "No Phone";
+    console.log("✅ Updated phone:", customer.phone);
+  }
+
+  if (selectedPointsDisplay) {
+    selectedPointsDisplay.textContent = (customer.loyaltyPoints || 0) + " pts";
+    console.log("✅ Updated points:", customer.loyaltyPoints);
+  }
+
+  if (selectedCustomerNameSpan) {
+    selectedCustomerNameSpan.textContent = escapeHtml(customer.name);
+    selectedCustomerNameSpan.style.display = "inline";
+    console.log("✅ Updated selected name span");
+  }
+
+  // Show loyalty benefits
+  if (loyaltyBenefits) {
+    loyaltyBenefits.style.display = "block";
+    console.log("✅ Showing loyalty benefits");
+  }
+
+  // Update cart totals with discount
+  console.log("🔄 Updating cart totals...");
+  updateCartTotals();
+
+  // Update payment modal if open
+  if (
+    document.getElementById("payment-modal") &&
+    document.getElementById("payment-modal").style.display === "flex"
+  ) {
+    updatePaymentModal();
+    console.log("✅ Updated payment modal");
+  }
+
+  // Force a cart render to show discount
+  renderCart();
+
+  showNotification(`✅ Customer selected: ${customer.name}`, "success");
 }
 
 // Remove selected customer
 function removeCustomer() {
-    console.log('Removing selected customer');
-    
-    selectedCustomer = null;
-    
-    // Update UI
-    const selectedBadge = document.getElementById('selected-customer-badge');
-    const loyaltyBenefits = document.getElementById('loyalty-benefits');
-    const selectedCustomerNameSpan = document.getElementById('selected-customer-name');
-    
-    if (selectedBadge) selectedBadge.style.display = 'none';
-    if (loyaltyBenefits) loyaltyBenefits.style.display = 'none';
-    if (selectedCustomerNameSpan) selectedCustomerNameSpan.textContent = '';
-    
-    // Update cart totals (removes discount)
-    updateCartTotals();
-    
-    showNotification('Customer removed', 'info');
+  console.log("Removing selected customer");
+
+  selectedCustomer = null;
+
+  // Update UI
+  const selectedBadge = document.getElementById("selected-customer-badge");
+  const loyaltyBenefits = document.getElementById("loyalty-benefits");
+  const selectedCustomerNameSpan = document.getElementById(
+    "selected-customer-name",
+  );
+
+  if (selectedBadge) selectedBadge.style.display = "none";
+  if (loyaltyBenefits) loyaltyBenefits.style.display = "none";
+  if (selectedCustomerNameSpan) selectedCustomerNameSpan.textContent = "";
+
+  // Update cart totals (removes discount)
+  updateCartTotals();
+
+  showNotification("Customer removed", "info");
 }
 
 // Hide customer selection UI
 function hideCustomerSelection() {
-    document.getElementById('selected-customer-badge').style.display = 'none';
-    document.getElementById('loyalty-benefits').style.display = 'none';
+  document.getElementById("selected-customer-badge").style.display = "none";
+  document.getElementById("loyalty-benefits").style.display = "none";
 }
 
 // Update customer points after purchase
 function updateCustomerPoints(customerId, pointsEarned, totalSpentKES) {
-    const customer = customers.find(c => c.id === customerId);
-    if (!customer) return;
-    
-    customer.loyaltyPoints = (customer.loyaltyPoints || 0) + pointsEarned;
-    customer.totalSpent = (customer.totalSpent || 0) + totalSpentKES;
-    customer.visitCount = (customer.visitCount || 0) + 1;
-    customer.updatedAt = new Date().toISOString();
-    
-    saveCustomers();
+  const customer = customers.find((c) => c.id === customerId);
+  if (!customer) return;
+
+  customer.loyaltyPoints = (customer.loyaltyPoints || 0) + pointsEarned;
+  customer.totalSpent = (customer.totalSpent || 0) + totalSpentKES;
+  customer.visitCount = (customer.visitCount || 0) + 1;
+  customer.updatedAt = new Date().toISOString();
+
+  saveCustomers();
 }
 
 // =============================================
@@ -10384,611 +11455,721 @@ function updateCustomerPoints(customerId, pointsEarned, totalSpentKES) {
 // =============================================
 
 function processPayment() {
-    if (!currentUser) {
-        showNotification( __('Please Login'), 'error');
-        return;
+  if (!currentUser) {
+    showNotification(__("Please Login"), "error");
+    return;
+  }
+
+  if (cart.length === 0) {
+    showNotification(__("Cart is Empty"), "error");
+    return;
+  }
+
+  // Validate cart items against menu
+  const invalidItems = cart.filter((cartItem) => {
+    return !menuItems.some(
+      (menuItem) =>
+        menuItem.id === cartItem.id || menuItem.name === cartItem.name,
+    );
+  });
+
+  if (invalidItems.length > 0) {
+    const itemNames = invalidItems.map((i) => i.name).join(", ");
+    showNotification(
+      `The following items are no longer available: ${itemNames}. Please remove them from your cart.`,
+      "warning",
+    );
+    return;
+  }
+
+  // Check inventory
+  const outOfStockItems = checkCartAgainstInventory();
+  if (outOfStockItems.length > 0) {
+    const items = outOfStockItems.join(", ");
+    if (
+      !confirm(
+        __("Warning: Out of Stock") +
+          ": " +
+          items +
+          "\n\n" +
+          __("Continue Anyway"),
+      )
+    ) {
+      return;
     }
-    
-    if (cart.length === 0) {
-        showNotification( __('Cart is Empty'), 'error');
-        return;
-    }
-    
-    // Validate cart items against menu
-    const invalidItems = cart.filter(cartItem => {
-        return !menuItems.some(menuItem => menuItem.id === cartItem.id || menuItem.name === cartItem.name);
-    });
-    
-    if (invalidItems.length > 0) {
-        const itemNames = invalidItems.map(i => i.name).join(', ');
-        showNotification(`The following items are no longer available: ${itemNames}. Please remove them from your cart.`, 'warning');
-        return;
-    }
-    
-    // Check inventory
-    const outOfStockItems = checkCartAgainstInventory();
-    if (outOfStockItems.length > 0) {
-        const items = outOfStockItems.join(', ');
-        if (!confirm( __('Warning: Out of Stock') + ': ' + items + '\n\n' + __('Continue Anyway'))) {
-            return;
-        }
-    }
-    
-    tipAmount = 0;
-    currentPaymentMethod = 'cash';
-    
-    updatePaymentModal();
-    
-    const modal = document.getElementById('payment-modal');
-    if (modal) {
-        modal.style.display = 'flex';
-    }
+  }
+
+  tipAmount = 0;
+  currentPaymentMethod = "cash";
+
+  updatePaymentModal();
+
+  const modal = document.getElementById("payment-modal");
+  if (modal) {
+    modal.style.display = "flex";
+  }
 }
 
 function checkCartAgainstInventory() {
-    const outOfStock = [];
-    
-    cart.forEach(item => {
-        const inventoryItem = inventoryItems.find(inv => 
-            inv.name && inv.name.toLowerCase() === item.name.toLowerCase()
-        );
-        
-        if (inventoryItem && inventoryItem.stock <= 0) {
-            if (!outOfStock.includes(item.name)) {
-                outOfStock.push(item.name);
-            }
-        }
-    });
-    
-    return outOfStock;
+  const outOfStock = [];
+
+  cart.forEach((item) => {
+    const inventoryItem = inventoryItems.find(
+      (inv) => inv.name && inv.name.toLowerCase() === item.name.toLowerCase(),
+    );
+
+    if (inventoryItem && inventoryItem.stock <= 0) {
+      if (!outOfStock.includes(item.name)) {
+        outOfStock.push(item.name);
+      }
+    }
+  });
+
+  return outOfStock;
 }
 
 function updatePaymentModal() {
-    // Calculate subtotal in KES - FIXED: Ensure all prices are numbers
-    const subtotalKES = cart.reduce((sum, item) => {
-        const price = parseFloat(item.price) || 0;
-        return sum + price;
-    }, 0);
-    
-    console.log("Cart items:", cart); // Debug
-    console.log("Subtotal KES:", subtotalKES); // Debug
-    
-    const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
-    
-    // Calculate loyalty discount
-    const discountRate = calculateLoyaltyDiscount();
-    const discountKES = subtotalKES * discountRate;
-    const discountedSubtotalKES = subtotalKES - discountKES;
-    
-    const taxKES = discountedSubtotalKES * (taxRate / 100);
-    const totalKES = discountedSubtotalKES + taxKES + tipAmount;
-    
-    // Calculate points to earn
-    const pointsToEarn = calculatePointsToEarn(subtotalKES);
-    
-    // Update summary displays (converted)
-    document.getElementById('payment-subtotal').textContent = formatPrice(subtotalKES);
-    
-    // Show/hide discount row
-    const discountRow = document.getElementById('payment-discount-row');
-    if (discountKES > 0) {
-        discountRow.style.display = 'flex';
-        document.getElementById('payment-discount').textContent = '-' + formatPrice(discountKES);
-    } else {
-        discountRow.style.display = 'none';
-    }
-    
-    document.getElementById('payment-tax').textContent = formatPrice(taxKES);
-    document.getElementById('payment-total').textContent = formatPrice(totalKES);
-    
-    // Show/hide points row
-    const pointsRow = document.getElementById('payment-points-row');
-    if (selectedCustomer && pointsToEarn > 0) {
-        pointsRow.style.display = 'flex';
-        document.getElementById('payment-points').textContent = pointsToEarn;
-    } else {
-        pointsRow.style.display = 'none';
-    }
-    
-    // Show customer info in payment modal
-    const customerInfo = document.getElementById('payment-customer-info');
-    if (selectedCustomer) {
-        customerInfo.style.display = 'block';
-        document.getElementById('payment-customer-name').textContent = escapeHtml(selectedCustomer.name);
-        document.getElementById('payment-customer-points').textContent = (selectedCustomer.loyaltyPoints || 0) + ' pts';
-        
-        const tier = getCustomerTier(selectedCustomer.loyaltyPoints || 0);
-        document.getElementById('payment-customer-tier').textContent = tier + ' ' + __('tier') + ' • ' + (discountRate * 100) + '% ' + __('off');
-    } else {
-        customerInfo.style.display = 'none';
-    }
-    
-    // Display items - FIXED: Better item grouping and calculation
-    const itemsDiv = document.getElementById('payment-items');
-    if (itemsDiv) {
-        // Group identical items for display
-        const itemMap = new Map();
-        cart.forEach(item => {
-            const key = item.name;
-            const price = parseFloat(item.price) || 0;
-            
-            if (itemMap.has(key)) {
-                const existing = itemMap.get(key);
-                existing.quantity += 1;
-                existing.total += price;
-            } else {
-                itemMap.set(key, {
-                    name: item.name,
-                    price: price,
-                    quantity: 1,
-                    total: price
-                });
-            }
+  // Calculate subtotal in KES - FIXED: Ensure all prices are numbers
+  const subtotalKES = cart.reduce((sum, item) => {
+    const price = parseFloat(item.price) || 0;
+    return sum + price;
+  }, 0);
+
+  console.log("Cart items:", cart); // Debug
+  console.log("Subtotal KES:", subtotalKES); // Debug
+
+  const taxRate = parseFloat(
+    document.getElementById("tax-rate-display")?.textContent || "16.0",
+  );
+
+  // Calculate loyalty discount
+  const discountRate = calculateLoyaltyDiscount();
+  const discountKES = subtotalKES * discountRate;
+  const discountedSubtotalKES = subtotalKES - discountKES;
+
+  const taxKES = discountedSubtotalKES * (taxRate / 100);
+  const totalKES = discountedSubtotalKES + taxKES + tipAmount;
+
+  // Calculate points to earn
+  const pointsToEarn = calculatePointsToEarn(subtotalKES);
+
+  // Update summary displays (converted)
+  document.getElementById("payment-subtotal").textContent =
+    formatPrice(subtotalKES);
+
+  // Show/hide discount row
+  const discountRow = document.getElementById("payment-discount-row");
+  if (discountKES > 0) {
+    discountRow.style.display = "flex";
+    document.getElementById("payment-discount").textContent =
+      "-" + formatPrice(discountKES);
+  } else {
+    discountRow.style.display = "none";
+  }
+
+  document.getElementById("payment-tax").textContent = formatPrice(taxKES);
+  document.getElementById("payment-total").textContent = formatPrice(totalKES);
+
+  // Show/hide points row
+  const pointsRow = document.getElementById("payment-points-row");
+  if (selectedCustomer && pointsToEarn > 0) {
+    pointsRow.style.display = "flex";
+    document.getElementById("payment-points").textContent = pointsToEarn;
+  } else {
+    pointsRow.style.display = "none";
+  }
+
+  // Show customer info in payment modal
+  const customerInfo = document.getElementById("payment-customer-info");
+  if (selectedCustomer) {
+    customerInfo.style.display = "block";
+    document.getElementById("payment-customer-name").textContent = escapeHtml(
+      selectedCustomer.name,
+    );
+    document.getElementById("payment-customer-points").textContent =
+      (selectedCustomer.loyaltyPoints || 0) + " pts";
+
+    const tier = getCustomerTier(selectedCustomer.loyaltyPoints || 0);
+    document.getElementById("payment-customer-tier").textContent =
+      tier + " " + __("tier") + " • " + discountRate * 100 + "% " + __("off");
+  } else {
+    customerInfo.style.display = "none";
+  }
+
+  // Display items - FIXED: Better item grouping and calculation
+  const itemsDiv = document.getElementById("payment-items");
+  if (itemsDiv) {
+    // Group identical items for display
+    const itemMap = new Map();
+    cart.forEach((item) => {
+      const key = item.name;
+      const price = parseFloat(item.price) || 0;
+
+      if (itemMap.has(key)) {
+        const existing = itemMap.get(key);
+        existing.quantity += 1;
+        existing.total += price;
+      } else {
+        itemMap.set(key, {
+          name: item.name,
+          price: price,
+          quantity: 1,
+          total: price,
         });
-        
-        let html = '';
-        itemMap.forEach(item => {
-            html += '<div class="payment-item">';
-            html += '<span>' + escapeHtml(item.name) + (item.quantity > 1 ? ' (x' + item.quantity + ')' : '') + '</span>';
-            html += '<span>' + formatPrice(item.total) + '</span>';
-            html += '</div>';
-        });
-        
-        itemsDiv.innerHTML = html;
-    }
-    
-    // Reset form fields
-    const amountTendered = document.getElementById('amount-tendered');
-    if (amountTendered) amountTendered.value = '';
-    
-    const changeAmount = document.getElementById('change-amount');
-    if (changeAmount) changeAmount.value = formatPrice(0);
-    
-    // Clear card fields
-    const cardNumber = document.getElementById('card-number');
-    if (cardNumber) cardNumber.value = '';
-    
-    const cardExpiry = document.getElementById('card-expiry');
-    if (cardExpiry) cardExpiry.value = '';
-    
-    const cardCvv = document.getElementById('card-cvv');
-    if (cardCvv) cardCvv.value = '';
-    
-    // Clear gift card fields
-    const giftCardNumber = document.getElementById('gift-card-number');
-    if (giftCardNumber) giftCardNumber.value = '';
-    
-    // Hide custom tip field
-    const customTipField = document.getElementById('custom-tip-field');
-    if (customTipField) customTipField.style.display = 'none';
-    
-    // Reset tip amount
-    tipAmount = 0;
+      }
+    });
+
+    let html = "";
+    itemMap.forEach((item) => {
+      html += '<div class="payment-item">';
+      html +=
+        "<span>" +
+        escapeHtml(item.name) +
+        (item.quantity > 1 ? " (x" + item.quantity + ")" : "") +
+        "</span>";
+      html += "<span>" + formatPrice(item.total) + "</span>";
+      html += "</div>";
+    });
+
+    itemsDiv.innerHTML = html;
+  }
+
+  // Reset form fields
+  const amountTendered = document.getElementById("amount-tendered");
+  if (amountTendered) amountTendered.value = "";
+
+  const changeAmount = document.getElementById("change-amount");
+  if (changeAmount) changeAmount.value = formatPrice(0);
+
+  // Clear card fields
+  const cardNumber = document.getElementById("card-number");
+  if (cardNumber) cardNumber.value = "";
+
+  const cardExpiry = document.getElementById("card-expiry");
+  if (cardExpiry) cardExpiry.value = "";
+
+  const cardCvv = document.getElementById("card-cvv");
+  if (cardCvv) cardCvv.value = "";
+
+  // Clear gift card fields
+  const giftCardNumber = document.getElementById("gift-card-number");
+  if (giftCardNumber) giftCardNumber.value = "";
+
+  // Hide custom tip field
+  const customTipField = document.getElementById("custom-tip-field");
+  if (customTipField) customTipField.style.display = "none";
+
+  // Reset tip amount
+  tipAmount = 0;
 }
 
 function selectPaymentMethod(method) {
-    currentPaymentMethod = method;
-    
-    document.querySelectorAll('.payment-method-btn').forEach(btn => {
-        btn.classList.remove('active');
-    });
-    
-    const methodBtn = document.getElementById(`method-${method}`);
-    if (methodBtn) methodBtn.classList.add('active');
-    
-    const cashFields = document.getElementById('cash-payment-fields');
-    const cardFields = document.getElementById('card-payment-fields');
-    const giftFields = document.getElementById('gift-payment-fields');
-    
-    if (cashFields) cashFields.style.display = method === 'cash' ? 'block' : 'none';
-    if (cardFields) cardFields.style.display = method === 'card' ? 'block' : 'none';
-    if (giftFields) giftFields.style.display = method === 'gift' ? 'block' : 'none';
+  currentPaymentMethod = method;
+
+  document.querySelectorAll(".payment-method-btn").forEach((btn) => {
+    btn.classList.remove("active");
+  });
+
+  const methodBtn = document.getElementById(`method-${method}`);
+  if (methodBtn) methodBtn.classList.add("active");
+
+  const cashFields = document.getElementById("cash-payment-fields");
+  const cardFields = document.getElementById("card-payment-fields");
+  const giftFields = document.getElementById("gift-payment-fields");
+
+  if (cashFields)
+    cashFields.style.display = method === "cash" ? "block" : "none";
+  if (cardFields)
+    cardFields.style.display = method === "card" ? "block" : "none";
+  if (giftFields)
+    giftFields.style.display = method === "gift" ? "block" : "none";
 }
 
 function calculateChange() {
-    const totalEl = document.getElementById('payment-total');
-    if (!totalEl) return;
-    
-    const totalKES = parsePriceToKES(totalEl.textContent);
-    const amountTendered = document.getElementById('amount-tendered');
-    const tenderedDisplay = parseFloat(amountTendered?.value) || 0;
-    
-    // Convert tendered amount to KES for calculation
-    const tenderedKES = tenderedDisplay / exchangeRate;
-    const changeKES = tenderedKES - totalKES;
-    
-    const changeAmount = document.getElementById('change-amount');
-    if (changeAmount) {
-        changeAmount.value = changeKES > 0 ? formatPrice(changeKES * exchangeRate) : formatPrice(0);
-    }
+  const totalEl = document.getElementById("payment-total");
+  if (!totalEl) return;
+
+  const totalKES = parsePriceToKES(totalEl.textContent);
+  const amountTendered = document.getElementById("amount-tendered");
+  const tenderedDisplay = parseFloat(amountTendered?.value) || 0;
+
+  // Convert tendered amount to KES for calculation
+  const tenderedKES = tenderedDisplay / exchangeRate;
+  const changeKES = tenderedKES - totalKES;
+
+  const changeAmount = document.getElementById("change-amount");
+  if (changeAmount) {
+    changeAmount.value =
+      changeKES > 0 ? formatPrice(changeKES * exchangeRate) : formatPrice(0);
+  }
 }
 
 function addTip(percentage) {
-    const subtotalKES = cart.reduce((sum, item) => {
-        const price = parseFloat(item.price) || 0;
-        return sum + price;
-    }, 0);
-    
-    const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
-    
-    // Apply discount first
-    const discountRate = calculateLoyaltyDiscount();
-    const discountedSubtotalKES = subtotalKES - (subtotalKES * discountRate);
-    const taxKES = discountedSubtotalKES * (taxRate / 100);
-    
-    if (percentage === 0) {
-        tipAmount = 0;
-    } else {
-        tipAmount = discountedSubtotalKES * (percentage / 100);
-    }
-    
-    const newTotalKES = discountedSubtotalKES + taxKES + tipAmount;
-    document.getElementById('payment-total').textContent = formatPrice(newTotalKES);
-    document.getElementById('custom-tip-field').style.display = 'none';
+  const subtotalKES = cart.reduce((sum, item) => {
+    const price = parseFloat(item.price) || 0;
+    return sum + price;
+  }, 0);
+
+  const taxRate = parseFloat(
+    document.getElementById("tax-rate-display")?.textContent || "16.0",
+  );
+
+  // Apply discount first
+  const discountRate = calculateLoyaltyDiscount();
+  const discountedSubtotalKES = subtotalKES - subtotalKES * discountRate;
+  const taxKES = discountedSubtotalKES * (taxRate / 100);
+
+  if (percentage === 0) {
+    tipAmount = 0;
+  } else {
+    tipAmount = discountedSubtotalKES * (percentage / 100);
+  }
+
+  const newTotalKES = discountedSubtotalKES + taxKES + tipAmount;
+  document.getElementById("payment-total").textContent =
+    formatPrice(newTotalKES);
+  document.getElementById("custom-tip-field").style.display = "none";
 }
 
 function customTip() {
-    document.getElementById('custom-tip-field').style.display = 'block';
+  document.getElementById("custom-tip-field").style.display = "block";
 }
 
 function applyCustomTip() {
-    const customTipDisplay = parseFloat(document.getElementById('custom-tip-amount').value) || 0;
-    
-    if (customTipDisplay > 0) {
-        const subtotalKES = cart.reduce((sum, item) => {
-            const price = parseFloat(item.price) || 0;
-            return sum + price;
-        }, 0);
-        
-        const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
-        
-        // Apply discount first
-        const discountRate = calculateLoyaltyDiscount();
-        const discountedSubtotalKES = subtotalKES - (subtotalKES * discountRate);
-        const taxKES = discountedSubtotalKES * (taxRate / 100);
-        
-        // Convert tip to KES
-        tipAmount = customTipDisplay / exchangeRate;
-        
-        const newTotalKES = discountedSubtotalKES + taxKES + tipAmount;
-        document.getElementById('payment-total').textContent = formatPrice(newTotalKES);
-    }
+  const customTipDisplay =
+    parseFloat(document.getElementById("custom-tip-amount").value) || 0;
+
+  if (customTipDisplay > 0) {
+    const subtotalKES = cart.reduce((sum, item) => {
+      const price = parseFloat(item.price) || 0;
+      return sum + price;
+    }, 0);
+
+    const taxRate = parseFloat(
+      document.getElementById("tax-rate-display")?.textContent || "16.0",
+    );
+
+    // Apply discount first
+    const discountRate = calculateLoyaltyDiscount();
+    const discountedSubtotalKES = subtotalKES - subtotalKES * discountRate;
+    const taxKES = discountedSubtotalKES * (taxRate / 100);
+
+    // Convert tip to KES
+    tipAmount = customTipDisplay / exchangeRate;
+
+    const newTotalKES = discountedSubtotalKES + taxKES + tipAmount;
+    document.getElementById("payment-total").textContent =
+      formatPrice(newTotalKES);
+  }
 }
 
 function validatePayment() {
-    if (currentPaymentMethod === 'cash') {
-        const totalEl = document.getElementById('payment-total');
-        const amountTendered = document.getElementById('amount-tendered');
-        
-        if (!totalEl || !amountTendered) return false;
-        
-        const totalKES = parsePriceToKES(totalEl.textContent);
-        const tenderedDisplay = parseFloat(amountTendered.value) || 0;
-        const tenderedKES = tenderedDisplay / exchangeRate;
-        
-        if (tenderedKES < totalKES - 0.01) { // Allow small rounding error
-            showNotification( __('Insufficient Amount'), 'warning');
-            return false;
-        }
-    } else if (currentPaymentMethod === 'card') {
-        const cardNumber = document.getElementById('card-number');
-        const expiry = document.getElementById('card-expiry');
-        const cvv = document.getElementById('card-cvv');
-        
-        if (!cardNumber || !expiry || !cvv) return false;
-        
-        const cardNum = cardNumber.value.replace(/\s/g, '');
-        
-        if (cardNum.length < 15 || cardNum.length > 16) {
-            showNotification( __('Invalid Card Number'), 'warning');
-            return false;
-        }
-        
-        if (!expiry.value.match(/^\d{2}\/\d{2}$/)) {
-            showNotification( __('Invalid Expiry Date'), 'warning');
-            return false;
-        }
-        
-        if (cvv.value.length < 3 || cvv.value.length > 4) {
-            showNotification( __('Invalid CVV'), 'warning');
-            return false;
-        }
-    } else if (currentPaymentMethod === 'gift') {
-        const giftNumber = document.getElementById('gift-card-number');
-        if (!giftNumber) return false;
-        
-        if (!giftNumber.value) {
-            showNotification( __('Enter Gift Card Number'), 'warning');
-            return false;
-        }
+  if (currentPaymentMethod === "cash") {
+    const totalEl = document.getElementById("payment-total");
+    const amountTendered = document.getElementById("amount-tendered");
+
+    if (!totalEl || !amountTendered) return false;
+
+    const totalKES = parsePriceToKES(totalEl.textContent);
+    const tenderedDisplay = parseFloat(amountTendered.value) || 0;
+    const tenderedKES = tenderedDisplay / exchangeRate;
+
+    if (tenderedKES < totalKES - 0.01) {
+      // Allow small rounding error
+      showNotification(__("Insufficient Amount"), "warning");
+      return false;
     }
-    
-    return true;
+  } else if (currentPaymentMethod === "card") {
+    const cardNumber = document.getElementById("card-number");
+    const expiry = document.getElementById("card-expiry");
+    const cvv = document.getElementById("card-cvv");
+
+    if (!cardNumber || !expiry || !cvv) return false;
+
+    const cardNum = cardNumber.value.replace(/\s/g, "");
+
+    if (cardNum.length < 15 || cardNum.length > 16) {
+      showNotification(__("Invalid Card Number"), "warning");
+      return false;
+    }
+
+    if (!expiry.value.match(/^\d{2}\/\d{2}$/)) {
+      showNotification(__("Invalid Expiry Date"), "warning");
+      return false;
+    }
+
+    if (cvv.value.length < 3 || cvv.value.length > 4) {
+      showNotification(__("Invalid CVV"), "warning");
+      return false;
+    }
+  } else if (currentPaymentMethod === "gift") {
+    const giftNumber = document.getElementById("gift-card-number");
+    if (!giftNumber) return false;
+
+    if (!giftNumber.value) {
+      showNotification(__("Enter Gift Card Number"), "warning");
+      return false;
+    }
+  }
+
+  return true;
 }
 
 async function completePayment() {
-    if (!validatePayment()) {
-        return;
-    }
-    
-    const tableSelect = document.getElementById('table-select');
-    const table = tableSelect ? tableSelect.value : '1';
-    
-    const subtotalKES = cart.reduce((sum, item) => {
-        const price = parseFloat(item.price) || 0;
-        return sum + price;
-    }, 0);
-    
-    const taxRate = parseFloat(document.getElementById('tax-rate-display')?.textContent || '16.0');
-    const discountRate = calculateLoyaltyDiscount();
-    const discountKES = subtotalKES * discountRate;
-    const discountedSubtotalKES = subtotalKES - discountKES;
-    const taxKES = discountedSubtotalKES * (taxRate / 100);
-    const totalKES = discountedSubtotalKES + taxKES + tipAmount;
-    const pointsEarned = calculatePointsToEarn(subtotalKES);
-    
-    // Group items for inventory checking
-    const itemQuantities = {};
-    cart.forEach(item => {
-        const itemName = item.name;
-        itemQuantities[itemName] = (itemQuantities[itemName] || 0) + 1;
-    });
-    
-    const order = {
-        id: Date.now(),
-        table: table,
-        items: cart.map(item => ({
-            id: item.id,
-            name: item.name,
-            price: parseFloat(item.price) || 0,
-            category: item.category
-        })),
-        subtotal: subtotalKES,
-        discount: discountKES,
-        tax: taxKES,
-        total: totalKES,
-        tip: tipAmount,
-        paymentMethod: currentPaymentMethod,
-        staff: currentUser ? currentUser.name : 'unknown',
-        timestamp: new Date().toLocaleString(),
-        customer: selectedCustomer ? {
-            id: selectedCustomer.id,
-            name: selectedCustomer.name,
-            pointsEarned: pointsEarned
-        } : null
-    };
-    
-    if (currentPaymentMethod === 'cash') {
-        const amountTendered = document.getElementById('amount-tendered');
-        if (amountTendered) {
-            const tenderedDisplay = parseFloat(amountTendered.value);
-            const tenderedKES = tenderedDisplay / exchangeRate;
-            const changeKES = tenderedKES - totalKES;
-            order.tendered = tenderedKES;
-            order.change = changeKES;
-        }
-    }
-    
-    const paymentBtn = document.querySelector('#payment-modal .btn-primary');
-    const originalText = paymentBtn.innerHTML;
-    paymentBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
-    paymentBtn.disabled = true;
-    
-    try {
-        const response = await fetch('/api/orders', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify(order)
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            console.log('✅ Order saved successfully');
-            
-            // Check for inventory warnings
-            if (data.warnings && data.warnings.low_stock && data.warnings.low_stock.length > 0) {
-                const lowStockItems = data.warnings.low_stock.map(item => 
-                    `${item.name} (${item.stock} left, reorder at ${item.reorder})`
-                ).join(', ');
-                showNotification(`⚠️ Low stock alert: ${lowStockItems}`, 'warning');
-            }
-            
-            // Update customer points if customer was selected
-            if (selectedCustomer && pointsEarned > 0) {
-                const newPoints = (selectedCustomer.loyaltyPoints || 0) + pointsEarned;
-                const newTotalSpent = (selectedCustomer.totalSpent || 0) + totalKES;
-                const newVisitCount = (selectedCustomer.visitCount || 0) + 1;
-            
-                try {
-                    // Update via API
-                    const updateResponse = await fetch(`/api/customers/${selectedCustomer.id}`, {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        credentials: 'include',
-                        body: JSON.stringify({
-                            loyalty_points: newPoints,
-                            total_spent: newTotalSpent,
-                            visit_count: newVisitCount
-                        })
-                    });
-                
-                    const updateData = await updateResponse.json();
-                
-                    if (updateData.success) {
-                        // Update local customer data
-                        const customerIndex = customers.findIndex(c => c.id === selectedCustomer.id);
-                        if (customerIndex !== -1) {
-                            customers[customerIndex].loyaltyPoints = newPoints;
-                            customers[customerIndex].totalSpent = newTotalSpent;
-                            customers[customerIndex].visitCount = newVisitCount;
-                            saveCustomers();
-                        }
-                    
-                        console.log(`✅ Customer points updated: +${pointsEarned} (Total: ${newPoints})`);
-                    }
-                } catch (error) {
-                    console.error('Failed to update customer points:', error);
-                    // Queue for offline sync
-                    addToPendingSync('update', 'customer-points', {
-                        id: selectedCustomer.id,
-                        loyaltyPoints: newPoints,
-                        totalSpent: newTotalSpent,
-                        visitCount: newVisitCount
-                    });
-                }
-            }
+  if (!validatePayment()) {
+    return;
+  }
 
-            // Show points earned message
-            if (pointsEarned > 0 && selectedCustomer) {
-                const newTier = getCustomerTier(newPoints);
-                showNotification(`🎉 You earned ${pointsEarned} loyalty points! Now at ${newTier} tier (${newPoints} total points)`, 'success');
-            }
-            
-            closePaymentModal();
-            
-            // Print receipt
-            if (hardwareSettings.printer.autoPrintReceipt && hardwareSettings.printer.type !== 'none') {
-                setTimeout(() => printReceipt(order), 500);
-            } else {
-                // Always show receipt preview
-                setTimeout(() => printReceipt(order), 500);
-            }
-            
-            addOrderToKitchen(order);
-            clearCart();
-            await refreshData();
-            
-            // Refresh inventory display if inventory tab is open
-            if (document.getElementById('inventory-tab').classList.contains('active')) {
-                await loadInventory();
-            }
-            
-            // Refresh low stock alerts on overview
-            updateLowStockAlerts();
-            
-            // User-friendly success message
-            let successMessage = `✅ Payment successful! ${formatPrice(totalKES)} paid. Thank you!`;
-            if (pointsEarned > 0 && selectedCustomer) {
-                successMessage += ` You earned ${pointsEarned} loyalty points!`;
-            }
-            showNotification(successMessage, 'success');
-            addAuditLog(currentUser.name, 'PAYMENT', `Processed payment of ${formatPrice(totalKES)} for order #${order.id}`);
-            
-        } else {
-            // Handle specific error messages
-            if (data.error && data.error.includes('Out of stock')) {
-                // Parse out of stock items from error message
-                showNotification(data.error, 'error');
-                
-                // If we have detailed out_of_stock info, show a more detailed message
-                if (data.out_of_stock && data.out_of_stock.length > 0) {
-                    const details = data.out_of_stock.map(item => 
-                        `${item.name}: need ${item.requested}, have ${item.available}`
-                    ).join('\n');
-                    showNotification(`Cannot complete order:\n${details}`, 'error');
-                }
-            } else if (data.error && data.error.includes('item')) {
-                showNotification('Unable to complete order. Please check that all items are properly added to the menu.', 'error');
-            } else {
-                showNotification(data.error || 'Unable to process payment. Please try again.', 'error');
-            }
+  const tableSelect = document.getElementById("table-select");
+  const table = tableSelect ? tableSelect.value : "1";
+
+  const subtotalKES = cart.reduce((sum, item) => {
+    const price = parseFloat(item.price) || 0;
+    return sum + price;
+  }, 0);
+
+  const taxRate = parseFloat(
+    document.getElementById("tax-rate-display")?.textContent || "16.0",
+  );
+  const discountRate = calculateLoyaltyDiscount();
+  const discountKES = subtotalKES * discountRate;
+  const discountedSubtotalKES = subtotalKES - discountKES;
+  const taxKES = discountedSubtotalKES * (taxRate / 100);
+  const totalKES = discountedSubtotalKES + taxKES + tipAmount;
+  const pointsEarned = calculatePointsToEarn(subtotalKES);
+
+  // Group items for inventory checking
+  const itemQuantities = {};
+  cart.forEach((item) => {
+    const itemName = item.name;
+    itemQuantities[itemName] = (itemQuantities[itemName] || 0) + 1;
+  });
+
+  const order = {
+    id: Date.now(),
+    table: table,
+    items: cart.map((item) => ({
+      id: item.id,
+      name: item.name,
+      price: parseFloat(item.price) || 0,
+      category: item.category,
+    })),
+    subtotal: subtotalKES,
+    discount: discountKES,
+    tax: taxKES,
+    total: totalKES,
+    tip: tipAmount,
+    paymentMethod: currentPaymentMethod,
+    staff: currentUser ? currentUser.name : "unknown",
+    timestamp: new Date().toLocaleString(),
+    customer: selectedCustomer
+      ? {
+          id: selectedCustomer.id,
+          name: selectedCustomer.name,
+          pointsEarned: pointsEarned,
         }
-    } catch (error) {
-        console.error('Payment processing error:', error);
-        
-        // User-friendly error message for offline/connection issues
-        showNotification('⚠️ Unable to process payment. Your order has been saved locally and will be processed when connection is restored.', 'warning');
-        
-        // Save order locally as backup
-        let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
-        order.timestamp = new Date().toISOString();
-        order.date = new Date().toLocaleDateString();
-        order.hour = new Date().getHours();
-        salesData.push(order);
-        localStorage.setItem('dailySales', JSON.stringify(salesData));
-        
-        // Also save kitchen order locally
-        let kitchenOrders = JSON.parse(localStorage.getItem('kitchenOrders') || '[]');
-        const kitchenOrder = {
-            id: order.id,
-            table_number: order.table === 'takeout' ? 'Takeout' : 
-                           order.table === 'delivery' ? 'Delivery' : 
-                           `Table ${order.table}`,
-            time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-            status: 'new',
-            created_by: order.staff,
-            items: order.items.map(item => ({
-                name: item.name,
-                quantity: 1
-            }))
-        };
-        kitchenOrders.unshift(kitchenOrder);
-        localStorage.setItem('kitchenOrders', JSON.stringify(kitchenOrders));
-        
-        // Update customer points locally if customer was selected
-        if (selectedCustomer && pointsEarned > 0) {
-            const customer = customers.find(c => c.id === selectedCustomer.id);
-            if (customer) {
-                customer.loyaltyPoints = (customer.loyaltyPoints || 0) + pointsEarned;
-                customer.totalSpent = (customer.totalSpent || 0) + totalKES;
-                customer.visitCount = (customer.visitCount || 0) + 1;
-                saveCustomers();
-            }
-        }
-        
-        closePaymentModal();
-        clearCart();
-        
-        // Refresh UI from localStorage
-        await refreshData();
-        
-        showNotification('✅ Order saved locally. It will sync when connection is restored.', 'success');
-        
-        // Queue for sync when connection returns
-        addToPendingSync('create', 'order', order);
-    } finally {
-        paymentBtn.innerHTML = originalText;
-        paymentBtn.disabled = false;
+      : null,
+  };
+
+  if (currentPaymentMethod === "cash") {
+    const amountTendered = document.getElementById("amount-tendered");
+    if (amountTendered) {
+      const tenderedDisplay = parseFloat(amountTendered.value);
+      const tenderedKES = tenderedDisplay / exchangeRate;
+      const changeKES = tenderedKES - totalKES;
+      order.tendered = tenderedKES;
+      order.change = changeKES;
     }
+  }
+
+  const paymentBtn = document.querySelector("#payment-modal .btn-primary");
+  const originalText = paymentBtn.innerHTML;
+  paymentBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
+  paymentBtn.disabled = true;
+
+  try {
+    const response = await fetch("/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(order),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      console.log("✅ Order saved successfully");
+
+      // Check for inventory warnings
+      if (
+        data.warnings &&
+        data.warnings.low_stock &&
+        data.warnings.low_stock.length > 0
+      ) {
+        const lowStockItems = data.warnings.low_stock
+          .map(
+            (item) =>
+              `${item.name} (${item.stock} left, reorder at ${item.reorder})`,
+          )
+          .join(", ");
+        showNotification(`⚠️ Low stock alert: ${lowStockItems}`, "warning");
+      }
+
+      // Update customer points if customer was selected
+      if (selectedCustomer && pointsEarned > 0) {
+        const newPoints = (selectedCustomer.loyaltyPoints || 0) + pointsEarned;
+        const newTotalSpent = (selectedCustomer.totalSpent || 0) + totalKES;
+        const newVisitCount = (selectedCustomer.visitCount || 0) + 1;
+
+        try {
+          // Update via API - use camelCase to match backend expectations
+          const updateResponse = await fetch(
+            `/api/customers/${selectedCustomer.id}`,
+            {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              credentials: "include",
+              body: JSON.stringify({
+                loyaltyPoints: newPoints, // Changed from loyalty_points
+                totalSpent: newTotalSpent, // Changed from total_spent
+                visitCount: newVisitCount, // Changed from visit_count
+              }),
+            },
+          );
+
+          const updateData = await updateResponse.json();
+
+          if (updateData.success) {
+            // Update local customer data
+            const customerIndex = customers.findIndex(
+              (c) => c.id === selectedCustomer.id,
+            );
+            if (customerIndex !== -1) {
+              customers[customerIndex].loyaltyPoints = newPoints;
+              customers[customerIndex].totalSpent = newTotalSpent;
+              customers[customerIndex].visitCount = newVisitCount;
+              saveCustomers();
+            }
+            console.log(
+              `✅ Customer points updated: +${pointsEarned} (Total: ${newPoints})`,
+            );
+          } else {
+            console.error("API returned error:", updateData.error);
+          }
+        } catch (error) {
+          console.error("Failed to update customer points via API:", error);
+          // Still update local data
+          const customerIndex = customers.findIndex(
+            (c) => c.id === selectedCustomer.id,
+          );
+          if (customerIndex !== -1) {
+            customers[customerIndex].loyaltyPoints = newPoints;
+            customers[customerIndex].totalSpent = newTotalSpent;
+            customers[customerIndex].visitCount = newVisitCount;
+            saveCustomers();
+          }
+          // Add to sync queue for later
+          if (typeof addToPendingSync === "function") {
+            addToPendingSync("update", "customer-points", {
+              id: selectedCustomer.id,
+              loyaltyPoints: newPoints,
+              totalSpent: newTotalSpent,
+              visitCount: newVisitCount,
+            });
+          }
+        }
+      }
+
+      // Show points earned message
+      if (pointsEarned > 0 && selectedCustomer) {
+        const newTier = getCustomerTier(newPoints);
+        showNotification(
+          `🎉 You earned ${pointsEarned} loyalty points! Now at ${newTier} tier (${newPoints} total points)`,
+          "success",
+        );
+      }
+
+      closePaymentModal();
+
+      // Print receipt
+      if (
+        hardwareSettings.printer.autoPrintReceipt &&
+        hardwareSettings.printer.type !== "none"
+      ) {
+        setTimeout(() => printReceipt(order), 500);
+      } else {
+        // Always show receipt preview
+        setTimeout(() => printReceipt(order), 500);
+      }
+
+      addOrderToKitchen(order);
+      clearCart();
+      await refreshData();
+
+      // Refresh inventory display if inventory tab is open
+      if (
+        document.getElementById("inventory-tab").classList.contains("active")
+      ) {
+        await loadInventory();
+      }
+
+      // Refresh low stock alerts on overview
+      updateLowStockAlerts();
+
+      // User-friendly success message
+      let successMessage = `✅ Payment successful! ${formatPrice(totalKES)} paid. Thank you!`;
+      if (pointsEarned > 0 && selectedCustomer) {
+        successMessage += ` You earned ${pointsEarned} loyalty points!`;
+      }
+      showNotification(successMessage, "success");
+      addAuditLog(
+        currentUser.name,
+        "PAYMENT",
+        `Processed payment of ${formatPrice(totalKES)} for order #${order.id}`,
+      );
+    } else {
+      // Handle specific error messages
+      if (data.error && data.error.includes("Out of stock")) {
+        // Parse out of stock items from error message
+        showNotification(data.error, "error");
+
+        // If we have detailed out_of_stock info, show a more detailed message
+        if (data.out_of_stock && data.out_of_stock.length > 0) {
+          const details = data.out_of_stock
+            .map(
+              (item) =>
+                `${item.name}: need ${item.requested}, have ${item.available}`,
+            )
+            .join("\n");
+          showNotification(`Cannot complete order:\n${details}`, "error");
+        }
+      } else if (data.error && data.error.includes("item")) {
+        showNotification(
+          "Unable to complete order. Please check that all items are properly added to the menu.",
+          "error",
+        );
+      } else {
+        showNotification(
+          data.error || "Unable to process payment. Please try again.",
+          "error",
+        );
+      }
+    }
+  } catch (error) {
+    console.error("Payment processing error:", error);
+
+    // User-friendly error message for offline/connection issues
+    showNotification(
+      "⚠️ Unable to process payment. Your order has been saved locally and will be processed when connection is restored.",
+      "warning",
+    );
+
+    // Save order locally as backup
+    let salesData = JSON.parse(localStorage.getItem("dailySales") || "[]");
+    order.timestamp = new Date().toISOString();
+    order.date = new Date().toLocaleDateString();
+    order.hour = new Date().getHours();
+    salesData.push(order);
+    localStorage.setItem("dailySales", JSON.stringify(salesData));
+
+    // Also save kitchen order locally
+    let kitchenOrders = JSON.parse(
+      localStorage.getItem("kitchenOrders") || "[]",
+    );
+    const kitchenOrder = {
+      id: order.id,
+      table_number:
+        order.table === "takeout"
+          ? "Takeout"
+          : order.table === "delivery"
+            ? "Delivery"
+            : `Table ${order.table}`,
+      time: new Date().toLocaleTimeString("en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+      status: "new",
+      created_by: order.staff,
+      items: order.items.map((item) => ({
+        name: item.name,
+        quantity: 1,
+      })),
+    };
+    kitchenOrders.unshift(kitchenOrder);
+    localStorage.setItem("kitchenOrders", JSON.stringify(kitchenOrders));
+
+    // Update customer points locally if customer was selected
+    if (selectedCustomer && pointsEarned > 0) {
+      const customer = customers.find((c) => c.id === selectedCustomer.id);
+      if (customer) {
+        customer.loyaltyPoints = (customer.loyaltyPoints || 0) + pointsEarned;
+        customer.totalSpent = (customer.totalSpent || 0) + totalKES;
+        customer.visitCount = (customer.visitCount || 0) + 1;
+        saveCustomers();
+      }
+    }
+
+    closePaymentModal();
+    clearCart();
+
+    // Refresh UI from localStorage
+    await refreshData();
+
+    showNotification(
+      "✅ Order saved locally. It will sync when connection is restored.",
+      "success",
+    );
+
+    // Queue for sync when connection returns
+    addToPendingSync("create", "order", order);
+  } finally {
+    paymentBtn.innerHTML = originalText;
+    paymentBtn.disabled = false;
+  }
 }
 
 function validateCartItems() {
-    const invalidItems = [];
-    
-    for (const cartItem of cart) {
-        // Check if item exists in menuItems
-        const menuItem = menuItems.find(mi => mi.id === cartItem.id || mi.name === cartItem.name);
-        
-        if (!menuItem) {
-            invalidItems.push(cartItem.name);
-        } else if (parseFloat(menuItem.price) !== parseFloat(cartItem.price)) {
-            console.warn(`Price mismatch for ${cartItem.name}: Cart has ${cartItem.price}, Menu has ${menuItem.price}`);
-            // Optionally update the cart price
-            cartItem.price = parseFloat(menuItem.price);
-        }
+  const invalidItems = [];
+
+  for (const cartItem of cart) {
+    // Check if item exists in menuItems
+    const menuItem = menuItems.find(
+      (mi) => mi.id === cartItem.id || mi.name === cartItem.name,
+    );
+
+    if (!menuItem) {
+      invalidItems.push(cartItem.name);
+    } else if (parseFloat(menuItem.price) !== parseFloat(cartItem.price)) {
+      console.warn(
+        `Price mismatch for ${cartItem.name}: Cart has ${cartItem.price}, Menu has ${menuItem.price}`,
+      );
+      // Optionally update the cart price
+      cartItem.price = parseFloat(menuItem.price);
     }
-    
-    if (invalidItems.length > 0) {
-        showNotification(`The following items are no longer in the menu: ${invalidItems.join(', ')}. Please remove them and try again.`, 'error');
-        return false;
-    }
-    
-    return true;
+  }
+
+  if (invalidItems.length > 0) {
+    showNotification(
+      `The following items are no longer in the menu: ${invalidItems.join(", ")}. Please remove them and try again.`,
+      "error",
+    );
+    return false;
+  }
+
+  return true;
 }
 
 function closePaymentModal() {
-    const modal = document.getElementById('payment-modal');
-    if (modal) {
-        modal.style.display = 'none';
-        modal.classList.remove('show');
-        document.body.style.overflow = 'auto';
-        document.body.style.position = 'relative';
-    }
-    
-    const backdrops = document.querySelectorAll('.modal-backdrop');
-    backdrops.forEach(backdrop => backdrop.remove());
+  const modal = document.getElementById("payment-modal");
+  if (modal) {
+    modal.style.display = "none";
+    modal.classList.remove("show");
+    document.body.style.overflow = "auto";
+    document.body.style.position = "relative";
+  }
+
+  const backdrops = document.querySelectorAll(".modal-backdrop");
+  backdrops.forEach((backdrop) => backdrop.remove());
 }
 
 // =============================================
@@ -10997,158 +12178,169 @@ function closePaymentModal() {
 
 // Get restaurant info - FIXED to fetch from database properly
 async function getRestaurantInfo() {
-    try {
-        // Try to fetch from API first
-        const response = await fetch('/api/restaurant/info', {
-            credentials: 'include'
-        });
-        
-        if (response.ok) {
-            const info = await response.json();
-            // Cache in localStorage for offline use
-            localStorage.setItem('restaurantInfo', JSON.stringify(info));
-            return info;
-        } else {
-            throw new Error('API failed');
-        }
-    } catch (error) {
-        console.error('Failed to load restaurant info from API:', error);
-        // Fallback to localStorage
-        const saved = localStorage.getItem('restaurantInfo');
-        if (saved) {
-            try {
-                return JSON.parse(saved);
-            } catch (e) {
-                console.error('Failed to parse saved restaurant info');
-            }
-        }
-        // Return default info if nothing exists
-        return {
-            name: 'Restaurant Name',
-            address: '123 Main Street',
-            city: 'City',
-            state: 'ST',
-            zip: '12345',
-            phone: '(555) 123-4567',
-            tax_rate: 16.0,
-            logo: null
-        };
+  try {
+    // Try to fetch from API first
+    const response = await fetch("/api/restaurant/info", {
+      credentials: "include",
+    });
+
+    if (response.ok) {
+      const info = await response.json();
+      // Cache in localStorage for offline use
+      localStorage.setItem("restaurantInfo", JSON.stringify(info));
+      return info;
+    } else {
+      throw new Error("API failed");
     }
+  } catch (error) {
+    console.error("Failed to load restaurant info from API:", error);
+    // Fallback to localStorage
+    const saved = localStorage.getItem("restaurantInfo");
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        console.error("Failed to parse saved restaurant info");
+      }
+    }
+    // Return default info if nothing exists
+    return {
+      name: "Restaurant Name",
+      address: "123 Main Street",
+      city: "City",
+      state: "ST",
+      zip: "12345",
+      phone: "(555) 123-4567",
+      tax_rate: 16.0,
+      logo: null,
+    };
+  }
 }
 
 // Load and cache restaurant info
 async function loadRestaurantInfoWithCache() {
-    try {
-        const response = await fetch('/api/restaurant/info', {
-            credentials: 'include'
-        });
-        
-        if (response.ok) {
-            const text = await response.text();
-            if (!text.trim().startsWith('<')) {
-                const info = JSON.parse(text);
-                restaurantInfoCache = info;
-                localStorage.setItem('restaurantInfo', JSON.stringify(info));
-                console.log('✅ Restaurant info loaded from API');
-                return info;
-            }
-        }
-        throw new Error('API returned HTML');
-    } catch (error) {
-        console.error('Failed to load restaurant info from API:', error);
-        // Fallback to localStorage
-        const saved = localStorage.getItem('restaurantInfo');
-        if (saved) {
-            try {
-                restaurantInfoCache = JSON.parse(saved);
-                console.log('✅ Restaurant info loaded from localStorage');
-                return restaurantInfoCache;
-            } catch (e) {
-                console.error('Error parsing cached restaurant info:', e);
-            }
-        }
+  try {
+    const response = await fetch("/api/restaurant/info", {
+      credentials: "include",
+    });
+
+    if (response.ok) {
+      const text = await response.text();
+      if (!text.trim().startsWith("<")) {
+        const info = JSON.parse(text);
+        restaurantInfoCache = info;
+        localStorage.setItem("restaurantInfo", JSON.stringify(info));
+        console.log("✅ Restaurant info loaded from API");
+        return info;
+      }
     }
-    
-    // Return default if nothing found
-    restaurantInfoCache = {
-        name: 'Restaurant Name',
-        address: '123 Main Street',
-        city: 'City',
-        state: 'ST',
-        zip: '12345',
-        phone: '(555) 123-4567',
-        email: '',
-        taxRate: 16,
-        receiptFooter: 'Thank you for dining with us!'
-    };
-    return restaurantInfoCache;
+    throw new Error("API returned HTML");
+  } catch (error) {
+    console.error("Failed to load restaurant info from API:", error);
+    // Fallback to localStorage
+    const saved = localStorage.getItem("restaurantInfo");
+    if (saved) {
+      try {
+        restaurantInfoCache = JSON.parse(saved);
+        console.log("✅ Restaurant info loaded from localStorage");
+        return restaurantInfoCache;
+      } catch (e) {
+        console.error("Error parsing cached restaurant info:", e);
+      }
+    }
+  }
+
+  // Return default if nothing found
+  restaurantInfoCache = {
+    name: "Restaurant Name",
+    address: "123 Main Street",
+    city: "City",
+    state: "ST",
+    zip: "12345",
+    phone: "(555) 123-4567",
+    email: "",
+    taxRate: 16,
+    receiptFooter: "Thank you for dining with us!",
+  };
+  return restaurantInfoCache;
 }
 
 // Print receipt - FIXED to use async restaurant info
 async function printReceipt(order) {
-    const restaurant = await getRestaurantInfo();
-    
-    let tableDisplay = order.table;
-    if (order.table === 'takeout') {
-        tableDisplay = __('takeout').toUpperCase();
-    } else if (order.table === 'delivery') {
-        tableDisplay = __('delivery').toUpperCase();
+  const restaurant = await getRestaurantInfo();
+
+  let tableDisplay = order.table;
+  if (order.table === "takeout") {
+    tableDisplay = __("takeout").toUpperCase();
+  } else if (order.table === "delivery") {
+    tableDisplay = __("delivery").toUpperCase();
+  } else {
+    tableDisplay = __("table") + " " + order.table;
+  }
+
+  const itemMap = new Map();
+  order.items.forEach((item) => {
+    const key = item.name;
+    if (itemMap.has(key)) {
+      const existing = itemMap.get(key);
+      existing.quantity += 1;
     } else {
-        tableDisplay = __('table') + ' ' + order.table;
+      itemMap.set(key, {
+        name: item.name,
+        price: item.price,
+        quantity: 1,
+      });
     }
-    
-    const itemMap = new Map();
-    order.items.forEach(item => {
-        const key = item.name;
-        if (itemMap.has(key)) {
-            const existing = itemMap.get(key);
-            existing.quantity += 1;
-        } else {
-            itemMap.set(key, {
-                name: item.name,
-                price: item.price,
-                quantity: 1
-            });
-        }
-    });
-    
-    let itemsHtml = '';
-    itemMap.forEach(item => {
-        itemsHtml += '械';
-        itemsHtml += '<td style="text-align: left;">' + escapeHtml(item.name) + '<\/td>';
-        itemsHtml += '<td style="text-align: center;">' + item.quantity + '<\/td>';
-        itemsHtml += '<td style="text-align: right;">' + formatPrice(item.price * item.quantity) + '<\/td>';
-        itemsHtml += '<\/tr>';
-    });
-    
-    // Add customer info to receipt if available
-    const customerHtml = order.customer ? `
+  });
+
+  let itemsHtml = "";
+  itemMap.forEach((item) => {
+    itemsHtml += "械";
+    itemsHtml +=
+      '<td style="text-align: left;">' + escapeHtml(item.name) + "<\/td>";
+    itemsHtml += '<td style="text-align: center;">' + item.quantity + "<\/td>";
+    itemsHtml +=
+      '<td style="text-align: right;">' +
+      formatPrice(item.price * item.quantity) +
+      "<\/td>";
+    itemsHtml += "<\/tr>";
+  });
+
+  // Add customer info to receipt if available
+  const customerHtml = order.customer
+    ? `
         <div style="margin-bottom: 10px; padding: 5px; background: #f1c40f; color: #2c3e50; border-radius: 3px;">
-            <p><strong>👤 ${__('Loyalty Customer')}:</strong> ${escapeHtml(order.customer.name)}</p>
-            <p><strong>⭐ ${__('Points Earned')}:</strong> ${order.customer.pointsEarned}</p>
+            <p><strong>👤 ${__("Loyalty Customer")}:</strong> ${escapeHtml(order.customer.name)}</p>
+            <p><strong>⭐ ${__("Points Earned")}:</strong> ${order.customer.pointsEarned}</p>
         </div>
-    ` : '';
-    
-    // Format address properly
-    const fullAddress = [restaurant.address, restaurant.city, restaurant.state, restaurant.zip]
-        .filter(part => part && part.trim() !== '')
-        .join(', ');
-    
-    const receiptContent = `
+    `
+    : "";
+
+  // Format address properly
+  const fullAddress = [
+    restaurant.address,
+    restaurant.city,
+    restaurant.state,
+    restaurant.zip,
+  ]
+    .filter((part) => part && part.trim() !== "")
+    .join(", ");
+
+  const receiptContent = `
         <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
             <div style="text-align: center; margin-bottom: 20px;">
-                <h2 style="margin: 0; font-size: 24px;">${escapeHtml(restaurant.name || 'Restaurant')}</h2>
-                ${fullAddress ? `<p style="margin: 5px 0; font-size: 12px;">${escapeHtml(fullAddress)}</p>` : ''}
-                ${restaurant.phone ? `<p style="margin: 5px 0; font-size: 12px;">${__('tel')}: ${escapeHtml(restaurant.phone)}</p>` : ''}
-                ${restaurant.tax_rate ? `<p style="margin: 5px 0; font-size: 11px;">VAT: ${restaurant.tax_rate}%</p>` : ''}
+                <h2 style="margin: 0; font-size: 24px;">${escapeHtml(restaurant.name || "Restaurant")}</h2>
+                ${fullAddress ? `<p style="margin: 5px 0; font-size: 12px;">${escapeHtml(fullAddress)}</p>` : ""}
+                ${restaurant.phone ? `<p style="margin: 5px 0; font-size: 12px;">${__("tel")}: ${escapeHtml(restaurant.phone)}</p>` : ""}
+                ${restaurant.tax_rate ? `<p style="margin: 5px 0; font-size: 11px;">VAT: ${restaurant.tax_rate}%</p>` : ""}
                 <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             </div>
             
             <div style="margin-bottom: 15px;">
-                <p><strong>${__('Order Number')}:</strong> ${order.id}</p>
+                <p><strong>${__("Order Number")}:</strong> ${order.id}</p>
                 <p><strong>${escapeHtml(tableDisplay)}</strong></p>
-                <p><strong>${__('Server')}:</strong> ${escapeHtml(order.staff)}</p>
-                <p><strong>${__('Date')}:</strong> ${order.timestamp}</p>
+                <p><strong>${__("Server")}:</strong> ${escapeHtml(order.staff)}</p>
+                <p><strong>${__("Date")}:</strong> ${order.timestamp}</p>
             </div>
             
             ${customerHtml}
@@ -11159,9 +12351,9 @@ async function printReceipt(order) {
                 <table style="width: 100%; font-size: 14px;">
                     <thead>
                         <tr>
-                            <th style="text-align: left;">${__('item')}</th>
-                            <th style="text-align: center;">${__('qty')}</th>
-                            <th style="text-align: right;">${__('price')}</th>
+                            <th style="text-align: left;">${__("item")}</th>
+                            <th style="text-align: center;">${__("qty")}</th>
+                            <th style="text-align: right;">${__("price")}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -11174,27 +12366,35 @@ async function printReceipt(order) {
             
             <div style="margin-bottom: 15px;">
                 <div style="display: flex; justify-content: space-between;">
-                    <span>${__('Subtotal')}:</span>
+                    <span>${__("Subtotal")}:</span>
                     <span>${formatPrice(order.subtotal)}</span>
                 </div>
-                ${order.discount > 0 ? `
+                ${
+                  order.discount > 0
+                    ? `
                     <div style="display: flex; justify-content: space-between; color: #27ae60;">
-                        <span>${__('Loyalty Discount')}:</span>
+                        <span>${__("Loyalty Discount")}:</span>
                         <span>-${formatPrice(order.discount)}</span>
                     </div>
-                ` : ''}
+                `
+                    : ""
+                }
                 <div style="display: flex; justify-content: space-between;">
-                    <span>${__('tax')} (${restaurant.tax_rate || 16}%):</span>
+                    <span>${__("tax")} (${restaurant.tax_rate || 16}%):</span>
                     <span>${formatPrice(order.tax)}</span>
                 </div>
-                ${order.tip > 0 ? `
+                ${
+                  order.tip > 0
+                    ? `
                     <div style="display: flex; justify-content: space-between;">
-                        <span>${__('tip')}:</span>
+                        <span>${__("tip")}:</span>
                         <span>${formatPrice(order.tip)}</span>
                     </div>
-                ` : ''}
+                `
+                    : ""
+                }
                 <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 18px; margin-top: 10px; border-top: 1px solid #000; padding-top: 10px;">
-                    <span>${__('Total')}:</span>
+                    <span>${__("Total")}:</span>
                     <span>${formatPrice(order.total)}</span>
                 </div>
             </div>
@@ -11202,29 +12402,33 @@ async function printReceipt(order) {
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             
             <div style="margin-bottom: 15px;">
-                <p><strong>${__('Payment Method')}:</strong> ${order.paymentMethod.toUpperCase()}</p>
-                ${order.tendered ? `
-                    <p><strong>${__('Amount Tendered')}:</strong> ${formatPrice(order.tendered)}</p>
-                    <p><strong>${__('Change Due')}:</strong> ${formatPrice(order.change)}</p>
-                ` : ''}
+                <p><strong>${__("Payment Method")}:</strong> ${order.paymentMethod.toUpperCase()}</p>
+                ${
+                  order.tendered
+                    ? `
+                    <p><strong>${__("Amount Tendered")}:</strong> ${formatPrice(order.tendered)}</p>
+                    <p><strong>${__("Change Due")}:</strong> ${formatPrice(order.change)}</p>
+                `
+                    : ""
+                }
             </div>
             
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             
             <div style="text-align: center; font-size: 12px;">
-                <p>${__('Thank You')}</p>
-                <p>${__('Please Come Again')}</p>
+                <p>${__("Thank You")}</p>
+                <p>${__("Please Come Again")}</p>
                 <div style="margin-top: 10px;">******************</div>
             </div>
         </div>
     `;
-    
-    const printWindow = window.open('', '_blank', 'width=400,height=600');
-    if (printWindow) {
-        printWindow.document.write(`
+
+  const printWindow = window.open("", "_blank", "width=400,height=600");
+  if (printWindow) {
+    printWindow.document.write(`
             <html>
                 <head>
-                    <title>${__('Receipt')} - ${__('Order Number')} ${order.id}</title>
+                    <title>${__("Receipt")} - ${__("Order Number")} ${order.id}</title>
                     <style>
                         body { margin: 0; padding: 20px; font-family: 'Courier New', monospace; }
                         @media print {
@@ -11245,138 +12449,145 @@ async function printReceipt(order) {
                 </body>
             </html>
         `);
-        printWindow.document.close();
-    }
+    printWindow.document.close();
+  }
 }
 
 function enhanceRestaurantSettingsModal() {
-    // Check if the receipt footer field already exists
-    const modalBody = document.querySelector('#restaurant-settings-modal .modal-body');
-    if (!modalBody) return;
-    
-    // Look for existing receipt footer field
-    const existingFooter = document.getElementById('settings-receipt-footer');
-    if (existingFooter) return;
-    
-    // Find the phone number field's parent to add the footer after it
-    const phoneGroup = modalBody.querySelector('#settings-restaurant-phone')?.closest('.form-group');
-    if (phoneGroup) {
-        const footerHtml = `
+  // Check if the receipt footer field already exists
+  const modalBody = document.querySelector(
+    "#restaurant-settings-modal .modal-body",
+  );
+  if (!modalBody) return;
+
+  // Look for existing receipt footer field
+  const existingFooter = document.getElementById("settings-receipt-footer");
+  if (existingFooter) return;
+
+  // Find the phone number field's parent to add the footer after it
+  const phoneGroup = modalBody
+    .querySelector("#settings-restaurant-phone")
+    ?.closest(".form-group");
+  if (phoneGroup) {
+    const footerHtml = `
             <div class="form-group">
-                <label>${__('Receipt Footer Message')}</label>
+                <label>${__("Receipt Footer Message")}</label>
                 <textarea id="settings-receipt-footer" rows="3" class="form-control" 
-                    placeholder="${__('Thank you for dining with us!')}"></textarea>
-                <small class="input-hint">${__('This message will appear at the bottom of receipts')}</small>
+                    placeholder="${__("Thank you for dining with us!")}"></textarea>
+                <small class="input-hint">${__("This message will appear at the bottom of receipts")}</small>
             </div>
         `;
-        phoneGroup.insertAdjacentHTML('afterend', footerHtml);
-    }
+    phoneGroup.insertAdjacentHTML("afterend", footerHtml);
+  }
 }
 
-document.addEventListener('DOMContentLoaded', function() {
-    // Enhance restaurant settings modal when settings tab becomes active
-    const observer = new MutationObserver(function(mutations) {
-        mutations.forEach(function(mutation) {
-            if (mutation.target.id === 'settings-tab' && 
-                mutation.target.classList.contains('active')) {
-                setTimeout(enhanceRestaurantSettingsModal, 500);
-            }
-        });
+document.addEventListener("DOMContentLoaded", function () {
+  // Enhance restaurant settings modal when settings tab becomes active
+  const observer = new MutationObserver(function (mutations) {
+    mutations.forEach(function (mutation) {
+      if (
+        mutation.target.id === "settings-tab" &&
+        mutation.target.classList.contains("active")
+      ) {
+        setTimeout(enhanceRestaurantSettingsModal, 500);
+      }
     });
-    
-    const settingsTab = document.getElementById('settings-tab');
-    if (settingsTab) {
-        observer.observe(settingsTab, {
-            attributes: true,
-            attributeFilter: ['class']
-        });
-    }
-    
-    // Also load restaurant info on page load
-    loadRestaurantInfoWithCache();
+  });
+
+  const settingsTab = document.getElementById("settings-tab");
+  if (settingsTab) {
+    observer.observe(settingsTab, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+  }
+
+  // Also load restaurant info on page load
+  loadRestaurantInfoWithCache();
 });
 
-// Print kitchen ticket 
+// Print kitchen ticket
 async function printKitchenTicket(order) {
-    const restaurant = await getRestaurantInfo();
-    
-    let tableDisplay = order.table;
-    if (order.table === 'takeout') {
-        tableDisplay = __('takeout').toUpperCase();
-    } else if (order.table === 'delivery') {
-        tableDisplay = __('delivery').toUpperCase();
-    } else {
-        tableDisplay = __('table') + ' ' + order.table;
-    }
-    
-    const itemMap = new Map();
-    
-    if (order.items && order.items.length > 0) {
-        order.items.forEach(item => {
-            const quantity = item.quantity || 1;
-            const name = item.name;
-            
-            if (itemMap.has(name)) {
-                const existing = itemMap.get(name);
-                existing.quantity += quantity;
-            } else {
-                itemMap.set(name, {
-                    name: name,
-                    quantity: quantity
-                });
-            }
+  const restaurant = await getRestaurantInfo();
+
+  let tableDisplay = order.table;
+  if (order.table === "takeout") {
+    tableDisplay = __("takeout").toUpperCase();
+  } else if (order.table === "delivery") {
+    tableDisplay = __("delivery").toUpperCase();
+  } else {
+    tableDisplay = __("table") + " " + order.table;
+  }
+
+  const itemMap = new Map();
+
+  if (order.items && order.items.length > 0) {
+    order.items.forEach((item) => {
+      const quantity = item.quantity || 1;
+      const name = item.name;
+
+      if (itemMap.has(name)) {
+        const existing = itemMap.get(name);
+        existing.quantity += quantity;
+      } else {
+        itemMap.set(name, {
+          name: name,
+          quantity: quantity,
         });
-    }
-    
-    let itemsHtml = '';
-    itemMap.forEach(item => {
-        itemsHtml += '<div style="font-size: 16px; margin-bottom: 8px;">';
-        itemsHtml += '<strong>' + item.quantity + 'x ' + escapeHtml(item.name) + '</strong>';
-        itemsHtml += '</div>';
+      }
     });
-    
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString();
-    const dateStr = now.toLocaleDateString();
-    
-    const ticketContent = `
+  }
+
+  let itemsHtml = "";
+  itemMap.forEach((item) => {
+    itemsHtml += '<div style="font-size: 16px; margin-bottom: 8px;">';
+    itemsHtml +=
+      "<strong>" + item.quantity + "x " + escapeHtml(item.name) + "</strong>";
+    itemsHtml += "</div>";
+  });
+
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString();
+  const dateStr = now.toLocaleDateString();
+
+  const ticketContent = `
         <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
             <div style="text-align: center; margin-bottom: 20px;">
-                <h2 style="margin: 0; font-size: 20px;">👨‍🍳 ${__('Kitchen Ticket')}</h2>
-                <h3 style="margin: 5px 0; font-size: 16px;">${escapeHtml(restaurant.name || 'Restaurant')}</h3>
+                <h2 style="margin: 0; font-size: 20px;">👨‍🍳 ${__("Kitchen Ticket")}</h2>
+                <h3 style="margin: 5px 0; font-size: 16px;">${escapeHtml(restaurant.name || "Restaurant")}</h3>
                 <div style="border-top: 2px solid #000; margin: 10px 0;"></div>
             </div>
             
             <div style="margin-bottom: 15px;">
-                <p><strong>${__('Order Number')}:</strong> ${order.id}</p>
+                <p><strong>${__("Order Number")}:</strong> ${order.id}</p>
                 <p><strong>${escapeHtml(tableDisplay)}</strong></p>
-                <p><strong>${__('Date')}:</strong> ${dateStr}</p>
-                <p><strong>${__('Time')}:</strong> ${timeStr}</p>
-                <p><strong>${__('Server')}:</strong> ${escapeHtml(order.staff || __('unknown'))}</p>
+                <p><strong>${__("Date")}:</strong> ${dateStr}</p>
+                <p><strong>${__("Time")}:</strong> ${timeStr}</p>
+                <p><strong>${__("Server")}:</strong> ${escapeHtml(order.staff || __("unknown"))}</p>
             </div>
             
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             
             <div style="margin-bottom: 15px;">
-                <h3 style="margin: 0 0 10px 0; font-size: 14px;">${__('Items to Prepare')}:</h3>
+                <h3 style="margin: 0 0 10px 0; font-size: 14px;">${__("Items to Prepare")}:</h3>
                 ${itemsHtml}
             </div>
             
             <div style="border-top: 2px solid #000; margin: 10px 0;"></div>
             
             <div style="text-align: center; font-size: 12px;">
-                <p>🔥 ${__('Fire Up')} 🔥</p>
+                <p>🔥 ${__("Fire Up")} 🔥</p>
                 <p style="margin-top: 10px;">${escapeHtml(restaurant.name)}</p>
             </div>
         </div>
     `;
-    
-    const printWindow = window.open('', '_blank', 'width=400,height=500');
-    if (printWindow) {
-        printWindow.document.write(`
+
+  const printWindow = window.open("", "_blank", "width=400,height=500");
+  if (printWindow) {
+    printWindow.document.write(`
             <html>
                 <head>
-                    <title>${__('Kitchen Ticket')} - ${__('Order Number')} ${order.id}</title>
+                    <title>${__("Kitchen Ticket")} - ${__("Order Number")} ${order.id}</title>
                     <style>
                         body { margin: 0; padding: 20px; font-family: 'Courier New', monospace; }
                         @media print {
@@ -11397,10 +12608,10 @@ async function printKitchenTicket(order) {
                 </body>
             </html>
         `);
-        printWindow.document.close();
-    } else {
-        showNotification( __('Allow Popups'), 'warning');
-    }
+    printWindow.document.close();
+  } else {
+    showNotification(__("Allow Popups"), "warning");
+  }
 }
 
 // =============================================
@@ -11408,51 +12619,54 @@ async function printKitchenTicket(order) {
 // =============================================
 
 function updateInventoryFromOrder(order) {
-    if (!inventoryItems || inventoryItems.length === 0) return;
-    
-    order.items.forEach(item => {
-        const inventoryItem = inventoryItems.find(i => 
-            i.name && i.name.toLowerCase() === item.name.toLowerCase()
-        );
-        
-        if (inventoryItem) {
-            const oldStock = inventoryItem.stock;
-            inventoryItem.stock = Math.max(0, inventoryItem.stock - 1);
-            
-            if (inventoryItem.stock <= 0) {
-                inventoryItem.status = 'out';
-            } else if (inventoryItem.stock <= inventoryItem.reorder) {
-                inventoryItem.status = 'low';
-            } else {
-                inventoryItem.status = 'ok';
-            }
-        }
-    });
-    
-    localStorage.setItem('inventoryItems', JSON.stringify(inventoryItems));
-    renderInventory(inventoryItems);
-    updateLowStockAlerts();
+  if (!inventoryItems || inventoryItems.length === 0) return;
+
+  order.items.forEach((item) => {
+    const inventoryItem = inventoryItems.find(
+      (i) => i.name && i.name.toLowerCase() === item.name.toLowerCase(),
+    );
+
+    if (inventoryItem) {
+      const oldStock = inventoryItem.stock;
+      inventoryItem.stock = Math.max(0, inventoryItem.stock - 1);
+
+      if (inventoryItem.stock <= 0) {
+        inventoryItem.status = "out";
+      } else if (inventoryItem.stock <= inventoryItem.reorder) {
+        inventoryItem.status = "low";
+      } else {
+        inventoryItem.status = "ok";
+      }
+    }
+  });
+
+  localStorage.setItem("inventoryItems", JSON.stringify(inventoryItems));
+  renderInventory(inventoryItems);
+  updateLowStockAlerts();
 }
 
 function saveInventoryTransaction(item, quantity, type, orderId) {
-    const transaction = {
-        id: Date.now() + Math.random(),
-        itemId: item.id,
-        itemName: item.name,
-        quantity: quantity,
-        type: type,
-        orderId: orderId,
-        timestamp: new Date().toLocaleString(),
-        staff: currentUser ? currentUser.name : 'System'
-    };
-    
-    inventoryTransactions.unshift(transaction);
-    
-    if (inventoryTransactions.length > 100) {
-        inventoryTransactions = inventoryTransactions.slice(0, 100);
-    }
-    
-    localStorage.setItem('inventoryTransactions', JSON.stringify(inventoryTransactions));
+  const transaction = {
+    id: Date.now() + Math.random(),
+    itemId: item.id,
+    itemName: item.name,
+    quantity: quantity,
+    type: type,
+    orderId: orderId,
+    timestamp: new Date().toLocaleString(),
+    staff: currentUser ? currentUser.name : "System",
+  };
+
+  inventoryTransactions.unshift(transaction);
+
+  if (inventoryTransactions.length > 100) {
+    inventoryTransactions = inventoryTransactions.slice(0, 100);
+  }
+
+  localStorage.setItem(
+    "inventoryTransactions",
+    JSON.stringify(inventoryTransactions),
+  );
 }
 
 // =============================================
@@ -11460,95 +12674,48 @@ function saveInventoryTransaction(item, quantity, type, orderId) {
 // =============================================
 
 async function getSalesData() {
-    try {
-        // Try API first
-        const response = await fetch('/api/sales', {
-            credentials: 'include'
-        });
-        
-        if (response.ok) {
-            const data = await response.json();
-            if (data.sales && data.sales.length > 0) {
-                // Convert and normalize sales data
-                const normalizedSales = data.sales.map(sale => {
-                    let saleDate = sale.date;
-                    let saleTimestamp = sale.timestamp;
-                    let saleHour = sale.hour;
-                    
-                    // Parse the timestamp properly if it's a string
-                    if (saleTimestamp && typeof saleTimestamp === 'string') {
-                        try {
-                            const timestamp = new Date(saleTimestamp);
-                            if (!saleDate) {
-                                saleDate = timestamp.toLocaleDateString();
-                            }
-                            if (!saleHour) {
-                                saleHour = timestamp.getHours();
-                            }
-                        } catch (e) {
-                            console.warn('Failed to parse timestamp:', saleTimestamp);
-                        }
-                    }
-                    
-                    // Ensure items is always an array
-                    let items = sale.items;
-                    if (items && typeof items === 'string') {
-                        try {
-                            items = JSON.parse(items);
-                        } catch (e) {
-                            items = [];
-                        }
-                    }
-                    if (!items) items = [];
-                    
-                    return {
-                        ...sale,
-                        total: parseFloat(sale.total) || 0,
-                        tip: parseFloat(sale.tip) || 0,
-                        tendered: parseFloat(sale.tendered) || 0,
-                        change: parseFloat(sale.change) || 0,
-                        date: saleDate,
-                        hour: saleHour,
-                        timestamp: saleTimestamp || new Date().toISOString(),
-                        items: items
-                    };
-                });
-                console.log(`Loaded ${normalizedSales.length} sales records from API`);
-                console.log('Sample sale from API:', normalizedSales[0]);
-                return normalizedSales;
-            }
-        }
-    } catch (error) {
-        console.error('Failed to load sales data from API:', error);
-    }
-    
-    // Fallback to localStorage
-    const localData = JSON.parse(localStorage.getItem('dailySales') || '[]');
-    console.log(`Loaded ${localData.length} sales records from localStorage`);
-    
-    const normalizedLocal = localData.map(sale => {
-        let saleDate = sale.date;
-        let saleHour = sale.hour;
-        
-        if (sale.timestamp && !saleDate) {
+  try {
+    // Try API first
+    const response = await fetch("/api/sales", {
+      credentials: "include",
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      if (data.sales && data.sales.length > 0) {
+        // Convert and normalize sales data
+        const normalizedSales = data.sales.map((sale) => {
+          let saleDate = sale.date;
+          let saleTimestamp = sale.timestamp;
+          let saleHour = sale.hour;
+
+          // Parse the timestamp properly if it's a string
+          if (saleTimestamp && typeof saleTimestamp === "string") {
             try {
-                const timestamp = new Date(sale.timestamp);
+              const timestamp = new Date(saleTimestamp);
+              if (!saleDate) {
                 saleDate = timestamp.toLocaleDateString();
-                if (!saleHour) saleHour = timestamp.getHours();
-            } catch (e) {}
-        }
-        
-        let items = sale.items;
-        if (items && typeof items === 'string') {
-            try {
-                items = JSON.parse(items);
+              }
+              if (!saleHour) {
+                saleHour = timestamp.getHours();
+              }
             } catch (e) {
-                items = [];
+              console.warn("Failed to parse timestamp:", saleTimestamp);
             }
-        }
-        if (!items) items = [];
-        
-        return {
+          }
+
+          // Ensure items is always an array
+          let items = sale.items;
+          if (items && typeof items === "string") {
+            try {
+              items = JSON.parse(items);
+            } catch (e) {
+              items = [];
+            }
+          }
+          if (!items) items = [];
+
+          return {
             ...sale,
             total: parseFloat(sale.total) || 0,
             tip: parseFloat(sale.tip) || 0,
@@ -11556,39 +12723,86 @@ async function getSalesData() {
             change: parseFloat(sale.change) || 0,
             date: saleDate,
             hour: saleHour,
-            timestamp: sale.timestamp || new Date().toISOString(),
-            items: items
-        };
-    });
-    
-    console.log('Sample sale from localStorage:', normalizedLocal[0]);
-    return normalizedLocal;
+            timestamp: saleTimestamp || new Date().toISOString(),
+            items: items,
+          };
+        });
+        console.log(`Loaded ${normalizedSales.length} sales records from API`);
+        console.log("Sample sale from API:", normalizedSales[0]);
+        return normalizedSales;
+      }
+    }
+  } catch (error) {
+    console.error("Failed to load sales data from API:", error);
+  }
+
+  // Fallback to localStorage
+  const localData = JSON.parse(localStorage.getItem("dailySales") || "[]");
+  console.log(`Loaded ${localData.length} sales records from localStorage`);
+
+  const normalizedLocal = localData.map((sale) => {
+    let saleDate = sale.date;
+    let saleHour = sale.hour;
+
+    if (sale.timestamp && !saleDate) {
+      try {
+        const timestamp = new Date(sale.timestamp);
+        saleDate = timestamp.toLocaleDateString();
+        if (!saleHour) saleHour = timestamp.getHours();
+      } catch (e) {}
+    }
+
+    let items = sale.items;
+    if (items && typeof items === "string") {
+      try {
+        items = JSON.parse(items);
+      } catch (e) {
+        items = [];
+      }
+    }
+    if (!items) items = [];
+
+    return {
+      ...sale,
+      total: parseFloat(sale.total) || 0,
+      tip: parseFloat(sale.tip) || 0,
+      tendered: parseFloat(sale.tendered) || 0,
+      change: parseFloat(sale.change) || 0,
+      date: saleDate,
+      hour: saleHour,
+      timestamp: sale.timestamp || new Date().toISOString(),
+      items: items,
+    };
+  });
+
+  console.log("Sample sale from localStorage:", normalizedLocal[0]);
+  return normalizedLocal;
 }
 
 function saveOrderToSalesHistory(order) {
-    let salesData = JSON.parse(localStorage.getItem('dailySales') || '[]');
-    
-    order.timestamp = new Date().toISOString();
-    order.date = new Date().toLocaleDateString();
-    order.hour = new Date().getHours();
-    
-    if (!order.items) {
-        order.items = [];
-    }
-    
-    salesData.push(order);
-    
-    if (salesData.length > 1000) {
-        salesData = salesData.slice(-1000);
-    }
-    
-    localStorage.setItem('dailySales', JSON.stringify(salesData));
-    
-    setTimeout(() => {
-        updateDashboardMetrics();
-        updateTopItems();
-        updateCharts();
-    }, 100);
+  let salesData = JSON.parse(localStorage.getItem("dailySales") || "[]");
+
+  order.timestamp = new Date().toISOString();
+  order.date = new Date().toLocaleDateString();
+  order.hour = new Date().getHours();
+
+  if (!order.items) {
+    order.items = [];
+  }
+
+  salesData.push(order);
+
+  if (salesData.length > 1000) {
+    salesData = salesData.slice(-1000);
+  }
+
+  localStorage.setItem("dailySales", JSON.stringify(salesData));
+
+  setTimeout(() => {
+    updateDashboardMetrics();
+    updateTopItems();
+    updateCharts();
+  }, 100);
 }
 
 // =============================================
@@ -11596,16 +12810,16 @@ function saveOrderToSalesHistory(order) {
 // =============================================
 
 async function refreshDashboard() {
-    console.log('🔄 Manual refresh triggered...');
-    showNotification('Refreshing data...', 'info');
-    
-    const success = await autoSyncAllData();
-    
-    if (success) {
-        showNotification('Data refreshed successfully', 'success');
-    } else {
-        showNotification('Refresh failed. Using cached data.', 'warning');
-    }
+  console.log("🔄 Manual refresh triggered...");
+  showNotification("Refreshing data...", "info");
+
+  const success = await autoSyncAllData();
+
+  if (success) {
+    showNotification("Data refreshed successfully", "success");
+  } else {
+    showNotification("Refresh failed. Using cached data.", "warning");
+  }
 }
 
 // =============================================
@@ -11613,415 +12827,466 @@ async function refreshDashboard() {
 // =============================================
 
 function updateCharts() {
-    console.log('Updating charts...');
-    
-    // Make sure charts are initialized
-    if (!hourlyChart || !categoryChart) {
-        initializeCharts();
+  console.log("Updating charts...");
+
+  // Make sure charts are initialized
+  if (!hourlyChart || !categoryChart) {
+    initializeCharts();
+  }
+
+  // Small delay to ensure DOM is ready
+  setTimeout(() => {
+    try {
+      if (hourlyChart) {
+        updateHourlyChart();
+      }
+      if (categoryChart) {
+        updateCategoryChart();
+      }
+    } catch (error) {
+      console.error("Error updating charts:", error);
     }
-    
-    // Small delay to ensure DOM is ready
-    setTimeout(() => {
-        try {
-            if (hourlyChart) {
-                updateHourlyChart();
-            }
-            if (categoryChart) {
-                updateCategoryChart();
-            }
-        } catch (error) {
-            console.error('Error updating charts:', error);
-        }
-    }, 200);
+  }, 200);
 }
 
 function updateHourlyChart() {
-    const canvas = document.getElementById('hourlyChart');
-    if (!canvas) {
-        console.error('Hourly chart canvas not found');
+  const canvas = document.getElementById("hourlyChart");
+  if (!canvas) {
+    console.error("Hourly chart canvas not found");
+    return;
+  }
+
+  if (!hourlyChart) {
+    console.log("Hourly chart not initialized, initializing now...");
+    initializeCharts();
+    if (!hourlyChart) return;
+  }
+
+  const period = document.getElementById("hourly-period")?.value || "today";
+
+  getSalesData()
+    .then((salesData) => {
+      if (!salesData || salesData.length === 0) {
+        console.log("No sales data available for hourly chart");
+        // Show empty chart
+        const emptyData = new Array(14).fill(0);
+        hourlyChart.data.datasets[0].data = emptyData;
+        hourlyChart.data.datasets[0].label = "No Sales Data";
+        hourlyChart.update();
         return;
-    }
-    
-    if (!hourlyChart) {
-        console.log('Hourly chart not initialized, initializing now...');
-        initializeCharts();
-        if (!hourlyChart) return;
-    }
-    
-    const period = document.getElementById('hourly-period')?.value || 'today';
-    
-    getSalesData().then(salesData => {
-        if (!salesData || salesData.length === 0) {
-            console.log('No sales data available for hourly chart');
-            // Show empty chart
-            const emptyData = new Array(14).fill(0);
-            hourlyChart.data.datasets[0].data = emptyData;
-            hourlyChart.data.datasets[0].label = 'No Sales Data';
-            hourlyChart.update();
-            return;
-        }
-        
-        const now = new Date();
-        let filteredSales = [];
-        let chartLabel = '';
-        
-        if (period === 'today') {
-            // Get today's date in multiple formats for comparison
-            const todayStr = now.toLocaleDateString();
-            const todayYear = now.getFullYear();
-            const todayMonth = now.getMonth() + 1;
-            const todayDay = now.getDate();
-            const todayFormatted = `${todayMonth}/${todayDay}/${todayYear}`;
-            
-            console.log(`Filtering for today: ${todayStr} or ${todayFormatted}`);
-            
-            filteredSales = salesData.filter(sale => {
-                // Try to get the date from various possible fields
-                let saleDate = sale.date;
-                if (!saleDate && sale.timestamp) {
-                    try {
-                        const timestamp = new Date(sale.timestamp);
-                        saleDate = timestamp.toLocaleDateString();
-                    } catch (e) {
-                        return false;
-                    }
-                }
-                
-                // Compare dates (handle different formats)
-                return saleDate === todayStr || 
-                       saleDate === todayFormatted ||
-                       (saleDate && saleDate.includes(todayFormatted));
-            });
-            chartLabel = 'Today';
-            console.log(`Found ${filteredSales.length} sales for today`);
-        } 
-        else if (period === 'yesterday') {
-            const yesterday = new Date(now);
-            yesterday.setDate(yesterday.getDate() - 1);
-            const yesterdayStr = yesterday.toLocaleDateString();
-            const yesterdayYear = yesterday.getFullYear();
-            const yesterdayMonth = yesterday.getMonth() + 1;
-            const yesterdayDay = yesterday.getDate();
-            const yesterdayFormatted = `${yesterdayMonth}/${yesterdayDay}/${yesterdayYear}`;
-            
-            filteredSales = salesData.filter(sale => {
-                let saleDate = sale.date;
-                if (!saleDate && sale.timestamp) {
-                    try {
-                        const timestamp = new Date(sale.timestamp);
-                        saleDate = timestamp.toLocaleDateString();
-                    } catch (e) {
-                        return false;
-                    }
-                }
-                return saleDate === yesterdayStr || saleDate === yesterdayFormatted;
-            });
-            chartLabel = 'Yesterday';
-            console.log(`Found ${filteredSales.length} sales for yesterday`);
-        }
-        else {
-            // For week view, filter by last 7 days
-            const weekAgo = new Date(now);
-            weekAgo.setDate(weekAgo.getDate() - 7);
-            
-            filteredSales = salesData.filter(sale => {
-                if (!sale.timestamp) return false;
-                try {
-                    const saleDate = new Date(sale.timestamp);
-                    return saleDate >= weekAgo;
-                } catch (e) {
-                    return false;
-                }
-            });
-            chartLabel = 'This Week';
-            console.log(`Found ${filteredSales.length} sales for this week`);
-        }
-        
-        // Create hourly data for 8 AM to 9 PM (14 hours)
-        const hourLabels = [];
-        const hourValues = [];
-        for (let hour = 8; hour <= 21; hour++) {
-            let hourStr = hour < 12 ? `${hour} AM` : hour === 12 ? `12 PM` : `${hour - 12} PM`;
-            hourLabels.push(hourStr);
-            hourValues.push(0);
-        }
-        
-        // Fill in data
-        filteredSales.forEach(sale => {
-            let saleHour = sale.hour;
-            
-            // If hour not stored, try to extract from timestamp
-            if (!saleHour && sale.timestamp) {
-                try {
-                    const date = new Date(sale.timestamp);
-                    saleHour = date.getHours();
-                } catch (e) {
-                    console.warn('Could not parse timestamp:', sale.timestamp);
-                }
+      }
+
+      const now = new Date();
+      let filteredSales = [];
+      let chartLabel = "";
+
+      if (period === "today") {
+        // Get today's date in multiple formats for comparison
+        const todayStr = now.toLocaleDateString();
+        const todayYear = now.getFullYear();
+        const todayMonth = now.getMonth() + 1;
+        const todayDay = now.getDate();
+        const todayFormatted = `${todayMonth}/${todayDay}/${todayYear}`;
+
+        console.log(`Filtering for today: ${todayStr} or ${todayFormatted}`);
+
+        filteredSales = salesData.filter((sale) => {
+          // Try to get the date from various possible fields
+          let saleDate = sale.date;
+          if (!saleDate && sale.timestamp) {
+            try {
+              const timestamp = new Date(sale.timestamp);
+              saleDate = timestamp.toLocaleDateString();
+            } catch (e) {
+              return false;
             }
-            
-            // Only include hours between 8 AM and 9 PM
-            if (saleHour >= 8 && saleHour <= 21) {
-                const amount = parseFloat(sale.total) || 0;
-                hourValues[saleHour - 8] += amount;
-                console.log(`Added ${formatPrice(amount)} to hour ${saleHour}`);
-            }
+          }
+
+          // Compare dates (handle different formats)
+          return (
+            saleDate === todayStr ||
+            saleDate === todayFormatted ||
+            (saleDate && saleDate.includes(todayFormatted))
+          );
         });
-        
-        // Log hourly totals for debugging
-        console.log('Hourly totals:', hourLabels.map((label, i) => `${label}: ${formatPrice(hourValues[i])}`).join(', '));
-        
-        // Update chart
-        hourlyChart.data.labels = hourLabels;
-        hourlyChart.data.datasets[0].data = hourValues;
-        hourlyChart.data.datasets[0].label = `Sales (${chartLabel})`;
-        hourlyChart.update();
-        
-        console.log('Hourly chart updated successfully');
-    }).catch(error => {
-        console.error('Error loading sales data for hourly chart:', error);
-        // Show error state
-        hourlyChart.data.datasets[0].label = 'Error Loading Data';
-        hourlyChart.update();
+        chartLabel = "Today";
+        console.log(`Found ${filteredSales.length} sales for today`);
+      } else if (period === "yesterday") {
+        const yesterday = new Date(now);
+        yesterday.setDate(yesterday.getDate() - 1);
+        const yesterdayStr = yesterday.toLocaleDateString();
+        const yesterdayYear = yesterday.getFullYear();
+        const yesterdayMonth = yesterday.getMonth() + 1;
+        const yesterdayDay = yesterday.getDate();
+        const yesterdayFormatted = `${yesterdayMonth}/${yesterdayDay}/${yesterdayYear}`;
+
+        filteredSales = salesData.filter((sale) => {
+          let saleDate = sale.date;
+          if (!saleDate && sale.timestamp) {
+            try {
+              const timestamp = new Date(sale.timestamp);
+              saleDate = timestamp.toLocaleDateString();
+            } catch (e) {
+              return false;
+            }
+          }
+          return saleDate === yesterdayStr || saleDate === yesterdayFormatted;
+        });
+        chartLabel = "Yesterday";
+        console.log(`Found ${filteredSales.length} sales for yesterday`);
+      } else {
+        // For week view, filter by last 7 days
+        const weekAgo = new Date(now);
+        weekAgo.setDate(weekAgo.getDate() - 7);
+
+        filteredSales = salesData.filter((sale) => {
+          if (!sale.timestamp) return false;
+          try {
+            const saleDate = new Date(sale.timestamp);
+            return saleDate >= weekAgo;
+          } catch (e) {
+            return false;
+          }
+        });
+        chartLabel = "This Week";
+        console.log(`Found ${filteredSales.length} sales for this week`);
+      }
+
+      // Create hourly data for 8 AM to 9 PM (14 hours)
+      const hourLabels = [];
+      const hourValues = [];
+      for (let hour = 8; hour <= 21; hour++) {
+        let hourStr =
+          hour < 12 ? `${hour} AM` : hour === 12 ? `12 PM` : `${hour - 12} PM`;
+        hourLabels.push(hourStr);
+        hourValues.push(0);
+      }
+
+      // Fill in data
+      filteredSales.forEach((sale) => {
+        let saleHour = sale.hour;
+
+        // If hour not stored, try to extract from timestamp
+        if (!saleHour && sale.timestamp) {
+          try {
+            const date = new Date(sale.timestamp);
+            saleHour = date.getHours();
+          } catch (e) {
+            console.warn("Could not parse timestamp:", sale.timestamp);
+          }
+        }
+
+        // Only include hours between 8 AM and 9 PM
+        if (saleHour >= 8 && saleHour <= 21) {
+          const amount = parseFloat(sale.total) || 0;
+          hourValues[saleHour - 8] += amount;
+          console.log(`Added ${formatPrice(amount)} to hour ${saleHour}`);
+        }
+      });
+
+      // Log hourly totals for debugging
+      console.log(
+        "Hourly totals:",
+        hourLabels
+          .map((label, i) => `${label}: ${formatPrice(hourValues[i])}`)
+          .join(", "),
+      );
+
+      // Update chart
+      hourlyChart.data.labels = hourLabels;
+      hourlyChart.data.datasets[0].data = hourValues;
+      hourlyChart.data.datasets[0].label = `Sales (${chartLabel})`;
+      hourlyChart.update();
+
+      console.log("Hourly chart updated successfully");
+    })
+    .catch((error) => {
+      console.error("Error loading sales data for hourly chart:", error);
+      // Show error state
+      hourlyChart.data.datasets[0].label = "Error Loading Data";
+      hourlyChart.update();
     });
 }
 
 function updateHourlyChartWithLocalData(salesData, period) {
-    if (!hourlyChart) {
-        console.error('Hourly chart not initialized');
-        return;
-    }
-    
-    const now = new Date();
-    let filteredSales = [];
-    let chartLabel = '';
-    
-    if (period === 'today') {
-        const todayStr = now.toLocaleDateString();
-        filteredSales = salesData.filter(sale => {
-            const saleDate = sale.date || new Date(sale.timestamp).toLocaleDateString();
-            return saleDate === todayStr;
-        });
-        chartLabel = 'Today';
-        console.log(`Local data: Found ${filteredSales.length} sales for today`);
-    } else if (period === 'yesterday') {
-        const yesterday = new Date(now);
-        yesterday.setDate(yesterday.getDate() - 1);
-        const yesterdayStr = yesterday.toLocaleDateString();
-        filteredSales = salesData.filter(sale => {
-            const saleDate = sale.date || new Date(sale.timestamp).toLocaleDateString();
-            return saleDate === yesterdayStr;
-        });
-        chartLabel = 'Yesterday';
-    } else {
-        filteredSales = salesData;
-        chartLabel = period === 'week' ? 'This Week' : 'All Time';
-    }
-    
-    const hourLabels = [];
-    const hourValues = [];
-    for (let hour = 8; hour <= 21; hour++) {
-        let hourStr = hour < 12 ? `${hour} AM` : hour === 12 ? `12 PM` : `${hour - 12} PM`;
-        hourLabels.push(hourStr);
-        hourValues.push(0);
-    }
-    
-    filteredSales.forEach(sale => {
-        let saleHour = sale.hour;
-        if (!saleHour && sale.timestamp) {
-            const date = new Date(sale.timestamp);
-            saleHour = date.getHours();
-        }
-        if (saleHour >= 8 && saleHour <= 21) {
-            hourValues[saleHour - 8] += parseFloat(sale.total) || 0;
-        }
+  if (!hourlyChart) {
+    console.error("Hourly chart not initialized");
+    return;
+  }
+
+  const now = new Date();
+  let filteredSales = [];
+  let chartLabel = "";
+
+  if (period === "today") {
+    const todayStr = now.toLocaleDateString();
+    filteredSales = salesData.filter((sale) => {
+      const saleDate =
+        sale.date || new Date(sale.timestamp).toLocaleDateString();
+      return saleDate === todayStr;
     });
-    
-    hourlyChart.data.labels = hourLabels;
-    hourlyChart.data.datasets[0].data = hourValues;
-    hourlyChart.data.datasets[0].label = `Sales (${chartLabel})`;
-    hourlyChart.update();
+    chartLabel = "Today";
+    console.log(`Local data: Found ${filteredSales.length} sales for today`);
+  } else if (period === "yesterday") {
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayStr = yesterday.toLocaleDateString();
+    filteredSales = salesData.filter((sale) => {
+      const saleDate =
+        sale.date || new Date(sale.timestamp).toLocaleDateString();
+      return saleDate === yesterdayStr;
+    });
+    chartLabel = "Yesterday";
+  } else {
+    filteredSales = salesData;
+    chartLabel = period === "week" ? "This Week" : "All Time";
+  }
+
+  const hourLabels = [];
+  const hourValues = [];
+  for (let hour = 8; hour <= 21; hour++) {
+    let hourStr =
+      hour < 12 ? `${hour} AM` : hour === 12 ? `12 PM` : `${hour - 12} PM`;
+    hourLabels.push(hourStr);
+    hourValues.push(0);
+  }
+
+  filteredSales.forEach((sale) => {
+    let saleHour = sale.hour;
+    if (!saleHour && sale.timestamp) {
+      const date = new Date(sale.timestamp);
+      saleHour = date.getHours();
+    }
+    if (saleHour >= 8 && saleHour <= 21) {
+      hourValues[saleHour - 8] += parseFloat(sale.total) || 0;
+    }
+  });
+
+  hourlyChart.data.labels = hourLabels;
+  hourlyChart.data.datasets[0].data = hourValues;
+  hourlyChart.data.datasets[0].label = `Sales (${chartLabel})`;
+  hourlyChart.update();
 }
 
 function updateCategoryChart() {
-    const canvas = document.getElementById('categoryChart');
-    if (!canvas) {
-        console.error('Category chart canvas not found');
-        return;
-    }
-    
-    if (!categoryChart) {
-        console.log('Category chart not initialized, initializing now...');
-        initializeCharts();
-        if (!categoryChart) return;
-    }
-    
-    const period = document.getElementById('category-period')?.value || 'today';
-    
-    getSalesData().then(salesData => {
-        if (!salesData || salesData.length === 0) {
-            console.log('No sales data available for category chart');
-            categoryChart.data.datasets[0].data = [0, 0, 0, 0, 0];
-            categoryChart.options.plugins.title.text = 'Sales by Category - No Data';
-            categoryChart.update();
-            return;
-        }
-        
-        const categories = ['Mains', 'Drinks', 'Appetizers', 'Sides', 'Desserts'];
-        const categoryRevenue = [0, 0, 0, 0, 0];
-        
-        // Get menu items to map categories
-        const menuItemsList = JSON.parse(localStorage.getItem('menuItems') || '[]');
-        const itemCategoryMap = {};
-        menuItemsList.forEach(item => {
-            if (item && item.name) {
-                itemCategoryMap[item.name.toLowerCase()] = item.category;
-            }
-        });
-        
-        // Filter by period
-        const now = new Date();
-        let filteredSales = [];
-        let chartTitle = '';
-        
-        if (period === 'today') {
-            const todayStr = now.toLocaleDateString();
-            const todayYear = now.getFullYear();
-            const todayMonth = now.getMonth() + 1;
-            const todayDay = now.getDate();
-            const todayFormatted = `${todayMonth}/${todayDay}/${todayYear}`;
-            
-            console.log(`Filtering category chart for today: ${todayStr}`);
-            
-            filteredSales = salesData.filter(sale => {
-                let saleDate = sale.date;
-                if (!saleDate && sale.timestamp) {
-                    try {
-                        const timestamp = new Date(sale.timestamp);
-                        saleDate = timestamp.toLocaleDateString();
-                    } catch (e) {
-                        return false;
-                    }
-                }
-                return saleDate === todayStr || saleDate === todayFormatted;
-            });
-            chartTitle = 'Sales by Category - Today';
-            console.log(`Found ${filteredSales.length} sales for today's category chart`);
-        } 
-        else if (period === 'week') {
-            const weekAgo = new Date(now);
-            weekAgo.setDate(weekAgo.getDate() - 7);
-            
-            filteredSales = salesData.filter(sale => {
-                if (!sale.timestamp) return false;
-                try {
-                    const saleDate = new Date(sale.timestamp);
-                    return saleDate >= weekAgo;
-                } catch (e) {
-                    return false;
-                }
-            });
-            chartTitle = 'Sales by Category - This Week';
-            console.log(`Found ${filteredSales.length} sales for this week's category chart`);
-        }
-        else {
-            filteredSales = salesData;
-            chartTitle = 'Sales by Category - All Time';
-        }
-        
-        // Log sample of filtered sales for debugging
-        if (filteredSales.length > 0) {
-            console.log('Sample filtered sale for category chart:', filteredSales[0]);
-        } else {
-            console.log('No filtered sales for category chart');
-            categoryChart.data.datasets[0].data = [0, 0, 0, 0, 0];
-            categoryChart.options.plugins.title.text = 'Sales by Category - No Data for Selected Period';
-            categoryChart.update();
-            return;
-        }
-        
-        // Calculate revenue by category
-        filteredSales.forEach(sale => {
-            if (sale.items) {
-                let items = sale.items;
-                if (typeof items === 'string') {
-                    try { 
-                        items = JSON.parse(items); 
-                    } catch(e) { 
-                        return; 
-                    }
-                }
-                
-                if (Array.isArray(items)) {
-                    items.forEach(item => {
-                        const itemName = item.name?.toLowerCase() || '';
-                        const price = parseFloat(item.price) || 0;
-                        
-                        // Find category from menu items
-                        let category = itemCategoryMap[itemName];
-                        
-                        if (!category) {
-                            // Auto-categorize based on name
-                            if (itemName.includes('beer') || itemName.includes('soda') || 
-                                itemName.includes('juice') || itemName.includes('chai') || 
-                                itemName.includes('water') || itemName.includes('coke') ||
-                                itemName.includes('fanta') || itemName.includes('sprite') ||
-                                itemName.includes('tea') || itemName.includes('coffee')) {
-                                category = 'Drinks';
-                            } 
-                            else if (itemName.includes('choma') || itemName.includes('biryani') || 
-                                      itemName.includes('tilapia') || itemName.includes('steak') ||
-                                      itemName.includes('beef') || itemName.includes('chicken') ||
-                                      itemName.includes('kuku') || itemName.includes('fish') ||
-                                      itemName.includes('pilau')) {
-                                category = 'Mains';
-                            } 
-                            else if (itemName.includes('ugali') || itemName.includes('sukuma') || 
-                                      itemName.includes('kachumbari') || itemName.includes('rice') ||
-                                      itemName.includes('chapati') || itemName.includes('mandazi') ||
-                                      itemName.includes('fries') || itemName.includes('chips')) {
-                                category = 'Sides';
-                            } 
-                            else if (itemName.includes('samosa') || itemName.includes('bhajia') ||
-                                      itemName.includes('egg roll') || itemName.includes('spring roll')) {
-                                category = 'Appetizers';
-                            } 
-                            else {
-                                category = 'Appetizers'; // Default
-                            }
-                        }
-                        
-                        const categoryIndex = categories.indexOf(category);
-                        if (categoryIndex !== -1) {
-                            categoryRevenue[categoryIndex] += price;
-                            console.log(`Added ${formatPrice(price)} to ${category} (Total now: ${formatPrice(categoryRevenue[categoryIndex])})`);
-                        } else {
-                            // Default to Appetizers (index 2)
-                            categoryRevenue[2] += price;
-                            console.log(`Added ${formatPrice(price)} to Appetizers (default)`);
-                        }
-                    });
-                }
-            }
-        });
-        
-        // Log final category revenue
-        console.log('Category Revenue:', categories.map((cat, i) => `${cat}: ${formatPrice(categoryRevenue[i])}`).join(', '));
-        
-        const totalRevenue = categoryRevenue.reduce((a, b) => a + b, 0);
-        const finalTitle = totalRevenue > 0 ? chartTitle : 'Sales by Category - No Data';
-        
-        // Update chart
-        categoryChart.data.datasets[0].data = categoryRevenue;
-        categoryChart.options.plugins.title.text = finalTitle;
-        categoryChart.update();
-        
-        console.log('Category chart updated successfully');
-    }).catch(error => {
-        console.error('Error loading sales data for category chart:', error);
+  const canvas = document.getElementById("categoryChart");
+  if (!canvas) {
+    console.error("Category chart canvas not found");
+    return;
+  }
+
+  if (!categoryChart) {
+    console.log("Category chart not initialized, initializing now...");
+    initializeCharts();
+    if (!categoryChart) return;
+  }
+
+  const period = document.getElementById("category-period")?.value || "today";
+
+  getSalesData()
+    .then((salesData) => {
+      if (!salesData || salesData.length === 0) {
+        console.log("No sales data available for category chart");
         categoryChart.data.datasets[0].data = [0, 0, 0, 0, 0];
-        categoryChart.options.plugins.title.text = 'Error Loading Data';
+        categoryChart.options.plugins.title.text =
+          "Sales by Category - No Data";
         categoryChart.update();
+        return;
+      }
+
+      const categories = ["Mains", "Drinks", "Appetizers", "Sides", "Desserts"];
+      const categoryRevenue = [0, 0, 0, 0, 0];
+
+      // Get menu items to map categories
+      const menuItemsList = JSON.parse(
+        localStorage.getItem("menuItems") || "[]",
+      );
+      const itemCategoryMap = {};
+      menuItemsList.forEach((item) => {
+        if (item && item.name) {
+          itemCategoryMap[item.name.toLowerCase()] = item.category;
+        }
+      });
+
+      // Filter by period
+      const now = new Date();
+      let filteredSales = [];
+      let chartTitle = "";
+
+      if (period === "today") {
+        const todayStr = now.toLocaleDateString();
+        const todayYear = now.getFullYear();
+        const todayMonth = now.getMonth() + 1;
+        const todayDay = now.getDate();
+        const todayFormatted = `${todayMonth}/${todayDay}/${todayYear}`;
+
+        console.log(`Filtering category chart for today: ${todayStr}`);
+
+        filteredSales = salesData.filter((sale) => {
+          let saleDate = sale.date;
+          if (!saleDate && sale.timestamp) {
+            try {
+              const timestamp = new Date(sale.timestamp);
+              saleDate = timestamp.toLocaleDateString();
+            } catch (e) {
+              return false;
+            }
+          }
+          return saleDate === todayStr || saleDate === todayFormatted;
+        });
+        chartTitle = "Sales by Category - Today";
+        console.log(
+          `Found ${filteredSales.length} sales for today's category chart`,
+        );
+      } else if (period === "week") {
+        const weekAgo = new Date(now);
+        weekAgo.setDate(weekAgo.getDate() - 7);
+
+        filteredSales = salesData.filter((sale) => {
+          if (!sale.timestamp) return false;
+          try {
+            const saleDate = new Date(sale.timestamp);
+            return saleDate >= weekAgo;
+          } catch (e) {
+            return false;
+          }
+        });
+        chartTitle = "Sales by Category - This Week";
+        console.log(
+          `Found ${filteredSales.length} sales for this week's category chart`,
+        );
+      } else {
+        filteredSales = salesData;
+        chartTitle = "Sales by Category - All Time";
+      }
+
+      // Log sample of filtered sales for debugging
+      if (filteredSales.length > 0) {
+        console.log(
+          "Sample filtered sale for category chart:",
+          filteredSales[0],
+        );
+      } else {
+        console.log("No filtered sales for category chart");
+        categoryChart.data.datasets[0].data = [0, 0, 0, 0, 0];
+        categoryChart.options.plugins.title.text =
+          "Sales by Category - No Data for Selected Period";
+        categoryChart.update();
+        return;
+      }
+
+      // Calculate revenue by category
+      filteredSales.forEach((sale) => {
+        if (sale.items) {
+          let items = sale.items;
+          if (typeof items === "string") {
+            try {
+              items = JSON.parse(items);
+            } catch (e) {
+              return;
+            }
+          }
+
+          if (Array.isArray(items)) {
+            items.forEach((item) => {
+              const itemName = item.name?.toLowerCase() || "";
+              const price = parseFloat(item.price) || 0;
+
+              // Find category from menu items
+              let category = itemCategoryMap[itemName];
+
+              if (!category) {
+                // Auto-categorize based on name
+                if (
+                  itemName.includes("beer") ||
+                  itemName.includes("soda") ||
+                  itemName.includes("juice") ||
+                  itemName.includes("chai") ||
+                  itemName.includes("water") ||
+                  itemName.includes("coke") ||
+                  itemName.includes("fanta") ||
+                  itemName.includes("sprite") ||
+                  itemName.includes("tea") ||
+                  itemName.includes("coffee")
+                ) {
+                  category = "Drinks";
+                } else if (
+                  itemName.includes("choma") ||
+                  itemName.includes("biryani") ||
+                  itemName.includes("tilapia") ||
+                  itemName.includes("steak") ||
+                  itemName.includes("beef") ||
+                  itemName.includes("chicken") ||
+                  itemName.includes("kuku") ||
+                  itemName.includes("fish") ||
+                  itemName.includes("pilau")
+                ) {
+                  category = "Mains";
+                } else if (
+                  itemName.includes("ugali") ||
+                  itemName.includes("sukuma") ||
+                  itemName.includes("kachumbari") ||
+                  itemName.includes("rice") ||
+                  itemName.includes("chapati") ||
+                  itemName.includes("mandazi") ||
+                  itemName.includes("fries") ||
+                  itemName.includes("chips")
+                ) {
+                  category = "Sides";
+                } else if (
+                  itemName.includes("samosa") ||
+                  itemName.includes("bhajia") ||
+                  itemName.includes("egg roll") ||
+                  itemName.includes("spring roll")
+                ) {
+                  category = "Appetizers";
+                } else {
+                  category = "Appetizers"; // Default
+                }
+              }
+
+              const categoryIndex = categories.indexOf(category);
+              if (categoryIndex !== -1) {
+                categoryRevenue[categoryIndex] += price;
+                console.log(
+                  `Added ${formatPrice(price)} to ${category} (Total now: ${formatPrice(categoryRevenue[categoryIndex])})`,
+                );
+              } else {
+                // Default to Appetizers (index 2)
+                categoryRevenue[2] += price;
+                console.log(
+                  `Added ${formatPrice(price)} to Appetizers (default)`,
+                );
+              }
+            });
+          }
+        }
+      });
+
+      // Log final category revenue
+      console.log(
+        "Category Revenue:",
+        categories
+          .map((cat, i) => `${cat}: ${formatPrice(categoryRevenue[i])}`)
+          .join(", "),
+      );
+
+      const totalRevenue = categoryRevenue.reduce((a, b) => a + b, 0);
+      const finalTitle =
+        totalRevenue > 0 ? chartTitle : "Sales by Category - No Data";
+
+      // Update chart
+      categoryChart.data.datasets[0].data = categoryRevenue;
+      categoryChart.options.plugins.title.text = finalTitle;
+      categoryChart.update();
+
+      console.log("Category chart updated successfully");
+    })
+    .catch((error) => {
+      console.error("Error loading sales data for category chart:", error);
+      categoryChart.data.datasets[0].data = [0, 0, 0, 0, 0];
+      categoryChart.options.plugins.title.text = "Error Loading Data";
+      categoryChart.update();
     });
 }
 
@@ -12033,545 +13298,587 @@ let currentBranch = null;
 
 // LOAD BRANCHES FROM API/LOCALSTORAGE
 async function loadBranches() {
-    console.log("🔵 Loading branches...");
-    
-    try {
-        const response = await fetch('/api/branches', {
-            credentials: 'include'
-        });
-        const data = await response.json();
-        
-        if (data.success) {
-            branches = data.branches || [];
-            console.log(`✅ Loaded ${branches.length} branches from API`);
-            
-            // Find current branch from session
-            currentBranch = branches.find(b => b.is_current) || 
-                           branches.find(b => b.is_default) || 
-                           (branches.length > 0 ? branches[0] : null);
-            
-            // Save to localStorage as backup
-            localStorage.setItem('branches', JSON.stringify(branches));
-            if (currentBranch) {
-                localStorage.setItem('currentBranch', JSON.stringify(currentBranch));
-            }
-            
-            // Update ALL UI components immediately
-            updateBranchSelector();
-            renderViewBranchesList();
-            updateBranchPermissions();
-            
-            console.log(`✅ Current branch: ${currentBranch?.name || 'None'}`);
-        } else {
-            console.error('Failed to load branches:', data.error);
-            loadBranchesFromLocal();
-        }
-    } catch (error) {
-        console.error('Error loading branches:', error);
-        loadBranchesFromLocal();
+  console.log("🔵 Loading branches...");
+
+  try {
+    const response = await fetch("/api/branches", {
+      credentials: "include",
+    });
+    const data = await response.json();
+
+    if (data.success) {
+      branches = data.branches || [];
+      console.log(`✅ Loaded ${branches.length} branches from API`);
+
+      // Find current branch from session
+      currentBranch =
+        branches.find((b) => b.is_current) ||
+        branches.find((b) => b.is_default) ||
+        (branches.length > 0 ? branches[0] : null);
+
+      // Save to localStorage as backup
+      localStorage.setItem("branches", JSON.stringify(branches));
+      if (currentBranch) {
+        localStorage.setItem("currentBranch", JSON.stringify(currentBranch));
+      }
+
+      // Update ALL UI components immediately
+      updateBranchSelector();
+      renderViewBranchesList();
+      updateBranchPermissions();
+
+      console.log(`✅ Current branch: ${currentBranch?.name || "None"}`);
+    } else {
+      console.error("Failed to load branches:", data.error);
+      loadBranchesFromLocal();
     }
-    
-    return branches;
+  } catch (error) {
+    console.error("Error loading branches:", error);
+    loadBranchesFromLocal();
+  }
+
+  return branches;
 }
 
 // FALLBACK: LOAD BRANCHES FROM LOCALSTORAGE
 function loadBranchesFromLocal() {
-    console.log("🔵 Loading branches from localStorage fallback");
-    
-    const saved = localStorage.getItem('branches');
-    if (saved) {
-        try {
-            branches = JSON.parse(saved);
-            const savedCurrent = localStorage.getItem('currentBranch');
-            currentBranch = savedCurrent ? JSON.parse(savedCurrent) : 
-                           (branches.find(b => b.is_default) || branches[0] || null);
-            
-            console.log(`✅ Loaded ${branches.length} branches from localStorage`);
-            
-            // Update UI components
-            updateBranchSelector();
-            renderViewBranchesList();
-            updateBranchPermissions();
-        } catch (e) {
-            console.error('Error parsing branches from localStorage:', e);
-            branches = [];
-            currentBranch = null;
-        }
-    } else {
-        console.log("ℹ️ No branches found in localStorage");
-        branches = [];
-        currentBranch = null;
-        
-        updateBranchSelector();
-        renderViewBranchesList();
+  console.log("🔵 Loading branches from localStorage fallback");
+
+  const saved = localStorage.getItem("branches");
+  if (saved) {
+    try {
+      branches = JSON.parse(saved);
+      const savedCurrent = localStorage.getItem("currentBranch");
+      currentBranch = savedCurrent
+        ? JSON.parse(savedCurrent)
+        : branches.find((b) => b.is_default) || branches[0] || null;
+
+      console.log(`✅ Loaded ${branches.length} branches from localStorage`);
+
+      // Update UI components
+      updateBranchSelector();
+      renderViewBranchesList();
+      updateBranchPermissions();
+    } catch (e) {
+      console.error("Error parsing branches from localStorage:", e);
+      branches = [];
+      currentBranch = null;
     }
+  } else {
+    console.log("ℹ️ No branches found in localStorage");
+    branches = [];
+    currentBranch = null;
+
+    updateBranchSelector();
+    renderViewBranchesList();
+  }
 }
 
 // SAVE BRANCHES TO LOCALSTORAGE
 function saveBranchesToLocal() {
-    localStorage.setItem('branches', JSON.stringify(branches));
-    if (currentBranch) {
-        localStorage.setItem('currentBranch', JSON.stringify(currentBranch));
-    }
-    console.log("✅ Branches saved to localStorage");
+  localStorage.setItem("branches", JSON.stringify(branches));
+  if (currentBranch) {
+    localStorage.setItem("currentBranch", JSON.stringify(currentBranch));
+  }
+  console.log("✅ Branches saved to localStorage");
 }
 
 // Edit branch function
 function editBranch(branchId) {
-    // Check permission
-    if (!hasPermission('settings') && currentUser?.role !== 'admin') {
-        showNotification('Access denied', 'error');
-        return;
-    }
-    
-    const branch = branches.find(b => b.id === branchId);
-    if (!branch) {
-        showNotification('Branch not found', 'error');
-        return;
-    }
-    
-    // Get form elements
-    const idField = document.getElementById('edit-branch-id');
-    const nameField = document.getElementById('edit-branch-name');
-    const codeField = document.getElementById('edit-branch-code');
-    const addressField = document.getElementById('edit-branch-address');
-    const phoneField = document.getElementById('edit-branch-phone');
-    const emailField = document.getElementById('edit-branch-email');
-    const managerField = document.getElementById('edit-branch-manager');
-    const defaultField = document.getElementById('edit-branch-is-default');
-    
-    // Verify all elements exist
-    if (!idField || !nameField || !codeField || !addressField || !phoneField || !emailField || !managerField || !defaultField) {
-        console.error("Edit branch modal elements not found");
-        showNotification('Edit form not ready. Please refresh the page.', 'error');
-        return;
-    }
-    
-    // Populate form with existing data
-    idField.value = branch.id;
-    nameField.value = branch.name || '';
-    codeField.value = branch.code || '';
-    addressField.value = branch.address || '';
-    phoneField.value = branch.phone || '';
-    emailField.value = branch.email || '';
-    managerField.value = branch.manager || '';
-    defaultField.checked = branch.is_default || false;
-    
-    // Show modal
-    const modal = document.getElementById('edit-branch-modal');
-    if (modal) {
-        modal.style.display = 'flex';
-    } else {
-        console.error("Edit branch modal not found");
-        showNotification('Edit modal not found. Please refresh the page.', 'error');
-    }
+  // Check permission
+  if (!hasPermission("settings") && currentUser?.role !== "admin") {
+    showNotification("Access denied", "error");
+    return;
+  }
+
+  const branch = branches.find((b) => b.id === branchId);
+  if (!branch) {
+    showNotification("Branch not found", "error");
+    return;
+  }
+
+  // Get form elements
+  const idField = document.getElementById("edit-branch-id");
+  const nameField = document.getElementById("edit-branch-name");
+  const codeField = document.getElementById("edit-branch-code");
+  const addressField = document.getElementById("edit-branch-address");
+  const phoneField = document.getElementById("edit-branch-phone");
+  const emailField = document.getElementById("edit-branch-email");
+  const managerField = document.getElementById("edit-branch-manager");
+  const defaultField = document.getElementById("edit-branch-is-default");
+
+  // Verify all elements exist
+  if (
+    !idField ||
+    !nameField ||
+    !codeField ||
+    !addressField ||
+    !phoneField ||
+    !emailField ||
+    !managerField ||
+    !defaultField
+  ) {
+    console.error("Edit branch modal elements not found");
+    showNotification("Edit form not ready. Please refresh the page.", "error");
+    return;
+  }
+
+  // Populate form with existing data
+  idField.value = branch.id;
+  nameField.value = branch.name || "";
+  codeField.value = branch.code || "";
+  addressField.value = branch.address || "";
+  phoneField.value = branch.phone || "";
+  emailField.value = branch.email || "";
+  managerField.value = branch.manager || "";
+  defaultField.checked = branch.is_default || false;
+
+  // Show modal
+  const modal = document.getElementById("edit-branch-modal");
+  if (modal) {
+    modal.style.display = "flex";
+  } else {
+    console.error("Edit branch modal not found");
+    showNotification("Edit modal not found. Please refresh the page.", "error");
+  }
 }
 
 async function saveEditBranch() {
-    const branchId = document.getElementById('edit-branch-id').value;
-    const name = document.getElementById('edit-branch-name').value.trim();
-    const code = document.getElementById('edit-branch-code').value.trim().toUpperCase();
-    const address = document.getElementById('edit-branch-address').value.trim();
-    const phone = document.getElementById('edit-branch-phone').value.trim();
-    const email = document.getElementById('edit-branch-email').value.trim();
-    const manager = document.getElementById('edit-branch-manager').value.trim();
-    const isDefault = document.getElementById('edit-branch-is-default').checked;
-    
-    if (!name) {
-        showNotification('Branch name is required', 'error');
-        return;
+  const branchId = document.getElementById("edit-branch-id").value;
+  const name = document.getElementById("edit-branch-name").value.trim();
+  const code = document
+    .getElementById("edit-branch-code")
+    .value.trim()
+    .toUpperCase();
+  const address = document.getElementById("edit-branch-address").value.trim();
+  const phone = document.getElementById("edit-branch-phone").value.trim();
+  const email = document.getElementById("edit-branch-email").value.trim();
+  const manager = document.getElementById("edit-branch-manager").value.trim();
+  const isDefault = document.getElementById("edit-branch-is-default").checked;
+
+  if (!name) {
+    showNotification("Branch name is required", "error");
+    return;
+  }
+
+  if (!code) {
+    showNotification("Branch code is required", "error");
+    return;
+  }
+
+  // Show loading state
+  const saveBtn = document.querySelector("#edit-branch-modal .btn-primary");
+  const originalText = saveBtn.innerHTML;
+  saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  saveBtn.disabled = true;
+
+  try {
+    const response = await fetch(`/api/branches/${branchId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        name: name,
+        code: code,
+        address: address,
+        phone: phone,
+        email: email,
+        manager: manager,
+        is_default: isDefault,
+      }),
+    });
+
+    // Check if response is OK
+    if (!response.ok) {
+      const text = await response.text();
+      console.error("Response error:", text);
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
-    
-    if (!code) {
-        showNotification('Branch code is required', 'error');
-        return;
+
+    // Parse JSON response
+    const data = await response.json();
+    console.log("Update response:", data);
+
+    if (data.success) {
+      // Reload branches
+      await loadBranches();
+
+      // Close modal
+      closeEditBranchModal();
+
+      // Refresh all UI components
+      renderViewBranchesList();
+      updateBranchSelector();
+      updateBranchPermissions();
+
+      showNotification("Branch updated successfully", "success");
+
+      // Log audit
+      if (typeof addAuditLog === "function") {
+        addAuditLog(currentUser?.name, "UPDATE", `Updated branch: ${name}`);
+      }
+    } else {
+      showNotification(data.error || "Failed to update branch", "error");
     }
-    
-    // Show loading state
-    const saveBtn = document.querySelector('#edit-branch-modal .btn-primary');
-    const originalText = saveBtn.innerHTML;
-    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
-    saveBtn.disabled = true;
-    
-    try {
-        const response = await fetch(`/api/branches/${branchId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({
-                name: name,
-                code: code,
-                address: address,
-                phone: phone,
-                email: email,
-                manager: manager,
-                is_default: isDefault
-            })
-        });
-        
-        // Check if response is OK
-        if (!response.ok) {
-            const text = await response.text();
-            console.error('Response error:', text);
-            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-        
-        // Parse JSON response
-        const data = await response.json();
-        console.log('Update response:', data);
-        
-        if (data.success) {
-            // Reload branches
-            await loadBranches();
-            
-            // Close modal
-            closeEditBranchModal();
-            
-            // Refresh all UI components
-            renderViewBranchesList();
-            updateBranchSelector();
-            updateBranchPermissions();
-            
-            showNotification('Branch updated successfully', 'success');
-            
-            // Log audit
-            if (typeof addAuditLog === 'function') {
-                addAuditLog(currentUser?.name, 'UPDATE', `Updated branch: ${name}`);
-            }
-        } else {
-            showNotification(data.error || 'Failed to update branch', 'error');
-        }
-    } catch (error) {
-        console.error('Error updating branch:', error);
-        showNotification('Error updating branch: ' + error.message, 'error');
-    } finally {
-        saveBtn.innerHTML = originalText;
-        saveBtn.disabled = false;
-    }
+  } catch (error) {
+    console.error("Error updating branch:", error);
+    showNotification("Error updating branch: " + error.message, "error");
+  } finally {
+    saveBtn.innerHTML = originalText;
+    saveBtn.disabled = false;
+  }
 }
 
 // UPDATE BRANCH SELECTOR IN HEADER - WITH PERMISSIONS & PERSISTENCE
 function updateBranchSelector() {
-    const selector = document.getElementById('branch-selector');
-    const container = document.getElementById('branch-selector-container');
-    
-    if (!selector) {
-        console.warn("⚠️ Branch selector element not found");
-        return;
+  const selector = document.getElementById("branch-selector");
+  const container = document.getElementById("branch-selector-container");
+
+  if (!selector) {
+    console.warn("⚠️ Branch selector element not found");
+    return;
+  }
+
+  // CHECK USER PERMISSIONS
+  const canViewAllBranches =
+    currentUser?.branchPermissions?.viewAllBranches ||
+    currentUser?.role === "admin";
+  const canSwitchBranch =
+    currentUser?.branchPermissions?.canSwitchBranch ||
+    currentUser?.role === "admin" ||
+    currentUser?.role === "manager";
+
+  // Get user's assigned branches
+  const assignedBranches =
+    currentUser?.branchPermissions?.assignedBranches || [];
+
+  // Filter branches based on user permissions
+  let visibleBranches = branches;
+  if (!canViewAllBranches && assignedBranches.length > 0) {
+    visibleBranches = branches.filter((b) =>
+      assignedBranches.includes(b.id.toString()),
+    );
+  }
+
+  // HIDE SELECTOR IF USER CAN'T VIEW/ACCESS BRANCHES
+  if (!visibleBranches || visibleBranches.length === 0) {
+    if (container) container.style.display = "none";
+    selector.innerHTML = '<option value="">No Branches Available</option>';
+    console.log("ℹ️ Branch selector hidden: user has no branch access");
+    return;
+  }
+
+  // DETERMINE WHICH BRANCH SHOULD BE SELECTED
+  let selectedBranchId = null;
+
+  // Priority 1: Current branch from session (already logged in)
+  if (currentBranch && visibleBranches.some((b) => b.id === currentBranch.id)) {
+    selectedBranchId = currentBranch.id;
+    console.log(`📌 Using session current branch: ${currentBranch.name}`);
+  }
+
+  // Priority 2: Last selected branch from localStorage (previous login)
+  if (!selectedBranchId) {
+    const lastBranchId = localStorage.getItem("lastSelectedBranch");
+    if (lastBranchId && visibleBranches.some((b) => b.id == lastBranchId)) {
+      selectedBranchId = parseInt(lastBranchId);
+      console.log(`📌 Using last selected branch from storage`);
     }
-    
-    // CHECK USER PERMISSIONS
-    const canViewAllBranches = currentUser?.branchPermissions?.viewAllBranches || 
-                               currentUser?.role === 'admin';
-    const canSwitchBranch = currentUser?.branchPermissions?.canSwitchBranch || 
-                            currentUser?.role === 'admin' || 
-                            currentUser?.role === 'manager';
-    
-    // Get user's assigned branches
-    const assignedBranches = currentUser?.branchPermissions?.assignedBranches || [];
-    
-    // Filter branches based on user permissions
-    let visibleBranches = branches;
-    if (!canViewAllBranches && assignedBranches.length > 0) {
-        visibleBranches = branches.filter(b => assignedBranches.includes(b.id.toString()));
+  }
+
+  // Priority 3: Default branch
+  if (!selectedBranchId) {
+    const defaultBranch = visibleBranches.find((b) => b.is_default);
+    if (defaultBranch) {
+      selectedBranchId = defaultBranch.id;
+      console.log(`📌 Using default branch`);
     }
-    
-    // HIDE SELECTOR IF USER CAN'T VIEW/ACCESS BRANCHES
-    if (!visibleBranches || visibleBranches.length === 0) {
-        if (container) container.style.display = 'none';
-        selector.innerHTML = '<option value="">No Branches Available</option>';
-        console.log("ℹ️ Branch selector hidden: user has no branch access");
-        return;
+  }
+
+  // Priority 4: First available branch
+  if (!selectedBranchId && visibleBranches.length > 0) {
+    selectedBranchId = visibleBranches[0].id;
+    console.log(`📌 Using first available branch`);
+  }
+
+  // BUILD SELECTOR OPTIONS
+  let options = "";
+
+  // Add a disabled option if user cannot switch branches
+  if (!canSwitchBranch) {
+    options = '<option value="" disabled>Branch selection locked</option>';
+  }
+
+  // Add all visible branches
+  visibleBranches.forEach((branch) => {
+    const isSelected = branch.id === selectedBranchId;
+    const defaultStar = branch.is_default ? " ★" : "";
+    const selected = isSelected ? "selected" : "";
+    const disabled = !canSwitchBranch ? "disabled" : "";
+
+    options += `<option value="${branch.id}" ${selected} ${disabled}>${escapeHtml(branch.name)}${defaultStar}</option>`;
+  });
+
+  selector.innerHTML = options;
+
+  // UPDATE CURRENT BRANCH IF NEEDED
+  if (selectedBranchId) {
+    // Find the selected branch
+    const newCurrentBranch = branches.find((b) => b.id === selectedBranchId);
+
+    // Update currentBranch if it's different
+    if (!currentBranch || currentBranch.id !== selectedBranchId) {
+      currentBranch = newCurrentBranch;
+      // Save to localStorage for next login
+      localStorage.setItem("lastSelectedBranch", selectedBranchId);
+      console.log(`✅ Current branch set to: ${currentBranch?.name}`);
     }
-    
-    // DETERMINE WHICH BRANCH SHOULD BE SELECTED
-    let selectedBranchId = null;
-    
-    // Priority 1: Current branch from session (already logged in)
-    if (currentBranch && visibleBranches.some(b => b.id === currentBranch.id)) {
-        selectedBranchId = currentBranch.id;
-        console.log(`📌 Using session current branch: ${currentBranch.name}`);
-    }
-    
-    // Priority 2: Last selected branch from localStorage (previous login)
-    if (!selectedBranchId) {
-        const lastBranchId = localStorage.getItem('lastSelectedBranch');
-        if (lastBranchId && visibleBranches.some(b => b.id == lastBranchId)) {
-            selectedBranchId = parseInt(lastBranchId);
-            console.log(`📌 Using last selected branch from storage`);
-        }
-    }
-    
-    // Priority 3: Default branch
-    if (!selectedBranchId) {
-        const defaultBranch = visibleBranches.find(b => b.is_default);
-        if (defaultBranch) {
-            selectedBranchId = defaultBranch.id;
-            console.log(`📌 Using default branch`);
-        }
-    }
-    
-    // Priority 4: First available branch
-    if (!selectedBranchId && visibleBranches.length > 0) {
-        selectedBranchId = visibleBranches[0].id;
-        console.log(`📌 Using first available branch`);
-    }
-    
-    // BUILD SELECTOR OPTIONS
-    let options = '';
-    
-    // Add a disabled option if user cannot switch branches
+  }
+
+  // SHOW/HIDE CONTAINER BASED ON SWITCHING PERMISSION
+  if (container) {
+    container.style.display = "flex";
+
+    // If user can't switch branches, make it look like a label
     if (!canSwitchBranch) {
-        options = '<option value="" disabled>Branch selection locked</option>';
+      selector.style.pointerEvents = "none";
+      selector.style.backgroundColor = "#f5f5f5";
+      selector.style.opacity = "0.8";
+    } else {
+      selector.style.pointerEvents = "auto";
+      selector.style.backgroundColor = "";
+      selector.style.opacity = "1";
     }
-    
-    // Add all visible branches
-    visibleBranches.forEach(branch => {
-        const isSelected = branch.id === selectedBranchId;
-        const defaultStar = branch.is_default ? ' ★' : '';
-        const selected = isSelected ? 'selected' : '';
-        const disabled = !canSwitchBranch ? 'disabled' : '';
-        
-        options += `<option value="${branch.id}" ${selected} ${disabled}>${escapeHtml(branch.name)}${defaultStar}</option>`;
-    });
-    
-    selector.innerHTML = options;
-    
-    // UPDATE CURRENT BRANCH IF NEEDED
-    if (selectedBranchId) {
-        // Find the selected branch
-        const newCurrentBranch = branches.find(b => b.id === selectedBranchId);
-        
-        // Update currentBranch if it's different
-        if (!currentBranch || currentBranch.id !== selectedBranchId) {
-            currentBranch = newCurrentBranch;
-            // Save to localStorage for next login
-            localStorage.setItem('lastSelectedBranch', selectedBranchId);
-            console.log(`✅ Current branch set to: ${currentBranch?.name}`);
-        }
-    }
-    
-    // SHOW/HIDE CONTAINER BASED ON SWITCHING PERMISSION
-    if (container) {
-        container.style.display = 'flex';
-        
-        // If user can't switch branches, make it look like a label
-        if (!canSwitchBranch) {
-            selector.style.pointerEvents = 'none';
-            selector.style.backgroundColor = '#f5f5f5';
-            selector.style.opacity = '0.8';
-        } else {
-            selector.style.pointerEvents = 'auto';
-            selector.style.backgroundColor = '';
-            selector.style.opacity = '1';
-        }
-    }
-    
-    console.log(`✅ Branch selector updated with ${visibleBranches.length} branches, selected: ${currentBranch?.name}`);
+  }
+
+  console.log(
+    `✅ Branch selector updated with ${visibleBranches.length} branches, selected: ${currentBranch?.name}`,
+  );
 }
 
 // HANDLE BRANCH CHANGE - WITH PERMISSION CHECK
 async function handleBranchChange(branchId) {
-    if (!branchId) return;
-    
-    // VERIFY USER HAS PERMISSION TO SWITCH
-    const canSwitchBranch = currentUser?.branchPermissions?.canSwitchBranch || 
-                            currentUser?.role === 'admin' || 
-                            currentUser?.role === 'manager';
-    
-    if (!canSwitchBranch) {
-        showNotification('You do not have permission to switch branches', 'error');
-        // Reset selector to previous value
-        if (currentBranch) {
-            document.getElementById('branch-selector').value = currentBranch.id;
-        }
-        return;
+  if (!branchId) return;
+
+  // VERIFY USER HAS PERMISSION TO SWITCH
+  const canSwitchBranch =
+    currentUser?.branchPermissions?.canSwitchBranch ||
+    currentUser?.role === "admin" ||
+    currentUser?.role === "manager";
+
+  if (!canSwitchBranch) {
+    showNotification("You do not have permission to switch branches", "error");
+    // Reset selector to previous value
+    if (currentBranch) {
+      document.getElementById("branch-selector").value = currentBranch.id;
     }
-    
-    const selectedBranch = branches.find(b => b.id == branchId);
-    if (!selectedBranch) return;
-    
-    // VERIFY USER HAS ACCESS TO THIS BRANCH
-    const canViewAllBranches = currentUser?.branchPermissions?.viewAllBranches || 
-                               currentUser?.role === 'admin';
-    const assignedBranches = currentUser?.branchPermissions?.assignedBranches || [];
-    
-    if (!canViewAllBranches && assignedBranches.length > 0) {
-        if (!assignedBranches.includes(branchId.toString())) {
-            showNotification('You do not have access to this branch', 'error');
-            // Reset selector to previous value
-            if (currentBranch) {
-                document.getElementById('branch-selector').value = currentBranch.id;
-            }
-            return;
-        }
+    return;
+  }
+
+  const selectedBranch = branches.find((b) => b.id == branchId);
+  if (!selectedBranch) return;
+
+  // VERIFY USER HAS ACCESS TO THIS BRANCH
+  const canViewAllBranches =
+    currentUser?.branchPermissions?.viewAllBranches ||
+    currentUser?.role === "admin";
+  const assignedBranches =
+    currentUser?.branchPermissions?.assignedBranches || [];
+
+  if (!canViewAllBranches && assignedBranches.length > 0) {
+    if (!assignedBranches.includes(branchId.toString())) {
+      showNotification("You do not have access to this branch", "error");
+      // Reset selector to previous value
+      if (currentBranch) {
+        document.getElementById("branch-selector").value = currentBranch.id;
+      }
+      return;
     }
-    
-    // Don't switch if already on this branch
-    if (currentBranch && currentBranch.id == branchId) {
-        console.log(`ℹ️ Already on ${selectedBranch.name} branch`);
-        return;
+  }
+
+  // Don't switch if already on this branch
+  if (currentBranch && currentBranch.id == branchId) {
+    console.log(`ℹ️ Already on ${selectedBranch.name} branch`);
+    return;
+  }
+
+  console.log(
+    `🔄 Switching to branch: ${selectedBranch.name} (ID: ${branchId})`,
+  );
+  showNotification(`Switching to ${selectedBranch.name} branch...`, "info");
+
+  try {
+    const response = await fetch(`/api/branches/${branchId}/switch`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      credentials: "include",
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      // Update current branch
+      currentBranch = data.branch;
+
+      // Save to localStorage for next login
+      localStorage.setItem("lastSelectedBranch", branchId);
+
+      // Update branches array with new current status
+      branches = branches.map((b) => ({
+        ...b,
+        is_current: b.id == branchId,
+      }));
+
+      // Save to localStorage
+      saveBranchesToLocal();
+
+      // Update all UI components
+      updateBranchSelector();
+      renderViewBranchesList();
+      updateBranchPermissions();
+
+      console.log(`✅ Switched to branch: ${currentBranch.name}`);
+      showNotification(
+        `✅ Switched to ${currentBranch.name} branch`,
+        "success",
+      );
+
+      // Reload branch-specific data
+      await loadMenuItems();
+      await loadInventory();
+      await loadCustomers();
+      await loadSavedKitchenOrders();
+      await updateDashboardMetrics();
+
+      if (typeof addAuditLog === "function") {
+        addAuditLog(
+          currentUser?.name,
+          "BRANCH_SWITCH",
+          `Switched to branch: ${currentBranch.name}`,
+        );
+      }
+    } else {
+      console.error("❌ API error:", data.error);
+      showNotification(data.error || "Failed to switch branch", "error");
+      // Reset selector to previous value
+      if (currentBranch) {
+        document.getElementById("branch-selector").value = currentBranch.id;
+      }
     }
-    
-    console.log(`🔄 Switching to branch: ${selectedBranch.name} (ID: ${branchId})`);
-    showNotification(`Switching to ${selectedBranch.name} branch...`, 'info');
-    
-    try {
-        const response = await fetch(`/api/branches/${branchId}/switch`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            credentials: 'include'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            // Update current branch
-            currentBranch = data.branch;
-            
-            // Save to localStorage for next login
-            localStorage.setItem('lastSelectedBranch', branchId);
-            
-            // Update branches array with new current status
-            branches = branches.map(b => ({
-                ...b,
-                is_current: b.id == branchId
-            }));
-            
-            // Save to localStorage
-            saveBranchesToLocal();
-            
-            // Update all UI components
-            updateBranchSelector();
-            renderViewBranchesList();
-            updateBranchPermissions();
-            
-            console.log(`✅ Switched to branch: ${currentBranch.name}`);
-            showNotification(`✅ Switched to ${currentBranch.name} branch`, 'success');
-            
-            // Reload branch-specific data
-            await loadMenuItems();
-            await loadInventory();
-            await loadCustomers();
-            await loadSavedKitchenOrders();
-            await updateDashboardMetrics();
-            
-            if (typeof addAuditLog === 'function') {
-                addAuditLog(currentUser?.name, 'BRANCH_SWITCH', `Switched to branch: ${currentBranch.name}`);
-            }
-        } else {
-            console.error("❌ API error:", data.error);
-            showNotification(data.error || 'Failed to switch branch', 'error');
-            // Reset selector to previous value
-            if (currentBranch) {
-                document.getElementById('branch-selector').value = currentBranch.id;
-            }
-        }
-    } catch (error) {
-        console.error('❌ Error switching branch:', error);
-        showNotification('Error switching branch', 'error');
-        // Reset selector to previous value
-        if (currentBranch) {
-            document.getElementById('branch-selector').value = currentBranch.id;
-        }
+  } catch (error) {
+    console.error("❌ Error switching branch:", error);
+    showNotification("Error switching branch", "error");
+    // Reset selector to previous value
+    if (currentBranch) {
+      document.getElementById("branch-selector").value = currentBranch.id;
     }
+  }
 }
 
 // UPDATE BRANCH PERMISSIONS IN USER MANAGEMENT
 function updateBranchPermissions() {
-    console.log("🔄 Updating branch permissions in user management");
-    
-    // Update new user modal branch select
-    const newUserSelect = document.getElementById('new-user-assigned-branches');
-    if (newUserSelect) {
-        updateBranchSelect(newUserSelect, 'new');
-    }
-    
-    // Update edit user modal branch select
-    const editUserSelect = document.getElementById('edit-user-assigned-branches');
-    if (editUserSelect) {
-        updateBranchSelect(editUserSelect, 'edit');
-    }
+  console.log("🔄 Updating branch permissions in user management");
+
+  // Update new user modal branch select
+  const newUserSelect = document.getElementById("new-user-assigned-branches");
+  if (newUserSelect) {
+    updateBranchSelect(newUserSelect, "new");
+  }
+
+  // Update edit user modal branch select
+  const editUserSelect = document.getElementById("edit-user-assigned-branches");
+  if (editUserSelect) {
+    updateBranchSelect(editUserSelect, "edit");
+  }
 }
 
 // UPDATE INDIVIDUAL BRANCH SELECT
 function updateBranchSelect(selectElement, type) {
-    if (!selectElement) return;
-    
-    if (!branches || branches.length === 0) {
-        selectElement.innerHTML = '<option value="">No branches available</option>';
-        selectElement.disabled = true;
-        return;
-    }
-    
-    // Save currently selected values
-    const selectedValues = Array.from(selectElement.selectedOptions).map(opt => opt.value);
-    
-    // Build new options
-    let options = '';
-    branches.forEach(branch => {
-        const selected = selectedValues.includes(branch.id.toString()) ? 'selected' : '';
-        options += `<option value="${branch.id}" ${selected}>${escapeHtml(branch.name)} (${escapeHtml(branch.code)})</option>`;
-    });
-    
-    selectElement.innerHTML = options;
-    selectElement.disabled = false;
-    
-    // Update the selected branches display
-    if (type) {
-        updateSelectedBranchesDisplay(type);
-    }
-    
-    console.log(`✅ Branch select updated with ${branches.length} options`);
+  if (!selectElement) return;
+
+  if (!branches || branches.length === 0) {
+    selectElement.innerHTML = '<option value="">No branches available</option>';
+    selectElement.disabled = true;
+    return;
+  }
+
+  // Save currently selected values
+  const selectedValues = Array.from(selectElement.selectedOptions).map(
+    (opt) => opt.value,
+  );
+
+  // Build new options
+  let options = "";
+  branches.forEach((branch) => {
+    const selected = selectedValues.includes(branch.id.toString())
+      ? "selected"
+      : "";
+    options += `<option value="${branch.id}" ${selected}>${escapeHtml(branch.name)} (${escapeHtml(branch.code)})</option>`;
+  });
+
+  selectElement.innerHTML = options;
+  selectElement.disabled = false;
+
+  // Update the selected branches display
+  if (type) {
+    updateSelectedBranchesDisplay(type);
+  }
+
+  console.log(`✅ Branch select updated with ${branches.length} options`);
 }
 
 // SHOW VIEW BRANCHES MODAL
 function showViewBranchesModal() {
-    if (!hasPermission('settings') && currentUser?.role !== 'admin') {
-        showNotification('Access denied', 'error');
-        return;
-    }
-    
-    console.log("🔵 Opening view branches modal");
-    
-    // Load fresh data first, then render
-    loadBranches().then(() => {
-        renderViewBranchesList();
-        document.getElementById('view-branches-modal').style.display = 'flex';
-    });
+  if (!hasPermission("settings") && currentUser?.role !== "admin") {
+    showNotification("Access denied", "error");
+    return;
+  }
+
+  console.log("🔵 Opening view branches modal");
+
+  // Load fresh data first, then render
+  loadBranches().then(() => {
+    renderViewBranchesList();
+    document.getElementById("view-branches-modal").style.display = "flex";
+  });
 }
 
 // CLOSE VIEW BRANCHES MODAL
 function closeViewBranchesModal() {
-    document.getElementById('view-branches-modal').style.display = 'none';
+  document.getElementById("view-branches-modal").style.display = "none";
 }
 
 // RENDER BRANCHES LIST IN VIEW MODAL
 function renderViewBranchesList() {
-    const container = document.getElementById('view-branches-list');
-    if (!container) {
-        console.warn("⚠️ View branches list container not found");
-        return;
-    }
-    
-    const modal = document.getElementById('view-branches-modal');
-    const isModalOpen = modal && modal.style.display === 'flex';
-    
-    if (!branches || branches.length === 0) {
-        container.innerHTML = '<div class="empty-state"><i class="fas fa-store"></i><p>No branches found. Click "Add New Branch" to create one.</p></div>';
-        return;
-    }
-    
-    let html = '';
-    branches.forEach(branch => {
-        const isCurrent = currentBranch && currentBranch.id === branch.id;
-        const defaultBadge = branch.is_default ? '<span class="badge-success">Default</span>' : '';
-        const currentBadge = isCurrent ? '<span class="badge-info">Current</span>' : '';
-        const currentClass = isCurrent ? 'current' : '';
-        
-        html += `
+  const container = document.getElementById("view-branches-list");
+  if (!container) {
+    console.warn("⚠️ View branches list container not found");
+    return;
+  }
+
+  const modal = document.getElementById("view-branches-modal");
+  const isModalOpen = modal && modal.style.display === "flex";
+
+  if (!branches || branches.length === 0) {
+    container.innerHTML =
+      '<div class="empty-state"><i class="fas fa-store"></i><p>No branches found. Click "Add New Branch" to create one.</p></div>';
+    return;
+  }
+
+  let html = "";
+  branches.forEach((branch) => {
+    const isCurrent = currentBranch && currentBranch.id === branch.id;
+    const defaultBadge = branch.is_default
+      ? '<span class="badge-success">Default</span>'
+      : "";
+    const currentBadge = isCurrent
+      ? '<span class="badge-info">Current</span>'
+      : "";
+    const currentClass = isCurrent ? "current" : "";
+
+    html += `
             <div class="branch-item ${currentClass}" id="branch-item-${branch.id}">
                 <div class="branch-info">
                     <div class="branch-header">
@@ -12581,595 +13888,665 @@ function renderViewBranchesList() {
                         ${currentBadge}
                     </div>
                     <div class="branch-details">
-                        ${branch.address ? `<div><i class="fas fa-map-marker-alt"></i> ${escapeHtml(branch.address)}</div>` : ''}
-                        ${branch.phone ? `<div><i class="fas fa-phone"></i> ${escapeHtml(branch.phone)}</div>` : ''}
-                        ${branch.email ? `<div><i class="fas fa-envelope"></i> ${escapeHtml(branch.email)}</div>` : ''}
-                        ${branch.manager ? `<div><i class="fas fa-user-tie"></i> Manager: ${escapeHtml(branch.manager)}</div>` : ''}
+                        ${branch.address ? `<div><i class="fas fa-map-marker-alt"></i> ${escapeHtml(branch.address)}</div>` : ""}
+                        ${branch.phone ? `<div><i class="fas fa-phone"></i> ${escapeHtml(branch.phone)}</div>` : ""}
+                        ${branch.email ? `<div><i class="fas fa-envelope"></i> ${escapeHtml(branch.email)}</div>` : ""}
+                        ${branch.manager ? `<div><i class="fas fa-user-tie"></i> Manager: ${escapeHtml(branch.manager)}</div>` : ""}
                     </div>
                 </div>
                 <div class="branch-actions">
-                    ${!isCurrent ? `
+                    ${
+                      !isCurrent
+                        ? `
                         <button class="btn-sm btn-primary" onclick="switchBranchInView(${branch.id})" title="Switch to this branch">
                             <i class="fas fa-code-branch"></i> Switch
                         </button>
-                    ` : `
+                    `
+                        : `
                         <span class="current-branch-indicator">
                             <i class="fas fa-check-circle"></i> Currently Active
                         </span>
-                    `}
-                    ${!branch.is_default ? `
+                    `
+                    }
+                    ${
+                      !branch.is_default
+                        ? `
                         <button class="btn-sm btn-success" onclick="setDefaultBranch(${branch.id})" title="Set as Default">
                             <i class="fas fa-star"></i>
                         </button>
-                    ` : ''}
+                    `
+                        : ""
+                    }
                     <button class="btn-sm btn-warning" onclick="editBranch(${branch.id})" title="Edit Branch">
                         <i class="fas fa-edit"></i>
                     </button>
-                    ${!branch.is_default && !isCurrent ? `
+                    ${
+                      !branch.is_default && !isCurrent
+                        ? `
                         <button class="btn-sm btn-danger" onclick="deleteBranch(${branch.id})" title="Delete Branch">
                             <i class="fas fa-trash"></i>
                         </button>
-                    ` : ''}
+                    `
+                        : ""
+                    }
                 </div>
             </div>
         `;
-    });
-    
-    container.innerHTML = html;
-    
-    // If modal is open, keep it open with updated content
-    if (isModalOpen) {
-        console.log("✅ View branches list updated while modal open");
-    }
+  });
+
+  container.innerHTML = html;
+
+  // If modal is open, keep it open with updated content
+  if (isModalOpen) {
+    console.log("✅ View branches list updated while modal open");
+  }
 }
 
 // SWITCH BRANCH FROM VIEW MODAL
 async function switchBranchInView(branchId) {
-    const branch = branches.find(b => b.id === branchId);
-    if (!branch) return;
-    
-    if (currentBranch && currentBranch.id === branchId) {
-        showNotification(`Already on ${branch.name} branch`, 'info');
-        return;
+  const branch = branches.find((b) => b.id === branchId);
+  if (!branch) return;
+
+  if (currentBranch && currentBranch.id === branchId) {
+    showNotification(`Already on ${branch.name} branch`, "info");
+    return;
+  }
+
+  console.log(`🔄 Switching to branch: ${branch.name} from view modal`);
+
+  // Find and disable the button
+  const buttons = document.querySelectorAll(
+    `button[onclick="switchBranchInView(${branchId})"]`,
+  );
+  let switchBtn = null;
+  let originalText = "";
+
+  if (buttons.length > 0) {
+    switchBtn = buttons[0];
+    originalText = switchBtn.innerHTML;
+    switchBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Switching...';
+    switchBtn.disabled = true;
+  }
+
+  try {
+    // Try API first
+    const response = await fetch(`/api/branches/${branchId}/switch`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      credentials: "include",
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      // Update current branch
+      currentBranch = data.branch;
+
+      // Update all branches list with new current status
+      branches = branches.map((b) => ({
+        ...b,
+        is_current: b.id === branchId,
+      }));
+
+      // Save to localStorage
+      saveBranchesToLocal();
+
+      // IMMEDIATELY UPDATE ALL UI COMPONENTS
+      renderViewBranchesList();
+      updateBranchSelector();
+      updateBranchPermissions();
+
+      console.log(`✅ Switched to branch: ${branch.name}`);
+      showNotification(`✅ Switched to ${branch.name} branch`, "success");
+
+      // Reload branch-specific data
+      loadMenuItems();
+      loadInventory();
+      loadCustomers();
+      loadSavedKitchenOrders();
+      updateDashboardMetrics();
+
+      if (typeof addAuditLog === "function") {
+        addAuditLog(
+          currentUser?.name,
+          "BRANCH_SWITCH",
+          `Switched to branch: ${branch.name}`,
+        );
+      }
+    } else {
+      showNotification(data.error || "Failed to switch branch", "error");
     }
-    
-    console.log(`🔄 Switching to branch: ${branch.name} from view modal`);
-    
-    // Find and disable the button
-    const buttons = document.querySelectorAll(`button[onclick="switchBranchInView(${branchId})"]`);
-    let switchBtn = null;
-    let originalText = '';
-    
-    if (buttons.length > 0) {
-        switchBtn = buttons[0];
-        originalText = switchBtn.innerHTML;
-        switchBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Switching...';
-        switchBtn.disabled = true;
+  } catch (error) {
+    console.error("Error switching branch:", error);
+
+    // OFFLINE FALLBACK
+    currentBranch = branch;
+    branches = branches.map((b) => ({
+      ...b,
+      is_current: b.id === branchId,
+    }));
+
+    saveBranchesToLocal();
+
+    // IMMEDIATELY UPDATE ALL UI COMPONENTS
+    renderViewBranchesList();
+    updateBranchSelector();
+    updateBranchPermissions();
+
+    showNotification(
+      `Switched to ${branch.name} branch (offline mode)`,
+      "success",
+    );
+
+    if (typeof addAuditLog === "function") {
+      addAuditLog(
+        currentUser?.name,
+        "BRANCH_SWITCH",
+        `Switched to branch: ${branch.name} (offline mode)`,
+      );
     }
-    
-    try {
-        // Try API first
-        const response = await fetch(`/api/branches/${branchId}/switch`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            credentials: 'include'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            // Update current branch
-            currentBranch = data.branch;
-            
-            // Update all branches list with new current status
-            branches = branches.map(b => ({
-                ...b,
-                is_current: b.id === branchId
-            }));
-            
-            // Save to localStorage
-            saveBranchesToLocal();
-            
-            // IMMEDIATELY UPDATE ALL UI COMPONENTS
-            renderViewBranchesList();
-            updateBranchSelector();
-            updateBranchPermissions();
-            
-            console.log(`✅ Switched to branch: ${branch.name}`);
-            showNotification(`✅ Switched to ${branch.name} branch`, 'success');
-            
-            // Reload branch-specific data
-            loadMenuItems();
-            loadInventory();
-            loadCustomers();
-            loadSavedKitchenOrders();
-            updateDashboardMetrics();
-            
-            if (typeof addAuditLog === 'function') {
-                addAuditLog(currentUser?.name, 'BRANCH_SWITCH', `Switched to branch: ${branch.name}`);
-            }
-        } else {
-            showNotification(data.error || 'Failed to switch branch', 'error');
-        }
-    } catch (error) {
-        console.error('Error switching branch:', error);
-        
-        // OFFLINE FALLBACK
-        currentBranch = branch;
-        branches = branches.map(b => ({
-            ...b,
-            is_current: b.id === branchId
-        }));
-        
-        saveBranchesToLocal();
-        
-        // IMMEDIATELY UPDATE ALL UI COMPONENTS
-        renderViewBranchesList();
-        updateBranchSelector();
-        updateBranchPermissions();
-        
-        showNotification(`Switched to ${branch.name} branch (offline mode)`, 'success');
-        
-        if (typeof addAuditLog === 'function') {
-            addAuditLog(currentUser?.name, 'BRANCH_SWITCH', `Switched to branch: ${branch.name} (offline mode)`);
-        }
-    } finally {
-        // Restore button
-        if (switchBtn) {
-            switchBtn.innerHTML = originalText;
-            switchBtn.disabled = false;
-        }
+  } finally {
+    // Restore button
+    if (switchBtn) {
+      switchBtn.innerHTML = originalText;
+      switchBtn.disabled = false;
     }
+  }
 }
 
 // SHOW ADD BRANCH MODAL
 function showAddBranchModal() {
-    if (!hasPermission('settings') && currentUser?.role !== 'admin') {
-        showNotification('Access denied', 'error');
-        return;
-    }
-    
-    console.log("🔵 Opening add branch modal");
-    
-    // Clear form
-    document.getElementById('branch-name').value = '';
-    document.getElementById('branch-code').value = '';
-    document.getElementById('branch-address').value = '';
-    document.getElementById('branch-phone').value = '';
-    document.getElementById('branch-email').value = '';
-    document.getElementById('branch-manager').value = '';
-    document.getElementById('branch-is-default').checked = false;
-    
-    document.getElementById('add-branch-modal').style.display = 'flex';
+  if (!hasPermission("settings") && currentUser?.role !== "admin") {
+    showNotification("Access denied", "error");
+    return;
+  }
+
+  console.log("🔵 Opening add branch modal");
+
+  // Clear form
+  document.getElementById("branch-name").value = "";
+  document.getElementById("branch-code").value = "";
+  document.getElementById("branch-address").value = "";
+  document.getElementById("branch-phone").value = "";
+  document.getElementById("branch-email").value = "";
+  document.getElementById("branch-manager").value = "";
+  document.getElementById("branch-is-default").checked = false;
+
+  document.getElementById("add-branch-modal").style.display = "flex";
 }
 
 // CLOSE ADD BRANCH MODAL
 function closeAddBranchModal() {
-    document.getElementById('add-branch-modal').style.display = 'none';
+  document.getElementById("add-branch-modal").style.display = "none";
 }
 
 // SHOW ADD BRANCH FROM VIEW MODAL
 function showAddBranchFromViewModal() {
-    closeViewBranchesModal();
-    setTimeout(() => {
-        showAddBranchModal();
-    }, 300);
+  closeViewBranchesModal();
+  setTimeout(() => {
+    showAddBranchModal();
+  }, 300);
 }
 
 // SAVE NEW BRANCH
 async function saveNewBranch() {
-    const name = document.getElementById('branch-name').value.trim();
-    const code = document.getElementById('branch-code').value.trim().toUpperCase();
-    const address = document.getElementById('branch-address').value.trim();
-    const phone = document.getElementById('branch-phone').value.trim();
-    const email = document.getElementById('branch-email').value.trim();
-    const manager = document.getElementById('branch-manager').value.trim();
-    const isDefault = document.getElementById('branch-is-default').checked;
-    
-    if (!name) {
-        showNotification('Branch name is required', 'error');
-        return;
+  const name = document.getElementById("branch-name").value.trim();
+  const code = document
+    .getElementById("branch-code")
+    .value.trim()
+    .toUpperCase();
+  const address = document.getElementById("branch-address").value.trim();
+  const phone = document.getElementById("branch-phone").value.trim();
+  const email = document.getElementById("branch-email").value.trim();
+  const manager = document.getElementById("branch-manager").value.trim();
+  const isDefault = document.getElementById("branch-is-default").checked;
+
+  if (!name) {
+    showNotification("Branch name is required", "error");
+    return;
+  }
+
+  if (!code) {
+    showNotification("Branch code is required", "error");
+    return;
+  }
+
+  console.log(`🔄 Creating new branch: ${name} (${code})`);
+
+  const branchData = {
+    name,
+    code,
+    address,
+    phone,
+    email,
+    manager,
+    is_default: isDefault,
+  };
+
+  // Show loading on button
+  const saveBtn = document.querySelector("#add-branch-modal .btn-primary");
+  const originalText = saveBtn.innerHTML;
+  saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  saveBtn.disabled = true;
+
+  try {
+    const response = await fetch("/api/branches", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      credentials: "include",
+      body: JSON.stringify(branchData),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      // Reload all branches
+      await loadBranches();
+
+      closeAddBranchModal();
+
+      // UI already updated by loadBranches()
+      console.log(`✅ Branch added successfully: ${name}`);
+      showNotification("Branch added successfully", "success");
+
+      if (typeof addAuditLog === "function") {
+        addAuditLog(currentUser?.name, "CREATE", `Added branch: ${name}`);
+      }
+    } else {
+      showNotification(data.error || "Failed to add branch", "error");
     }
-    
-    if (!code) {
-        showNotification('Branch code is required', 'error');
-        return;
-    }
-    
-    console.log(`🔄 Creating new branch: ${name} (${code})`);
-    
-    const branchData = {
-        name,
-        code,
-        address,
-        phone,
-        email,
-        manager,
-        is_default: isDefault
+  } catch (error) {
+    console.error("Error adding branch:", error);
+
+    // OFFLINE FALLBACK
+    const newBranch = {
+      id: Date.now(),
+      ...branchData,
+      is_current: false,
+      created_at: new Date().toISOString(),
     };
-    
-    // Show loading on button
-    const saveBtn = document.querySelector('#add-branch-modal .btn-primary');
-    const originalText = saveBtn.innerHTML;
-    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
-    saveBtn.disabled = true;
-    
-    try {
-        const response = await fetch('/api/branches', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            credentials: 'include',
-            body: JSON.stringify(branchData)
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            // Reload all branches
-            await loadBranches();
-            
-            closeAddBranchModal();
-            
-            // UI already updated by loadBranches()
-            console.log(`✅ Branch added successfully: ${name}`);
-            showNotification('Branch added successfully', 'success');
-            
-            if (typeof addAuditLog === 'function') {
-                addAuditLog(currentUser?.name, 'CREATE', `Added branch: ${name}`);
-            }
-        } else {
-            showNotification(data.error || 'Failed to add branch', 'error');
-        }
-    } catch (error) {
-        console.error('Error adding branch:', error);
-        
-        // OFFLINE FALLBACK
-        const newBranch = {
-            id: Date.now(),
-            ...branchData,
-            is_current: false,
-            created_at: new Date().toISOString()
-        };
-        
-        if (isDefault) {
-            branches.forEach(b => b.is_default = false);
-        }
-        
-        branches.push(newBranch);
-        saveBranchesToLocal();
-        
-        // If this is the first branch, set it as current
-        if (branches.length === 1) {
-            currentBranch = newBranch;
-            newBranch.is_current = true;
-        }
-        
-        closeAddBranchModal();
-        
-        // IMMEDIATELY UPDATE ALL UI COMPONENTS
-        updateBranchSelector();
-        renderViewBranchesList();
-        updateBranchPermissions();
-        
-        showNotification('Branch added successfully (offline mode)', 'success');
-        
-        if (typeof addAuditLog === 'function') {
-            addAuditLog(currentUser?.name, 'CREATE', `Added branch: ${name} (offline mode)`);
-        }
-    } finally {
-        saveBtn.innerHTML = originalText;
-        saveBtn.disabled = false;
+
+    if (isDefault) {
+      branches.forEach((b) => (b.is_default = false));
     }
+
+    branches.push(newBranch);
+    saveBranchesToLocal();
+
+    // If this is the first branch, set it as current
+    if (branches.length === 1) {
+      currentBranch = newBranch;
+      newBranch.is_current = true;
+    }
+
+    closeAddBranchModal();
+
+    // IMMEDIATELY UPDATE ALL UI COMPONENTS
+    updateBranchSelector();
+    renderViewBranchesList();
+    updateBranchPermissions();
+
+    showNotification("Branch added successfully (offline mode)", "success");
+
+    if (typeof addAuditLog === "function") {
+      addAuditLog(
+        currentUser?.name,
+        "CREATE",
+        `Added branch: ${name} (offline mode)`,
+      );
+    }
+  } finally {
+    saveBtn.innerHTML = originalText;
+    saveBtn.disabled = false;
+  }
 }
 
 // REFRESH VIEW BRANCHES
 function refreshViewBranches() {
-    console.log("🔄 Refreshing branches view");
-    loadBranches().then(() => {
-        showNotification('Branches refreshed', 'success');
-    });
+  console.log("🔄 Refreshing branches view");
+  loadBranches().then(() => {
+    showNotification("Branches refreshed", "success");
+  });
 }
 
 // SET DEFAULT BRANCH
 async function setDefaultBranch(branchId) {
-    const branch = branches.find(b => b.id === branchId);
-    if (!branch) return;
-    
-    if (!hasPermission('settings') && currentUser?.role !== 'admin') {
-        showNotification('Access denied', 'error');
-        return;
+  const branch = branches.find((b) => b.id === branchId);
+  if (!branch) return;
+
+  if (!hasPermission("settings") && currentUser?.role !== "admin") {
+    showNotification("Access denied", "error");
+    return;
+  }
+
+  console.log(`🔄 Setting default branch: ${branch.name}`);
+
+  try {
+    const response = await fetch(`/api/branches/${branchId}/set-default`, {
+      method: "POST",
+      credentials: "include",
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      await loadBranches(); // This will update all UI
+
+      showNotification(`${branch.name} set as default branch`, "success");
+
+      if (typeof addAuditLog === "function") {
+        addAuditLog(
+          currentUser?.name,
+          "UPDATE",
+          `Set default branch: ${branch.name}`,
+        );
+      }
+    } else {
+      showNotification(data.error || "Failed to set default branch", "error");
     }
-    
-    console.log(`🔄 Setting default branch: ${branch.name}`);
-    
-    try {
-        const response = await fetch(`/api/branches/${branchId}/set-default`, {
-            method: 'POST',
-            credentials: 'include'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            await loadBranches(); // This will update all UI
-            
-            showNotification(`${branch.name} set as default branch`, 'success');
-            
-            if (typeof addAuditLog === 'function') {
-                addAuditLog(currentUser?.name, 'UPDATE', `Set default branch: ${branch.name}`);
-            }
-        } else {
-            showNotification(data.error || 'Failed to set default branch', 'error');
-        }
-    } catch (error) {
-        console.error('Error setting default branch:', error);
-        
-        // OFFLINE FALLBACK
-        branches.forEach(b => {
-            b.is_default = (b.id === branchId);
-        });
-        saveBranchesToLocal();
-        
-        // IMMEDIATELY UPDATE ALL UI COMPONENTS
-        updateBranchSelector();
-        renderViewBranchesList();
-        
-        showNotification(`${branch.name} set as default branch (offline mode)`, 'success');
-        
-        if (typeof addAuditLog === 'function') {
-            addAuditLog(currentUser?.name, 'UPDATE', `Set default branch: ${branch.name} (offline mode)`);
-        }
+  } catch (error) {
+    console.error("Error setting default branch:", error);
+
+    // OFFLINE FALLBACK
+    branches.forEach((b) => {
+      b.is_default = b.id === branchId;
+    });
+    saveBranchesToLocal();
+
+    // IMMEDIATELY UPDATE ALL UI COMPONENTS
+    updateBranchSelector();
+    renderViewBranchesList();
+
+    showNotification(
+      `${branch.name} set as default branch (offline mode)`,
+      "success",
+    );
+
+    if (typeof addAuditLog === "function") {
+      addAuditLog(
+        currentUser?.name,
+        "UPDATE",
+        `Set default branch: ${branch.name} (offline mode)`,
+      );
     }
+  }
 }
 
 // INITIALIZE BRANCHES ON LOGIN
 async function initBranches() {
-    console.log("🔵 Initializing branches...");
-    await loadBranches();
-    
-    if (!branches || branches.length === 0) {
-        console.log("ℹ️ No branches found, creating default branch");
-        const restaurantInfo = JSON.parse(localStorage.getItem('restaurantInfo') || '{}');
-        const defaultBranch = {
-            id: 1,
-            name: restaurantInfo.name || 'Main Branch',
-            code: 'MAIN-001',
-            address: restaurantInfo.address || '',
-            phone: restaurantInfo.phone || '',
-            email: '',
-            manager: '',
-            is_default: true,
-            is_current: true
-        };
-        
-        branches = [defaultBranch];
-        saveBranchesToLocal();
-        currentBranch = defaultBranch;
-        
-        // Update UI
-        updateBranchSelector();
-        console.log("✅ Default branch created");
-    }
+  console.log("🔵 Initializing branches...");
+  await loadBranches();
+
+  if (!branches || branches.length === 0) {
+    console.log("ℹ️ No branches found, creating default branch");
+    const restaurantInfo = JSON.parse(
+      localStorage.getItem("restaurantInfo") || "{}",
+    );
+    const defaultBranch = {
+      id: 1,
+      name: restaurantInfo.name || "Main Branch",
+      code: "MAIN-001",
+      address: restaurantInfo.address || "",
+      phone: restaurantInfo.phone || "",
+      email: "",
+      manager: "",
+      is_default: true,
+      is_current: true,
+    };
+
+    branches = [defaultBranch];
+    saveBranchesToLocal();
+    currentBranch = defaultBranch;
+
+    // Update UI
+    updateBranchSelector();
+    console.log("✅ Default branch created");
+  }
 }
 
 // Edit branch function
 function editBranch(branchId) {
-    console.log("🔵 Editing branch:", branchId);
-    
-    // Check permission
-    if (!hasPermission('settings') && currentUser?.role !== 'admin') {
-        showNotification('Access denied', 'error');
-        return;
-    }
-    
-    const branch = branches.find(b => b.id === branchId);
-    if (!branch) {
-        showNotification('Branch not found', 'error');
-        return;
-    }
-    
-    console.log("📝 Branch data:", branch);
-    
-    // Check if modal elements exist
-    const idField = document.getElementById('edit-branch-id');
-    const nameField = document.getElementById('edit-branch-name');
-    const codeField = document.getElementById('edit-branch-code');
-    const addressField = document.getElementById('edit-branch-address');
-    const phoneField = document.getElementById('edit-branch-phone');
-    const emailField = document.getElementById('edit-branch-email');
-    const managerField = document.getElementById('edit-branch-manager');
-    const defaultField = document.getElementById('edit-branch-is-default');
-    
-    // Verify all elements exist
-    if (!idField || !nameField || !codeField || !addressField || !phoneField || !emailField || !managerField || !defaultField) {
-        console.error("❌ Edit branch modal elements not found in DOM");
-        showNotification('Edit form not ready. Please refresh the page.', 'error');
-        return;
-    }
-    
-    // Populate form
-    idField.value = branch.id;
-    nameField.value = branch.name || '';
-    codeField.value = branch.code || '';
-    addressField.value = branch.address || '';
-    phoneField.value = branch.phone || '';
-    emailField.value = branch.email || '';
-    managerField.value = branch.manager || '';
-    defaultField.checked = branch.is_default || false;
-    
-    // Show modal
-    const modal = document.getElementById('edit-branch-modal');
-    if (modal) {
-        modal.style.display = 'flex';
-    } else {
-        console.error("❌ Edit branch modal not found in DOM");
-        showNotification('Edit modal not found. Please refresh the page.', 'error');
-    }
+  console.log("🔵 Editing branch:", branchId);
+
+  // Check permission
+  if (!hasPermission("settings") && currentUser?.role !== "admin") {
+    showNotification("Access denied", "error");
+    return;
+  }
+
+  const branch = branches.find((b) => b.id === branchId);
+  if (!branch) {
+    showNotification("Branch not found", "error");
+    return;
+  }
+
+  console.log("📝 Branch data:", branch);
+
+  // Check if modal elements exist
+  const idField = document.getElementById("edit-branch-id");
+  const nameField = document.getElementById("edit-branch-name");
+  const codeField = document.getElementById("edit-branch-code");
+  const addressField = document.getElementById("edit-branch-address");
+  const phoneField = document.getElementById("edit-branch-phone");
+  const emailField = document.getElementById("edit-branch-email");
+  const managerField = document.getElementById("edit-branch-manager");
+  const defaultField = document.getElementById("edit-branch-is-default");
+
+  // Verify all elements exist
+  if (
+    !idField ||
+    !nameField ||
+    !codeField ||
+    !addressField ||
+    !phoneField ||
+    !emailField ||
+    !managerField ||
+    !defaultField
+  ) {
+    console.error("❌ Edit branch modal elements not found in DOM");
+    showNotification("Edit form not ready. Please refresh the page.", "error");
+    return;
+  }
+
+  // Populate form
+  idField.value = branch.id;
+  nameField.value = branch.name || "";
+  codeField.value = branch.code || "";
+  addressField.value = branch.address || "";
+  phoneField.value = branch.phone || "";
+  emailField.value = branch.email || "";
+  managerField.value = branch.manager || "";
+  defaultField.checked = branch.is_default || false;
+
+  // Show modal
+  const modal = document.getElementById("edit-branch-modal");
+  if (modal) {
+    modal.style.display = "flex";
+  } else {
+    console.error("❌ Edit branch modal not found in DOM");
+    showNotification("Edit modal not found. Please refresh the page.", "error");
+  }
 }
 
 // Close edit branch modal
 function closeEditBranchModal() {
-    const modal = document.getElementById('edit-branch-modal');
-    if (modal) {
-        modal.style.display = 'none';
-    }
-    
-    // Clear form fields
-    const idField = document.getElementById('edit-branch-id');
-    const nameField = document.getElementById('edit-branch-name');
-    const codeField = document.getElementById('edit-branch-code');
-    const addressField = document.getElementById('edit-branch-address');
-    const phoneField = document.getElementById('edit-branch-phone');
-    const emailField = document.getElementById('edit-branch-email');
-    const managerField = document.getElementById('edit-branch-manager');
-    const defaultField = document.getElementById('edit-branch-is-default');
-    
-    if (idField) idField.value = '';
-    if (nameField) nameField.value = '';
-    if (codeField) codeField.value = '';
-    if (addressField) addressField.value = '';
-    if (phoneField) phoneField.value = '';
-    if (emailField) emailField.value = '';
-    if (managerField) managerField.value = '';
-    if (defaultField) defaultField.checked = false;
+  const modal = document.getElementById("edit-branch-modal");
+  if (modal) {
+    modal.style.display = "none";
+  }
+
+  // Clear form fields
+  const idField = document.getElementById("edit-branch-id");
+  const nameField = document.getElementById("edit-branch-name");
+  const codeField = document.getElementById("edit-branch-code");
+  const addressField = document.getElementById("edit-branch-address");
+  const phoneField = document.getElementById("edit-branch-phone");
+  const emailField = document.getElementById("edit-branch-email");
+  const managerField = document.getElementById("edit-branch-manager");
+  const defaultField = document.getElementById("edit-branch-is-default");
+
+  if (idField) idField.value = "";
+  if (nameField) nameField.value = "";
+  if (codeField) codeField.value = "";
+  if (addressField) addressField.value = "";
+  if (phoneField) phoneField.value = "";
+  if (emailField) emailField.value = "";
+  if (managerField) managerField.value = "";
+  if (defaultField) defaultField.checked = false;
 }
 
 // Save edited branch
 async function saveEditBranch() {
-    const branchId = document.getElementById('edit-branch-id').value;
-    const name = document.getElementById('edit-branch-name').value.trim();
-    const code = document.getElementById('edit-branch-code').value.trim().toUpperCase();
-    const address = document.getElementById('edit-branch-address').value.trim();
-    const phone = document.getElementById('edit-branch-phone').value.trim();
-    const email = document.getElementById('edit-branch-email').value.trim();
-    const manager = document.getElementById('edit-branch-manager').value.trim();
-    const isDefault = document.getElementById('edit-branch-is-default').checked;
-    
-    // Validate inputs
-    if (!name) {
-        showNotification('Branch name is required', 'error');
-        return;
+  const branchId = document.getElementById("edit-branch-id").value;
+  const name = document.getElementById("edit-branch-name").value.trim();
+  const code = document
+    .getElementById("edit-branch-code")
+    .value.trim()
+    .toUpperCase();
+  const address = document.getElementById("edit-branch-address").value.trim();
+  const phone = document.getElementById("edit-branch-phone").value.trim();
+  const email = document.getElementById("edit-branch-email").value.trim();
+  const manager = document.getElementById("edit-branch-manager").value.trim();
+  const isDefault = document.getElementById("edit-branch-is-default").checked;
+
+  // Validate inputs
+  if (!name) {
+    showNotification("Branch name is required", "error");
+    return;
+  }
+
+  if (!code) {
+    showNotification("Branch code is required", "error");
+    return;
+  }
+
+  // Validate code format (alphanumeric, uppercase, with optional hyphen)
+  const codeRegex = /^[A-Z0-9]+(-[A-Z0-9]+)*$/;
+  if (!codeRegex.test(code)) {
+    showNotification(
+      "Branch code must contain only uppercase letters, numbers, and hyphens",
+      "error",
+    );
+    return;
+  }
+
+  // Validate phone if provided
+  if (phone && !/^[0-9+\-\s()]+$/.test(phone)) {
+    showNotification("Please enter a valid phone number", "error");
+    return;
+  }
+
+  // Validate email if provided
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showNotification("Please enter a valid email address", "error");
+    return;
+  }
+
+  // Show loading state
+  const saveBtn = document.querySelector("#edit-branch-modal .btn-primary");
+  const originalText = saveBtn.innerHTML;
+  saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  saveBtn.disabled = true;
+
+  try {
+    const response = await fetch(`/api/branches/${branchId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        name: name,
+        code: code,
+        address: address,
+        phone: phone,
+        email: email,
+        manager: manager,
+        is_default: isDefault,
+      }),
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      console.error("Response error:", text);
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
-    
-    if (!code) {
-        showNotification('Branch code is required', 'error');
-        return;
+
+    const data = await response.json();
+
+    if (data.success) {
+      await loadBranches();
+      closeEditBranchModal();
+      renderViewBranchesList();
+      updateBranchSelector();
+      updateBranchPermissions();
+      showNotification("Branch updated successfully", "success");
+    } else {
+      showNotification(data.error || "Failed to update branch", "error");
     }
-    
-    // Validate code format (alphanumeric, uppercase, with optional hyphen)
-    const codeRegex = /^[A-Z0-9]+(-[A-Z0-9]+)*$/;
-    if (!codeRegex.test(code)) {
-        showNotification('Branch code must contain only uppercase letters, numbers, and hyphens', 'error');
-        return;
-    }
-    
-    // Validate phone if provided
-    if (phone && !/^[0-9+\-\s()]+$/.test(phone)) {
-        showNotification('Please enter a valid phone number', 'error');
-        return;
-    }
-    
-    // Validate email if provided
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        showNotification('Please enter a valid email address', 'error');
-        return;
-    }
-    
-    // Show loading state
-    const saveBtn = document.querySelector('#edit-branch-modal .btn-primary');
-    const originalText = saveBtn.innerHTML;
-    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
-    saveBtn.disabled = true;
-    
-    try {
-        const response = await fetch(`/api/branches/${branchId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({
-                name: name,
-                code: code,
-                address: address,
-                phone: phone,
-                email: email,
-                manager: manager,
-                is_default: isDefault
-            })
-        });
-        
-        if (!response.ok) {
-            const text = await response.text();
-            console.error('Response error:', text);
-            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            await loadBranches();
-            closeEditBranchModal();
-            renderViewBranchesList();
-            updateBranchSelector();
-            updateBranchPermissions();
-            showNotification('Branch updated successfully', 'success');
-        } else {
-            showNotification(data.error || 'Failed to update branch', 'error');
-        }
-    } catch (error) {
-        console.error('Error updating branch:', error);
-        showNotification('Error updating branch. Please try again.', 'error');
-    } finally {
-        saveBtn.innerHTML = originalText;
-        saveBtn.disabled = false;
-    }
+  } catch (error) {
+    console.error("Error updating branch:", error);
+    showNotification("Error updating branch. Please try again.", "error");
+  } finally {
+    saveBtn.innerHTML = originalText;
+    saveBtn.disabled = false;
+  }
 }
 
 // Delete branch function
 async function deleteBranch(branchId) {
-    const branch = branches.find(b => b.id === branchId);
-    if (!branch) return;
-    
-    if (!confirm(`Are you sure you want to delete "${branch.name}"? This action cannot be undone.`)) {
-        return;
+  const branch = branches.find((b) => b.id === branchId);
+  if (!branch) return;
+
+  if (
+    !confirm(
+      `Are you sure you want to delete "${branch.name}"? This action cannot be undone.`,
+    )
+  ) {
+    return;
+  }
+
+  // Don't allow deleting the only branch
+  if (branches.length <= 1) {
+    showNotification("Cannot delete the only branch", "error");
+    return;
+  }
+
+  // Check if it's the current branch
+  if (currentBranch && currentBranch.id === branchId) {
+    showNotification(
+      "Cannot delete the current active branch. Switch to another branch first.",
+      "error",
+    );
+    return;
+  }
+
+  try {
+    const response = await fetch(`/api/branches/${branchId}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      await loadBranches();
+      renderViewBranchesList();
+      updateBranchSelector();
+      updateBranchPermissions();
+      showNotification(
+        `Branch "${branch.name}" deleted successfully`,
+        "success",
+      );
+    } else {
+      showNotification(data.error || "Failed to delete branch", "error");
     }
-    
-    // Don't allow deleting the only branch
-    if (branches.length <= 1) {
-        showNotification('Cannot delete the only branch', 'error');
-        return;
-    }
-    
-    // Check if it's the current branch
-    if (currentBranch && currentBranch.id === branchId) {
-        showNotification('Cannot delete the current active branch. Switch to another branch first.', 'error');
-        return;
-    }
-    
-    try {
-        const response = await fetch(`/api/branches/${branchId}`, {
-            method: 'DELETE',
-            credentials: 'include'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            await loadBranches();
-            renderViewBranchesList();
-            updateBranchSelector();
-            updateBranchPermissions();
-            showNotification(`Branch "${branch.name}" deleted successfully`, 'success');
-        } else {
-            showNotification(data.error || 'Failed to delete branch', 'error');
-        }
-    } catch (error) {
-        console.error('Error deleting branch:', error);
-        showNotification('Error deleting branch', 'error');
-    }
+  } catch (error) {
+    console.error("Error deleting branch:", error);
+    showNotification("Error deleting branch", "error");
+  }
 }
 
 // =============================================
@@ -13178,86 +14555,98 @@ async function deleteBranch(branchId) {
 
 // Safe DOM manipulation utility
 const SafeDOM = {
-    // Set text content safely
-    setText(element, text) {
-        if (element) element.textContent = escapeHtml(text);
-    },
-    
-    // Set HTML content safely with sanitization
-    setHTML(element, html) {
-        if (element && typeof DOMPurify !== 'undefined') {
-            element.innerHTML = DOMPurify.sanitize(html);
-        } else if (element) {
-            element.textContent = escapeHtml(html);
-        }
-    },
-    
-    // Create element with safe attributes
-    createElement(tag, content, attributes = {}) {
-        const el = document.createElement(tag);
-        if (content) {
-            if (typeof content === 'string') {
-                el.textContent = escapeHtml(content);
-            } else {
-                el.appendChild(content);
-            }
-        }
-        Object.keys(attributes).forEach(key => {
-            if (key === 'class') {
-                el.className = safeAttr(attributes[key]);
-            } else if (key === 'style') {
-                el.style.cssText = attributes[key];
-            } else {
-                el.setAttribute(key, safeAttr(attributes[key]));
-            }
-        });
-        return el;
+  // Set text content safely
+  setText(element, text) {
+    if (element) element.textContent = escapeHtml(text);
+  },
+
+  // Set HTML content safely with sanitization
+  setHTML(element, html) {
+    if (element && typeof DOMPurify !== "undefined") {
+      element.innerHTML = DOMPurify.sanitize(html);
+    } else if (element) {
+      element.textContent = escapeHtml(html);
     }
+  },
+
+  // Create element with safe attributes
+  createElement(tag, content, attributes = {}) {
+    const el = document.createElement(tag);
+    if (content) {
+      if (typeof content === "string") {
+        el.textContent = escapeHtml(content);
+      } else {
+        el.appendChild(content);
+      }
+    }
+    Object.keys(attributes).forEach((key) => {
+      if (key === "class") {
+        el.className = safeAttr(attributes[key]);
+      } else if (key === "style") {
+        el.style.cssText = attributes[key];
+      } else {
+        el.setAttribute(key, safeAttr(attributes[key]));
+      }
+    });
+    return el;
+  },
 };
 
 function updateDateTime() {
-    const now = new Date();
-    document.getElementById('current-datetime').textContent = now.toLocaleString('en-US', { 
-        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true 
-    });
+  const now = new Date();
+  document.getElementById("current-datetime").textContent = now.toLocaleString(
+    "en-US",
+    {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true,
+    },
+  );
 }
 
-function showNotification(message, type = 'info') {
-    // Escape the message before displaying
-    const safeMessage = escapeHtml(String(message));
-    
-    // Clear existing notification
-    if (notificationTimeout) {
-        clearTimeout(notificationTimeout);
-    }
-    
-    const existing = document.querySelector('.notification');
-    if (existing) {
-        existing.remove();
-    }
-    
-    const notification = document.createElement('div');
-    notification.className = `notification ${type}`;
-    
-    const icon = type === 'success' ? 'fa-check-circle' : 
-                 type === 'error' ? 'fa-times-circle' : 
-                 type === 'warning' ? 'fa-exclamation-triangle' : 'fa-info-circle';
-    
-    // Use textContent for message text (automatically escaped)
-    const messageSpan = document.createElement('span');
-    messageSpan.textContent = safeMessage;
-    
-    notification.innerHTML = `<i class="fas ${icon}"></i>`;
-    notification.appendChild(messageSpan);
-    
-    const closeBtn = document.createElement('button');
-    closeBtn.innerHTML = '&times;';
-    closeBtn.className = 'notification-close';
-    closeBtn.onclick = () => notification.remove();
-    closeBtn.style.cssText = 'margin-left: auto; background: none; border: none; cursor: pointer; opacity: 0.6; font-size: 20px;';
-    notification.appendChild(closeBtn);
-    
-    notification.style.cssText = `
+function showNotification(message, type = "info") {
+  // Escape the message before displaying
+  const safeMessage = escapeHtml(String(message));
+
+  // Clear existing notification
+  if (notificationTimeout) {
+    clearTimeout(notificationTimeout);
+  }
+
+  const existing = document.querySelector(".notification");
+  if (existing) {
+    existing.remove();
+  }
+
+  const notification = document.createElement("div");
+  notification.className = `notification ${type}`;
+
+  const icon =
+    type === "success"
+      ? "fa-check-circle"
+      : type === "error"
+        ? "fa-times-circle"
+        : type === "warning"
+          ? "fa-exclamation-triangle"
+          : "fa-info-circle";
+
+  // Use textContent for message text (automatically escaped)
+  const messageSpan = document.createElement("span");
+  messageSpan.textContent = safeMessage;
+
+  notification.innerHTML = `<i class="fas ${icon}"></i>`;
+  notification.appendChild(messageSpan);
+
+  const closeBtn = document.createElement("button");
+  closeBtn.innerHTML = "&times;";
+  closeBtn.className = "notification-close";
+  closeBtn.onclick = () => notification.remove();
+  closeBtn.style.cssText =
+    "margin-left: auto; background: none; border: none; cursor: pointer; opacity: 0.6; font-size: 20px;";
+  notification.appendChild(closeBtn);
+
+  notification.style.cssText = `
         position: fixed;
         top: 20px;
         right: 20px;
@@ -13267,25 +14656,25 @@ function showNotification(message, type = 'info') {
         box-shadow: 0 5px 15px rgba(0,0,0,0.2);
         z-index: 20000;
         animation: slideIn 0.3s;
-        border-left: 4px solid ${type === 'success' ? '#27ae60' : type === 'error' ? '#e74c3c' : type === 'warning' ? '#f39c12' : '#3498db'};
+        border-left: 4px solid ${type === "success" ? "#27ae60" : type === "error" ? "#e74c3c" : type === "warning" ? "#f39c12" : "#3498db"};
         display: flex;
         align-items: center;
         gap: 10px;
         min-width: 300px;
         max-width: 500px;
     `;
-    
-    document.body.appendChild(notification);
-    
-    notificationTimeout = setTimeout(() => {
-        if (notification && notification.remove) {
-            notification.remove();
-        }
-    }, 5000);
+
+  document.body.appendChild(notification);
+
+  notificationTimeout = setTimeout(() => {
+    if (notification && notification.remove) {
+      notification.remove();
+    }
+  }, 5000);
 }
 
 // Add styles
-const style = document.createElement('style');
+const style = document.createElement("style");
 style.textContent = `
     @keyframes slideIn {
         from { transform: translateX(100%); opacity: 0; }
@@ -13775,82 +15164,82 @@ document.head.appendChild(style);
 let pendingSyncQueue = [];
 
 function loadPendingSyncQueue() {
-    const saved = localStorage.getItem('pendingSyncQueue');
-    if (saved) {
-        try {
-            pendingSyncQueue = JSON.parse(saved);
-            console.log(`📦 Loaded ${pendingSyncQueue.length} pending sync items`);
-        } catch (e) {
-            console.error('Error loading sync queue:', e);
-            pendingSyncQueue = [];
-        }
-    } else {
-        pendingSyncQueue = [];
-        console.log('📦 No pending sync items found');
+  const saved = localStorage.getItem("pendingSyncQueue");
+  if (saved) {
+    try {
+      pendingSyncQueue = JSON.parse(saved);
+      console.log(`📦 Loaded ${pendingSyncQueue.length} pending sync items`);
+    } catch (e) {
+      console.error("Error loading sync queue:", e);
+      pendingSyncQueue = [];
     }
-    updateSyncStatus();
+  } else {
+    pendingSyncQueue = [];
+    console.log("📦 No pending sync items found");
+  }
+  updateSyncStatus();
 }
 
 function savePendingSyncQueue() {
-    localStorage.setItem('pendingSyncQueue', JSON.stringify(pendingSyncQueue));
-    updateSyncStatus();
+  localStorage.setItem("pendingSyncQueue", JSON.stringify(pendingSyncQueue));
+  updateSyncStatus();
 }
 
-window.addToPendingSync = function(action, entityType, data) {
-    console.log('📝 Adding to pending sync:', { action, entityType, data });
-    
-    // Initialize pendingSyncQueue if not exists
-    if (!window.pendingSyncQueue) {
-        window.pendingSyncQueue = [];
+window.addToPendingSync = function (action, entityType, data) {
+  console.log("📝 Adding to pending sync:", { action, entityType, data });
+
+  // Initialize pendingSyncQueue if not exists
+  if (!window.pendingSyncQueue) {
+    window.pendingSyncQueue = [];
+  }
+
+  // Load existing from localStorage
+  let pendingSync = [];
+  const saved = localStorage.getItem("pendingSyncQueue");
+  if (saved) {
+    try {
+      pendingSync = JSON.parse(saved);
+    } catch (e) {
+      console.error("Error parsing sync queue:", e);
+      pendingSync = [];
     }
-    
-    // Load existing from localStorage
-    let pendingSync = [];
-    const saved = localStorage.getItem('pendingSyncQueue');
-    if (saved) {
-        try {
-            pendingSync = JSON.parse(saved);
-        } catch (e) {
-            console.error('Error parsing sync queue:', e);
-            pendingSync = [];
-        }
+  }
+
+  // Add new item
+  pendingSync.push({
+    id: Date.now(),
+    action: action,
+    entityType: entityType,
+    data: data,
+    timestamp: new Date().toISOString(),
+    retryCount: 0,
+  });
+
+  // Save to localStorage and global variable
+  localStorage.setItem("pendingSyncQueue", JSON.stringify(pendingSync));
+  window.pendingSyncQueue = pendingSync;
+
+  // Update UI
+  updateSyncStatus();
+
+  // Try to sync immediately
+  setTimeout(() => {
+    if (navigator.onLine) {
+      processSyncQueue();
     }
-    
-    // Add new item
-    pendingSync.push({
-        id: Date.now(),
-        action: action,
-        entityType: entityType,
-        data: data,
-        timestamp: new Date().toISOString(),
-        retryCount: 0
-    });
-    
-    // Save to localStorage and global variable
-    localStorage.setItem('pendingSyncQueue', JSON.stringify(pendingSync));
-    window.pendingSyncQueue = pendingSync;
-    
-    // Update UI
-    updateSyncStatus();
-    
-    // Try to sync immediately
-    setTimeout(() => {
-        if (navigator.onLine) {
-            processSyncQueue();
-        }
-    }, 2000);
+  }, 2000);
 };
 
 // View sync queue modal
 function viewSyncQueue() {
-    const queue = window.pendingSyncQueue || [];
-    
-    if (queue.length === 0) {
-        showNotification('Sync queue is empty!', 'success');
-        return;
-    }
-    
-    let modalHtml = `
+  const queue = window.pendingSyncQueue || [];
+
+  if (queue.length === 0) {
+    showNotification("Sync queue is empty!", "success");
+    return;
+  }
+
+  let modalHtml = `
         <div id="sync-queue-modal" class="modal" style="display: flex;">
             <div class="modal-content" style="max-width: 700px;">
                 <div class="modal-header modal-header-info">
@@ -13871,20 +15260,20 @@ function viewSyncQueue() {
                             </thead>
                             <tbody>
     `;
-    
-    queue.forEach(item => {
-        modalHtml += `
+
+  queue.forEach((item) => {
+    modalHtml += `
             <tr>
                 <td>${new Date(item.timestamp).toLocaleString()}</td>
-                <td><span class="badge-${item.action === 'delete' ? 'danger' : 'success'}">${item.action}</span></td>
+                <td><span class="badge-${item.action === "delete" ? "danger" : "success"}">${item.action}</span></td>
                 <td>${item.entityType}</td>
                 <td>${JSON.stringify(item.data).substring(0, 50)}...</td>
                 <td>${item.retryCount || 0}/5</td>
             </tr>
         `;
-    });
-    
-    modalHtml += `
+  });
+
+  modalHtml += `
                             </tbody>
                         </table>
                     </div>
@@ -13899,27 +15288,31 @@ function viewSyncQueue() {
             </div>
         </div>
     `;
-    
-    // Remove existing modal if present
-    const existingModal = document.getElementById('sync-queue-modal');
-    if (existingModal) existingModal.remove();
-    
-    document.body.insertAdjacentHTML('beforeend', modalHtml);
+
+  // Remove existing modal if present
+  const existingModal = document.getElementById("sync-queue-modal");
+  if (existingModal) existingModal.remove();
+
+  document.body.insertAdjacentHTML("beforeend", modalHtml);
 }
 
 function closeSyncQueueModal() {
-    const modal = document.getElementById('sync-queue-modal');
-    if (modal) modal.remove();
+  const modal = document.getElementById("sync-queue-modal");
+  if (modal) modal.remove();
 }
 
 function clearSyncQueue() {
-    if (confirm('Are you sure you want to clear all pending sync items? This cannot be undone.')) {
-        window.pendingSyncQueue = [];
-        localStorage.removeItem('pendingSyncQueue');
-        updateSyncStatus();
-        closeSyncQueueModal();
-        showNotification('Sync queue cleared!', 'success');
-    }
+  if (
+    confirm(
+      "Are you sure you want to clear all pending sync items? This cannot be undone.",
+    )
+  ) {
+    window.pendingSyncQueue = [];
+    localStorage.removeItem("pendingSyncQueue");
+    updateSyncStatus();
+    closeSyncQueueModal();
+    showNotification("Sync queue cleared!", "success");
+  }
 }
 
 // Add to window
@@ -13927,21 +15320,21 @@ window.viewSyncQueue = viewSyncQueue;
 window.clearSyncQueue = clearSyncQueue;
 
 async function checkAndSyncQueue() {
-    if (pendingSyncQueue.length === 0) return;
-    
-    try {
-        const response = await fetch('/api/health', {
-            method: 'GET',
-            credentials: 'include',
-            signal: AbortSignal.timeout(5000)
-        });
-        
-        if (response.ok) {
-            await processSyncQueue();
-        }
-    } catch (error) {
-        console.log("⚠️ Offline, sync queue pending");
+  if (pendingSyncQueue.length === 0) return;
+
+  try {
+    const response = await fetch("/api/health", {
+      method: "GET",
+      credentials: "include",
+      signal: AbortSignal.timeout(5000),
+    });
+
+    if (response.ok) {
+      await processSyncQueue();
     }
+  } catch (error) {
+    console.log("⚠️ Offline, sync queue pending");
+  }
 }
 
 // =============================================
@@ -13949,175 +15342,260 @@ async function checkAndSyncQueue() {
 // =============================================
 // This ensures all modals work correctly after page load
 
-document.addEventListener('DOMContentLoaded', function() {
-    console.log('✓ Initializing modal event listeners...');
-    
-    // Close modals when clicking outside of modal content
-    document.addEventListener('click', function(event) {
-        if (event.target.classList.contains('modal')) {
-            // Only close if clicking on the modal backdrop, not modal content
-            event.target.style.display = 'none';
+document.addEventListener("DOMContentLoaded", function () {
+  console.log("✓ Initializing modal event listeners...");
+
+  // Close modals when clicking outside of modal content
+  document.addEventListener("click", function (event) {
+    if (event.target.classList.contains("modal")) {
+      // Only close if clicking on the modal backdrop, not modal content
+      event.target.style.display = "none";
+    }
+  });
+
+  // Add escape key handler to close any open modal
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") {
+      // Find and close the currently open modal
+      const modals = document.querySelectorAll(".modal");
+      modals.forEach((modal) => {
+        if (modal.style.display === "flex") {
+          modal.style.display = "none";
         }
-    });
-    
-    // Add escape key handler to close any open modal
-    document.addEventListener('keydown', function(event) {
-        if (event.key === 'Escape') {
-            // Find and close the currently open modal
-            const modals = document.querySelectorAll('.modal');
-            modals.forEach(modal => {
-                if (modal.style.display === 'flex') {
-                    modal.style.display = 'none';
-                }
-            });
-        }
-    });
-    
-    console.log('✓ Modal event listeners initialized successfully');
+      });
+    }
+  });
+
+  console.log("✓ Modal event listeners initialized successfully");
 });
 
 // =============================================
 // RUNTIME VALIDATION & FIXES
 // =============================================
 
-document.addEventListener('DOMContentLoaded', function() {
-    // Ensure all critical functions are accessible from window for onclick handlers
-    const criticalFunctions = [
-        'nextStep', 'prevStep', 'selectSetupOption', 'completeSetup',
-        'addPin', 'clearPin', 'deletePin', 'login', 'logout',
-        'switchTab', 'filterMenu', 'switchLanguage',
-        'processPayment', 'closePaymentModal', 'completePayment',
-        'addMenuItem', 'closeMenuManagementModal', 'openMenuManagement',
-        'showAddInventoryModal', 'closeAddInventoryModal', 'addInventoryItem',
-        'showReceiveStockModal', 'closeReceiveStockModal', 'receiveStock',
-        'showAddCustomerModal', 'closeCustomerModal', 'saveCustomer',
-        'openUserManagement', 'closeUserManagementModal', 'addNewUser',
-        'deleteUser', 'closeEditUserModal', 'saveUserChanges',
-        'openRestaurantSettings', 'closeRestaurantSettingsModal', 'saveRestaurantSettings',
-        'openTaxSettings', 'closeTaxSettingsModal', 'saveTaxSettings',
-        'openCurrencySettings', 'closeCurrencySettingsModal', 'saveCurrencySettings',
-        'openHardwareSettings', 'closeHardwareSettingsModal', 'saveHardwareSettings',
-        'openCustomerManagement', 'closeCustomerManagementModal',
-        'showInventoryTransactions', 'closeInventoryTransactionsModal',
-        'exportInventoryTransactions', 'clearCompletedOrders',
-        'openSecuritySettings', 'closeSecuritySettingsModal', 'saveSecuritySettings',
-        'openChangePinModal', 'closeChangePinModal', 'changePIN',
-        'autoSyncAllData', 'viewSyncQueue', 'exportAllData',
-        'generateReport', 'resetReportFilters', 'exportChart', 'exportData', 'printReport'
-    ];
-    
-    let missingFunctions = [];
-    
-    criticalFunctions.forEach(funcName => {
-        if (typeof window[funcName] !== 'function') {
-            console.warn(`⚠️ Function not found on window: ${funcName}`);
-            missingFunctions.push(funcName);
-        }
-    });
-    
-    if (missingFunctions.length > 0) {
-        console.error(`❌ ${missingFunctions.length} critical functions are missing:`, missingFunctions);
-    } else {
-        console.log(`✓ All ${criticalFunctions.length} critical functions are available`);
+document.addEventListener("DOMContentLoaded", function () {
+  // Ensure all critical functions are accessible from window for onclick handlers
+  const criticalFunctions = [
+    "nextStep",
+    "prevStep",
+    "selectSetupOption",
+    "completeSetup",
+    "addPin",
+    "clearPin",
+    "deletePin",
+    "login",
+    "logout",
+    "switchTab",
+    "filterMenu",
+    "switchLanguage",
+    "processPayment",
+    "closePaymentModal",
+    "completePayment",
+    "addMenuItem",
+    "closeMenuManagementModal",
+    "openMenuManagement",
+    "showAddInventoryModal",
+    "closeAddInventoryModal",
+    "addInventoryItem",
+    "showReceiveStockModal",
+    "closeReceiveStockModal",
+    "receiveStock",
+    "showAddCustomerModal",
+    "closeCustomerModal",
+    "saveCustomer",
+    "openUserManagement",
+    "closeUserManagementModal",
+    "addNewUser",
+    "deleteUser",
+    "closeEditUserModal",
+    "saveUserChanges",
+    "openRestaurantSettings",
+    "closeRestaurantSettingsModal",
+    "saveRestaurantSettings",
+    "openTaxSettings",
+    "closeTaxSettingsModal",
+    "saveTaxSettings",
+    "openCurrencySettings",
+    "closeCurrencySettingsModal",
+    "saveCurrencySettings",
+    "openHardwareSettings",
+    "closeHardwareSettingsModal",
+    "saveHardwareSettings",
+    "openCustomerManagement",
+    "closeCustomerManagementModal",
+    "showInventoryTransactions",
+    "closeInventoryTransactionsModal",
+    "exportInventoryTransactions",
+    "clearCompletedOrders",
+    "openSecuritySettings",
+    "closeSecuritySettingsModal",
+    "saveSecuritySettings",
+    "openChangePinModal",
+    "closeChangePinModal",
+    "changePIN",
+    "autoSyncAllData",
+    "viewSyncQueue",
+    "exportAllData",
+    "generateReport",
+    "resetReportFilters",
+    "exportChart",
+    "exportData",
+    "printReport",
+  ];
+
+  let missingFunctions = [];
+
+  criticalFunctions.forEach((funcName) => {
+    if (typeof window[funcName] !== "function") {
+      console.warn(`⚠️ Function not found on window: ${funcName}`);
+      missingFunctions.push(funcName);
     }
-    
-    // Ensure all required modal DOM elements exist
-    const requiredModals = [
-        'user-management-modal', 'edit-user-modal', 'restaurant-settings-modal',
-        'menu-management-modal', 'tax-settings-modal', 'currency-settings-modal',
-        'language-settings-modal', 'hardware-settings-modal', 'customer-modal',
-        'customer-management-modal', 'add-inventory-modal', 'receive-stock-modal',
-        'delete-confirm-modal', 'payment-modal', 'security-settings-modal',
-        'audit-log-modal', 'change-pin-modal', 'add-branch-modal',
-        'view-branches-modal', 'edit-branch-modal', 'inventory-transactions-modal'
-    ];
-    
-    let missingModals = [];
-    
-    requiredModals.forEach(modalId => {
-        if (!document.getElementById(modalId)) {
-            console.warn(`⚠️ Modal not found in DOM: ${modalId}`);
-            missingModals.push(modalId);
-        }
-    });
-    
-    if (missingModals.length > 0) {
-        console.error(`❌ ${missingModals.length} required modals are missing from DOM:`, missingModals);
-    } else {
-        console.log(`✓ All ${requiredModals.length} required modals are present in DOM`);
+  });
+
+  if (missingFunctions.length > 0) {
+    console.error(
+      `❌ ${missingFunctions.length} critical functions are missing:`,
+      missingFunctions,
+    );
+  } else {
+    console.log(
+      `✓ All ${criticalFunctions.length} critical functions are available`,
+    );
+  }
+
+  // Ensure all required modal DOM elements exist
+  const requiredModals = [
+    "user-management-modal",
+    "edit-user-modal",
+    "restaurant-settings-modal",
+    "menu-management-modal",
+    "tax-settings-modal",
+    "currency-settings-modal",
+    "language-settings-modal",
+    "hardware-settings-modal",
+    "customer-modal",
+    "customer-management-modal",
+    "add-inventory-modal",
+    "receive-stock-modal",
+    "delete-confirm-modal",
+    "payment-modal",
+    "security-settings-modal",
+    "audit-log-modal",
+    "change-pin-modal",
+    "add-branch-modal",
+    "view-branches-modal",
+    "edit-branch-modal",
+    "inventory-transactions-modal",
+  ];
+
+  let missingModals = [];
+
+  requiredModals.forEach((modalId) => {
+    if (!document.getElementById(modalId)) {
+      console.warn(`⚠️ Modal not found in DOM: ${modalId}`);
+      missingModals.push(modalId);
     }
-    
-    console.log('✓ Runtime validation completed');
+  });
+
+  if (missingModals.length > 0) {
+    console.error(
+      `❌ ${missingModals.length} required modals are missing from DOM:`,
+      missingModals,
+    );
+  } else {
+    console.log(
+      `✓ All ${requiredModals.length} required modals are present in DOM`,
+    );
+  }
+
+  console.log("✓ Runtime validation completed");
 });
 
 async function processSyncQueue() {
-    if (pendingSyncQueue.length === 0) return;
-    
-    const queueToProcess = [...pendingSyncQueue];
-    let processedCount = 0;
-    
-    for (const item of queueToProcess) {
-        try {
-            let success = false;
-            
-            switch (item.entityType) {
-                case 'menu-item':
-                    if (item.action === 'delete') {
-                        const res = await fetch(`/api/menu-items/${item.data.id}`, { method: 'DELETE', credentials: 'include' });
-                        const data = await res.json();
-                        success = data.success;
-                    }
-                    break;
-                case 'user':
-                    if (item.action === 'delete') {
-                        const res = await fetch(`/api/users/${item.data.id}`, { method: 'DELETE', credentials: 'include' });
-                        const data = await res.json();
-                        success = data.success;
-                    }
-                    break;
-                case 'inventory-item':
-                    if (item.action === 'delete') {
-                        const res = await fetch(`/api/inventory/${item.data.id}`, { method: 'DELETE', credentials: 'include' });
-                        const data = await res.json();
-                        success = data.success;
-                    }
-                    break;
-                case 'customer':
-                    if (item.action === 'delete') {
-                        const res = await fetch(`/api/customers/${item.data.id}`, { method: 'DELETE', credentials: 'include' });
-                        const data = await res.json();
-                        success = data.success;
-                    }
-                    break;
-            }
-            
-            if (success) {
-                pendingSyncQueue = pendingSyncQueue.filter(i => i.id !== item.id);
-                processedCount++;
-                console.log(`✅ Synced: ${item.action} ${item.entityType}`);
-            } else {
-                item.retryCount++;
-                if (item.retryCount >= 5) {
-                    console.error(`❌ Failed to sync after 5 attempts: ${item.action} ${item.entityType}`);
-                    pendingSyncQueue = pendingSyncQueue.filter(i => i.id !== item.id);
-                }
-            }
-        } catch (error) {
-            console.error(`Error processing sync item:`, error);
-            item.retryCount++;
-            if (item.retryCount >= 5) {
-                pendingSyncQueue = pendingSyncQueue.filter(i => i.id !== item.id);
-            }
+  if (pendingSyncQueue.length === 0) return;
+
+  const queueToProcess = [...pendingSyncQueue];
+  let processedCount = 0;
+
+  for (const item of queueToProcess) {
+    try {
+      let success = false;
+
+      switch (item.entityType) {
+        case "menu-item":
+          if (item.action === "delete") {
+            const res = await fetch(`/api/menu-items/${item.data.id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            const data = await res.json();
+            success = data.success;
+          }
+          break;
+        case "user":
+          if (item.action === "delete") {
+            const res = await fetch(`/api/users/${item.data.id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            const data = await res.json();
+            success = data.success;
+          }
+          break;
+        case "inventory-item":
+          if (item.action === "delete") {
+            const res = await fetch(`/api/inventory/${item.data.id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            const data = await res.json();
+            success = data.success;
+          }
+          break;
+        case "customer":
+          if (item.action === "delete") {
+            const res = await fetch(`/api/customers/${item.data.id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            const data = await res.json();
+            success = data.success;
+          }
+          break;
+      }
+
+      if (success) {
+        pendingSyncQueue = pendingSyncQueue.filter((i) => i.id !== item.id);
+        processedCount++;
+        console.log(`✅ Synced: ${item.action} ${item.entityType}`);
+      } else {
+        item.retryCount++;
+        if (item.retryCount >= 5) {
+          console.error(
+            `❌ Failed to sync after 5 attempts: ${item.action} ${item.entityType}`,
+          );
+          pendingSyncQueue = pendingSyncQueue.filter((i) => i.id !== item.id);
         }
+      }
+    } catch (error) {
+      console.error(`Error processing sync item:`, error);
+      item.retryCount++;
+      if (item.retryCount >= 5) {
+        pendingSyncQueue = pendingSyncQueue.filter((i) => i.id !== item.id);
+      }
     }
-    
-    savePendingSyncQueue();
-    if (processedCount > 0) {
-        showNotification(`Synced ${processedCount} offline changes to server`, 'success');
-    }
+  }
+
+  savePendingSyncQueue();
+  if (processedCount > 0) {
+    showNotification(
+      `Synced ${processedCount} offline changes to server`,
+      "success",
+    );
+  }
 }
 
 // Initialize sync queue on load
-document.addEventListener('DOMContentLoaded', function() {
-    loadPendingSyncQueue();
+document.addEventListener("DOMContentLoaded", function () {
+  loadPendingSyncQueue();
 });

@@ -222,15 +222,39 @@ if not os.environ.get('SECRET_KEY'):
     logger.warning("⚠️ For production, set SECRET_KEY in .env file!")
 
 # =============================================
-# SQL INJECTION DETECTION MIDDLEWARE
+# CORS CONFIGURATION
+# =============================================
+
+# Configure CORS properly for all methods
+CORS(app, 
+     supports_credentials=True, 
+     origins=["http://127.0.0.1:5000", "http://localhost:5000"],
+     methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
+     allow_headers=['Content-Type', 'X-Requested-With', 'Authorization'],
+     expose_headers=['Content-Type'])
+
+# Session configuration
+app.config.update(
+    SESSION_COOKIE_SAMESITE='Lax',
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=os.environ.get('PRODUCTION', 'false').lower() == 'true',
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=8)
+)
+
+# =============================================
+# SQL INJECTION DETECTION MIDDLEWARE 
 # =============================================
 
 @app.before_request
 def detect_sql_injection_attempts():
     """Log and block obvious SQL injection attempts in request data"""
     
-    # Skip for static files and health checks
-    if request.path.startswith('/static/') or request.path == '/api/health':
+    # Skip for static files, health checks, and DELETE requests (they have no body)
+    if request.path.startswith('/static/') or request.path == '/api/health' or request.method == 'DELETE':
+        return None
+    
+    # Also skip OPTIONS requests (CORS preflight)
+    if request.method == 'OPTIONS':
         return None
     
     # Patterns that indicate SQL injection attempts
@@ -248,8 +272,8 @@ def detect_sql_injection_attempts():
         r"(\bWAITFOR\b.*\bDELAY\b)"
     ]
     
-    # Check request data (JSON body)
-    if request.is_json:
+    # Check request data (JSON body) - only for methods that have a body
+    if request.is_json and request.method in ['POST', 'PUT', 'PATCH']:
         data_str = json.dumps(request.json).lower()
         for pattern in sql_patterns:
             if re.search(pattern, data_str, re.IGNORECASE):
@@ -1102,32 +1126,51 @@ def delete_menu_item(item_id):
     conn = None
     try:
         logger.info(f"DELETE /api/menu-items/{item_id} called")
+        logger.info(f"Session user_id: {session.get('user_id')}")
+        logger.info(f"Session permissions: {session.get('permissions')}")
         
         conn = get_db_connection()
         if not conn:
+            logger.error("Database connection failed")
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
         cur = conn.cursor()
         
-        # Check if item exists
-        cur.execute("SELECT id FROM menu_items WHERE id = %s", (item_id,))
-        if not cur.fetchone():
+        # Check if item exists and get its name
+        cur.execute("SELECT id, name FROM menu_items WHERE id = %s", (item_id,))
+        item = cur.fetchone()
+        
+        if not item:
+            cur.close()
+            logger.warning(f"Menu item {item_id} not found")
             return jsonify({'success': False, 'error': 'Menu item not found'}), 404
         
+        # Delete the menu item
         cur.execute("DELETE FROM menu_items WHERE id = %s", (item_id,))
         conn.commit()
+        
+        rows_affected = cur.rowcount
         cur.close()
         
-        # Emit menu update via WebSocket
-        branch_id = session.get('branch_id')
-        if branch_id:
-            emit_menu_update(branch_id)
-        
-        logger.info(f"Menu item {item_id} deleted successfully")
-        return jsonify({'success': True})
+        if rows_affected > 0:
+            logger.info(f"✅ Menu item {item_id} ({item['name']}) deleted successfully")
+            return jsonify({
+                'success': True, 
+                'message': f'Item "{item["name"]}" deleted successfully'
+            })
+        else:
+            logger.warning(f"Menu item {item_id} not found during delete")
+            return jsonify({'success': False, 'error': 'Menu item not found'}), 404
         
     except Exception as e:
         logger.error(f"Error deleting menu item: {e}")
+        import traceback
+        traceback.print_exc()
+        if conn:
+            try:
+                conn.rollback()
+            except:
+                pass
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
@@ -1903,17 +1946,15 @@ def update_customer(customer_id):
         update_fields = []
         params = []
         
-        # Allowed fields for customers table
-        allowed_customer_fields = {
-            'name', 'phone', 'email', 'birthday', 'loyalty_points', 
-            'total_spent', 'visit_count'
-        }
-        
         # Map frontend field names to database columns
         field_mapping = {
-            'loyaltyPoints': 'loyalty_points',
-            'totalSpent': 'total_spent',
-            'visitCount': 'visit_count'
+            'name': 'name',
+            'phone': 'phone',
+            'email': 'email',
+            'birthday': 'birthday',
+            'loyaltyPoints': 'loyalty_points',      # Map camelCase to snake_case
+            'totalSpent': 'total_spent',            # Map camelCase to snake_case
+            'visitCount': 'visit_count'             # Map camelCase to snake_case
         }
         
         for frontend_field, db_field in field_mapping.items():
@@ -1921,13 +1962,6 @@ def update_customer(customer_id):
                 validate_column_name(db_field, 'customers')
                 update_fields.append(f"{db_field} = %s")
                 params.append(data[frontend_field])
-        
-        # Handle direct field names
-        for field in allowed_customer_fields:
-            if field in data:
-                validate_column_name(field, 'customers')
-                update_fields.append(f"{field} = %s")
-                params.append(data[field])
         
         if not update_fields:
             return jsonify({'success': False, 'error': 'No fields to update'}), 400
@@ -2727,6 +2761,30 @@ def detailed_health_check():
             'error': str(e),
             'shutting_down': graceful_shutdown.is_shutting_down() if graceful_shutdown else False
         }), 500
+
+# =============================================
+# TEST ENDPOINT FOR DEBUGGING
+# =============================================
+
+@app.route('/api/test-delete/<int:item_id>', methods=['DELETE', 'OPTIONS'])
+@login_required
+def test_delete(item_id):
+    """Test endpoint for debugging DELETE requests"""
+    if request.method == 'OPTIONS':
+        response = jsonify({'success': True})
+        response.headers.add('Access-Control-Allow-Methods', 'DELETE, OPTIONS')
+        response.headers.add('Access-Control-Allow-Headers', 'Content-Type')
+        return response, 200
+    
+    logger.info(f"TEST DELETE called for item {item_id}")
+    logger.info(f"Request method: {request.method}")
+    logger.info(f"Session user_id: {session.get('user_id')}")
+    return jsonify({
+        'success': True, 
+        'message': 'Test endpoint working', 
+        'item_id': item_id,
+        'user_id': session.get('user_id')
+    })
 
 # =============================================
 # CATCH-ALL ROUTE

@@ -2918,7 +2918,7 @@ body {
 .barcode-input-container {
     display: flex;
     gap: 10px;
-    margin-bottom: 20px;
+    margin: 20px 0;
 }
 
 .barcode-input {
@@ -3164,6 +3164,269 @@ body {
     font-size: 12px;
     position: relative;
     top: -10px;
+}
+
+/* Customer Management Modal - Wider table */
+#customer-management-modal .modal-content {
+    max-width: 1100px;
+    width: 90%;
+}
+
+/* Fix the table structure */
+#customer-management-modal .inventory-table-container {
+    background: white;
+    border-radius: 12px;
+    overflow-x: auto;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    margin-top: 20px;
+}
+
+/* Customer Table - Clean table design */
+#customer-management-modal .inventory-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    min-width: 800px;
+}
+
+/* Table Headers - Dark background with accent */
+#customer-management-modal .inventory-table thead th {
+    background: #2c3e50;
+    color: white;
+    padding: 14px 12px;
+    font-weight: 600;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    border-bottom: 3px solid #3498db;
+    text-align: left;
+}
+
+/* Table Cells - Clean spacing */
+#customer-management-modal .inventory-table tbody td {
+    padding: 12px 12px;
+    border-bottom: 1px solid #ecf0f1;
+    vertical-align: middle;
+    background-color: white;
+}
+
+/* Row hover effect */
+#customer-management-modal .inventory-table tbody tr:hover td {
+    background-color: #f8f9fa;
+}
+
+/* Zebra striping */
+#customer-management-modal .inventory-table tbody tr:nth-child(even) td {
+    background-color: #fafbfc;
+}
+
+#customer-management-modal .inventory-table tbody tr:nth-child(even):hover td {
+    background-color: #f5f6f8;
+}
+
+/* Customer Name - Bold */
+#customer-management-modal .inventory-table .customer-name {
+    font-weight: 600;
+    color: #2c3e50;
+    font-size: 14px;
+}
+
+/* Phone and Email - Subtle */
+#customer-management-modal .inventory-table .customer-phone,
+#customer-management-modal .inventory-table .customer-email {
+    color: #7f8c8d;
+    font-size: 13px;
+}
+
+/* Loyalty Points - Gold accent */
+#customer-management-modal .inventory-table .loyalty-points {
+    font-weight: 700;
+    color: #f39c12;
+    font-size: 14px;
+    white-space: nowrap;
+}
+
+/* Total Spent - Green money style */
+#customer-management-modal .inventory-table .total-spent {
+    font-weight: 700;
+    color: #27ae60;
+    font-size: 14px;
+    white-space: nowrap;
+}
+
+/* Tier Badges */
+.tier-badge {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.tier-badge.gold {
+    background: linear-gradient(135deg, #f1c40f 0%, #f39c12 100%);
+    color: #2c3e50;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+
+.tier-badge.silver {
+    background: linear-gradient(135deg, #bdc3c7 0%, #95a5a6 100%);
+    color: white;
+}
+
+.tier-badge.bronze {
+    background: linear-gradient(135deg, #cd7f32 0%, #b8702a 100%);
+    color: white;
+}
+
+/* Action Buttons Container */
+#customer-management-modal .inventory-table .action-buttons {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+/* Action Buttons Styling */
+#customer-management-modal .inventory-table .action-buttons .btn-sm {
+    padding: 6px 12px;
+    font-size: 12px;
+    border-radius: 6px;
+    transition: all 0.2s ease;
+    border: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+#customer-management-modal .inventory-table .action-buttons .btn-primary {
+    background: #3498db;
+    color: white;
+}
+
+#customer-management-modal .inventory-table .action-buttons .btn-primary:hover {
+    background: #2980b9;
+    transform: translateY(-1px);
+}
+
+#customer-management-modal .inventory-table .action-buttons .btn-danger {
+    background: #e74c3c;
+    color: white;
+}
+
+#customer-management-modal .inventory-table .action-buttons .btn-danger:hover {
+    background: #c0392b;
+    transform: translateY(-1px);
+}
+
+/* Customer Search Section */
+#customer-management-modal .customer-search-section {
+    background: #f8f9fa;
+    border-radius: 10px;
+    padding: 15px;
+    margin-bottom: 20px;
+    border: 1px solid #e0e0e0;
+}
+
+#customer-management-modal .customer-search-input {
+    display: flex;
+    gap: 10px;
+}
+
+#customer-management-modal .customer-search-input input {
+    flex: 1;
+    padding: 10px 15px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    font-size: 14px;
+    transition: all 0.2s;
+}
+
+#customer-management-modal .customer-search-input input:focus {
+    outline: none;
+    border-color: #3498db;
+    box-shadow: 0 0 0 3px rgba(52,152,219,0.2);
+}
+
+#customer-management-modal .customer-search-input button {
+    white-space: nowrap;
+}
+
+/* Empty State Styling */
+#customer-management-modal .inventory-table .empty-row td {
+    text-align: center;
+    padding: 40px;
+    color: #7f8c8d;
+}
+
+#customer-management-modal .inventory-table .empty-row i {
+    font-size: 48px;
+    margin-bottom: 15px;
+    opacity: 0.5;
+    display: block;
+}
+
+#customer-management-modal .inventory-table .empty-row p {
+    margin: 0;
+}
+
+/* Loading State */
+#customer-management-modal .inventory-table .loading-row td {
+    text-align: center;
+    padding: 40px;
+    color: #7f8c8d;
+}
+
+/* Fixed column widths for better alignment */
+#customer-management-modal .inventory-table th:nth-child(1) { width: 20%; }  /* Name */
+#customer-management-modal .inventory-table th:nth-child(2) { width: 15%; }  /* Phone */
+#customer-management-modal .inventory-table th:nth-child(3) { width: 20%; }  /* Email */
+#customer-management-modal .inventory-table th:nth-child(4) { width: 12%; }  /* Points */
+#customer-management-modal .inventory-table th:nth-child(5) { width: 10%; }  /* Tier */
+#customer-management-modal .inventory-table th:nth-child(6) { width: 13%; }  /* Total Spent */
+#customer-management-modal .inventory-table th:nth-child(7) { width: 10%; }  /* Actions */
+
+/* Scrollbar styling for table container */
+#customer-management-modal .inventory-table-container::-webkit-scrollbar {
+    height: 8px;
+}
+
+#customer-management-modal .inventory-table-container::-webkit-scrollbar-track {
+    background: #f1f1f1;
+    border-radius: 10px;
+}
+
+#customer-management-modal .inventory-table-container::-webkit-scrollbar-thumb {
+    background: #bdc3c7;
+    border-radius: 10px;
+}
+
+#customer-management-modal .inventory-table-container::-webkit-scrollbar-thumb:hover {
+    background: #95a5a6;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    #customer-management-modal .customer-search-input {
+        flex-direction: column;
+    }
+    
+    #customer-management-modal .customer-search-input button {
+        width: 100%;
+    }
+    
+    #customer-management-modal .inventory-table .action-buttons {
+        flex-direction: column;
+        gap: 5px;
+    }
+    
+    #customer-management-modal .inventory-table .action-buttons .btn-sm {
+        width: 100%;
+        justify-content: center;
+    }
 }
 
 /* Security & Session Styles */
