@@ -193,6 +193,79 @@ function showNotification(message, type = 'info') {
 }
 
 // =============================================
+// UNIVERSAL MODAL MANAGER UTILITY
+// =============================================
+
+// Centralized modal management to ensure all modals work correctly
+const ModalManager = {
+    modals: {
+        'user-management-modal': { isOpen: false },
+        'edit-user-modal': { isOpen: false },
+        'restaurant-settings-modal': { isOpen: false },
+        'menu-management-modal': { isOpen: false },
+        'tax-settings-modal': { isOpen: false },
+        'currency-settings-modal': { isOpen: false },
+        'language-settings-modal': { isOpen: false },
+        'hardware-settings-modal': { isOpen: false },
+        'customer-modal': { isOpen: false },
+        'customer-management-modal': { isOpen: false },
+        'add-inventory-modal': { isOpen: false },
+        'receive-stock-modal': { isOpen: false },
+        'delete-confirm-modal': { isOpen: false },
+        'payment-modal': { isOpen: false },
+        'security-settings-modal': { isOpen: false },
+        'audit-log-modal': { isOpen: false },
+        'change-pin-modal': { isOpen: false },
+        'add-branch-modal': { isOpen: false },
+        'view-branches-modal': { isOpen: false },
+        'edit-branch-modal': { isOpen: false },
+        'inventory-transactions-modal': { isOpen: false }
+    },
+    
+    openModal(modalId) {
+        try {
+            const modal = document.getElementById(modalId);
+            if (!modal) {
+                console.warn(`Modal not found: ${modalId}`);
+                return false;
+            }
+            modal.style.display = 'flex';
+            if (this.modals[modalId]) {
+                this.modals[modalId].isOpen = true;
+            }
+            console.log(`✓ Opened modal: ${modalId}`);
+            return true;
+        } catch (error) {
+            console.error(`Failed to open modal ${modalId}:`, error);
+            return false;
+        }
+    },
+    
+    closeModal(modalId) {
+        try {
+            const modal = document.getElementById(modalId);
+            if (!modal) {
+                console.warn(`Modal not found: ${modalId}`);
+                return false;
+            }
+            modal.style.display = 'none';
+            if (this.modals[modalId]) {
+                this.modals[modalId].isOpen = false;
+            }
+            console.log(`✓ Closed modal: ${modalId}`);
+            return true;
+        } catch (error) {
+            console.error(`Failed to close modal ${modalId}:`, error);
+            return false;
+        }
+    },
+    
+    isOpen(modalId) {
+        return this.modals[modalId]?.isOpen || false;
+    }
+};
+
+// =============================================
 // IMPROVED API CALL WITH RETRY LOGIC
 // =============================================
 
@@ -13695,16 +13768,6 @@ style.textContent = `
 `;
 document.head.appendChild(style);
 
-// Force global functions
-window.openMenuManagement = window.openMenuManagement || function() {
-    alert('Opening menu management...');
-    document.getElementById('menu-management-modal').style.display = 'flex';
-};
-
-window.closeMenuManagementModal = window.closeMenuManagementModal || function() {
-    document.getElementById('menu-management-modal').style.display = 'none';
-};
-
 // =============================================
 // SYNC QUEUE SYSTEM FOR OFFLINE DELETIONS
 // =============================================
@@ -13880,6 +13943,112 @@ async function checkAndSyncQueue() {
         console.log("⚠️ Offline, sync queue pending");
     }
 }
+
+// =============================================
+// INITIALIZE ALL MODAL EVENT LISTENERS
+// =============================================
+// This ensures all modals work correctly after page load
+
+document.addEventListener('DOMContentLoaded', function() {
+    console.log('✓ Initializing modal event listeners...');
+    
+    // Close modals when clicking outside of modal content
+    document.addEventListener('click', function(event) {
+        if (event.target.classList.contains('modal')) {
+            // Only close if clicking on the modal backdrop, not modal content
+            event.target.style.display = 'none';
+        }
+    });
+    
+    // Add escape key handler to close any open modal
+    document.addEventListener('keydown', function(event) {
+        if (event.key === 'Escape') {
+            // Find and close the currently open modal
+            const modals = document.querySelectorAll('.modal');
+            modals.forEach(modal => {
+                if (modal.style.display === 'flex') {
+                    modal.style.display = 'none';
+                }
+            });
+        }
+    });
+    
+    console.log('✓ Modal event listeners initialized successfully');
+});
+
+// =============================================
+// RUNTIME VALIDATION & FIXES
+// =============================================
+
+document.addEventListener('DOMContentLoaded', function() {
+    // Ensure all critical functions are accessible from window for onclick handlers
+    const criticalFunctions = [
+        'nextStep', 'prevStep', 'selectSetupOption', 'completeSetup',
+        'addPin', 'clearPin', 'deletePin', 'login', 'logout',
+        'switchTab', 'filterMenu', 'switchLanguage',
+        'processPayment', 'closePaymentModal', 'completePayment',
+        'addMenuItem', 'closeMenuManagementModal', 'openMenuManagement',
+        'showAddInventoryModal', 'closeAddInventoryModal', 'addInventoryItem',
+        'showReceiveStockModal', 'closeReceiveStockModal', 'receiveStock',
+        'showAddCustomerModal', 'closeCustomerModal', 'saveCustomer',
+        'openUserManagement', 'closeUserManagementModal', 'addNewUser',
+        'deleteUser', 'closeEditUserModal', 'saveUserChanges',
+        'openRestaurantSettings', 'closeRestaurantSettingsModal', 'saveRestaurantSettings',
+        'openTaxSettings', 'closeTaxSettingsModal', 'saveTaxSettings',
+        'openCurrencySettings', 'closeCurrencySettingsModal', 'saveCurrencySettings',
+        'openHardwareSettings', 'closeHardwareSettingsModal', 'saveHardwareSettings',
+        'openCustomerManagement', 'closeCustomerManagementModal',
+        'showInventoryTransactions', 'closeInventoryTransactionsModal',
+        'exportInventoryTransactions', 'clearCompletedOrders',
+        'openSecuritySettings', 'closeSecuritySettingsModal', 'saveSecuritySettings',
+        'openChangePinModal', 'closeChangePinModal', 'changePIN',
+        'autoSyncAllData', 'viewSyncQueue', 'exportAllData',
+        'generateReport', 'resetReportFilters', 'exportChart', 'exportData', 'printReport'
+    ];
+    
+    let missingFunctions = [];
+    
+    criticalFunctions.forEach(funcName => {
+        if (typeof window[funcName] !== 'function') {
+            console.warn(`⚠️ Function not found on window: ${funcName}`);
+            missingFunctions.push(funcName);
+        }
+    });
+    
+    if (missingFunctions.length > 0) {
+        console.error(`❌ ${missingFunctions.length} critical functions are missing:`, missingFunctions);
+    } else {
+        console.log(`✓ All ${criticalFunctions.length} critical functions are available`);
+    }
+    
+    // Ensure all required modal DOM elements exist
+    const requiredModals = [
+        'user-management-modal', 'edit-user-modal', 'restaurant-settings-modal',
+        'menu-management-modal', 'tax-settings-modal', 'currency-settings-modal',
+        'language-settings-modal', 'hardware-settings-modal', 'customer-modal',
+        'customer-management-modal', 'add-inventory-modal', 'receive-stock-modal',
+        'delete-confirm-modal', 'payment-modal', 'security-settings-modal',
+        'audit-log-modal', 'change-pin-modal', 'add-branch-modal',
+        'view-branches-modal', 'edit-branch-modal', 'inventory-transactions-modal'
+    ];
+    
+    let missingModals = [];
+    
+    requiredModals.forEach(modalId => {
+        if (!document.getElementById(modalId)) {
+            console.warn(`⚠️ Modal not found in DOM: ${modalId}`);
+            missingModals.push(modalId);
+        }
+    });
+    
+    if (missingModals.length > 0) {
+        console.error(`❌ ${missingModals.length} required modals are missing from DOM:`, missingModals);
+    } else {
+        console.log(`✓ All ${requiredModals.length} required modals are present in DOM`);
+    }
+    
+    console.log('✓ Runtime validation completed');
+});
 
 async function processSyncQueue() {
     if (pendingSyncQueue.length === 0) return;
