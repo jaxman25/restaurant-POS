@@ -1377,53 +1377,147 @@
     </div>
 
     <!-- Menu Management Modal -->
-    <div id="menu-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="menu-management-title">
-        <div class="modal-content" style="max-width: 600px;">
-            <div class="modal-header modal-header-brown">
-                <h3 id="menu-management-title"><span data-i18n="menuManagement">Menu Management</span></h3>
-                <button class="close" onclick="closeMenuManagementModal()" aria-label="Close">&times;</button>
-            </div>
-            <div class="modal-body">
-                <div class="menu-management-section">
-                    <h4 data-i18n="addNewMenuItem">Add New Menu Item</h4>
-                    <div class="form-row">
-                        <div class="form-group third">
-                            <label for="new-menu-name" data-i18n="itemName">Item Name</label>
-                            <input type="text" id="new-menu-name" class="form-control" placeholder="e.g., Nyama Choma" title="Enter menu item name">
-                        </div>
-                        <div class="form-group third">
-                            <label for="new-menu-price" data-i18n="price">Price (KSh)</label>
-                            <input type="number" id="new-menu-price" class="form-control" step="0.01" min="0" placeholder="e.g., 800" title="Enter price in KSh">
-                        </div>
-                        <div class="form-group third">
-                            <label for="new-menu-category" data-i18n="category">Category</label>
-                            <select id="new-menu-category" class="form-control" title="Select category">
-                                <option value="Mains" data-i18n="mains">Mains</option>
-                                <option value="Appetizers" data-i18n="appetizers">Appetizers</option>
-                                <option value="Sides" data-i18n="sides">Sides</option>
-                                <option value="Drinks" data-i18n="drinks">Drinks</option>
-                                <option value="Desserts" data-i18n="desserts">Desserts</option>
-                            </select>
+<div id="menu-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="menu-management-title">
+    <div class="modal-content" style="max-width: 800px;">
+        <div class="modal-header modal-header-brown">
+            <h3 id="menu-management-title"><span data-i18n="menuManagement">Menu Management</span></h3>
+            <button class="close" onclick="closeMenuManagementModal()" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+            <!-- Add New Menu Item Section -->
+            <div class="menu-management-section">
+                <h4 data-i18n="addNewMenuItem">Add New Menu Item</h4>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="new-menu-name" data-i18n="itemName">Item Name</label>
+                        <input type="text" id="new-menu-name" class="form-control" placeholder="e.g., Nyama Choma">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group half">
+                        <label for="new-menu-price" data-i18n="price">Price (KSh)</label>
+                        <input type="number" id="new-menu-price" class="form-control" step="0.01" min="0" placeholder="e.g., 800">
+                    </div>
+                    <div class="form-group half">
+                        <label for="new-menu-category" data-i18n="category">Category</label>
+                        <select id="new-menu-category" class="form-control">
+                            <option value="Mains" data-i18n="mains">Mains</option>
+                            <option value="Appetizers" data-i18n="appetizers">Appetizers</option>
+                            <option value="Sides" data-i18n="sides">Sides</option>
+                            <option value="Drinks" data-i18n="drinks">Drinks</option>
+                            <option value="Desserts" data-i18n="desserts">Desserts</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <!-- Recipe Ingredients Section (NEW) -->
+                <div class="recipe-section" id="new-item-recipe-section" style="margin-top: 15px; padding: 15px; background: #f8f9fa; border-radius: 8px;">
+                    <h5 style="margin: 0 0 10px 0; color: #2c3e50;">
+                        <i class="fas fa-list-ul"></i> Recipe Ingredients (Optional)
+                    </h5>
+                    <p style="font-size: 12px; color: #7f8c8d; margin-bottom: 10px;">
+                        Add ingredients that make up this menu item. These will be deducted from inventory when sold.
+                    </p>
+                    
+                    <div id="new-item-ingredients-list" style="margin-bottom: 10px;">
+                        <!-- Ingredients will be added here -->
+                        <div class="empty-ingredients" style="text-align: center; padding: 10px; color: #95a5a6;">
+                            No ingredients added yet. Click "Add Ingredient" below.
                         </div>
                     </div>
-                    <button class="btn btn-primary" onclick="addMenuItem()">
-                        <i class="fas fa-plus" aria-hidden="true"></i> <span data-i18n="addToMenu">Add to Menu</span>
-                    </button>
+                    
+                    <div class="add-ingredient-row" style="display: flex; gap: 10px; align-items: flex-end;">
+                        <div class="form-group" style="flex: 2; margin: 0;">
+                            <label style="font-size: 12px;">Ingredient</label>
+                            <select id="new-item-ingredient-select" class="form-control" style="font-size: 13px;">
+                                <option value="">-- Select ingredient --</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="flex: 1; margin: 0;">
+                            <label style="font-size: 12px;">Quantity</label>
+                            <input type="number" id="new-item-ingredient-qty" class="form-control" step="0.01" min="0.01" placeholder="Qty" style="font-size: 13px;">
+                        </div>
+                        <div class="form-group" style="flex: 0.8; margin: 0;">
+                            <label style="font-size: 12px;">Unit</label>
+                            <input type="text" id="new-item-ingredient-unit" class="form-control" placeholder="Unit" style="font-size: 13px;" readonly>
+                        </div>
+                        <button type="button" class="btn-sm btn-primary" onclick="addIngredientToNewItem()" style="margin-bottom: 0;">
+                            <i class="fas fa-plus"></i> Add
+                        </button>
+                    </div>
+                    
+                    <div style="margin-top: 10px;">
+                        <button type="button" class="btn-sm btn-secondary" onclick="showQuickAddIngredientModal()">
+                            <i class="fas fa-box"></i> Quick Add New Ingredient
+                        </button>
+                    </div>
                 </div>
                 
-                <div class="menu-management-divider">
-                    <span data-i18n="currentMenuItems">Current Menu Items</span>
-                </div>
-                
-                <div class="menu-items-list" id="menu-items-list" aria-label="Current menu items">
-                    <!-- Menu items will be loaded here -->
-                </div>
+                <button class="btn btn-primary" onclick="addMenuItemWithRecipe()" style="margin-top: 15px;">
+                    <i class="fas fa-plus"></i> <span data-i18n="addToMenu">Add to Menu</span>
+                </button>
             </div>
-            <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeMenuManagementModal()"><span data-i18n="close">Close</span></button>
+            
+            <div class="menu-management-divider">
+                <span data-i18n="currentMenuItems">Current Menu Items</span>
+            </div>
+            
+            <!-- Menu Items List with Recipe Status -->
+            <div class="menu-items-list" id="menu-items-list" aria-label="Current menu items">
+                <!-- Menu items will be loaded here -->
             </div>
         </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeMenuManagementModal()"><span data-i18n="close">Close</span></button>
+        </div>
     </div>
+</div>
+
+<!-- Quick Add Ingredient Modal -->
+<div id="quick-add-ingredient-modal" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-content" style="max-width: 450px;">
+        <div class="modal-header modal-header-green">
+            <h3><i class="fas fa-box"></i> Quick Add Ingredient</h3>
+            <button class="close" onclick="closeQuickAddIngredientModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>Ingredient Name</label>
+                <input type="text" id="quick-ingredient-name" class="form-control" placeholder="e.g., Beef">
+            </div>
+            <div class="form-row">
+                <div class="form-group half">
+                    <label>Unit</label>
+                    <select id="quick-ingredient-unit" class="form-control">
+                        <option value="kg">Kilograms (kg)</option>
+                        <option value="g">Grams (g)</option>
+                        <option value="liter">Liters</option>
+                        <option value="ml">Milliliters</option>
+                        <option value="piece">Pieces</option>
+                        <option value="bunch">Bunch</option>
+                        <option value="pack">Pack</option>
+                    </select>
+                </div>
+                <div class="form-group half">
+                    <label>Cost per Unit (KSh)</label>
+                    <input type="number" id="quick-ingredient-cost" class="form-control" step="0.01" min="0" placeholder="e.g., 500">
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Initial Stock</label>
+                <input type="number" id="quick-ingredient-stock" class="form-control" step="0.01" min="0" value="0">
+            </div>
+            <div class="form-group">
+                <label>Reorder Level</label>
+                <input type="number" id="quick-ingredient-reorder" class="form-control" min="1" value="10">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeQuickAddIngredientModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="saveQuickIngredient()">Save Ingredient</button>
+        </div>
+    </div>
+</div>
 
     <!-- Tax Settings Modal -->
     <div id="tax-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="tax-settings-title">
@@ -1769,52 +1863,56 @@
         </div>
     </div>
 
-    <!-- Add Inventory Item Modal -->
-    <div id="add-inventory-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="add-inventory-title">
-        <div class="modal-content">
-            <div class="modal-header modal-header-green">
-                <h3 id="add-inventory-title"><span data-i18n="addInventoryItem">Add Inventory Item</span></h3>
-                <button class="close" onclick="closeAddInventoryModal()" aria-label="Close">&times;</button>
+<!-- Add Inventory Item Modal -->
+<div id="add-inventory-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="add-inventory-title">
+    <div class="modal-content">
+        <div class="modal-header modal-header-green">
+            <h3 id="add-inventory-title"><span data-i18n="addInventoryItem">Add Inventory Item</span></h3>
+            <button class="close" onclick="closeAddInventoryModal()" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label for="new-item-name" data-i18n="itemName">Item Name</label>
+                <input type="text" id="new-item-name" class="form-control" placeholder="e.g., Beef, Maize Flour" title="Enter inventory item name">
             </div>
-            <div class="modal-body">
-                <div class="form-group">
-                    <label for="new-item-name" data-i18n="itemName">Item Name</label>
-                    <input type="text" id="new-item-name" class="form-control" placeholder="e.g., Nyama Choma, Sukuma Wiki" title="Enter inventory item name">
-                </div>
-                <div class="form-group">
-                    <label for="new-item-unit" data-i18n="unit">Unit</label>
-                    <select id="new-item-unit" class="form-control" title="Select unit of measurement">
-                        <option value="kg" data-i18n="kilograms">Kilograms (kg) - Meat, Flour, Sugar</option>
-                        <option value="g" data-i18n="grams">Grams (g) - Spices, Tea Leaves</option>
-                        <option value="liter" data-i18n="liters">Liters - Milk, Oil, Juice</option>
-                        <option value="ml" data-i18n="milliliters">Milliliters - Soda, Syrup</option>
-                        <option value="piece" data-i18n="pieces">Piece - Sausages, Fish, Eggs</option>
-                        <option value="bunch" data-i18n="bunches">Bunch - Sukuma Wiki, Coriander</option>
-                        <option value="head" data-i18n="heads">Head - Cabbage, Lettuce</option>
-                        <option value="crate" data-i18n="crates">Crate - Beers, Sodas (12 pieces)</option>
-                        <option value="bottle" data-i18n="bottles">Bottle - Soda, Beer, Water</option>
-                        <option value="pack" data-i18n="packs">Pack - Sausages, Samosa Pastry</option>
-                        <option value="meter" data-i18n="meters">Meter - Mutura Intestines</option>
-                        <option value="whole" data-i18n="whole">Whole - Fish, Pineapple, Chicken</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="new-item-reorder" data-i18n="reorderLevel">Reorder Level</label>
-                    <input type="number" id="new-item-reorder" class="form-control" placeholder="e.g., 10" min="1" title="Enter reorder level">
-                    <small class="input-hint" data-i18n="reorderHint">Minimum stock before warning</small>
-                </div>
-                <div class="form-group">
-                    <label for="new-item-cost" data-i18n="costPerUnit">Cost per Unit (KSh)</label>
-                    <input type="number" id="new-item-cost" class="form-control" step="0.01" min="0.01" placeholder="e.g., 150" title="Enter cost per unit in KSh">
-                    <small class="input-hint" data-i18n="costHint">Your purchase price per unit</small>
-                </div>
+            <div class="form-group">
+                <label for="new-item-unit" data-i18n="unit">Unit</label>
+                <select id="new-item-unit" class="form-control" title="Select unit of measurement">
+                    <option value="kg" data-i18n="kilograms">Kilograms (kg) - Meat, Flour, Sugar</option>
+                    <option value="g" data-i18n="grams">Grams (g) - Spices, Tea Leaves</option>
+                    <option value="liter" data-i18n="liters">Liters - Milk, Oil, Juice</option>
+                    <option value="ml" data-i18n="milliliters">Milliliters - Soda, Syrup</option>
+                    <option value="piece" data-i18n="pieces">Piece - Sausages, Fish, Eggs</option>
+                    <option value="bunch" data-i18n="bunches">Bunch - Sukuma Wiki, Coriander</option>
+                    <option value="head" data-i18n="heads">Head - Cabbage, Lettuce</option>
+                    <option value="crate" data-i18n="crates">Crate - Beers, Sodas (12 pieces)</option>
+                    <option value="bottle" data-i18n="bottles">Bottle - Soda, Beer, Water</option>
+                    <option value="pack" data-i18n="packs">Pack - Sausages, Samosa Pastry</option>
+                    <option value="whole" data-i18n="whole">Whole - Fish, Pineapple, Chicken</option>
+                </select>
             </div>
-            <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeAddInventoryModal()"><span data-i18n="cancel">Cancel</span></button>
-                <button class="btn btn-primary" onclick="addInventoryItem()"><span data-i18n="addItem">Add Item</span></button>
+            <div class="form-group">
+                <label for="new-item-stock" data-i18n="initialStock">Initial Stock</label>
+                <input type="number" id="new-item-stock" class="form-control" step="0.01" min="0" value="0" placeholder="e.g., 50" title="Enter initial stock amount">
+                <small class="input-hint">Current stock on hand</small>
+            </div>
+            <div class="form-group">
+                <label for="new-item-reorder" data-i18n="reorderLevel">Reorder Level</label>
+                <input type="number" id="new-item-reorder" class="form-control" placeholder="e.g., 10" min="1" value="10" title="Enter reorder level">
+                <small class="input-hint" data-i18n="reorderHint">Minimum stock before warning</small>
+            </div>
+            <div class="form-group">
+                <label for="new-item-cost" data-i18n="costPerUnit">Cost per Unit (KSh)</label>
+                <input type="number" id="new-item-cost" class="form-control" step="0.01" min="0.01" placeholder="e.g., 600" title="Enter cost per unit in KSh">
+                <small class="input-hint" data-i18n="costHint">Your purchase price per unit</small>
             </div>
         </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeAddInventoryModal()"><span data-i18n="cancel">Cancel</span></button>
+            <button class="btn btn-primary" onclick="addInventoryItem()"><span data-i18n="addItem">Add Item</span></button>
+        </div>
     </div>
+</div>
 
     <!-- Receive Stock Modal -->
     <div id="receive-stock-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="receive-stock-title">

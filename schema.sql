@@ -1,5 +1,6 @@
 -- =============================================
 -- DATABASE SCHEMA - Restaurant POS System
+-- With Recipe/Ingredient Support
 -- =============================================
 
 CREATE DATABASE restaurant_pos;
@@ -10,7 +11,7 @@ CREATE DATABASE restaurant_pos;
 -- =============================================
 DROP TABLE IF EXISTS inventory_transactions CASCADE;
 DROP TABLE IF EXISTS daily_sales CASCADE;
-DROP TABLE STOP TABLE IF EXISTS kitchen_orders CASCADE;
+DROP TABLE IF EXISTS kitchen_orders CASCADE;
 DROP TABLE IF EXISTS recipe_ingredients CASCADE;
 DROP TABLE IF EXISTS inventory_items CASCADE;
 DROP TABLE IF EXISTS menu_items CASCADE;
@@ -53,7 +54,7 @@ CREATE TABLE users (
         "settings": false,
         "manageUsers": false
     }'::jsonb,
-    branch_id INTEGER,
+    branch_id INTEGER,  -- Can be NULL for admin/super users
     last_branch_id INTEGER,
     branch_permissions JSONB DEFAULT '{"viewAllBranches": false, "canSwitchBranch": false, "canManageBranches": false, "assignedBranches": []}'::jsonb,
     is_active BOOLEAN DEFAULT TRUE,
@@ -76,7 +77,9 @@ CREATE TABLE restaurant_info (
     phone VARCHAR(50),
     tax_rate DECIMAL(5,2) DEFAULT 16.0,
     logo TEXT,
-    branch_id INTEGER REFERENCES branches(id),
+    branch_id INTEGER UNIQUE REFERENCES branches(id) ON DELETE CASCADE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT single_row CHECK (id = 1)
 );
 
@@ -88,9 +91,12 @@ CREATE TABLE menu_items (
     name VARCHAR(255) NOT NULL,
     price DECIMAL(10,2) NOT NULL,
     category VARCHAR(50) NOT NULL CHECK (category IN ('Mains', 'Sides', 'Drinks', 'Appetizers', 'Desserts')),
-    branch_id INTEGER REFERENCES branches(id),
+    description TEXT,
+    image_url TEXT,
+    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,  -- Changed to NOT NULL
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT menu_items_name_branch_unique UNIQUE (name, branch_id)
 );
 
 -- =============================================
@@ -104,10 +110,28 @@ CREATE TABLE inventory_items (
     reorder INTEGER NOT NULL DEFAULT 10,
     cost DECIMAL(10,2),
     status VARCHAR(20) DEFAULT 'out',
-    branch_id INTEGER REFERENCES branches(id),
+    category VARCHAR(50) DEFAULT 'Other',
+    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(name, branch_id)
+    CONSTRAINT inventory_items_name_branch_unique UNIQUE (name, branch_id)
+);
+
+-- =============================================
+-- RECIPE INGREDIENTS TABLE (Links Menu Items to Inventory)
+-- =============================================
+CREATE TABLE recipe_ingredients (
+    id SERIAL PRIMARY KEY,
+    menu_item_id INTEGER NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
+    inventory_item_id INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+    quantity DECIMAL(10,2) NOT NULL,
+    unit VARCHAR(50) NOT NULL,
+    notes TEXT,
+    branch_id INTEGER REFERENCES branches(id) ON DELETE CASCADE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    -- Unique constraint to prevent duplicate ingredients
+    CONSTRAINT recipe_ingredients_unique UNIQUE (menu_item_id, inventory_item_id)
 );
 
 -- =============================================
@@ -118,12 +142,13 @@ CREATE TABLE inventory_transactions (
     item_id INTEGER REFERENCES inventory_items(id) ON DELETE CASCADE,
     item_name VARCHAR(255),
     quantity DECIMAL(10,2),
-    type VARCHAR(20) CHECK (type IN ('received', 'sold', 'adjusted')),
+    type VARCHAR(20) CHECK (type IN ('received', 'sold', 'adjusted', 'waste')),
     order_id BIGINT,
     timestamp VARCHAR(50),
     staff VARCHAR(255),
     unit VARCHAR(50),
     cost_per_unit DECIMAL(10,2),
+    notes TEXT,
     branch_id INTEGER REFERENCES branches(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -140,7 +165,7 @@ CREATE TABLE customers (
     loyalty_points INTEGER DEFAULT 0,
     total_spent DECIMAL(10,2) DEFAULT 0,
     visit_count INTEGER DEFAULT 0,
-    branch_id INTEGER REFERENCES branches(id),
+    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -181,19 +206,6 @@ CREATE TABLE daily_sales (
 );
 
 -- =============================================
--- RECIPE INGREDIENTS TABLE
--- =============================================
-CREATE TABLE recipe_ingredients (
-    id SERIAL PRIMARY KEY,
-    menu_item_name VARCHAR(255) NOT NULL,
-    inventory_item_name VARCHAR(255) NOT NULL,
-    quantity DECIMAL(10,2) NOT NULL,
-    unit VARCHAR(50),
-    branch_id INTEGER REFERENCES branches(id),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
--- =============================================
 -- AUDIT LOGS TABLE
 -- =============================================
 CREATE TABLE audit_logs (
@@ -204,28 +216,6 @@ CREATE TABLE audit_logs (
     details TEXT,
     ip VARCHAR(50),
     branch_id INTEGER REFERENCES branches(id)
-);
-
--- =============================================
--- HARDWARE SETTINGS TABLE
--- =============================================
-CREATE TABLE hardware_settings (
-    id INTEGER PRIMARY KEY DEFAULT 1,
-    settings JSONB,
-    branch_id INTEGER REFERENCES branches(id),
-    CONSTRAINT unique_branch_hardware UNIQUE(branch_id)
-);
-
--- =============================================
--- CURRENCY SETTINGS TABLE
--- =============================================
-CREATE TABLE currency_settings (
-    id INTEGER PRIMARY KEY DEFAULT 1,
-    symbol VARCHAR(10),
-    code VARCHAR(3),
-    rate DECIMAL(10, 4),
-    branch_id INTEGER REFERENCES branches(id),
-    CONSTRAINT unique_branch_currency UNIQUE(branch_id)
 );
 
 -- =============================================
@@ -247,6 +237,11 @@ CREATE INDEX idx_menu_items_name ON menu_items(name);
 CREATE INDEX idx_inventory_branch ON inventory_items(branch_id);
 CREATE INDEX idx_inventory_status ON inventory_items(status);
 CREATE INDEX idx_inventory_items_name ON inventory_items(name);
+CREATE INDEX idx_inventory_items_category ON inventory_items(category);
+
+CREATE INDEX idx_recipe_menu_item ON recipe_ingredients(menu_item_id);
+CREATE INDEX idx_recipe_inventory_item ON recipe_ingredients(inventory_item_id);
+CREATE INDEX idx_recipe_branch ON recipe_ingredients(branch_id);
 
 CREATE INDEX idx_kitchen_orders_branch ON kitchen_orders(branch_id);
 CREATE INDEX idx_kitchen_orders_status ON kitchen_orders(status);
@@ -262,6 +257,10 @@ CREATE INDEX idx_customers_points ON customers(loyalty_points);
 CREATE INDEX idx_customers_name ON customers(name);
 
 CREATE INDEX idx_inventory_transactions_timestamp ON inventory_transactions(created_at);
+CREATE INDEX idx_inventory_transactions_item ON inventory_transactions(item_id);
+CREATE INDEX idx_inventory_transactions_type ON inventory_transactions(type);
+
+CREATE INDEX idx_restaurant_info_branch ON restaurant_info(branch_id);
 
 -- =============================================
 -- TRIGGERS
@@ -322,6 +321,30 @@ CREATE TRIGGER trigger_update_customers_updated_at
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
 
+CREATE TRIGGER trigger_update_recipe_ingredients_updated_at
+    BEFORE UPDATE ON recipe_ingredients
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+-- =============================================
+-- VIEW FOR MENU ITEMS WITH INGREDIENTS COUNT
+-- =============================================
+CREATE OR REPLACE VIEW menu_items_with_recipe_status AS
+SELECT 
+    m.id,
+    m.name,
+    m.price,
+    m.category,
+    m.branch_id,
+    COUNT(ri.id) as ingredient_count,
+    CASE 
+        WHEN COUNT(ri.id) = 0 THEN 'no_recipe'
+        ELSE 'has_recipe'
+    END as recipe_status
+FROM menu_items m
+LEFT JOIN recipe_ingredients ri ON m.id = ri.menu_item_id
+GROUP BY m.id, m.name, m.price, m.category, m.branch_id;
+
 -- =============================================
 -- DEFAULT DATA
 -- =============================================
@@ -330,19 +353,13 @@ VALUES ('Main Branch', 'MAIN', '123 Main Street', TRUE)
 ON CONFLICT (code) DO NOTHING;
 
 -- =============================================
--- UPDATE DEFAULT BRANCH FOR EXISTING USERS
--- =============================================
--- This sets the default branch_id for the admin user if needed
-UPDATE users SET branch_id = (SELECT id FROM branches WHERE is_default = TRUE LIMIT 1)
-WHERE branch_id IS NULL AND id = 1;
-
--- =============================================
 -- COMPLETION MESSAGE
 -- =============================================
 DO $$
 BEGIN
     RAISE NOTICE '----------------------------------------';
     RAISE NOTICE '✅ Database schema created successfully!';
+    RAISE NOTICE '✅ Recipe-based inventory tracking enabled!';
     RAISE NOTICE '✅ Branch switching support enabled!';
     RAISE NOTICE '----------------------------------------';
 END $$;
