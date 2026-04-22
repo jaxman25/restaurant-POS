@@ -10,7 +10,7 @@ CREATE DATABASE restaurant_pos;
 -- =============================================
 DROP TABLE IF EXISTS inventory_transactions CASCADE;
 DROP TABLE IF EXISTS daily_sales CASCADE;
-DROP TABLE IF EXISTS kitchen_orders CASCADE;
+DROP TABLE STOP TABLE IF EXISTS kitchen_orders CASCADE;
 DROP TABLE IF EXISTS recipe_ingredients CASCADE;
 DROP TABLE IF EXISTS inventory_items CASCADE;
 DROP TABLE IF EXISTS menu_items CASCADE;
@@ -20,7 +20,24 @@ DROP TABLE IF EXISTS restaurant_info CASCADE;
 DROP TABLE IF EXISTS users CASCADE;
 
 -- =============================================
--- USERS TABLE
+-- BRANCHES TABLE (Must be created first)
+-- =============================================
+CREATE TABLE branches (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    code VARCHAR(50) UNIQUE NOT NULL,
+    address TEXT,
+    phone VARCHAR(50),
+    email VARCHAR(255),
+    manager VARCHAR(255),
+    is_default BOOLEAN DEFAULT FALSE,
+    settings JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- =============================================
+-- USERS TABLE (with branch support)
 -- =============================================
 CREATE TABLE users (
     id SERIAL PRIMARY KEY,
@@ -37,26 +54,13 @@ CREATE TABLE users (
         "manageUsers": false
     }'::jsonb,
     branch_id INTEGER,
+    last_branch_id INTEGER,
+    branch_permissions JSONB DEFAULT '{"viewAllBranches": false, "canSwitchBranch": false, "canManageBranches": false, "assignedBranches": []}'::jsonb,
     is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
--- =============================================
--- BRANCHES TABLE
--- =============================================
-CREATE TABLE branches (
-    id SERIAL PRIMARY KEY,
-    name VARCHAR(255) NOT NULL,
-    code VARCHAR(50) UNIQUE NOT NULL,
-    address TEXT,
-    phone VARCHAR(50),
-    email VARCHAR(255),
-    manager VARCHAR(255),
-    is_default BOOLEAN DEFAULT FALSE,
-    settings JSONB DEFAULT '{}'::jsonb,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL,
+    FOREIGN KEY (last_branch_id) REFERENCES branches(id) ON DELETE SET NULL
 );
 
 -- =============================================
@@ -230,24 +234,33 @@ CREATE TABLE currency_settings (
 CREATE INDEX idx_users_pin_hash ON users(pin_hash);
 CREATE INDEX idx_users_branch ON users(branch_id);
 CREATE INDEX idx_users_role ON users(role);
+CREATE INDEX idx_users_last_branch ON users(last_branch_id);
+CREATE INDEX idx_users_branch_permissions ON users USING gin(branch_permissions);
+
 CREATE INDEX idx_branches_code ON branches(code);
 CREATE INDEX idx_branches_default ON branches(is_default);
+
 CREATE INDEX idx_menu_items_branch ON menu_items(branch_id);
 CREATE INDEX idx_menu_items_category ON menu_items(category);
 CREATE INDEX idx_menu_items_name ON menu_items(name);
+
 CREATE INDEX idx_inventory_branch ON inventory_items(branch_id);
 CREATE INDEX idx_inventory_status ON inventory_items(status);
 CREATE INDEX idx_inventory_items_name ON inventory_items(name);
+
 CREATE INDEX idx_kitchen_orders_branch ON kitchen_orders(branch_id);
 CREATE INDEX idx_kitchen_orders_status ON kitchen_orders(status);
 CREATE INDEX idx_kitchen_orders_created_at ON kitchen_orders(created_at);
+
 CREATE INDEX idx_daily_sales_branch ON daily_sales(branch_id);
 CREATE INDEX idx_daily_sales_date ON daily_sales(date);
 CREATE INDEX idx_daily_sales_timestamp ON daily_sales(timestamp);
+
 CREATE INDEX idx_customers_branch ON customers(branch_id);
 CREATE INDEX idx_customers_phone ON customers(phone);
 CREATE INDEX idx_customers_points ON customers(loyalty_points);
 CREATE INDEX idx_customers_name ON customers(name);
+
 CREATE INDEX idx_inventory_transactions_timestamp ON inventory_transactions(created_at);
 
 -- =============================================
@@ -317,28 +330,11 @@ VALUES ('Main Branch', 'MAIN', '123 Main Street', TRUE)
 ON CONFLICT (code) DO NOTHING;
 
 -- =============================================
--- FOREIGN KEY CONSTRAINTS
+-- UPDATE DEFAULT BRANCH FOR EXISTING USERS
 -- =============================================
-ALTER TABLE users ADD CONSTRAINT fk_users_branch 
-    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
-
-ALTER TABLE menu_items ADD CONSTRAINT fk_menu_items_branch 
-    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
-
-ALTER TABLE inventory_items ADD CONSTRAINT fk_inventory_items_branch 
-    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
-
-ALTER TABLE recipe_ingredients ADD CONSTRAINT fk_recipe_ingredients_branch 
-    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
-
-ALTER TABLE kitchen_orders ADD CONSTRAINT fk_kitchen_orders_branch 
-    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
-
-ALTER TABLE daily_sales ADD CONSTRAINT fk_daily_sales_branch 
-    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
-
-ALTER TABLE customers ADD CONSTRAINT fk_customers_branch 
-    FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL;
+-- This sets the default branch_id for the admin user if needed
+UPDATE users SET branch_id = (SELECT id FROM branches WHERE is_default = TRUE LIMIT 1)
+WHERE branch_id IS NULL AND id = 1;
 
 -- =============================================
 -- COMPLETION MESSAGE
@@ -347,5 +343,6 @@ DO $$
 BEGIN
     RAISE NOTICE '----------------------------------------';
     RAISE NOTICE '✅ Database schema created successfully!';
+    RAISE NOTICE '✅ Branch switching support enabled!';
     RAISE NOTICE '----------------------------------------';
 END $$;

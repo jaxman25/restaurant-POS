@@ -28,8 +28,8 @@ class Validator:
         """Validate PIN format"""
         if not pin:
             return False, "PIN is required"
-        if len(pin) != 4:
-            return False, "PIN must be exactly 4 digits"
+        if len(pin) < 6 or len(pin) > 8:
+            return False, "PIN must be 6-8 digits"
         if not pin.isdigit():
             return False, "PIN must contain only digits"
         return True, ""
@@ -646,10 +646,6 @@ def emit_inventory_update(branch_id, inventory_data):
     }, room=f'pos_{branch_id}')
 
 # =============================================
-# ALL API ROUTES - MUST COME BEFORE CATCH-ALL
-# =============================================
-
-# =============================================
 # AUTHENTICATION API
 # =============================================
 
@@ -676,11 +672,13 @@ def login():
         
         cur = conn.cursor()
         
-        # Check if user exists
+        # Get user with branch info
         cur.execute("""
-            SELECT id, name, email, role, permissions, created_at 
-            FROM users 
-            WHERE pin_hash = %s
+            SELECT u.id, u.name, u.email, u.role, u.permissions, u.branch_id, u.created_at,
+                   b.name as branch_name, b.code as branch_code
+            FROM users u
+            LEFT JOIN branches b ON u.branch_id = b.id
+            WHERE u.pin_hash = %s
         """, (pin_hash,))
         
         user = cur.fetchone()
@@ -691,9 +689,32 @@ def login():
             session['user_name'] = user['name']
             session['user_role'] = user['role']
             session['permissions'] = user['permissions']
+            
+            # SET BRANCH IN SESSION
+            if user['branch_id']:
+                session['branch_id'] = user['branch_id']
+                session['branch_name'] = user.get('branch_name', 'Main Branch')
+            else:
+                # If no branch assigned, get the default branch
+                cur = conn.cursor()
+                cur.execute("SELECT id, name FROM branches WHERE is_default = TRUE LIMIT 1")
+                default_branch = cur.fetchone()
+                cur.close()
+                
+                if default_branch:
+                    session['branch_id'] = default_branch['id']
+                    session['branch_name'] = default_branch['name']
+                    
+                    # Update user with branch_id
+                    cur = conn.cursor()
+                    cur.execute("UPDATE users SET branch_id = %s WHERE id = %s", 
+                               (default_branch['id'], user['id']))
+                    conn.commit()
+                    cur.close()
+            
             session.permanent = True
             
-            logger.info(f"Successful login: {user['name']} (ID: {user['id']})")
+            logger.info(f"Successful login: {user['name']} (ID: {user['id']}), Branch: {session.get('branch_name')}")
             
             return jsonify({
                 'success': True,
@@ -702,6 +723,10 @@ def login():
                     'name': user['name'],
                     'role': user['role'],
                     'permissions': user['permissions']
+                },
+                'branch': {
+                    'id': session.get('branch_id'),
+                    'name': session.get('branch_name')
                 }
             })
         else:
@@ -751,8 +776,8 @@ def change_pin():
         if not current_pin or not new_pin:
             return jsonify({'success': False, 'error': 'Current PIN and new PIN required'}), 400
         
-        if len(new_pin) != 4 or not new_pin.isdigit():
-            return jsonify({'success': False, 'error': 'New PIN must be 4 digits'}), 400
+        if len(new_pin) < 6 or len(new_pin) > 8 or not new_pin.isdigit():
+            return jsonify({'success': False, 'error': 'New PIN must be 6-8 digits'}), 400
         
         conn = get_db_connection()
         if not conn:
@@ -821,12 +846,30 @@ def get_setup_status():
         if conn:
             release_db_connection(conn)
 
+# =============================================
+# SETUP API - FIXED TO PROPERLY CREATE BRANCH WITH RESTAURANT INFO
+# =============================================
+
 @app.route('/api/setup/init', methods=['POST'])
 def initialize_system():
-    """Initialize system with admin user and restaurant info"""
+    """Initialize system with admin user and restaurant info - CREATES BRANCH WITH SAME INFO"""
     conn = None
     try:
         data = request.json
+        
+        # Validate admin data
+        admin_data = data.get('admin', {})
+        pin = admin_data.get('pin')
+        name = admin_data.get('name', '').strip()
+        
+        # Validate required fields
+        if not name:
+            return jsonify({'success': False, 'error': 'Admin name is required'}), 400
+        
+        # Validate PIN
+        is_valid, error = Validator.validate_pin(pin)
+        if not is_valid:
+            return jsonify({'success': False, 'error': error}), 400
         
         conn = get_db_connection()
         if not conn:
@@ -834,64 +877,214 @@ def initialize_system():
         
         cur = conn.cursor()
         
-        pin_hash = hash_pin(data['admin']['pin'])
+        # Start transaction
+        conn.autocommit = False
         
-        # Create admin user with hashed PIN
-        cur.execute("""
-            INSERT INTO users (id, name, pin_hash, email, role, permissions)
-            VALUES (1, %s, %s, %s, 'admin', %s::jsonb)
-            ON CONFLICT (id) DO UPDATE SET
-            name = EXCLUDED.name,
-            pin_hash = EXCLUDED.pin_hash,
-            email = EXCLUDED.email,
-            role = EXCLUDED.role,
-            permissions = EXCLUDED.permissions
-        """, (
-            data['admin']['name'],
-            pin_hash,
-            data['admin'].get('email', ''),
-            json.dumps({
-                'pos': True,
-                'kitchen': True,
-                'inventory': True,
-                'reports': True,
-                'settings': True,
-                'manageUsers': True
+        try:
+            pin_hash = hash_pin(data['admin']['pin'])
+            
+            # Get restaurant info from request
+            restaurant = data.get('restaurant', {})
+            restaurant_name = restaurant.get('name', '').strip()
+            restaurant_address = restaurant.get('address', '').strip()
+            restaurant_city = restaurant.get('city', '').strip()
+            restaurant_state = restaurant.get('state', '').strip()
+            restaurant_zip = restaurant.get('zip', '').strip()
+            restaurant_phone = restaurant.get('phone', '').strip()
+            restaurant_tax_rate = float(restaurant.get('taxRate', 16.0))
+            
+            # If restaurant name is empty, use a default
+            if not restaurant_name:
+                restaurant_name = "My Restaurant"
+            
+            logger.info(f"📝 Creating setup with restaurant: {restaurant_name}")
+            
+            # =============================================
+            # STEP 1: CREATE BRANCH FIRST (so we have branch_id)
+            # =============================================
+            
+            # Build full address
+            address_parts = []
+            if restaurant_address:
+                address_parts.append(restaurant_address)
+            if restaurant_city:
+                address_parts.append(restaurant_city)
+            if restaurant_state:
+                address_parts.append(restaurant_state)
+            if restaurant_zip:
+                address_parts.append(restaurant_zip)
+            
+            full_address = ', '.join(address_parts) if address_parts else ''
+            
+            # Generate branch code from restaurant name
+            words = restaurant_name.split()
+            if len(words) >= 2:
+                branch_code = (words[0][0] + words[1][0]).upper() + '-001'
+            elif len(words) == 1 and len(words[0]) >= 3:
+                branch_code = words[0][:3].upper() + '-001'
+            else:
+                branch_code = 'MAIN-001'
+            
+            # Delete any existing default branch to ensure clean state
+            cur.execute("DELETE FROM branches WHERE is_default = TRUE")
+            
+            # Create the branch with restaurant info
+            cur.execute("""
+                INSERT INTO branches (name, code, address, phone, email, manager, is_default, settings)
+                VALUES (%s, %s, %s, %s, %s, %s, TRUE, %s::jsonb)
+                RETURNING id
+            """, (
+                restaurant_name,
+                branch_code,
+                full_address,
+                restaurant_phone,
+                admin_data.get('email', ''),
+                name,  # Admin name as manager
+                json.dumps({})
+            ))
+            
+            branch_id = cur.fetchone()['id']
+            logger.info(f"✅ Created branch: {restaurant_name} (ID: {branch_id})")
+            
+            # =============================================
+            # STEP 2: CREATE RESTAURANT INFO WITH BRANCH_ID
+            # =============================================
+            
+            cur.execute("""
+                INSERT INTO restaurant_info (id, name, address, city, state, zip, phone, tax_rate, branch_id)
+                VALUES (1, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name,
+                address = EXCLUDED.address,
+                city = EXCLUDED.city,
+                state = EXCLUDED.state,
+                zip = EXCLUDED.zip,
+                phone = EXCLUDED.phone,
+                tax_rate = EXCLUDED.tax_rate,
+                branch_id = EXCLUDED.branch_id
+            """, (
+                restaurant_name,
+                restaurant_address,
+                restaurant_city,
+                restaurant_state,
+                restaurant_zip,
+                restaurant_phone,
+                restaurant_tax_rate,
+                branch_id
+            ))
+            
+            logger.info(f"✅ Created/Updated restaurant_info with branch_id: {branch_id}")
+            
+            # =============================================
+            # STEP 3: CREATE ADMIN USER WITH BRANCH_ID
+            # =============================================
+            
+            cur.execute("""
+                INSERT INTO users (id, name, pin_hash, email, role, permissions, branch_id)
+                VALUES (1, %s, %s, %s, 'admin', %s::jsonb, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name,
+                pin_hash = EXCLUDED.pin_hash,
+                email = EXCLUDED.email,
+                role = EXCLUDED.role,
+                permissions = EXCLUDED.permissions,
+                branch_id = EXCLUDED.branch_id
+            """, (
+                name,
+                pin_hash,
+                admin_data.get('email', ''),
+                json.dumps({
+                    'pos': True,
+                    'kitchen': True,
+                    'inventory': True,
+                    'reports': True,
+                    'settings': True,
+                    'manageUsers': True
+                }),
+                branch_id
+            ))
+            
+            logger.info(f"✅ Created admin user: {name} with branch_id: {branch_id}")
+            
+            # =============================================
+            # STEP 4: ADD DEFAULT MENU ITEMS (optional - for better UX)
+            # =============================================
+            
+            default_menu_items = [
+                ('Nyama Choma', 800.00, 'Mains'),
+                ('Ugali', 150.00, 'Sides'),
+                ('Sukuma Wiki', 120.00, 'Sides'),
+                ('Kachumbari', 100.00, 'Appetizers'),
+                ('Soda', 80.00, 'Drinks'),
+                ('Chapati', 50.00, 'Sides'),
+            ]
+            
+            for item_name, item_price, item_category in default_menu_items:
+                cur.execute("""
+                    INSERT INTO menu_items (name, price, category, branch_id)
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT DO NOTHING
+                """, (item_name, item_price, item_category, branch_id))
+            
+            logger.info(f"✅ Added default menu items for branch {branch_id}")
+            
+            # =============================================
+            # STEP 5: ADD DEFAULT INVENTORY ITEMS
+            # =============================================
+            
+            default_inventory = [
+                ('Beef', 50.0, 'kg', 10, 500.00),
+                ('Maize Flour', 100.0, 'kg', 20, 120.00),
+                ('Sukuma Wiki', 30.0, 'bunch', 5, 50.00),
+                ('Tomatoes', 20.0, 'kg', 5, 80.00),
+                ('Onions', 15.0, 'kg', 5, 60.00),
+                ('Soda (Crate)', 10.0, 'crate', 2, 800.00),
+                ('Cooking Oil', 40.0, 'liter', 10, 250.00),
+            ]
+            
+            for inv_name, inv_stock, inv_unit, inv_reorder, inv_cost in default_inventory:
+                cur.execute("""
+                    INSERT INTO inventory_items (name, stock, unit, reorder, cost, branch_id)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT DO NOTHING
+                """, (inv_name, inv_stock, inv_unit, inv_reorder, inv_cost, branch_id))
+            
+            logger.info(f"✅ Added default inventory items for branch {branch_id}")
+            
+            # Commit everything
+            conn.commit()
+            
+            logger.info(f"🎉 Setup completed successfully!")
+            logger.info(f"   Restaurant: {restaurant_name}")
+            logger.info(f"   Branch ID: {branch_id}")
+            logger.info(f"   Branch Code: {branch_code}")
+            logger.info(f"   Admin: {name}")
+            
+            return jsonify({
+                'success': True,
+                'branch': {
+                    'id': branch_id,
+                    'name': restaurant_name,
+                    'code': branch_code
+                }
             })
-        ))
-        
-        # Create restaurant info
-        cur.execute("""
-            INSERT INTO restaurant_info (id, name, address, city, state, zip, phone, tax_rate)
-            VALUES (1, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (id) DO UPDATE SET
-            name = EXCLUDED.name,
-            address = EXCLUDED.address,
-            city = EXCLUDED.city,
-            state = EXCLUDED.state,
-            zip = EXCLUDED.zip,
-            phone = EXCLUDED.phone,
-            tax_rate = EXCLUDED.tax_rate
-        """, (
-            data['restaurant']['name'],
-            data['restaurant'].get('address', ''),
-            data['restaurant'].get('city', ''),
-            data['restaurant'].get('state', ''),
-            data['restaurant'].get('zip', ''),
-            data['restaurant'].get('phone', ''),
-            data['restaurant']['taxRate']
-        ))
-        
-        conn.commit()
-        cur.close()
-        
-        return jsonify({'success': True})
-        
+            
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Setup transaction failed: {e}")
+            raise e
+            
+        finally:
+            cur.close()
+            
     except Exception as e:
         logger.error(f"Setup error: {e}")
+        import traceback
+        traceback.print_exc()
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
+            conn.autocommit = True
             release_db_connection(conn)
 
 # =============================================
@@ -900,7 +1093,7 @@ def initialize_system():
 
 @app.route('/api/restaurant/info', methods=['GET'])
 def get_restaurant_info():
-    """Get restaurant information"""
+    """Get restaurant information for current branch"""
     conn = None
     try:
         conn = get_db_connection()
@@ -917,6 +1110,17 @@ def get_restaurant_info():
             })
         
         cur = conn.cursor()
+        
+        # Get restaurant info for current branch
+        branch_id = session.get('branch_id')
+        if branch_id:
+            cur.execute("SELECT * FROM restaurant_info WHERE branch_id = %s", (branch_id,))
+            info = cur.fetchone()
+            if info:
+                cur.close()
+                return jsonify(info)
+        
+        # Fallback: get default restaurant info (id=1) if no branch-specific info exists
         cur.execute("SELECT * FROM restaurant_info WHERE id = 1")
         info = cur.fetchone()
         cur.close()
@@ -946,7 +1150,7 @@ def get_restaurant_info():
 @login_required
 @permission_required('settings')
 def update_restaurant_info():
-    """Update restaurant information with sanitization"""
+    """Update restaurant information for current branch with sanitization"""
     conn = None
     try:
         data = request.json
@@ -972,10 +1176,17 @@ def update_restaurant_info():
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
         cur = conn.cursor()
+        
+        # Get current branch
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        # Update restaurant info for current branch
         cur.execute("""
-            INSERT INTO restaurant_info (id, name, address, city, state, zip, phone, tax_rate, logo)
-            VALUES (1, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (id) DO UPDATE SET
+            INSERT INTO restaurant_info (branch_id, name, address, city, state, zip, phone, tax_rate, logo)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (branch_id) DO UPDATE SET
             name = EXCLUDED.name,
             address = EXCLUDED.address,
             city = EXCLUDED.city,
@@ -985,6 +1196,7 @@ def update_restaurant_info():
             tax_rate = EXCLUDED.tax_rate,
             logo = EXCLUDED.logo
         """, (
+            branch_id,
             name,
             address,
             city,
@@ -1026,16 +1238,16 @@ def get_menu_items():
         branch_id = session.get('branch_id')
         
         if branch_id:
-            # Get items for current branch or global items (branch_id IS NULL)
+            # Get items for current branch only
             cur.execute("""
-                SELECT id, name, price, category 
+                SELECT id, name, price, category, branch_id 
                 FROM menu_items 
-                WHERE branch_id = %s OR branch_id IS NULL
+                WHERE branch_id = %s
                 ORDER BY category, name
             """, (branch_id,))
         else:
-            # Fallback to all items if no branch selected
-            cur.execute("SELECT id, name, price, category FROM menu_items ORDER BY category, name")
+            # If no branch selected, get all items
+            cur.execute("SELECT id, name, price, category, branch_id FROM menu_items ORDER BY category, name")
         
         items = cur.fetchall()
         cur.close()
@@ -1199,7 +1411,7 @@ def get_inventory():
         if branch_id:
             cur.execute("""
                 SELECT * FROM inventory_items 
-                WHERE branch_id = %s OR branch_id IS NULL
+                WHERE branch_id = %s
                 ORDER BY name
             """, (branch_id,))
         else:
@@ -1744,7 +1956,7 @@ def create_order():
 @app.route('/api/kitchen-orders', methods=['GET'])
 @login_required
 def get_kitchen_orders():
-    """Get active kitchen orders"""
+    """Get active kitchen orders for current branch"""
     conn = None
     try:
         logger.info("GET /api/kitchen-orders called")
@@ -1753,17 +1965,33 @@ def get_kitchen_orders():
             return jsonify({'success': False, 'error': 'Database connection failed', 'orders': []}), 500
         
         cur = conn.cursor()
-        cur.execute("""
-            SELECT * FROM kitchen_orders 
-            WHERE status IN ('new', 'preparing')
-            ORDER BY 
-                CASE status 
-                    WHEN 'new' THEN 1 
-                    WHEN 'preparing' THEN 2 
-                    ELSE 3 
-                END,
-                id DESC
-        """)
+        branch_id = session.get('branch_id')
+        
+        if branch_id:
+            cur.execute("""
+                SELECT * FROM kitchen_orders 
+                WHERE status IN ('new', 'preparing') AND branch_id = %s
+                ORDER BY 
+                    CASE status 
+                        WHEN 'new' THEN 1 
+                        WHEN 'preparing' THEN 2 
+                        ELSE 3 
+                    END,
+                    id DESC
+            """, (branch_id,))
+        else:
+            cur.execute("""
+                SELECT * FROM kitchen_orders 
+                WHERE status IN ('new', 'preparing')
+                ORDER BY 
+                    CASE status 
+                        WHEN 'new' THEN 1 
+                        WHEN 'preparing' THEN 2 
+                        ELSE 3 
+                    END,
+                    id DESC
+            """)
+        
         orders = cur.fetchall()
         cur.close()
         
@@ -1866,7 +2094,7 @@ def clear_completed_orders():
 @app.route('/api/customers', methods=['GET'])
 @login_required
 def get_customers():
-    """Get all customers"""
+    """Get all customers for current branch"""
     conn = None
     try:
         conn = get_db_connection()
@@ -1874,7 +2102,13 @@ def get_customers():
             return jsonify({'success': False, 'error': 'Database connection failed', 'customers': []}), 500
         
         cur = conn.cursor()
-        cur.execute("SELECT * FROM customers ORDER BY name")
+        branch_id = session.get('branch_id')
+        
+        if branch_id:
+            cur.execute("SELECT * FROM customers WHERE branch_id = %s ORDER BY name", (branch_id,))
+        else:
+            cur.execute("SELECT * FROM customers ORDER BY name")
+        
         customers = cur.fetchall()
         cur.close()
         
@@ -2126,8 +2360,8 @@ def create_user():
         if not name:
             return jsonify({'success': False, 'error': 'Name is required'}), 400
         
-        if not pin or len(pin) != 4 or not pin.isdigit():
-            return jsonify({'success': False, 'error': 'PIN must be exactly 4 digits'}), 400
+        if not pin or len(pin) < 6 or len(pin) > 8 or not pin.isdigit():
+            return jsonify({'success': False, 'error': 'PIN must be 6-8 digits'}), 400
         
         conn = get_db_connection()
         if not conn:
@@ -2236,8 +2470,8 @@ def update_user(user_id):
         # Process PIN field (requires hashing)
         if 'pin' in data and data['pin']:
             # Validate PIN format
-            if len(data['pin']) != 4 or not data['pin'].isdigit():
-                return jsonify({'success': False, 'error': 'PIN must be 4 digits'}), 400
+            if len(data['pin']) < 6 or len(data['pin']) > 8 or not data['pin'].isdigit():
+                return jsonify({'success': False, 'error': 'PIN must be 6-8 digits'}), 400
             
             pin_hash = hash_pin(data['pin'])
             
@@ -2333,8 +2567,8 @@ def reset_user_pin(user_id):
         data = request.json
         new_pin = data.get('pin')
         
-        if not new_pin or len(new_pin) != 4 or not new_pin.isdigit():
-            return jsonify({'success': False, 'error': 'PIN must be exactly 4 digits'}), 400
+        if not new_pin or len(new_pin) < 6 or len(new_pin) > 8 or not new_pin.isdigit():
+            return jsonify({'success': False, 'error': 'PIN must be 6-8 digits'}), 400
         
         if user_id == session['user_id']:
             return jsonify({'success': False, 'error': 'Use Change PIN to reset your own PIN'}), 400
@@ -2452,6 +2686,38 @@ def create_branch():
         
         branch_id = cur.fetchone()['id']
         
+        # Create restaurant_info for the new branch by copying from default branch
+        cur.execute("SELECT * FROM restaurant_info WHERE branch_id IS NOT NULL ORDER BY id LIMIT 1")
+        default_restaurant = cur.fetchone()
+        
+        if default_restaurant:
+            # Copy restaurant info from the default/first branch
+            cur.execute("""
+                INSERT INTO restaurant_info (branch_id, name, address, city, state, zip, phone, tax_rate, logo)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """, (
+                branch_id,
+                default_restaurant.get('name', ''),
+                default_restaurant.get('address', ''),
+                default_restaurant.get('city', ''),
+                default_restaurant.get('state', ''),
+                default_restaurant.get('zip', ''),
+                default_restaurant.get('phone', ''),
+                default_restaurant.get('tax_rate', 16.0),
+                default_restaurant.get('logo')
+            ))
+        else:
+            # Create default restaurant info if none exists
+            cur.execute("""
+                INSERT INTO restaurant_info (branch_id, name, address, city, state, zip, phone, tax_rate, logo)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """, (
+                branch_id,
+                data.get('name', 'New Branch'),  # Use branch name as default restaurant name
+                data.get('address', ''),
+                '', '', '', '', 16.0, None
+            ))
+        
         cur.execute("SELECT COUNT(*) as count FROM branches")
         count = cur.fetchone()['count']
         if count == 1:
@@ -2469,10 +2735,16 @@ def create_branch():
         if conn:
             release_db_connection(conn)
 
-@app.route('/api/branches/<int:branch_id>/switch', methods=['POST'])
+@app.route('/api/branches/<int:branch_id>/switch', methods=['POST', 'OPTIONS'])
 @login_required
 def switch_branch(branch_id):
-    """Switch current branch"""
+    """Switch current branch - loads branch-specific data into session"""
+    if request.method == 'OPTIONS':
+        response = jsonify({'success': True})
+        response.headers.add('Access-Control-Allow-Methods', 'POST, OPTIONS')
+        response.headers.add('Access-Control-Allow-Headers', 'Content-Type')
+        return response, 200
+    
     conn = None
     try:
         conn = get_db_connection()
@@ -2481,20 +2753,48 @@ def switch_branch(branch_id):
         
         cur = conn.cursor()
         
-        cur.execute("SELECT id, name FROM branches WHERE id = %s", (branch_id,))
+        # Check if branch exists and user has access
+        cur.execute("SELECT id, name, code, settings FROM branches WHERE id = %s", (branch_id,))
         branch = cur.fetchone()
         if not branch:
             return jsonify({'success': False, 'error': 'Branch not found'}), 404
         
+        # Verify user has access to this branch
+        user_id = session.get('user_id')
+        cur.execute("SELECT branch_permissions FROM users WHERE id = %s", (user_id,))
+        user = cur.fetchone()
+        
+        if user and user.get('branch_permissions'):
+            import json
+            branch_permissions = user['branch_permissions']
+            if isinstance(branch_permissions, str):
+                branch_permissions = json.loads(branch_permissions)
+            
+            can_view_all = branch_permissions.get('viewAllBranches', False)
+            assigned_branches = branch_permissions.get('assignedBranches', [])
+            
+            if not can_view_all and str(branch_id) not in assigned_branches:
+                return jsonify({'success': False, 'error': 'Access denied to this branch'}), 403
+        
+        # Store branch in session
         session['branch_id'] = branch_id
+        session['branch_name'] = branch['name']
+        session['branch_code'] = branch['code']
+        
+        # Also store in database for persistence across sessions
+        cur.execute("UPDATE users SET last_branch_id = %s WHERE id = %s", (branch_id, user_id))
+        conn.commit()
         
         cur.close()
         
+        logger.info(f"User {session.get('user_name')} switched to branch: {branch['name']} (ID: {branch_id})")
+        
         return jsonify({
-            'success': True, 
+            'success': True,
             'branch': {
                 'id': branch['id'],
-                'name': branch['name']
+                'name': branch['name'],
+                'code': branch['code']
             }
         })
         

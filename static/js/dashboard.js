@@ -109,8 +109,8 @@ function escapeHtml(str) {
 const Validators = {
   validatePIN(pin) {
     if (!pin) return { valid: false, message: "PIN is required" };
-    if (pin.length !== 4)
-      return { valid: false, message: "PIN must be exactly 4 digits" };
+    if (pin.length < 6 || pin.length > 8)
+      return { valid: false, message: "PIN must be 6-8 digits" };
     if (!/^\d+$/.test(pin))
       return { valid: false, message: "PIN must contain only digits" };
     return { valid: true };
@@ -1036,7 +1036,7 @@ const languageData = {
       "This account will have full access to all system features.",
     fullName: "Full Name",
     emailOptional: "Email Address (optional)",
-    pin4Digit: "4-Digit PIN",
+    "pin6-8Digit": "6-8 Digit PIN",
     confirmPIN: "Confirm PIN",
     nextStep: "Next Step",
     back: "Back",
@@ -1053,7 +1053,7 @@ const languageData = {
     restaurant: "Restaurant",
     taxRate: "Tax Rate",
     setupOption: "Setup Option",
-    enterPIN: "Enter your 4-digit PIN",
+    enterPIN: "Enter your 6-8 digit PIN",
     login: "Login",
     overview: "Overview",
     pointOfSale: "Point of Sale",
@@ -1340,7 +1340,7 @@ const languageData = {
       "Akaunti hii itakuwa na ufikiaji kamili wa vipengele vyote vya mfumo.",
     fullName: "Jina Kamili",
     emailOptional: "Barua pepe (si lazima)",
-    pin4Digit: "Nambari ya siri ya tarakimu 4",
+    "pin6-8Digit": "Nambari ya siri ya tarakimu 6-8",
     confirmPIN: "Thibitisha Nambari ya siri",
     nextStep: "Hatua Inayofuata",
     back: "Nyuma",
@@ -1648,7 +1648,7 @@ const languageData = {
       "Ce compte aura un accès complet à toutes les fonctionnalités du système.",
     fullName: "Nom Complet",
     emailOptional: "Adresse E-mail (optionnelle)",
-    pin4Digit: "Code PIN à 4 chiffres",
+    "pin6-8Digit": "Code PIN à 6-8 chiffres",
     confirmPIN: "Confirmer le Code PIN",
     nextStep: "Étape Suivante",
     back: "Retour",
@@ -3936,8 +3936,8 @@ async function migratePINs() {
   let migrated = false;
 
   for (let user of users) {
-    // Check if PIN is plain text (4 digits and not a hash)
-    if (user.pin && user.pin.length === 4 && /^\d+$/.test(user.pin)) {
+    // Check if PIN is plain text (6-8 digits and not a hash)
+    if (user.pin && user.pin.length >= 6 && user.pin.length <= 8 && /^\d+$/.test(user.pin)) {
       user.pin = await hashPIN(user.pin);
       migrated = true;
     }
@@ -4339,7 +4339,7 @@ async function handleOfflinePINChange(currentPIN, newPIN) {
   const userIndex = users.findIndex((u) => u.id === currentUser.id);
 
   if (userIndex === -1) {
-    showNotification(__("userNotFound"), "error");
+    showNotification(__("User not found"), "error");
     return;
   }
 
@@ -4379,7 +4379,7 @@ async function handleOfflinePINChange(currentPIN, newPIN) {
     "PIN_CHANGE",
     "PIN changed successfully (offline mode)",
   );
-  showNotification(__("pinChanged") + " (offline mode)", "success");
+  showNotification(__("PIN changed") + " (offline mode)", "success");
 }
 
 // =============================================
@@ -4417,7 +4417,7 @@ function setCurrencyWithRate(symbol, code, rate) {
   // Update preview
   updateCurrencyPreview();
 
-  showNotification(__("preview") + ": " + formatPrice(1000), "info");
+  showNotification(__("Preview") + ": " + formatPrice(1000), "info");
 }
 
 // Update the preview in currency modal
@@ -4499,7 +4499,7 @@ function quickSelectCurrency(symbol, code) {
   document.getElementById("exchange-rate").value = rate.toFixed(4);
   updateCurrencyPreview();
 
-  showNotification(__("preview") + ": " + symbol + " 1,000.00", "info");
+  showNotification(__("Preview") + ": " + symbol + " 1,000.00", "info");
 }
 
 // Set currency (legacy support)
@@ -4514,7 +4514,7 @@ function setCurrency(symbol, code) {
 
   updateAllCurrencyDisplays();
   showNotification(
-    __("currencyChanged") + " " + code + " (" + symbol + ")",
+    __("Currency changed") + " " + code + " (" + symbol + ")",
     "success",
   );
 }
@@ -4525,7 +4525,7 @@ function setCurrency(symbol, code) {
 
 function openCurrencySettings() {
   if (!hasPermission("settings") && currentUser.role !== "admin") {
-    showNotification(__("accessDenied"), "error");
+    showNotification(__("Access denied"), "error");
     return;
   }
 
@@ -4552,17 +4552,17 @@ function saveCurrencySettings() {
   const rate = parseFloat(document.getElementById("exchange-rate").value);
 
   if (!symbol) {
-    showNotification(__("enterCurrencySymbol"), "error");
+    showNotification(__("Enter currency symbol"), "error");
     return;
   }
 
   if (!code || code.length !== 3) {
-    showNotification(__("enterValidCurrencyCode"), "error");
+    showNotification(__("Enter valid currency code"), "error");
     return;
   }
 
   if (isNaN(rate) || rate <= 0) {
-    showNotification(__("enterValidExchangeRate"), "error");
+    showNotification(__("Enter valid exchange rate"), "error");
     return;
   }
 
@@ -4583,13 +4583,13 @@ function saveCurrencySettings() {
 
   closeCurrencySettingsModal();
   showNotification(
-    __("currencyChanged") +
+    __("Currency changed") +
       " " +
       code +
       " (" +
       sanitizedSymbol +
       ") " +
-      __("atRate") +
+      __("At rate") +
       " " +
       rate.toFixed(4),
     "success",
@@ -4901,8 +4901,8 @@ function nextStep() {
       return;
     }
 
-    if (!pin || pin.length !== 4) {
-      showNotification(__("Please enter a 4-digit PIN"), "error");
+    if (!pin || pin.length < 6 || pin.length > 8) {
+      showNotification(__("Please enter a 6-8 digit PIN"), "error");
       return;
     }
 
@@ -5064,24 +5064,30 @@ async function completeSetup() {
    clearInterval, fetch, JSON, localStorage, console, document */
 
 function addPin(digit) {
-  if (currentPin.length < 4) {
+  if (currentPin.length < 8) {
     currentPin += digit;
-    document.getElementById("pin-display").textContent = "•"
-      .repeat(currentPin.length)
-      .padEnd(4, "•");
+    updatePinDisplay();
   }
 }
 
 function clearPin() {
   currentPin = "";
-  document.getElementById("pin-display").textContent = "••••";
+  updatePinDisplay();
 }
 
 function deletePin() {
   currentPin = currentPin.slice(0, -1);
-  document.getElementById("pin-display").textContent = "•"
-    .repeat(currentPin.length)
-    .padEnd(4, "•");
+  updatePinDisplay();
+}
+
+function updatePinDisplay() {
+  const pinDisplay = document.getElementById("pin-display");
+  if (!pinDisplay) return;
+
+  // Show dots only for the digits entered, then show empty circles for remaining
+  const enteredDots = "•".repeat(currentPin.length);
+  const remainingCircles = "○".repeat(8 - currentPin.length);
+  pinDisplay.textContent = enteredDots + remainingCircles;
 }
 
 // Setup activity listeners for session reset
@@ -5150,8 +5156,8 @@ async function login() {
     return;
   }
 
-  if (currentPin.length !== 4) {
-    showNotification(__("Enter 4 Digit PIN"), "error");
+  if (currentPin.length < 6 || currentPin.length > 8) {
+    showNotification(__("Enter 6-8 Digit PIN"), "error");
     return;
   }
 
@@ -5976,8 +5982,8 @@ async function addNewUser() {
     return;
   }
 
-  if (!pin || pin.length !== 4) {
-    showNotification("Please enter a 4-digit PIN", "error");
+  if (!pin || pin.length < 6 || pin.length > 8) {
+    showNotification("Please enter a 6-8 digit PIN", "error");
     return;
   }
 
@@ -6083,9 +6089,12 @@ function renderUsersList(users) {
   if (!list) return;
 
   if (!users || users.length === 0) {
-    list.innerHTML = safeHtml(
-      '<div class="empty-state"><i class="fas fa-users" style="font-size: 48px; opacity: 0.3; margin-bottom: 15px;"></i><p>No users found. Add your first user above.</p></div>',
-    );
+    list.innerHTML = `
+      <div class="empty-state">
+        <i class="fas fa-users" style="font-size: 48px; opacity: 0.3; margin-bottom: 15px;"></i>
+        <p>No users found. Add your first user above.</p>
+      </div>
+    `;
     return;
   }
 
@@ -6110,14 +6119,11 @@ function renderUsersList(users) {
             ? "fa-utensils"
             : "fa-user";
 
-    // SAFE: Build branch text using safeHtml
+    // Build branch text
     let branchText = "";
     if (user.branchPermissions) {
       if (user.branchPermissions.viewAllBranches) {
-        branchText =
-          '<span class="branch-badge all-branches"><i class="fas fa-globe"></i> ' +
-          escapeHtml("All Branches") +
-          "</span>";
+        branchText = '<span class="branch-badge all-branches"><i class="fas fa-globe"></i> All Branches</span>';
       } else if (
         user.branchPermissions.assignedBranches &&
         user.branchPermissions.assignedBranches.length > 0
@@ -6125,59 +6131,110 @@ function renderUsersList(users) {
         const branchCount = user.branchPermissions.assignedBranches.length;
         branchText = `<span class="branch-badge"><i class="fas fa-code-branch"></i> ${branchCount} Branch(es)</span>`;
       } else {
-        branchText =
-          '<span class="branch-badge no-branch"><i class="fas fa-times-circle"></i> ' +
-          escapeHtml("No Branch") +
-          "</span>";
+        branchText = '<span class="branch-badge no-branch"><i class="fas fa-times-circle"></i> No Branch</span>';
       }
     }
 
     html += `
-            <div class="user-item ${isCurrentUser ? "current-user" : ""}" id="user-item-${user.id}">
-                <div class="user-item-info">
-                    <div class="user-item-avatar">
-                        <i class="fas fa-user-circle"></i>
-                    </div>
-                    <div class="user-item-details">
-                        <div class="user-item-name">
-                            ${escapeHtml(user.name)}
-                            ${isCurrentUser ? '<span class="current-user-badge">' + escapeHtml("(You)") + "</span>" : ""}
-                        </div>
-                        <div class="user-item-metadata">
-                            <span class="user-item-role role-${roleClass}">
-                                <i class="fas ${roleIcon}"></i> 
-                                ${escapeHtml(__(user.role))}
-                            </span>
-                            <span class="user-item-pin">
-                                <i class="fas fa-key"></i> PIN: ••••
-                            </span>
-                            ${branchText}
-                        </div>
-                    </div>
-                </div>
-                <div class="user-item-actions">
-                    <button class="btn-sm btn-primary" onclick="editUser(${user.id})" title="Edit User">
-                        <i class="fas fa-edit"></i>
-                    </button>
-                    ${
-                      !isCurrentUser
-                        ? `
-                        <button class="btn-sm btn-warning" onclick="resetUserPin(${user.id})" title="Reset PIN">
-                            <i class="fas fa-key"></i>
-                        </button>
-                        <button class="btn-sm btn-danger" onclick="deleteUser(${user.id})" title="Delete User">
-                            <i class="fas fa-trash"></i>
-                        </button>
-                    `
-                        : ""
-                    }
-                </div>
+      <div class="user-item ${isCurrentUser ? "current-user" : ""}" id="user-item-${user.id}">
+        <div class="user-item-info">
+          <div class="user-item-avatar">
+            <i class="fas fa-user-circle"></i>
+          </div>
+          <div class="user-item-details">
+            <div class="user-item-name">
+              ${escapeHtml(user.name)}
+              ${isCurrentUser ? '<span class="current-user-badge">(You)</span>' : ""}
             </div>
-        `;
+            <div class="user-item-metadata">
+              <span class="user-item-role role-${roleClass}">
+                <i class="fas ${roleIcon}"></i> 
+                ${escapeHtml(__(user.role))}
+              </span>
+              <span class="user-item-pin">
+                <i class="fas fa-key"></i> PIN: ••••••••
+              </span>
+              ${branchText}
+            </div>
+          </div>
+        </div>
+        <div class="user-item-actions" data-user-id="${user.id}">
+          <button class="btn-sm btn-primary edit-user-btn" data-user-id="${user.id}" title="Edit User">
+            <i class="fas fa-edit"></i>
+          </button>
+          ${!isCurrentUser ? `
+            <button class="btn-sm btn-warning reset-pin-btn" data-user-id="${user.id}" title="Reset PIN">
+              <i class="fas fa-key"></i>
+            </button>
+            <button class="btn-sm btn-danger delete-user-btn" data-user-id="${user.id}" title="Delete User">
+              <i class="fas fa-trash"></i>
+            </button>
+          ` : ""}
+        </div>
+      </div>
+    `;
   });
 
-  list.innerHTML = safeHtml(html);
+  list.innerHTML = html;
+  
+  // Attach event listeners to buttons
+  attachUserActionListeners();
 }
+
+function attachUserActionListeners() {
+  // Edit buttons
+  document.querySelectorAll('.edit-user-btn').forEach(btn => {
+    btn.removeEventListener('click', handleEditUserClick);
+    btn.addEventListener('click', handleEditUserClick);
+  });
+  
+  // Reset PIN buttons
+  document.querySelectorAll('.reset-pin-btn').forEach(btn => {
+    btn.removeEventListener('click', handleResetPinClick);
+    btn.addEventListener('click', handleResetPinClick);
+  });
+  
+  // Delete buttons
+  document.querySelectorAll('.delete-user-btn').forEach(btn => {
+    btn.removeEventListener('click', handleDeleteUserClick);
+    btn.addEventListener('click', handleDeleteUserClick);
+  });
+}
+
+// Handler functions
+function handleEditUserClick(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const userId = this.getAttribute('data-user-id');
+  if (userId) {
+    editUser(parseInt(userId));
+  }
+}
+
+function handleResetPinClick(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const userId = this.getAttribute('data-user-id');
+  if (userId) {
+    resetUserPin(parseInt(userId));
+  }
+}
+
+function handleDeleteUserClick(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const userId = this.getAttribute('data-user-id');
+  if (userId) {
+    deleteUser(parseInt(userId));
+  }
+}
+
+// Expose user management functions globally for onclick handlers
+window.editUser = editUser;
+window.resetUserPin = resetUserPin;
+window.deleteUser = deleteUser;
+window.closeEditUserModal = closeEditUserModal;
+window.saveUserChanges = saveUserChanges;
 
 // Edit user
 async function editUser(userId) {
@@ -6299,8 +6356,8 @@ async function saveUserChanges() {
 
   // Only include PIN if it was entered
   if (pin) {
-    if (pin.length !== 4 || !/^\d+$/.test(pin)) {
-      showNotification("PIN must be exactly 4 digits", "error");
+    if (pin.length < 6 || pin.length > 8 || !/^\d+$/.test(pin)) {
+      showNotification("PIN must be 6-8 digits", "error");
       return;
     }
     updateData.pin = pin;
@@ -6466,19 +6523,19 @@ async function resetUserPin(userId) {
   }
 
   // Prompt for new PIN
-  const newPin = prompt(`Enter new 4-digit PIN for ${user.name}:`, "");
+  const newPin = prompt(`Enter new 6-8 digit PIN for ${user.name}:`, "");
   if (!newPin) {
     return; // User cancelled
   }
 
   // Validate PIN
-  if (newPin.length !== 4 || !/^\d+$/.test(newPin)) {
-    showNotification("PIN must be exactly 4 digits", "error");
+  if (newPin.length < 6 || newPin.length > 8 || !/^\d+$/.test(newPin)) {
+    showNotification("PIN must be 6-8 digits", "error");
     return;
   }
 
   // Confirm the new PIN
-  const confirmPin = prompt(`Confirm new 4-digit PIN for ${user.name}:`, "");
+  const confirmPin = prompt(`Confirm new 6-8 digit PIN for ${user.name}:`, "");
   if (newPin !== confirmPin) {
     showNotification("PINs do not match", "error");
     return;
@@ -13530,6 +13587,7 @@ async function saveEditBranch() {
 }
 
 // UPDATE BRANCH SELECTOR IN HEADER - WITH PERMISSIONS & PERSISTENCE
+
 function updateBranchSelector() {
   const selector = document.getElementById("branch-selector");
   const container = document.getElementById("branch-selector-container");
@@ -13537,6 +13595,30 @@ function updateBranchSelector() {
   if (!selector) {
     console.warn("⚠️ Branch selector element not found");
     return;
+  }
+
+  // Always show the container if we have branches
+  if (container) {
+    container.style.display = "flex";
+  }
+
+  // If no branches, try to load from localStorage or create default
+  if (!branches || branches.length === 0) {
+    // Check localStorage for cached branch
+    const cachedBranches = localStorage.getItem("branches");
+    if (cachedBranches) {
+      try {
+        branches = JSON.parse(cachedBranches);
+      } catch (e) {
+        branches = [];
+      }
+    }
+    
+    // If still no branches, show loading
+    if (!branches || branches.length === 0) {
+      selector.innerHTML = '<option value="">Loading branches...</option>';
+      return;
+    }
   }
 
   // CHECK USER PERMISSIONS
@@ -13564,7 +13646,6 @@ function updateBranchSelector() {
   if (!visibleBranches || visibleBranches.length === 0) {
     if (container) container.style.display = "none";
     selector.innerHTML = '<option value="">No Branches Available</option>';
-    console.log("ℹ️ Branch selector hidden: user has no branch access");
     return;
   }
 
@@ -13574,7 +13655,6 @@ function updateBranchSelector() {
   // Priority 1: Current branch from session (already logged in)
   if (currentBranch && visibleBranches.some((b) => b.id === currentBranch.id)) {
     selectedBranchId = currentBranch.id;
-    console.log(`📌 Using session current branch: ${currentBranch.name}`);
   }
 
   // Priority 2: Last selected branch from localStorage (previous login)
@@ -13582,7 +13662,6 @@ function updateBranchSelector() {
     const lastBranchId = localStorage.getItem("lastSelectedBranch");
     if (lastBranchId && visibleBranches.some((b) => b.id == lastBranchId)) {
       selectedBranchId = parseInt(lastBranchId);
-      console.log(`📌 Using last selected branch from storage`);
     }
   }
 
@@ -13591,23 +13670,16 @@ function updateBranchSelector() {
     const defaultBranch = visibleBranches.find((b) => b.is_default);
     if (defaultBranch) {
       selectedBranchId = defaultBranch.id;
-      console.log(`📌 Using default branch`);
     }
   }
 
   // Priority 4: First available branch
   if (!selectedBranchId && visibleBranches.length > 0) {
     selectedBranchId = visibleBranches[0].id;
-    console.log(`📌 Using first available branch`);
   }
 
   // BUILD SELECTOR OPTIONS
   let options = "";
-
-  // Add a disabled option if user cannot switch branches
-  if (!canSwitchBranch) {
-    options = '<option value="" disabled>Branch selection locked</option>';
-  }
 
   // Add all visible branches
   visibleBranches.forEach((branch) => {
@@ -13616,47 +13688,33 @@ function updateBranchSelector() {
     const selected = isSelected ? "selected" : "";
     const disabled = !canSwitchBranch ? "disabled" : "";
 
-    options += `<option value="${branch.id}" ${selected} ${disabled}>${escapeHtml(branch.name)}${defaultStar}</option>`;
+    // Use the branch name directly - it should already be the restaurant name from setup
+    const displayName = branch.name || "Branch";
+    
+    options += `<option value="${branch.id}" ${selected} ${disabled}>${escapeHtml(displayName)}${defaultStar}</option>`;
   });
 
   selector.innerHTML = options;
 
   // UPDATE CURRENT BRANCH IF NEEDED
   if (selectedBranchId) {
-    // Find the selected branch
     const newCurrentBranch = branches.find((b) => b.id === selectedBranchId);
-
-    // Update currentBranch if it's different
     if (!currentBranch || currentBranch.id !== selectedBranchId) {
       currentBranch = newCurrentBranch;
-      // Save to localStorage for next login
       localStorage.setItem("lastSelectedBranch", selectedBranchId);
       console.log(`✅ Current branch set to: ${currentBranch?.name}`);
     }
   }
 
-  // SHOW/HIDE CONTAINER BASED ON SWITCHING PERMISSION
+  // SHOW/HIDE CONTAINER
   if (container) {
     container.style.display = "flex";
-
-    // If user can't switch branches, make it look like a label
-    if (!canSwitchBranch) {
-      selector.style.pointerEvents = "none";
-      selector.style.backgroundColor = "#f5f5f5";
-      selector.style.opacity = "0.8";
-    } else {
-      selector.style.pointerEvents = "auto";
-      selector.style.backgroundColor = "";
-      selector.style.opacity = "1";
-    }
   }
 
-  console.log(
-    `✅ Branch selector updated with ${visibleBranches.length} branches, selected: ${currentBranch?.name}`,
-  );
+  console.log(`✅ Branch selector updated: ${visibleBranches.length} branches, selected: ${currentBranch?.name}`);
 }
 
-// HANDLE BRANCH CHANGE - WITH PERMISSION CHECK
+// HANDLE BRANCH CHANGE - WITH PERMISSION CHECK AND DATA RELOAD
 async function handleBranchChange(branchId) {
   if (!branchId) return;
 
@@ -13688,7 +13746,6 @@ async function handleBranchChange(branchId) {
   if (!canViewAllBranches && assignedBranches.length > 0) {
     if (!assignedBranches.includes(branchId.toString())) {
       showNotification("You do not have access to this branch", "error");
-      // Reset selector to previous value
       if (currentBranch) {
         document.getElementById("branch-selector").value = currentBranch.id;
       }
@@ -13707,6 +13764,11 @@ async function handleBranchChange(branchId) {
   );
   showNotification(`Switching to ${selectedBranch.name} branch...`, "info");
 
+  // Show loading indicator on branch selector
+  const selector = document.getElementById("branch-selector");
+  const originalDisabled = selector.disabled;
+  selector.disabled = true;
+
   try {
     const response = await fetch(`/api/branches/${branchId}/switch`, {
       method: "POST",
@@ -13724,6 +13786,7 @@ async function handleBranchChange(branchId) {
 
       // Save to localStorage for next login
       localStorage.setItem("lastSelectedBranch", branchId);
+      localStorage.setItem("currentBranch", JSON.stringify(currentBranch));
 
       // Update branches array with new current status
       branches = branches.map((b) => ({
@@ -13745,12 +13808,8 @@ async function handleBranchChange(branchId) {
         "success",
       );
 
-      // Reload branch-specific data
-      await loadMenuItems();
-      await loadInventory();
-      await loadCustomers();
-      await loadSavedKitchenOrders();
-      await updateDashboardMetrics();
+      // CRITICAL: Reload ALL branch-specific data
+      await reloadBranchData();
 
       if (typeof addAuditLog === "function") {
         addAuditLog(
@@ -13770,10 +13829,61 @@ async function handleBranchChange(branchId) {
   } catch (error) {
     console.error("❌ Error switching branch:", error);
     showNotification("Error switching branch", "error");
-    // Reset selector to previous value
     if (currentBranch) {
       document.getElementById("branch-selector").value = currentBranch.id;
     }
+  } finally {
+    selector.disabled = originalDisabled;
+  }
+}
+
+// Reload all branch-specific data
+async function reloadBranchData() {
+  console.log("🔄 Reloading branch-specific data...");
+  showNotification("Loading branch data...", "info");
+
+  try {
+    // Show loading indicators
+    document.getElementById("menu-grid").innerHTML =
+      '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Loading menu...</div>';
+    document.getElementById("inventory-body").innerHTML =
+      '<tr><td colspan="5" class="loading">Loading inventory...</td></tr>';
+
+    // Reload all data in parallel for better performance
+    await Promise.all([
+      loadMenuItems(),
+      loadInventory(),
+      refreshCustomers(),
+      loadSavedKitchenOrders(),
+      updateDashboardMetrics(),
+      loadReports(),
+    ]);
+
+    // Update charts and UI
+    updateCharts();
+    updateLowStockAlerts();
+    updateTopItems();
+
+    // Refresh current cart (clear it since prices/menu might change)
+    if (cart.length > 0) {
+      if (
+        confirm("Branch changed. Your current cart will be cleared. Continue?")
+      ) {
+        clearCart();
+      }
+    }
+
+    console.log("✅ Branch data reloaded successfully");
+    showNotification(
+      `Now viewing ${currentBranch?.name} branch data`,
+      "success",
+    );
+  } catch (error) {
+    console.error("❌ Error reloading branch data:", error);
+    showNotification(
+      "Error loading branch data. Please refresh the page.",
+      "error",
+    );
   }
 }
 
@@ -13851,6 +13961,7 @@ function closeViewBranchesModal() {
 }
 
 // RENDER BRANCHES LIST IN VIEW MODAL
+
 function renderViewBranchesList() {
   const container = document.getElementById("view-branches-list");
   if (!container) {
@@ -13862,8 +13973,12 @@ function renderViewBranchesList() {
   const isModalOpen = modal && modal.style.display === "flex";
 
   if (!branches || branches.length === 0) {
-    container.innerHTML =
-      '<div class="empty-state"><i class="fas fa-store"></i><p>No branches found. Click "Add New Branch" to create one.</p></div>';
+    container.innerHTML = `
+      <div class="empty-state">
+        <i class="fas fa-store"></i>
+        <p>No branches found. Click "Add New Branch" to create one.</p>
+      </div>
+    `;
     return;
   }
 
@@ -13871,75 +13986,70 @@ function renderViewBranchesList() {
   branches.forEach((branch) => {
     const isCurrent = currentBranch && currentBranch.id === branch.id;
     const defaultBadge = branch.is_default
-      ? '<span class="badge-success">Default</span>'
+      ? '<span class="badge-success"><i class="fas fa-star"></i> Default</span>'
       : "";
     const currentBadge = isCurrent
-      ? '<span class="badge-info">Current</span>'
+      ? '<span class="badge-info"><i class="fas fa-check-circle"></i> Current</span>'
       : "";
     const currentClass = isCurrent ? "current" : "";
 
+    // Format address properly
+    const addressDisplay = branch.address || '<em>No address provided</em>';
+    const phoneDisplay = branch.phone ? branch.phone : '<em>No phone</em>';
+    const emailDisplay = branch.email ? branch.email : '';
+    const managerDisplay = branch.manager ? `Manager: ${escapeHtml(branch.manager)}` : '';
+    
+    // Format created date
+    const createdDate = branch.created_at 
+      ? new Date(branch.created_at).toLocaleDateString('en-GB') 
+      : '';
+
     html += `
-            <div class="branch-item ${currentClass}" id="branch-item-${branch.id}">
-                <div class="branch-info">
-                    <div class="branch-header">
-                        <strong class="branch-name">${escapeHtml(branch.name)}</strong>
-                        <span class="branch-code">${escapeHtml(branch.code)}</span>
-                        ${defaultBadge}
-                        ${currentBadge}
-                    </div>
-                    <div class="branch-details">
-                        ${branch.address ? `<div><i class="fas fa-map-marker-alt"></i> ${escapeHtml(branch.address)}</div>` : ""}
-                        ${branch.phone ? `<div><i class="fas fa-phone"></i> ${escapeHtml(branch.phone)}</div>` : ""}
-                        ${branch.email ? `<div><i class="fas fa-envelope"></i> ${escapeHtml(branch.email)}</div>` : ""}
-                        ${branch.manager ? `<div><i class="fas fa-user-tie"></i> Manager: ${escapeHtml(branch.manager)}</div>` : ""}
-                    </div>
-                </div>
-                <div class="branch-actions">
-                    ${
-                      !isCurrent
-                        ? `
-                        <button class="btn-sm btn-primary" onclick="switchBranchInView(${branch.id})" title="Switch to this branch">
-                            <i class="fas fa-code-branch"></i> Switch
-                        </button>
-                    `
-                        : `
-                        <span class="current-branch-indicator">
-                            <i class="fas fa-check-circle"></i> Currently Active
-                        </span>
-                    `
-                    }
-                    ${
-                      !branch.is_default
-                        ? `
-                        <button class="btn-sm btn-success" onclick="setDefaultBranch(${branch.id})" title="Set as Default">
-                            <i class="fas fa-star"></i>
-                        </button>
-                    `
-                        : ""
-                    }
-                    <button class="btn-sm btn-warning" onclick="editBranch(${branch.id})" title="Edit Branch">
-                        <i class="fas fa-edit"></i>
-                    </button>
-                    ${
-                      !branch.is_default && !isCurrent
-                        ? `
-                        <button class="btn-sm btn-danger" onclick="deleteBranch(${branch.id})" title="Delete Branch">
-                            <i class="fas fa-trash"></i>
-                        </button>
-                    `
-                        : ""
-                    }
-                </div>
-            </div>
-        `;
+      <div class="branch-item ${currentClass}" id="branch-item-${branch.id}">
+        <div class="branch-info">
+          <div class="branch-header">
+            <strong class="branch-name">${escapeHtml(branch.name || "Unnamed Branch")}</strong>
+            <span class="branch-code">${escapeHtml(branch.code || "NO-CODE")}</span>
+            ${defaultBadge}
+            ${currentBadge}
+          </div>
+          <div class="branch-details">
+            <div class="detail-row"><i class="fas fa-map-marker-alt"></i> ${escapeHtml(addressDisplay)}</div>
+            <div class="detail-row"><i class="fas fa-phone"></i> ${escapeHtml(phoneDisplay)}</div>
+            ${emailDisplay ? `<div class="detail-row"><i class="fas fa-envelope"></i> ${escapeHtml(emailDisplay)}</div>` : ''}
+            ${managerDisplay ? `<div class="detail-row"><i class="fas fa-user-tie"></i> ${escapeHtml(managerDisplay)}</div>` : ''}
+            ${createdDate ? `<div class="detail-row"><i class="fas fa-calendar"></i> Created: ${createdDate}</div>` : ''}
+          </div>
+        </div>
+        <div class="branch-actions">
+          ${!isCurrent ? `
+            <button class="btn-sm btn-primary" onclick="switchBranchInView(${branch.id})" title="Switch to this branch">
+              <i class="fas fa-code-branch"></i> Switch
+            </button>
+          ` : `
+            <span class="current-branch-indicator">
+              <i class="fas fa-check-circle"></i> Currently Active
+            </span>
+          `}
+          ${!branch.is_default ? `
+            <button class="btn-sm btn-success" onclick="setDefaultBranch(${branch.id})" title="Set as Default">
+              <i class="fas fa-star"></i>
+            </button>
+          ` : ""}
+          <button class="btn-sm btn-warning" onclick="editBranch(${branch.id})" title="Edit Branch">
+            <i class="fas fa-edit"></i>
+          </button>
+          ${!branch.is_default && !isCurrent ? `
+            <button class="btn-sm btn-danger" onclick="deleteBranch(${branch.id})" title="Delete Branch">
+              <i class="fas fa-trash"></i>
+            </button>
+          ` : ""}
+        </div>
+      </div>
+    `;
   });
 
   container.innerHTML = html;
-
-  // If modal is open, keep it open with updated content
-  if (isModalOpen) {
-    console.log("✅ View branches list updated while modal open");
-  }
 }
 
 // SWITCH BRANCH FROM VIEW MODAL
@@ -14282,30 +14392,112 @@ async function initBranches() {
   await loadBranches();
 
   if (!branches || branches.length === 0) {
-    console.log("ℹ️ No branches found, creating default branch");
-    const restaurantInfo = JSON.parse(
-      localStorage.getItem("restaurantInfo") || "{}",
-    );
+    console.log("ℹ️ No branches found, creating default branch from restaurant info");
+    
+    // Get restaurant info from API first, then fallback to localStorage
+    let restaurantInfo = null;
+    try {
+      const response = await fetch("/api/restaurant/info", {
+        credentials: "include",
+      });
+      if (response.ok) {
+        restaurantInfo = await response.json();
+        console.log("✅ Got restaurant info from API:", restaurantInfo);
+      }
+    } catch (error) {
+      console.log("⚠️ Could not fetch restaurant info from API, using localStorage");
+    }
+    
+    if (!restaurantInfo) {
+      restaurantInfo = JSON.parse(localStorage.getItem("restaurantInfo") || "{}");
+      console.log("📦 Restaurant info from localStorage:", restaurantInfo);
+    }
+    
+    // Create a proper default branch with all restaurant details
     const defaultBranch = {
       id: 1,
       name: restaurantInfo.name || "Main Branch",
       code: "MAIN-001",
       address: restaurantInfo.address || "",
       phone: restaurantInfo.phone || "",
-      email: "",
-      manager: "",
+      email: restaurantInfo.email || "",
+      manager: restaurantInfo.manager || currentUser?.name || "Admin",
       is_default: true,
       is_current: true,
+      settings: {},
+      created_at: new Date().toISOString(),
     };
+    
+    console.log("📝 Creating default branch:", defaultBranch);
 
     branches = [defaultBranch];
     saveBranchesToLocal();
     currentBranch = defaultBranch;
+    
+    // Try to save to backend
+    try {
+      const response = await fetch("/api/branches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(defaultBranch),
+      });
+      
+      const data = await response.json();
+      if (data.success) {
+        console.log("✅ Default branch saved to database");
+        // Update with the ID from database if different
+        if (data.id && data.id !== 1) {
+          defaultBranch.id = data.id;
+          branches = [defaultBranch];
+          currentBranch = defaultBranch;
+          saveBranchesToLocal();
+        }
+      } else {
+        console.log("⚠️ Could not save branch to database:", data.error);
+      }
+    } catch (error) {
+      console.log("⚠️ Could not save branch to API:", error);
+    }
 
     // Update UI
     updateBranchSelector();
-    console.log("✅ Default branch created");
+    renderViewBranchesList();
+    console.log("✅ Default branch created with details:", currentBranch);
+  } else {
+    console.log(`✅ Found ${branches.length} existing branches`);
+    
+    // Try to restore last used branch
+    const lastBranchId = localStorage.getItem("lastSelectedBranch");
+    if (lastBranchId) {
+      const lastBranch = branches.find((b) => b.id == lastBranchId);
+      if (lastBranch) {
+        currentBranch = lastBranch;
+        // Update session on server
+        try {
+          await fetch(`/api/branches/${lastBranchId}/switch`, {
+            method: "POST",
+            credentials: "include",
+          });
+        } catch (error) {
+          console.log("Could not sync branch to server:", error);
+        }
+      } else {
+        currentBranch = branches.find((b) => b.is_default) || branches[0];
+      }
+    } else {
+      currentBranch = branches.find((b) => b.is_default) || branches[0];
+    }
+
+    // Update UI
+    updateBranchSelector();
+    renderViewBranchesList();
+
+    // Load branch-specific data
+    await reloadBranchData();
   }
+  
+  console.log("✅ Branch initialization complete. Current branch:", currentBranch);
 }
 
 // Edit branch function
@@ -15594,6 +15786,9 @@ async function processSyncQueue() {
     );
   }
 }
+
+// Expose handleBranchChange globally for HTML onchange events
+window.handleBranchChange = handleBranchChange;
 
 // Initialize sync queue on load
 document.addEventListener("DOMContentLoaded", function () {

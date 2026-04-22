@@ -96,15 +96,15 @@
                         <div class="form-group half">
                             <label for="admin-pin">
                                 <i class="fas fa-key"></i>
-                                <span data-i18n="pin4Digit">4-Digit PIN</span>
+                                <span data-i18n="pin6-8Digit">6-8 Digit PIN</span>
                             </label>
                             <input type="password" id="admin-pin" class="form-control" 
-                                   placeholder="****" 
-                                   maxlength="4" 
+                                   placeholder="********" 
+                                   maxlength="8" 
                                    pattern="\d*" 
                                    inputmode="numeric"
                                    value=""
-                                   title="Enter a 4-digit PIN">
+                                   title="Enter a 6-8 digit PIN">
                         </div>
                         
                         <div class="form-group half">
@@ -113,12 +113,12 @@
                                 <span data-i18n="confirmPIN">Confirm PIN</span>
                             </label>
                             <input type="password" id="admin-confirm-pin" class="form-control" 
-                                   placeholder="****" 
-                                   maxlength="4" 
+                                   placeholder="********" 
+                                   maxlength="8" 
                                    pattern="\d*" 
                                    inputmode="numeric"
                                    value=""
-                                   title="Confirm your 4-digit PIN">
+                                   title="Confirm your 6-8 digit PIN">
                         </div>
                     </div>
                 </div>
@@ -242,27 +242,31 @@
                         <div class="option-icon">
                             <i class="fas fa-file"></i>
                         </div>
-                        <div class="option-content">
-                            <h3 data-i18n="startFresh">Start Fresh</h3>
-                            <p data-i18n="startFreshDesc">Begin with an empty system. Add your menu items and inventory manually.</p>
-                        </div>
-                        <div class="option-radio">
-                            <input type="radio" name="setup-option" value="empty" checked id="setup-empty">
-                            <label for="setup-empty" class="sr-only" data-i18n="startFresh">Start Fresh</label>
-                        </div>
+                        <div class="options">
+                            <div class="option-content">
+                                <h3 data-i18n="startFresh">Start Fresh</h3>
+                                <p data-i18n="startFreshDesc">Begin with an empty system. Add your menu items and inventory manually.</p>
+                            </div>
+                            <div class="option-radio">
+                                <input type="radio" name="setup-option" value="empty" checked id="setup-empty">
+                                <label for="setup-empty" class="sr-only" data-i18n="startFresh">Start Fresh</label>
+                            </div>
+                        </div>    
                     </div>
                     
                     <div class="setup-option-card" onclick="selectSetupOption('minimal')" id="option-minimal">
                         <div class="option-icon">
                             <i class="fas fa-leaf"></i>
                         </div>
-                        <div class="option-content">
-                            <h3 data-i18n="minimalSetup">Minimal Setup</h3>
-                            <p data-i18n="minimalSetupDesc">Start with basic categories and a few essential items.</p>
-                        </div>
-                        <div class="option-radio">
-                            <input type="radio" name="setup-option" value="minimal" id="setup-minimal">
-                            <label for="setup-minimal" class="sr-only" data-i18n="minimalSetup">Minimal Setup</label>
+                        <div class="options">
+                            <div class="option-content">
+                                <h3 data-i18n="minimalSetup">Minimal Setup</h3>
+                                <p data-i18n="minimalSetupDesc">Start with basic categories and a few essential items.</p>
+                            </div>
+                            <div class="option-radio">
+                                <input type="radio" name="setup-option" value="minimal" id="setup-minimal">
+                                <label for="setup-minimal" class="sr-only" data-i18n="minimalSetup">Minimal Setup</label>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -307,10 +311,10 @@
                     <i class="fas fa-utensils"></i>
                 </div>
                 <h2 id="login-restaurant-name"></h2>
-                <p data-i18n="enterPIN">Enter your 4-digit PIN</p>
+                <p data-i18n="enterPIN">Enter your 6-8 digit PIN</p>
             </div>
             
-            <div class="pin-display" id="pin-display" aria-label="PIN display">••••</div>
+            <div class="pin-display" id="pin-display" aria-label="PIN display">○○○○○○○○</div>
             
             <div class="pin-pad" role="group" aria-label="PIN keypad">
                 <div class="pin-row">
@@ -419,8 +423,9 @@
 
                         <!-- Branch Selector -->
                         <div class="branch-selector-container" id="branch-selector-container" style="display: none;">
-                            <select id="branch-selector" class="branch-selector" onchange="handleBranchChange(this.value)">
-                                <option value="">Select Branch</option>
+                            <label for="branch-selector" class="sr-only">Select Branch</label>
+                            <select id="branch-selector" onchange="handleBranchChange(this.value)" class="branch-selector">
+                                <option value="">Loading branches...</option>
                             </select>
                         </div>
 
@@ -1107,8 +1112,8 @@
                             <input type="text" id="new-user-name" class="form-control" placeholder="e.g., Sarah Johnson" title="Enter new user's full name">
                         </div>
                         <div class="form-group half">
-                            <label for="new-user-pin" data-i18n="pin4Digit">4-Digit PIN</label>
-                            <input type="password" id="new-user-pin" class="form-control" maxlength="4" placeholder="****" title="Enter a 4-digit PIN">
+                            <label for="new-user-pin" data-i18n="pin6-8Digit">6-8 Digit PIN</label>
+                            <input type="password" id="new-user-pin" class="form-control" maxlength="8" placeholder="******" title="Enter a 6-8 digit PIN">
                         </div>
                     </div>
                     
@@ -1221,7 +1226,7 @@
                 
                 <div class="form-group">
                     <label for="edit-user-pin" data-i18n="pinLeaveBlank">PIN (leave blank to keep current)</label>
-                    <input type="password" id="edit-user-pin" class="form-control" maxlength="4" placeholder="****" title="Enter a new 4-digit PIN or leave blank">
+                    <input type="password" id="edit-user-pin" class="form-control" maxlength="8" placeholder="******" title="Enter a new 6-8 digit PIN or leave blank">
                 </div>
                 
                 <div class="form-group">
@@ -2084,15 +2089,15 @@
             <div class="modal-body">
                 <div class="form-group">
                     <label for="current-pin" data-i18n="currentPIN">Current PIN</label>
-                    <input type="password" id="current-pin" class="form-control" maxlength="4" placeholder="****">
+                    <input type="password" id="current-pin" class="form-control" maxlength="8" placeholder="******">
                 </div>
                 <div class="form-group">
                     <label for="new-pin" data-i18n="newPIN">New PIN</label>
-                    <input type="password" id="new-pin" class="form-control" maxlength="4" placeholder="****">
+                    <input type="password" id="new-pin" class="form-control" maxlength="8" placeholder="******">
                 </div>
                 <div class="form-group">
                     <label for="confirm-new-pin" data-i18n="confirmNewPIN">Confirm New PIN</label>
-                    <input type="password" id="confirm-new-pin" class="form-control" maxlength="4" placeholder="****">
+                    <input type="password" id="confirm-new-pin" class="form-control" maxlength="8" placeholder="******">
                 </div>
             </div>
             <div class="modal-footer">
