@@ -1429,7 +1429,7 @@
                     <div class="add-ingredient-row" style="display: flex; gap: 10px; align-items: flex-end;">
                         <div class="form-group" style="flex: 2; margin: 0;">
                             <label style="font-size: 12px;">Ingredient</label>
-                            <select id="new-item-ingredient-select" class="form-control" style="font-size: 13px;">
+                            <select id="new-item-ingredient-select" title="Select ingredient" class="form-control" style="font-size: 13px;">
                                 <option value="">-- Select ingredient --</option>
                             </select>
                         </div>
@@ -1488,7 +1488,7 @@
             <div class="form-row">
                 <div class="form-group half">
                     <label>Unit</label>
-                    <select id="quick-ingredient-unit" class="form-control">
+                    <select id="quick-ingredient-unit" class="form-control" title="Select unit of measurement">
                         <option value="kg">Kilograms (kg)</option>
                         <option value="g">Grams (g)</option>
                         <option value="liter">Liters</option>
@@ -1505,11 +1505,11 @@
             </div>
             <div class="form-group">
                 <label>Initial Stock</label>
-                <input type="number" id="quick-ingredient-stock" class="form-control" step="0.01" min="0" value="0">
+                <input type="number" id="quick-ingredient-stock" class="form-control" step="0.01" min="0" value="0" placeholder="e.g., 100">
             </div>
             <div class="form-group">
                 <label>Reorder Level</label>
-                <input type="number" id="quick-ingredient-reorder" class="form-control" min="1" value="10">
+                <input type="number" id="quick-ingredient-reorder" class="form-control" min="1" value="10" placeholder="e.g., 10">
             </div>
         </div>
         <div class="modal-footer">
