@@ -1371,28 +1371,32 @@ def add_menu_item():
         
         cur = conn.cursor()
         
-        # Check if item already exists (case insensitive)
-        cur.execute("SELECT id FROM menu_items WHERE LOWER(name) = LOWER(%s)", (name,))
-        if cur.fetchone():
-            return jsonify({'success': False, 'error': 'Menu item already exists'}), 400
+        # Get current branch ID from session
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected. Please select a branch first.'}), 400
         
-        # Insert with sanitized name
+        # Check if item already exists in this branch (case insensitive)
+        cur.execute("SELECT id FROM menu_items WHERE LOWER(name) = LOWER(%s) AND branch_id = %s", (name, branch_id))
+        if cur.fetchone():
+            return jsonify({'success': False, 'error': 'Menu item already exists in this branch'}), 400
+        
+        # Insert with sanitized name and branch_id
         cur.execute("""
-            INSERT INTO menu_items (name, price, category)
-            VALUES (%s, %s, %s)
+            INSERT INTO menu_items (name, price, category, branch_id)
+            VALUES (%s, %s, %s, %s)
             RETURNING id
-        """, (name.strip(), float(data['price']), category))
+        """, (name.strip(), float(data['price']), category, branch_id))
         
         item_id = cur.fetchone()['id']
         conn.commit()
         cur.close()
         
         # Emit menu update via WebSocket
-        branch_id = session.get('branch_id')
         if branch_id:
             emit_menu_update(branch_id)
         
-        logger.info(f"Menu item created: {name} (ID: {item_id})")
+        logger.info(f"Menu item created: {name} (ID: {item_id}) for branch {branch_id}")
         return jsonify({'success': True, 'id': item_id})
         
     except Exception as e:
