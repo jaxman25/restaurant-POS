@@ -5,6 +5,13 @@ __pycache__/
 *.pyc
 *.pyo
 
+# check and reset pins file
+check_pins.py
+reset_pin.py
+
+# Reset database
+reset_db.py
+
 # Virtual environment
 venv/
 env/

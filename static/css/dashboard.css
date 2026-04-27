@@ -447,6 +447,15 @@ body {
     background: #c0392b;
 }
 
+.btn-info {
+    background: #3498db;
+    color: white;
+}
+
+.btn-info:hover {
+    background: #2980b9;
+}
+
 .btn:disabled {
     opacity: 0.5;
     cursor: not-allowed;
@@ -3200,6 +3209,9 @@ body {
 #customer-management-modal .modal-content {
     max-width: 1100px;
     width: 90%;
+    background: white;
+    border-radius: 12px;
+    overflow: hidden;
 }
 
 /* Fix the table structure */
@@ -3364,6 +3376,7 @@ body {
 #customer-management-modal .customer-search-input {
     display: flex;
     gap: 10px;
+    align-items: center;
 }
 
 #customer-management-modal .customer-search-input input {
@@ -3373,6 +3386,7 @@ body {
     border-radius: 8px;
     font-size: 14px;
     transition: all 0.2s;
+    height: 40px;
 }
 
 #customer-management-modal .customer-search-input input:focus {
@@ -3383,6 +3397,8 @@ body {
 
 #customer-management-modal .customer-search-input button {
     white-space: nowrap;
+    height: 40px;
+    padding: 0 20px;
 }
 
 /* Empty State Styling */
@@ -4381,4 +4397,53 @@ input:focus, select:focus, textarea:focus, button:focus {
 
 @keyframes spin {
     to { transform: rotate(360deg); }
+}
+
+/* Recipe Management Modal */
+#recipe-management-modal .modal-content {
+  max-width: 650px;
+}
+
+#recipe-management-modal .form-control {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+#recipe-management-modal .form-control:focus {
+  outline: none;
+  border-color: #3498db;
+  box-shadow: 0 0 0 2px rgba(52, 152, 219, 0.2);
+}
+
+#recipe-management-modal .btn-sm.btn-danger {
+  background: #ffebee;
+  color: #e74c3c;
+  border: 1px solid #ffcdd2;
+  padding: 6px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: all 0.2s;
+}
+
+#recipe-management-modal .btn-sm.btn-danger:hover {
+  background: #e74c3c;
+  color: white;
+}
+
+#recipe-management-modal #current-recipe-ingredients::-webkit-scrollbar {
+  width: 6px;
+}
+
+#recipe-management-modal #current-recipe-ingredients::-webkit-scrollbar-track {
+  background: #f1f1f1;
+  border-radius: 10px;
+}
+
+#recipe-management-modal #current-recipe-ingredients::-webkit-scrollbar-thumb {
+  background: #bdc3c7;
+  border-radius: 10px;
 }

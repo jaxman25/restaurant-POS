@@ -257,6 +257,10 @@ def detect_sql_injection_attempts():
     if request.method == 'OPTIONS':
         return None
     
+    # Skip branch switch endpoint - it doesn't need a JSON body
+    if '/api/branches/' in request.path and '/switch' in request.path:
+        return None
+    
     # Patterns that indicate SQL injection attempts
     sql_patterns = [
         r"(\bSELECT\b.*\bFROM\b)",
@@ -274,17 +278,22 @@ def detect_sql_injection_attempts():
     
     # Check request data (JSON body) - only for methods that have a body
     if request.is_json and request.method in ['POST', 'PUT', 'PATCH']:
-        data_str = json.dumps(request.json).lower()
-        for pattern in sql_patterns:
-            if re.search(pattern, data_str, re.IGNORECASE):
-                client_ip = request.remote_addr
-                logger.warning(f"🚨 Potential SQL injection detected from {client_ip} in path {request.path}")
-                logger.warning(f"Pattern matched: {pattern}")
-                # Return 400 Bad Request instead of executing
-                return jsonify({
-                    'success': False, 
-                    'error': 'Invalid request parameters'
-                }), 400
+        try:
+            data_str = json.dumps(request.json).lower()
+            for pattern in sql_patterns:
+                if re.search(pattern, data_str, re.IGNORECASE):
+                    client_ip = request.remote_addr
+                    logger.warning(f"🚨 Potential SQL injection detected from {client_ip} in path {request.path}")
+                    logger.warning(f"Pattern matched: {pattern}")
+                    # Return 400 Bad Request instead of executing
+                    return jsonify({
+                        'success': False, 
+                        'error': 'Invalid request parameters'
+                    }), 400
+        except Exception as e:
+            # If request.json fails (no body), just skip the check
+            logger.debug(f"Skipping SQL injection check for {request.path}: {e}")
+            pass
     
     # Check query parameters
     for key, value in request.args.items():
@@ -524,8 +533,8 @@ def execute_with_retry_on_deadlock(func, max_retries=3):
 @app.after_request
 def add_security_headers(response):
     """Add security headers to all responses"""
-    # Update the script-src to include socket.io CDN
-    response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://cdn.socket.io; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' https://cdnjs.cloudflare.com; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:5000 wss://*;"
+    # Allow connect-src for chart.js source maps and all ports
+    response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://cdn.socket.io; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' https://cdnjs.cloudflare.com; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* wss://* https://cdn.jsdelivr.net;"
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['X-XSS-Protection'] = '1; mode=block'
@@ -1852,7 +1861,6 @@ def create_order():
             # 1. CALCULATE INGREDIENT REQUIREMENTS BASED ON RECIPES
             # =============================================
             
-            # Group items by menu item ID for recipe lookup
             menu_item_quantities = {}
             items_without_id = []
             
@@ -1861,7 +1869,6 @@ def create_order():
                 if menu_item_id:
                     menu_item_quantities[menu_item_id] = menu_item_quantities.get(menu_item_id, 0) + 1
                 else:
-                    # For items without ID, try to find by name
                     item_name = item.get('name')
                     if item_name:
                         cur.execute("SELECT id FROM menu_items WHERE LOWER(name) = LOWER(%s)", (item_name,))
@@ -1875,17 +1882,14 @@ def create_order():
             if items_without_id:
                 logger.warning(f"Items without menu ID: {items_without_id}")
             
-            # Get recipes for all ordered menu items
             ingredient_requirements = {}
             missing_recipes = []
             
             for menu_item_id, order_quantity in menu_item_quantities.items():
-                # Get menu item name
                 cur.execute("SELECT name FROM menu_items WHERE id = %s", (menu_item_id,))
                 menu_item_result = cur.fetchone()
                 menu_item_name = menu_item_result['name'] if menu_item_result else f"Item #{menu_item_id}"
                 
-                # Get recipe ingredients
                 cur.execute("""
                     SELECT 
                         ri.inventory_item_id,
@@ -1920,17 +1924,16 @@ def create_order():
                         }
                     ingredient_requirements[inv_id]['required'] += required_qty
             
-            # Check if any menu items are missing recipes
             if missing_recipes:
                 conn.rollback()
                 return jsonify({
                     'success': False,
-                    'error': f"The following items don't have recipes set up: {', '.join(missing_recipes)}. Please set up recipes first.",
+                    'error': f"The following items don't have recipes set up: {', '.join(missing_recipes)}",
                     'missing_recipes': missing_recipes
                 }), 400
             
             # =============================================
-            # 2. LOCK AND CHECK INVENTORY (only if there are ingredient requirements)
+            # 2. LOCK AND CHECK INVENTORY (FIXED DECIMAL COMPARISON)
             # =============================================
             
             out_of_stock = []
@@ -1951,20 +1954,25 @@ def create_order():
                 
                 locked_items = cur.fetchall()
                 
-                # Check stock levels
                 for item in locked_items:
                     req = ingredient_requirements[item['id']]
-                    if float(item['stock']) < req['required']:
+                    # FIXED: Convert to float explicitly before calculation
+                    current_stock = float(item['stock']) if isinstance(item['stock'], Decimal) else float(item['stock'])
+                    required_qty = float(req['required']) if isinstance(req['required'], Decimal) else float(req['required'])
+                    
+                    # FIXED: Use proper float comparison instead of Decimal vs int
+                    if current_stock < required_qty:
                         out_of_stock.append({
                             'name': item['name'],
-                            'available': float(item['stock']),
-                            'required': float(req['required']),
+                            'available': current_stock,
+                            'required': required_qty,
                             'unit': item['unit']
                         })
-                    elif float(item['stock']) - req['required'] <= 10:  # Threshold for warning
+                    # FIXED: Convert to float before comparing with integer 10
+                    elif float(current_stock - required_qty) <= 10:
                         low_stock_warnings.append({
                             'name': item['name'],
-                            'remaining': float(item['stock'] - req['required']),
+                            'remaining': float(current_stock - required_qty),
                             'unit': item['unit']
                         })
                 
@@ -1985,7 +1993,13 @@ def create_order():
                 # =============================================
                 
                 for inv_id, req in ingredient_requirements.items():
-                    new_stock = req['current_stock'] - req['required']
+                    current_stock = float(req['current_stock']) if req['current_stock'] else 0
+                    required_qty = float(req['required']) if req['required'] else 0
+                    new_stock = current_stock - required_qty
+                    
+                    # Ensure new_stock doesn't go negative
+                    if new_stock < 0:
+                        new_stock = 0
                     
                     cur.execute("""
                         UPDATE inventory_items 
@@ -1993,7 +2007,6 @@ def create_order():
                         WHERE id = %s
                     """, (new_stock, inv_id))
                     
-                    # Record transaction
                     transaction_id = f"{int(datetime.now().timestamp() * 1000)}{inv_id}"
                     timestamp_str = datetime.now().strftime('%m/%d/%Y, %I:%M:%S %p')
                     
@@ -2015,13 +2028,12 @@ def create_order():
                     logger.info(f"Stock deducted: {req['required']} {req['unit']} of {req['name']} - New stock: {new_stock}")
             
             # =============================================
-            # 4. CREATE ORDER RECORDS
+            # 4. CREATE ORDER RECORDS (rest of function remains same)
             # =============================================
             
             order_id = int(datetime.now().timestamp() * 1000)
             now = datetime.now()
             
-            # Determine table display
             if data['table'] == 'takeout':
                 table_display = 'Takeout'
             elif data['table'] == 'delivery':
@@ -2029,7 +2041,6 @@ def create_order():
             else:
                 table_display = f"Table {data['table']}"
             
-            # Group items for kitchen
             item_map = {}
             for item in data['items']:
                 item_name = item.get('name', 'Unknown Item')
@@ -2040,7 +2051,6 @@ def create_order():
             
             items_json = [{'name': name, 'quantity': qty} for name, qty in item_map.items()]
             
-            # Insert into kitchen_orders
             branch_id = session.get('branch_id')
             cur.execute("""
                 INSERT INTO kitchen_orders (id, table_number, time, status, created_by, items, branch_id)
@@ -2055,7 +2065,6 @@ def create_order():
                 branch_id
             ))
             
-            # Insert into daily_sales
             date_str = f"{now.month}/{now.day}/{now.year}"
             timestamp_str = now.strftime('%m/%d/%Y, %I:%M:%S %p')
             
@@ -2077,7 +2086,6 @@ def create_order():
                 branch_id
             ))
             
-            # Update customer points if applicable
             if data.get('customer'):
                 cur.execute("""
                     UPDATE customers 
@@ -2098,7 +2106,6 @@ def create_order():
             if low_stock_warnings:
                 response['warnings'] = {'low_stock': low_stock_warnings}
             
-            # Emit real-time WebSocket updates
             if branch_id:
                 try:
                     order_update_data = {
@@ -2313,11 +2320,16 @@ def create_customer():
         
         cur = conn.cursor()
         
+        # Get branch_id from session instead of request
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
         customer_id = int(datetime.now().timestamp() * 1000)
         
         cur.execute("""
-            INSERT INTO customers (id, name, phone, email, birthday, loyalty_points, total_spent, visit_count)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO customers (id, name, phone, email, birthday, loyalty_points, total_spent, visit_count, branch_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         """, (
             customer_id,
             data['name'],
@@ -2326,7 +2338,8 @@ def create_customer():
             data.get('birthday'),
             data.get('loyaltyPoints', 0),
             data.get('totalSpent', 0),
-            data.get('visitCount', 0)
+            data.get('visitCount', 0),
+            branch_id  # Use branch_id from session
         ))
         
         conn.commit()
@@ -2937,41 +2950,71 @@ def switch_branch(branch_id):
     
     conn = None
     try:
+        
         conn = get_db_connection()
         if not conn:
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
         cur = conn.cursor()
         
-        # Check if branch exists and user has access
-        cur.execute("SELECT id, name, code, settings FROM branches WHERE id = %s", (branch_id,))
+        # Check if branch exists
+        cur.execute("SELECT id, name, code, address, phone, email, manager, is_default, settings, created_at, updated_at FROM branches WHERE id = %s", (branch_id,))
         branch = cur.fetchone()
+        
         if not branch:
+            cur.close()
             return jsonify({'success': False, 'error': 'Branch not found'}), 404
         
-        # Verify user has access to this branch
+        # Get user's branch permissions
         user_id = session.get('user_id')
-        cur.execute("SELECT branch_permissions FROM users WHERE id = %s", (user_id,))
+        if not user_id:
+            cur.close()
+            return jsonify({'success': False, 'error': 'User not authenticated'}), 401
+        
+        cur.execute("SELECT role, permissions, branch_permissions, branch_id FROM users WHERE id = %s", (user_id,))
         user = cur.fetchone()
         
-        if user and user.get('branch_permissions'):
-            import json
-            branch_permissions = user['branch_permissions']
-            if isinstance(branch_permissions, str):
-                branch_permissions = json.loads(branch_permissions)
+        if user and branch_id:
+            user_role = user.get('role', '')
+            user_branch_id = user.get('branch_id')
             
-            can_view_all = branch_permissions.get('viewAllBranches', False)
-            assigned_branches = branch_permissions.get('assignedBranches', [])
-            
-            if not can_view_all and str(branch_id) not in assigned_branches:
-                return jsonify({'success': False, 'error': 'Access denied to this branch'}), 403
+            # Admins and managers can access all branches
+            if user_role in ('admin', 'manager'):
+                pass  # Allow access
+            elif user_role == 'staff' or user_role == 'cook':
+                # Staff/cook can only access their assigned branch
+                if user_branch_id and int(user_branch_id) != int(branch_id):
+                    # Check branch_permissions for assigned branches
+                    branch_perms = user.get('branch_permissions')
+                    can_switch = False
+                    
+                    if branch_perms:
+                        if isinstance(branch_perms, str):
+                            try:
+                                branch_perms = json.loads(branch_perms)
+                            except:
+                                branch_perms = {}
+                        
+                        can_view_all = branch_perms.get('viewAllBranches', False)
+                        can_switch_branch = branch_perms.get('canSwitchBranch', False)
+                        assigned_branches = branch_perms.get('assignedBranches', [])
+                        
+                        if can_view_all or can_switch_branch:
+                            can_switch = True
+                        elif assigned_branches and str(branch_id) in [str(b) for b in assigned_branches]:
+                            can_switch = True
+                    
+                    if not can_switch:
+                        cur.close()
+                        return jsonify({'success': False, 'error': 'Access denied to this branch'}), 403
         
         # Store branch in session
         session['branch_id'] = branch_id
         session['branch_name'] = branch['name']
-        session['branch_code'] = branch['code']
+        session['branch_code'] = branch.get('code', '')
+        session.modified = True  # Ensure session is saved
         
-        # Also store in database for persistence across sessions
+        # Update user's last branch in database
         cur.execute("UPDATE users SET last_branch_id = %s WHERE id = %s", (branch_id, user_id))
         conn.commit()
         
@@ -2979,17 +3022,31 @@ def switch_branch(branch_id):
         
         logger.info(f"User {session.get('user_name')} switched to branch: {branch['name']} (ID: {branch_id})")
         
+        # Convert branch data for JSON response
+        branch_data = {}
+        for key, value in dict(branch).items():
+            if isinstance(value, datetime):
+                branch_data[key] = value.isoformat()
+            elif isinstance(value, Decimal):
+                branch_data[key] = float(value)
+            else:
+                branch_data[key] = value
+        
         return jsonify({
             'success': True,
-            'branch': {
-                'id': branch['id'],
-                'name': branch['name'],
-                'code': branch['code']
-            }
+            'branch': branch_data,
+            'message': f'Switched to {branch["name"]}'
         })
         
     except Exception as e:
         logger.error(f"Error switching branch: {e}")
+        import traceback
+        traceback.print_exc()
+        if conn:
+            try:
+                conn.rollback()
+            except:
+                pass
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
@@ -3620,7 +3677,8 @@ if __name__ == '__main__':
     print("=" * 60)
     print("Restaurant POS System - Flask Backend")
     print("=" * 60)
-    print("Server: http://127.0.0.1:5000")
+    # CHANGE THIS PORT NUMBER
+    print("Server: http://127.0.0.1:5001")  # Changed from 5000 to 5001
     print("Database: PostgreSQL")
     print("PIN Hashing: SHA-256 with salt")
     print("Session Timeout: 8 hours")
@@ -3634,8 +3692,8 @@ if __name__ == '__main__':
     init_graceful_shutdown(app)
     
     try:
-        # Use socketio.run instead of app.run for WebSocket support
-        socketio.run(app, debug=True, port=5000, host='127.0.0.1', allow_unsafe_werkzeug=True)
+        # CHANGE THIS PORT NUMBER TOO
+        socketio.run(app, debug=True, port=5001, host='127.0.0.1', allow_unsafe_werkzeug=True)  # Changed from 5000 to 5001
     except KeyboardInterrupt:
         print("\n⚠️ Keyboard interrupt received")
     finally:

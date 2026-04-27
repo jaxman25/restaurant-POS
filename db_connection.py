@@ -15,20 +15,35 @@ def init_connection_pool(max_retries=3, retry_delay=2):
     """Initialize the database connection pool with retry logic"""
     global _connection_pool
     
+    # Read pool size from environment variables with defaults
+    min_connections = int(os.getenv('DB_MIN_CONNECTIONS', '2'))
+    max_connections = int(os.getenv('DB_MAX_CONNECTIONS', '20'))
+    connection_timeout = int(os.getenv('DB_CONNECTION_TIMEOUT', '10'))
+    
+    # Validate pool sizes
+    if min_connections < 1:
+        min_connections = 1
+    if max_connections < min_connections:
+        max_connections = min_connections + 5
+    if max_connections > 50:
+        max_connections = 50
+    
+    print(f"📊 DB Pool config: min={min_connections}, max={max_connections}, timeout={connection_timeout}s")
+    
     for attempt in range(max_retries):
         try:
             _connection_pool = psycopg2.pool.SimpleConnectionPool(
-                2,   # Minimum connections (increased from 1)
-                20,  # Maximum connections
+                min_connections,
+                max_connections,
                 dbname=os.getenv('DB_NAME', 'restaurant_pos'),
                 user=os.getenv('DB_USER', 'postgres'),
                 password=os.getenv('DB_PASSWORD', 'postgres'),
                 host=os.getenv('DB_HOST', 'localhost'),
                 port=os.getenv('DB_PORT', '5432'),
                 cursor_factory=RealDictCursor,
-                connect_timeout=10  # Add connection timeout
+                connect_timeout=connection_timeout
             )
-            print("✅ Database connection pool initialized")
+            print(f"✅ Database connection pool initialized (min={min_connections}, max={max_connections})")
             return True
         except OperationalError as e:
             print(f"❌ Failed to initialize connection pool (attempt {attempt + 1}/{max_retries}): {e}")
@@ -41,32 +56,19 @@ def init_connection_pool(max_retries=3, retry_delay=2):
 
 def reset_connection(conn):
     """Reset connection to default state before returning to pool"""
-    if conn:
+    if conn and not conn.closed:
         try:
-            # First, rollback any open transaction
-            if not conn.closed:
-                try:
-                    conn.rollback()
-                except Exception:
-                    pass
-                
-                # Only set autocommit if connection is not in a transaction
-                try:
-                    # Check if we're in a transaction by seeing if there's a status
-                    if conn.get_transaction_status() != 0:  # 0 means no transaction
-                        conn.rollback()
-                    conn.autocommit = True
-                except Exception as e:
-                    # If we get "set_session cannot be used inside a transaction", 
-                    # rollback first and try again
-                    try:
-                        conn.rollback()
-                        conn.autocommit = True
-                    except Exception:
-                        pass
+            # Rollback any pending transaction
+            conn.rollback()
+            conn.autocommit = True
         except Exception as e:
-            print(f"⚠️ Error resetting connection: {e}")
-            # Don't raise - just log and continue
+            # If we get "set_session cannot be used inside a transaction", 
+            # rollback first and try again
+            try:
+                conn.rollback()
+                conn.autocommit = True
+            except Exception:
+                pass
 
 def get_db_connection():
     """Get a connection from the pool with timeout and validation"""
@@ -74,8 +76,9 @@ def get_db_connection():
     if _connection_pool is None:
         if not init_connection_pool():
             return None
+    
     try:
-        # Set a timeout for getting a connection (5 seconds)
+        # Get connection with timeout
         conn = _connection_pool.getconn()
         
         # Reset the connection to a clean state
@@ -91,7 +94,6 @@ def release_db_connection(conn):
     global _connection_pool
     if _connection_pool and conn:
         try:
-            # Reset connection to clean state
             reset_connection(conn)
             _connection_pool.putconn(conn)
         except Exception as e:
@@ -129,12 +131,3 @@ def get_db():
     finally:
         if conn:
             release_db_connection(conn)
-
-def close_all_connections():
-    """Close all connections in the pool (call on app shutdown)"""
-    try:
-        from db_connection import close_all_connections as db_close_all
-        db_close_all()
-        print("✅ All database connections closed")
-    except Exception as e:
-        print(f"❌ Error closing database connections: {e}")

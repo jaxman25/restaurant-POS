@@ -16,6 +16,7 @@ let inventoryTransactions = [];
 let itemToDelete = null;
 let deleteCallback = null;
 let restaurantInfoCache = null;
+let currentEditingRecipeItemId = null;
 
 // Currency state
 let currencySymbol = "KSh";
@@ -79,11 +80,24 @@ function safeHtml(html) {
         "thead",
         "tbody",
         "button",
+        "a",
+        "img",
+        "ul",
+        "li",
       ],
-      ALLOWED_ATTR: ["class", "id", "style"],
+      ALLOWED_ATTR: [
+        "class",
+        "id",
+        "style",
+        "href",
+        "src",
+        "alt",
+        "title",
+        "data-*",
+      ],
+      ALLOW_DATA_ATTR: true,
     });
   }
-  // Fallback if DOMPurify is not loaded
   return escapeHtml(html);
 }
 
@@ -4435,7 +4449,11 @@ function updateCurrencyPreview() {
 
 // Format price with current currency (converts from KES stored value)
 function formatPrice(priceInKES) {
-  const convertedValue = priceInKES * exchangeRate;
+  // Ensure price is a number
+  let numericPrice = parseFloat(priceInKES);
+  if (isNaN(numericPrice)) numericPrice = 0;
+
+  const convertedValue = numericPrice * exchangeRate;
   return `${currencySymbol} ${convertedValue.toFixed(2)}`;
 }
 
@@ -5195,11 +5213,9 @@ async function login() {
         "success",
       );
     } else {
-      // Record failed attempt
-      if (recordFailedAttempt()) {
-        clearPin();
-      }
-      showNotification(data.error || __("Invalid PIN"), "error");
+      // Show the actual error from server
+      console.error("Login failed:", data);
+      showNotification(data.error || "Invalid PIN", "error");
       clearPin();
     }
   } catch (error) {
@@ -7363,63 +7379,66 @@ function loadMenuItemsForDisplay() {
 
 // Display menu items in the list
 function displayMenuItems(items) {
-    const list = document.getElementById('menu-items-list');
-    if (!list) return;
-    
-    if (!items || items.length === 0) {
-        list.innerHTML = '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
-        return;
+  const list = document.getElementById("menu-items-list");
+  if (!list) return;
+
+  if (!items || items.length === 0) {
+    list.innerHTML =
+      '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
+    return;
+  }
+
+  let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
+
+  items.forEach((item) => {
+    const safeName = escapeHtml(item.name);
+    const safeCategory = escapeHtml(item.category);
+    const safePrice = escapeHtml(formatPrice(item.price));
+
+    // Get recipe status
+    const hasRecipe = item.ingredient_count > 0;
+    const recipeBadge = hasRecipe
+      ? '<span class="badge-success" style="margin-left: 8px;"><i class="fas fa-check"></i> Recipe Ready</span>'
+      : '<span class="badge-warning" style="margin-left: 8px;"><i class="fas fa-exclamation-triangle"></i> No Recipe</span>';
+
+    html += `<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border: 1px solid #e0e0e0; border-radius: 8px;" data-item-id="${item.id}">`;
+    html += '<div style="display: flex; align-items: center; gap: 15px;">';
+    html +=
+      '<div style="width: 40px; height: 40px; background: #e8f5e9; border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
+    html +=
+      '<i class="fas fa-utensils" style="color: #27ae60; font-size: 20px;"></i>';
+    html += "</div>";
+    html += "<div>";
+    html += `<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">${safeName}${recipeBadge}</div>`;
+    html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
+    html += `<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">${safeCategory}</span>`;
+    if (hasRecipe) {
+      html += `<span style="color: #7f8c8d; font-size: 12px;"><i class="fas fa-list-ul"></i> ${item.ingredient_count} ingredients</span>`;
     }
-    
-    let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
-    
-    items.forEach((item) => {
-        const safeName = escapeHtml(item.name);
-        const safeCategory = escapeHtml(item.category);
-        const safePrice = escapeHtml(formatPrice(item.price));
-        
-        // Get recipe status
-        const hasRecipe = item.ingredient_count > 0;
-        const recipeBadge = hasRecipe 
-            ? '<span class="badge-success" style="margin-left: 8px;"><i class="fas fa-check"></i> Recipe Ready</span>'
-            : '<span class="badge-warning" style="margin-left: 8px;"><i class="fas fa-exclamation-triangle"></i> No Recipe</span>';
-        
-        html += `<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border: 1px solid #e0e0e0; border-radius: 8px;" data-item-id="${item.id}">`;
-        html += '<div style="display: flex; align-items: center; gap: 15px;">';
-        html += '<div style="width: 40px; height: 40px; background: #e8f5e9; border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
-        html += '<i class="fas fa-utensils" style="color: #27ae60; font-size: 20px;"></i>';
-        html += '</div>';
-        html += '<div>';
-        html += `<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">${safeName}${recipeBadge}</div>`;
-        html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
-        html += `<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">${safeCategory}</span>`;
-        if (hasRecipe) {
-            html += `<span style="color: #7f8c8d; font-size: 12px;"><i class="fas fa-list-ul"></i> ${item.ingredient_count} ingredients</span>`;
-        }
-        html += '</div>';
-        html += '</div>';
-        html += '</div>';
-        html += '<div style="display: flex; align-items: center; gap: 20px;">';
-        html += `<span style="font-weight: bold; color: #27ae60; font-size: 20px;">${safePrice}</span>`;
-        html += `<button class="btn-sm btn-info" onclick="manageRecipe(${item.id}, '${safeName}')" title="Manage Recipe">`;
-        html += '<i class="fas fa-list-ul"></i> Recipe';
-        html += '</button>';
-        html += `<button class="delete-menu-item-btn" data-item-id="${item.id}" data-item-name="${safeName}" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">`;
-        html += '<i class="fas fa-trash"></i>';
-        html += '</button>';
-        html += '</div>';
-        html += '</div>';
-    });
-    
-    html += '</div>';
-    list.innerHTML = safeHtml(html);
-    
-    // Attach event listeners
-    const deleteButtons = list.querySelectorAll('.delete-menu-item-btn');
-    deleteButtons.forEach((btn) => {
-        btn.removeEventListener('click', handleDeleteClick);
-        btn.addEventListener('click', handleDeleteClick);
-    });
+    html += "</div>";
+    html += "</div>";
+    html += "</div>";
+    html += '<div style="display: flex; align-items: center; gap: 20px;">';
+    html += `<span style="font-weight: bold; color: #27ae60; font-size: 20px;">${safePrice}</span>`;
+    html += `<button class="btn-sm btn-info" onclick="manageRecipe(${item.id}, '${safeName}')" title="Manage Recipe">`;
+    html += '<i class="fas fa-list-ul"></i> Recipe';
+    html += "</button>";
+    html += `<button class="delete-menu-item-btn" data-item-id="${item.id}" data-item-name="${safeName}" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">`;
+    html += '<i class="fas fa-trash"></i>';
+    html += "</button>";
+    html += "</div>";
+    html += "</div>";
+  });
+
+  html += "</div>";
+  list.innerHTML = safeHtml(html);
+
+  // Attach event listeners
+  const deleteButtons = list.querySelectorAll(".delete-menu-item-btn");
+  deleteButtons.forEach((btn) => {
+    btn.removeEventListener("click", handleDeleteClick);
+    btn.addEventListener("click", handleDeleteClick);
+  });
 }
 
 // Separate handler function for delete clicks
@@ -7814,21 +7833,6 @@ document.addEventListener("DOMContentLoaded", function () {
     attributeFilter: ["class"],
   });
 });
-
-// Helper function to escape HTML
-function escapeHtml(str) {
-  if (!str) return "";
-  if (typeof str !== "string") str = String(str);
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-    .replace(/\//g, "&#x2F;")
-    .replace(/`/g, "&#x60;")
-    .replace(/=/g, "&#x3D;");
-}
 
 // Safe text content
 function safeText(str) {
@@ -8655,7 +8659,7 @@ function renderMenu() {
   const searchTerm =
     document.getElementById("menu-search")?.value.toLowerCase() || "";
 
-  let filtered = menuItems; // Use the global menuItems array
+  let filtered = [...menuItems];
 
   if (currentFilter !== "all") {
     filtered = filtered.filter((item) => item.category === currentFilter);
@@ -8669,17 +8673,20 @@ function renderMenu() {
 
   if (filtered.length === 0) {
     grid.innerHTML =
-      '<div class="loading">' + __("No Menu Items Found") + "</div>";
+      '<div class="loading">' +
+      escapeHtml(__("No Menu Items Found")) +
+      "</div>";
     return;
   }
 
   let html = "";
-  filtered.forEach((item) => {
+  for (const item of filtered) {
     html += '<div class="menu-item" onclick="addToCart(' + item.id + ')">';
     html += '<div class="menu-item-name">' + escapeHtml(item.name) + "</div>";
-    html += '<div class="price">' + formatPrice(item.price) + "</div>";
+    html +=
+      '<div class="price">' + escapeHtml(formatPrice(item.price)) + "</div>";
     html += "</div>";
-  });
+  }
 
   grid.innerHTML = html;
 }
@@ -8935,47 +8942,26 @@ function renderInventory(items) {
   if (!items || items.length === 0) {
     tbody.innerHTML =
       '<tr><td colspan="5" class="loading">' +
-      __("No Inventory Items Found") +
+      escapeHtml(__("No Inventory Items Found")) +
       "</td></tr>";
-
-    const totalValueEl = document.getElementById("total-inventory-value");
-    if (totalValueEl) totalValueEl.textContent = formatPrice(0);
-
-    const lowStockCountEl = document.getElementById("low-stock-count");
-    if (lowStockCountEl) lowStockCountEl.textContent = "0";
-
-    const badge = document.getElementById("inventory-badge");
-    if (badge) {
-      badge.textContent = "0";
-      badge.style.display = "none";
-    }
+    updateInventoryStats(0, 0);
     return;
   }
 
-  // Calculate counts
+  // Calculate stats
   const lowStock = items.filter(
     (item) => item.stock > 0 && item.stock <= item.reorder,
   ).length;
   const outOfStock = items.filter((item) => item.stock <= 0).length;
   const totalValueKES = calculateTotalInventoryValue();
-
-  const lowStockCountEl = document.getElementById("low-stock-count");
-  if (lowStockCountEl) lowStockCountEl.textContent = lowStock + outOfStock;
-
-  const totalValueEl = document.getElementById("total-inventory-value");
-  if (totalValueEl) totalValueEl.textContent = formatPrice(totalValueKES);
-
   const alertCount = lowStock + outOfStock;
-  const badge = document.getElementById("inventory-badge");
-  if (badge) {
-    badge.textContent = alertCount;
-    badge.style.display = alertCount > 0 ? "inline-block" : "none";
-  }
 
-  // Build HTML with proper table structure
+  // Update stats display
+  updateInventoryStats(totalValueKES, alertCount);
+
   let html = "";
-  items.forEach((item) => {
-    if (!item) return;
+  for (const item of items) {
+    if (!item) continue;
 
     let statusClass = "badge-success";
     let statusText = __("In Stock");
@@ -8988,7 +8974,7 @@ function renderInventory(items) {
       statusText = __("Low Stock");
     }
 
-    // Format stock display based on unit type
+    // Format stock display
     let stockDisplay = item.stock;
     if (
       item.unit === "kg" ||
@@ -9030,15 +9016,14 @@ function renderInventory(items) {
     const warningIcon =
       item.stock <= 0 && matchingMenuItem
         ? '<span class="warning-icon" title="' +
-          escapeHtml(__("No Menu Item Found")) +
+          escapeHtml(__("Item on menu but out of stock")) +
           '"><i class="fas fa-exclamation-triangle"></i></span> '
         : "";
 
-    // CRITICAL FIX: Build proper table row with individual cells
     html += "<tr>";
     html +=
       "<td>" + warningIcon + escapeHtml(item.name || __("unnamed")) + "</td>";
-    html += "<td>" + stockDisplay + "</td>";
+    html += "<td>" + escapeHtml(String(stockDisplay)) + "</td>";
     html += "<td>" + escapeHtml(unitDisplay) + "</td>";
     html +=
       '<td><span class="' +
@@ -9064,20 +9049,23 @@ function renderInventory(items) {
     } else {
       html += "-";
     }
-
     html += "</td>";
     html += "</tr>";
-  });
+  }
 
   tbody.innerHTML = html;
 }
 
 function calculateTotalInventoryValue() {
-  if (!inventoryItems.length) return 0;
-  return inventoryItems.reduce(
-    (sum, item) => sum + (item.cost || 0) * (item.stock || 0),
-    0,
-  );
+  if (!inventoryItems || inventoryItems.length === 0) return 0;
+
+  let total = 0;
+  for (const item of inventoryItems) {
+    const cost = parseFloat(item.cost) || 0;
+    const stock = parseFloat(item.stock) || 0;
+    total += cost * stock;
+  }
+  return total;
 }
 
 function populateInventoryDropdown() {
@@ -9200,10 +9188,10 @@ function suggestInventoryItems() {
         invItem.name &&
         invItem.name.toLowerCase() === menuItem.name.toLowerCase(),
     );
-    
+
     // Check if this menu item has a recipe (ingredients already set up)
     const hasRecipe = menuItem.ingredient_count > 0;
-    
+
     // Only suggest if NO inventory item AND NO recipe exists
     return !hasInventory && !hasRecipe;
   });
@@ -9272,7 +9260,7 @@ function suggestInventoryItems() {
       });
 
       html += `</div>`;
-      
+
       // Add note about recipes
       html += `
         <p style="margin-top: 10px; font-size: 12px; color: #7f8c8d;">
@@ -9280,7 +9268,7 @@ function suggestInventoryItems() {
           Tip: You can also create recipes with multiple ingredients from the Menu Management section.
         </p>
       `;
-      
+
       suggestionsEl.innerHTML = html;
       suggestionsEl.style.display = "block";
       return;
@@ -9289,11 +9277,15 @@ function suggestInventoryItems() {
     // Case 3: All menu items have inventory tracking OR recipes
     if (missingInventory.length === 0 && currentMenuItems.length > 0) {
       // Check if any menu items have recipes vs just inventory
-      const hasRecipes = currentMenuItems.some(item => item.ingredient_count > 0);
-      const hasInventory = currentMenuItems.some(item => 
-        currentInventoryItems.some(inv => inv.name.toLowerCase() === item.name.toLowerCase())
+      const hasRecipes = currentMenuItems.some(
+        (item) => item.ingredient_count > 0,
       );
-      
+      const hasInventory = currentMenuItems.some((item) =>
+        currentInventoryItems.some(
+          (inv) => inv.name.toLowerCase() === item.name.toLowerCase(),
+        ),
+      );
+
       if (hasRecipes || hasInventory) {
         suggestionsEl.innerHTML = `
           <h4 style="margin: 0 0 5px 0; color: #27ae60; font-size: 14px;">
@@ -9346,9 +9338,48 @@ function closeAddInventoryModal() {
   }
 }
 
-// =============================================
-// ADD INVENTORY ITEM - FIXED
-// =============================================
+function updateInventoryStats(totalValueKES = null, alertCount = null) {
+  // Calculate if not provided
+  if (totalValueKES === null) {
+    totalValueKES = calculateTotalInventoryValue();
+  }
+
+  if (alertCount === null && inventoryItems) {
+    const lowStock = inventoryItems.filter(
+      (item) => item.stock > 0 && item.stock <= item.reorder,
+    ).length;
+    const outOfStock = inventoryItems.filter((item) => item.stock <= 0).length;
+    alertCount = lowStock + outOfStock;
+  }
+
+  // Update total value display
+  const totalValueEl = document.getElementById("total-inventory-value");
+  if (totalValueEl) {
+    totalValueEl.textContent = formatPrice(totalValueKES);
+  }
+
+  // Update low stock count display
+  const lowStockCountEl = document.getElementById("low-stock-count");
+  if (lowStockCountEl) {
+    lowStockCountEl.textContent = alertCount || 0;
+  }
+
+  // Update inventory badge in sidebar
+  const badge = document.getElementById("inventory-badge");
+  if (badge) {
+    badge.textContent = alertCount || 0;
+    badge.style.display = (alertCount || 0) > 0 ? "inline-block" : "none";
+  }
+}
+
+function calculateTotalInventoryValue() {
+  if (!inventoryItems || inventoryItems.length === 0) return 0;
+  return inventoryItems.reduce(
+    (sum, item) =>
+      sum + (parseFloat(item.cost) || 0) * (parseFloat(item.stock) || 0),
+    0,
+  );
+}
 
 const originalAddInventoryItem = window.addInventoryItem;
 window.addInventoryItem = async function () {
@@ -10374,68 +10405,33 @@ function renderKitchenOrders() {
   const container = document.getElementById("kitchen-orders");
   if (!container) return;
 
-  // Check if user has permission to clear completed orders
-  const canClearCompleted =
-    hasPermission("reports") ||
-    hasPermission("settings") ||
-    currentUser.role === "admin";
-  const clearBtn = document.getElementById("clear-completed-btn");
-
-  if (clearBtn) {
-    // Count completed orders (ready, completed, done)
-    const completedCount = kitchenOrders.filter(
-      (o) =>
-        o.status === "ready" || o.status === "completed" || o.status === "done",
-    ).length;
-
-    if (canClearCompleted && completedCount > 0) {
-      clearBtn.style.display = "inline-flex";
-      clearBtn.style.marginTop = "15px";
-      clearBtn.innerHTML = `<i class="fas fa-trash"></i> Clear Completed (${completedCount})`;
-    } else {
-      clearBtn.style.display = "none";
-    }
-  }
-
   if (!kitchenOrders || kitchenOrders.length === 0) {
     container.innerHTML =
-      '<div class="loading">' + __("No Active Orders") + "</div>";
+      '<div class="loading">' + escapeHtml(__("No Active Orders")) + "</div>";
     updateKitchenBadges();
     return;
   }
 
-  // Sort orders: new first, then preparing, then ready
   const sortedOrders = [...kitchenOrders].sort((a, b) => {
-    const statusOrder = {
-      new: 0,
-      preparing: 1,
-      ready: 2,
-      completed: 3,
-      done: 3,
-    };
-    const statusA = statusOrder[a.status] || 999;
-    const statusB = statusOrder[b.status] || 999;
-
-    if (statusA !== statusB) {
-      return statusA - statusB;
-    }
-    // If same status, sort by time (newest first)
+    const statusOrder = { new: 0, preparing: 1, ready: 2 };
+    const statusA = statusOrder[a.status] ?? 999;
+    const statusB = statusOrder[b.status] ?? 999;
+    if (statusA !== statusB) return statusA - statusB;
     return new Date(`1970/01/01 ${b.time}`) - new Date(`1970/01/01 ${a.time}`);
   });
 
   updateKitchenBadges();
 
   let html = "";
-  sortedOrders.forEach((order) => {
+  for (const order of sortedOrders) {
     const canUpdate = hasPermission("kitchen") || currentUser?.role === "cook";
 
-    // Map status to display text
     let statusDisplay = order.status;
-    if (order.status === "new") statusDisplay = "🆕 New";
-    else if (order.status === "preparing") statusDisplay = "👨‍🍳 Preparing";
-    else if (order.status === "ready") statusDisplay = "✅ Ready";
-    else if (order.status === "completed") statusDisplay = "✅ Completed";
-    else if (order.status === "done") statusDisplay = "✅ Done";
+    if (order.status === "new") statusDisplay = "🆕 " + escapeHtml(__("New"));
+    else if (order.status === "preparing")
+      statusDisplay = "👨‍🍳 " + escapeHtml(__("Preparing"));
+    else if (order.status === "ready")
+      statusDisplay = "✅ " + escapeHtml(__("Ready"));
 
     const printOrder = {
       id: order.id,
@@ -10454,80 +10450,80 @@ function renderKitchenOrders() {
 
     const printOrderJson = JSON.stringify(printOrder).replace(/'/g, "\\'");
 
-    html += '<div class="kitchen-order-card ' + order.status + '">';
+    html += '<div class="kitchen-order-card ' + escapeHtml(order.status) + '">';
     html += '<div class="kitchen-order-header">';
     html +=
       '<span class="kitchen-order-table">' +
       escapeHtml(order.table_number || __("unknown")) +
       "</span>";
     html +=
-      '<span class="kitchen-order-time">' + (order.time || "") + "</span>";
+      '<span class="kitchen-order-time">' +
+      escapeHtml(order.time || "") +
+      "</span>";
     html += "</div>";
     html += '<div class="kitchen-order-items">';
 
     if (order.items && order.items.length > 0) {
-      order.items.forEach((item) => {
+      for (const item of order.items) {
         html +=
           '<div class="kitchen-order-item">' +
           (item.quantity || 1) +
           "x " +
           escapeHtml(item.name || __("unknown")) +
           "</div>";
-      });
+      }
     } else {
-      html += '<div class="kitchen-order-item">' + __("No Items") + "</div>";
+      html +=
+        '<div class="kitchen-order-item">' +
+        escapeHtml(__("No Items")) +
+        "</div>";
     }
 
     html += "</div>";
     html += '<div class="kitchen-order-footer">';
     html +=
       '<i class="fas fa-user"></i> ' +
-      __("Taken By") +
+      escapeHtml(__("Taken By")) +
       ": " +
       escapeHtml(order.created_by || __("unknown"));
-    html += "<br><small>Status: " + statusDisplay + "</small>";
+    html +=
+      "<br><small>" +
+      escapeHtml(__("Status")) +
+      ": " +
+      statusDisplay +
+      "</small>";
     html += "</div>";
 
-    // Only show action buttons for non-completed orders
     if (order.status !== "completed" && order.status !== "done") {
       html += '<div class="kitchen-order-actions">';
-
       if (canUpdate) {
         if (order.status === "new") {
           html +=
             '<button class="btn-secondary" onclick="updateOrderStatus(' +
             order.id +
             ", 'preparing')\">" +
-            __("Start Preparing") +
+            escapeHtml(__("Start Preparing")) +
             "</button>";
         } else if (order.status === "preparing") {
           html +=
             '<button class="btn-primary" onclick="updateOrderStatus(' +
             order.id +
             ", 'ready')\">" +
-            __("Mark Ready") +
+            escapeHtml(__("Mark Ready")) +
             "</button>";
         }
       }
-
       html +=
         '<button class="btn-info" onclick=\'printKitchenTicket(' +
         printOrderJson +
         ')\' style="margin-left: 5px;">';
-      html += '<i class="fas fa-print"></i> ' + __("print");
+      html += '<i class="fas fa-print"></i> ' + escapeHtml(__("print"));
       html += "</button>";
-      html += "</div>";
-    } else {
-      // Show completed badge
-      html +=
-        '<div style="text-align: center; margin-top: 10px; padding: 5px; background: #e8f5e9; border-radius: 4px;">';
-      html +=
-        '<span style="color: #27ae60;"><i class="fas fa-check-circle"></i> Completed</span>';
       html += "</div>";
     }
 
     html += "</div>";
-  });
+  }
 
   container.innerHTML = html;
 }
@@ -10886,12 +10882,12 @@ function renderCustomersTable() {
                 <td class="loyalty-points">${(customer.loyaltyPoints || 0).toLocaleString()} pts</td>
                 <td><span class="tier-badge ${tierClass}">${tierDisplay}</span></td>
                 <td class="total-spent">${formatPrice(customer.totalSpent || 0)}</td>
-                <td class="action-buttons">
+                <td class="action-buttons" style="display: flex; gap: 5px;">
                     <button class="btn-sm btn-primary" onclick="editCustomer(${customer.id})">
-                        <i class="fas fa-edit"></i> Edit
+                        <i class="fas fa-edit"></i>
                     </button>
                     <button class="btn-sm btn-danger" onclick="deleteCustomer(${customer.id})">
-                        <i class="fas fa-trash"></i> Delete
+                        <i class="fas fa-trash"></i>
                     </button>
                 </td>
             </tr>
@@ -10926,8 +10922,8 @@ function searchManagementCustomers() {
   if (filtered.length === 0) {
     tbody.innerHTML = `
             <tr>
-                <td colspan="7" class="loading">
-                    <i class="fas fa-search" style="font-size: 24px; margin-bottom: 10px; display: block;"></i>
+                <td colspan="7" style="text-align: center; padding: 40px; color: #7f8c8d;">
+                    <i class="fas fa-search" style="font-size: 48px; margin-bottom: 15px; opacity: 0.5; display: block;"></i>
                     No customers found matching "${escapeHtml(searchTerm)}"
                 </td>
             </tr>
@@ -10939,11 +10935,7 @@ function searchManagementCustomers() {
   filtered.forEach((customer) => {
     const tier = getCustomerTier(customer.loyaltyPoints || 0);
     const tierClass =
-      tier === "Gold"
-        ? "badge-gold"
-        : tier === "Silver"
-          ? "badge-silver"
-          : "badge-bronze";
+      tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
     const tierDisplay =
       tier === "Gold"
         ? "🥇 Gold"
@@ -10953,21 +10945,25 @@ function searchManagementCustomers() {
 
     html += `
             <tr>
-                <td><strong>${escapeHtml(customer.name || "Unknown")}</strong></td>
-                <td>${escapeHtml(customer.phone || "-")}</td>
-                <td>${escapeHtml(customer.email || "-")}</td>
-                <td><span style="font-weight: 600; color: #f39c12;">${(customer.loyaltyPoints || 0).toLocaleString()} pts</span></td>
-                <td><span class="${tierClass}">${tierDisplay}</span></td>
-                <td><span style="font-weight: 600; color: #27ae60;">${formatPrice(customer.totalSpent || 0)}</span></td>
-                <td class="actions">
-                    <button class="btn-sm btn-primary" onclick="editCustomer(${customer.id})"><i class="fas fa-edit"></i> Edit</button>
-                    <button class="btn-sm btn-danger" onclick="deleteCustomer(${customer.id})"><i class="fas fa-trash"></i> Delete</button>
+                <td class="customer-name"><strong>${escapeHtml(customer.name || "Unknown")}</strong></td>
+                <td class="customer-phone">${escapeHtml(customer.phone || "-")}</td>
+                <td class="customer-email">${escapeHtml(customer.email || "-")}</td>
+                <td class="loyalty-points">${(customer.loyaltyPoints || 0).toLocaleString()} pts</td>
+                <td><span class="tier-badge ${tierClass}">${tierDisplay}</span></td>
+                <td class="total-spent">${formatPrice(customer.totalSpent || 0)}</td>
+                <td class="action-buttons" style="display: flex; gap: 5px;">
+                    <button class="btn-sm btn-primary" onclick="editCustomer(${customer.id})">
+                        <i class="fas fa-edit"></i>
+                    </button>
+                    <button class="btn-sm btn-danger" onclick="deleteCustomer(${customer.id})">
+                        <i class="fas fa-trash"></i>
+                    </button>
                 </td>
             </tr>
         `;
   });
 
-  tbody.innerHTML = safeHtml(html);
+  tbody.innerHTML = html;
 }
 
 // Show add customer modal
@@ -11043,8 +11039,18 @@ async function saveCustomer() {
   const points =
     parseInt(document.getElementById("customer-points").value) || 0;
 
+  // Get current branch ID from session or global variable
+  const branchId = currentBranch
+    ? currentBranch.id
+    : window.currentBranchId || null;
+
   if (!name) {
     showNotification("Please enter customer name", "error");
+    return;
+  }
+
+  if (!branchId) {
+    showNotification("No branch selected. Please refresh the page.", "error");
     return;
   }
 
@@ -11060,6 +11066,7 @@ async function saveCustomer() {
     email: email || null,
     birthday: birthdayValue,
     loyaltyPoints: points,
+    branch_id: branchId, // ADD THIS LINE - include branch_id
   };
 
   const saveBtn = document.querySelector("#customer-modal .btn-primary");
@@ -11109,12 +11116,10 @@ async function saveCustomer() {
       // If POS customer search area is visible, refresh the search results
       const searchArea = document.getElementById("customer-search-area");
       if (searchArea && searchArea.style.display === "block") {
-        // Refresh the customer search results
         const searchTerm = document.getElementById("customer-search").value;
         if (searchTerm) {
           searchCustomers();
         } else {
-          // Show recent customers
           searchCustomers();
         }
       }
@@ -12008,6 +12013,7 @@ async function completePayment() {
     paymentMethod: currentPaymentMethod,
     staff: currentUser ? currentUser.name : "unknown",
     timestamp: new Date().toLocaleString(),
+    branch_id: currentBranch ? currentBranch.id : null, // ADD THIS LINE
     customer: selectedCustomer
       ? {
           id: selectedCustomer.id,
@@ -13861,13 +13867,28 @@ async function handleBranchChange(branchId) {
   selector.disabled = true;
 
   try {
+    // FIXED: Don't send JSON body - the endpoint only needs the URL parameter
     const response = await fetch(`/api/branches/${branchId}/switch`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
       credentials: "include",
+      // IMPORTANT: Don't send body - branch_id is in URL
     });
+
+    // Check if response is OK
+    if (!response.ok) {
+      // Try to parse error
+      let errorMessage = `HTTP ${response.status}`;
+      try {
+        const errorData = await response.json();
+        errorMessage = errorData.error || errorMessage;
+      } catch (e) {
+        // Couldn't parse JSON error
+      }
+      throw new Error(errorMessage);
+    }
 
     const data = await response.json();
 
@@ -13919,7 +13940,7 @@ async function handleBranchChange(branchId) {
     }
   } catch (error) {
     console.error("❌ Error switching branch:", error);
-    showNotification("Error switching branch", "error");
+    showNotification("Error switching branch: " + error.message, "error");
     if (currentBranch) {
       document.getElementById("branch-selector").value = currentBranch.id;
     }
@@ -14184,14 +14205,24 @@ async function switchBranchInView(branchId) {
   }
 
   try {
-    // Try API first
+    // FIXED: Don't send JSON body
     const response = await fetch(`/api/branches/${branchId}/switch`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
       credentials: "include",
+      // IMPORTANT: Don't send body
     });
+
+    if (!response.ok) {
+      let errorMessage = `HTTP ${response.status}`;
+      try {
+        const errorData = await response.json();
+        errorMessage = errorData.error || errorMessage;
+      } catch (e) {}
+      throw new Error(errorMessage);
+    }
 
     const data = await response.json();
 
@@ -14217,11 +14248,7 @@ async function switchBranchInView(branchId) {
       showNotification(`✅ Switched to ${branch.name} branch`, "success");
 
       // Reload branch-specific data
-      loadMenuItems();
-      loadInventory();
-      loadCustomers();
-      loadSavedKitchenOrders();
-      updateDashboardMetrics();
+      await reloadBranchData();
 
       if (typeof addAuditLog === "function") {
         addAuditLog(
@@ -14236,7 +14263,7 @@ async function switchBranchInView(branchId) {
   } catch (error) {
     console.error("Error switching branch:", error);
 
-    // OFFLINE FALLBACK
+    // OFFLINE FALLBACK - still switch locally
     currentBranch = branch;
     branches = branches.map((b) => ({
       ...b,
@@ -14245,14 +14272,13 @@ async function switchBranchInView(branchId) {
 
     saveBranchesToLocal();
 
-    // IMMEDIATELY UPDATE ALL UI COMPONENTS
     renderViewBranchesList();
     updateBranchSelector();
     updateBranchPermissions();
 
     showNotification(
       `Switched to ${branch.name} branch (offline mode)`,
-      "success",
+      "warning",
     );
 
     if (typeof addAuditLog === "function") {
@@ -14862,6 +14888,9 @@ async function deleteBranch(branchId) {
 // Temporary storage for ingredients being added to new menu item
 let tempNewItemIngredients = [];
 
+// Temporary storage for ingredients being added to new menu item
+window.tempNewItemIngredients = [];
+
 // Load ingredients for menu item selection
 async function loadAvailableIngredients() {
   try {
@@ -14921,13 +14950,22 @@ function addIngredientToNewItem() {
     return;
   }
 
+  // Initialize tempNewItemIngredients if not exists
+  if (!window.tempNewItemIngredients) {
+    window.tempNewItemIngredients = [];
+  }
+
   // Check if already added
-  if (tempNewItemIngredients.find((i) => i.inventory_item_id == ingredientId)) {
+  if (
+    window.tempNewItemIngredients.find(
+      (i) => i.inventory_item_id == ingredientId,
+    )
+  ) {
     showNotification("This ingredient is already added", "warning");
     return;
   }
 
-  tempNewItemIngredients.push({
+  window.tempNewItemIngredients.push({
     inventory_item_id: parseInt(ingredientId),
     inventory_name: ingredientName,
     quantity: quantity,
@@ -14952,15 +14990,19 @@ function addIngredientToNewItem() {
 // Render temporary ingredients list
 function renderTempIngredients() {
   const container = document.getElementById("new-item-ingredients-list");
+  if (!container) return;
 
-  if (tempNewItemIngredients.length === 0) {
+  if (
+    !window.tempNewItemIngredients ||
+    window.tempNewItemIngredients.length === 0
+  ) {
     container.innerHTML =
       '<div class="empty-ingredients" style="text-align: center; padding: 10px; color: #95a5a6;">No ingredients added yet. Click "Add Ingredient" below.</div>';
     return;
   }
 
   let html = '<div style="display: flex; flex-direction: column; gap: 5px;">';
-  tempNewItemIngredients.forEach((ing, index) => {
+  window.tempNewItemIngredients.forEach((ing, index) => {
     html += `
             <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px; background: white; border-radius: 4px; border: 1px solid #e0e0e0;">
                 <span><strong>${escapeHtml(ing.inventory_name)}</strong> - ${ing.quantity} ${ing.unit}</span>
@@ -14976,105 +15018,101 @@ function renderTempIngredients() {
 
 // Remove temporary ingredient
 function removeTempIngredient(index) {
-  tempNewItemIngredients.splice(index, 1);
-  renderTempIngredients();
+  if (window.tempNewItemIngredients) {
+    window.tempNewItemIngredients.splice(index, 1);
+    renderTempIngredients();
+  }
 }
 
 // Add menu item with recipe
 async function addMenuItemWithRecipe() {
-    const name = document.getElementById('new-menu-name').value.trim();
-    const price = parseFloat(document.getElementById('new-menu-price').value);
-    const category = document.getElementById('new-menu-category').value;
-    
-    // Validate inputs
-    if (!name) {
-        showNotification('Please enter item name', 'error');
-        return;
+  const name = document.getElementById("new-menu-name").value.trim();
+  const price = parseFloat(document.getElementById("new-menu-price").value);
+  const category = document.getElementById("new-menu-category").value;
+
+  if (!name) {
+    showNotification("Please enter item name", "error");
+    return;
+  }
+
+  if (isNaN(price) || price <= 0) {
+    showNotification("Please enter a valid price", "error");
+    return;
+  }
+
+  const addBtn = document.querySelector("#menu-management-modal .btn-primary");
+  const originalText = addBtn.innerHTML;
+  addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  addBtn.disabled = true;
+
+  try {
+    const response = await fetch("/api/menu-items", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ name, price, category }),
+    });
+
+    const data = await response.json();
+
+    if (!data.success) {
+      throw new Error(data.error || "Failed to create menu item");
     }
-    
-    if (isNaN(price) || price <= 0) {
-        showNotification('Please enter a valid price', 'error');
-        return;
+
+    const menuItemId = data.id;
+
+    // Add ingredients if any
+    if (
+      window.tempNewItemIngredients &&
+      window.tempNewItemIngredients.length > 0
+    ) {
+      for (const ing of window.tempNewItemIngredients) {
+        try {
+          await fetch(`/api/menu-items/${menuItemId}/ingredients`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({
+              inventory_item_id: ing.inventory_item_id,
+              quantity: ing.quantity,
+              unit: ing.unit,
+            }),
+          });
+        } catch (ingError) {
+          console.warn(
+            `Error adding ingredient ${ing.inventory_name}:`,
+            ingError,
+          );
+        }
+      }
     }
-    
-    const addBtn = document.querySelector('#menu-management-modal .btn-primary');
-    const originalText = addBtn.innerHTML;
-    addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
-    addBtn.disabled = true;
-    
-    try {
-        // Get current branch from session (the backend will use session branch_id)
-        const response = await fetch('/api/menu-items', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ name, price, category })
-        });
-        
-        const data = await response.json();
-        
-        if (!data.success) {
-            throw new Error(data.error || 'Failed to create menu item');
-        }
-        
-        const menuItemId = data.id;
-        
-        // Then, add ingredients ONLY if there are any
-        if (tempNewItemIngredients && tempNewItemIngredients.length > 0) {
-            console.log(`Adding ${tempNewItemIngredients.length} ingredients to menu item...`);
-            for (const ing of tempNewItemIngredients) {
-                try {
-                    const ingResponse = await fetch(`/api/menu-items/${menuItemId}/ingredients`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        credentials: 'include',
-                        body: JSON.stringify({
-                            inventory_item_id: ing.inventory_item_id,
-                            quantity: ing.quantity,
-                            unit: ing.unit
-                        })
-                    });
-                    const ingData = await ingResponse.json();
-                    if (!ingData.success) {
-                        console.warn(`Failed to add ingredient ${ing.inventory_name}:`, ingData.error);
-                    }
-                } catch (ingError) {
-                    console.warn(`Error adding ingredient ${ing.inventory_name}:`, ingError);
-                }
-            }
-        }
-        
-        // Clear form
-        document.getElementById('new-menu-name').value = '';
-        document.getElementById('new-menu-price').value = '';
-        document.getElementById('new-menu-category').value = 'Mains';
-        
-        // Clear temporary ingredients
-        tempNewItemIngredients = [];
-        renderTempIngredients();
-        
-        // Refresh menu from database
-        await loadMenuItems();
-        renderMenu();
-        
-        // Update modal display if open
-        const modal = document.getElementById('menu-management-modal');
-        if (modal && modal.style.display === 'flex') {
-            await loadMenuItemsForDisplay();
-        }
-        
-        const ingredientMsg = tempNewItemIngredients.length > 0 
-            ? ` with ${tempNewItemIngredients.length} ingredients` 
-            : '';
-        showNotification(`✅ Menu item "${name}" added successfully${ingredientMsg}!`, 'success');
-        
-    } catch (error) {
-        console.error('Error adding menu item:', error);
-        showNotification(error.message || 'Failed to add menu item', 'error');
-    } finally {
-        addBtn.innerHTML = originalText;
-        addBtn.disabled = false;
+
+    // Clear form
+    document.getElementById("new-menu-name").value = "";
+    document.getElementById("new-menu-price").value = "";
+    document.getElementById("new-menu-category").value = "Mains";
+    window.tempNewItemIngredients = [];
+    renderTempIngredients();
+
+    // Refresh menu
+    await loadMenuItems();
+    renderMenu();
+
+    // Update modal display
+    if (
+      document.getElementById("menu-management-modal").style.display === "flex"
+    ) {
+      await loadMenuItemsForDisplay();
     }
+
+    showNotification(`✅ Menu item "${name}" added successfully!`, "success");
+  } catch (error) {
+    console.error("Error adding menu item:", error);
+    showNotification(error.message || "Failed to add menu item", "error");
+  } finally {
+    addBtn.innerHTML = originalText;
+    addBtn.disabled = false;
+  }
 }
 
 // Show quick add ingredient modal
@@ -15133,19 +15171,10 @@ async function saveQuickIngredient() {
     if (data.success) {
       closeQuickAddIngredientModal();
 
-      // Refresh ingredients dropdown
+      // Refresh inventory and dropdowns
+      await loadInventory();
       await loadAvailableIngredients();
-
-      // Auto-select the new ingredient
-      setTimeout(() => {
-        const select = document.getElementById("new-item-ingredient-select");
-        const options = Array.from(select.options);
-        const newOption = options.find((opt) => opt.text.includes(name));
-        if (newOption) {
-          newOption.selected = true;
-          select.dispatchEvent(new Event("change"));
-        }
-      }, 300);
+      await loadIngredientsForRecipeDropdown();
 
       showNotification(`Ingredient "${name}" added!`, "success");
     } else {
@@ -15225,10 +15254,123 @@ function displayMenuItems(items) {
 }
 
 // Manage recipe for existing menu item
-async function manageRecipe(menuItemId, itemName) {
-  // Show recipe management modal
-  showRecipeManagementModal(menuItemId, itemName);
-}
+window.manageRecipe = async function (menuItemId, itemName) {
+  console.log("🔧 Opening recipe management for:", itemName, "ID:", menuItemId);
+
+  if (!menuItemId) {
+    showNotification("Invalid menu item", "error");
+    return;
+  }
+
+  // Store the current menu item ID globally
+  window.currentEditingRecipeItemId = menuItemId;
+
+  // Remove existing modal if present
+  const existingModal = document.getElementById("recipe-management-modal");
+  if (existingModal) {
+    existingModal.remove();
+  }
+
+  // Create modal dynamically
+  const modal = document.createElement("div");
+  modal.id = "recipe-management-modal";
+  modal.className = "modal";
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.style.display = "flex";
+
+  modal.innerHTML = `
+    <div class="modal-content" style="max-width: 650px;">
+      <div class="modal-header modal-header-brown">
+        <h3><i class="fas fa-list-ul"></i> Manage Recipe: <span id="recipe-item-name-display">${escapeHtml(itemName)}</span></h3>
+        <button class="close" onclick="window.closeRecipeManagementModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div style="font-size: 14px; color: #7f8c8d; margin-bottom: 15px;">
+          <i class="fas fa-tag"></i> Item ID: ${menuItemId}
+        </div>
+        
+        <h4 style="margin-bottom: 10px;"><i class="fas fa-utensils"></i> Current Ingredients</h4>
+        <div id="current-recipe-ingredients" style="margin-bottom: 20px; max-height: 300px; overflow-y: auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 10px; background: #fafafa;">
+          <div style="text-align: center; padding: 20px; color: #95a5a6;">
+            <i class="fas fa-spinner fa-spin"></i> Loading ingredients...
+          </div>
+        </div>
+        
+        <div style="border-top: 1px solid #e0e0e0; margin: 15px 0;"></div>
+        
+        <h4 style="margin-bottom: 10px;"><i class="fas fa-plus-circle"></i> Add Ingredient</h4>
+        <div style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap;">
+          <div style="flex: 2; min-width: 180px;">
+            <label style="font-size: 12px; display: block; margin-bottom: 5px;">Ingredient</label>
+            <select id="recipe-ingredient-select" class="form-control" style="font-size: 13px;">
+              <option value="">-- Select ingredient --</option>
+            </select>
+          </div>
+          <div style="flex: 1; min-width: 100px;">
+            <label style="font-size: 12px; display: block; margin-bottom: 5px;">Quantity</label>
+            <input type="number" id="recipe-ingredient-qty" class="form-control" step="0.01" min="0.01" placeholder="0.00" style="font-size: 13px;">
+          </div>
+          <div style="flex: 0.8; min-width: 80px;">
+            <label style="font-size: 12px; display: block; margin-bottom: 5px;">Unit</label>
+            <input type="text" id="recipe-ingredient-unit" class="form-control" placeholder="Unit" readonly style="font-size: 13px;">
+          </div>
+          <div>
+            <button class="btn btn-primary" onclick="window.addIngredientToRecipe()" style="padding: 8px 16px; white-space: nowrap;">
+              <i class="fas fa-plus"></i> Add
+            </button>
+          </div>
+        </div>
+        
+        <div style="margin-top: 10px;">
+          <button class="btn-sm btn-secondary" onclick="window.showQuickAddIngredientModalForRecipe()">
+            <i class="fas fa-box"></i> Quick Add New Ingredient
+          </button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="window.closeRecipeManagementModal()">
+          <i class="fas fa-times"></i> Close
+        </button>
+        <button class="btn btn-success" onclick="window.refreshRecipeIngredients()">
+          <i class="fas fa-sync-alt"></i> Refresh
+        </button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+
+  // Add event listener to close when clicking backdrop
+  modal.addEventListener("click", function (e) {
+    if (e.target === modal) {
+      window.closeRecipeManagementModal();
+    }
+  });
+
+  // Load current ingredients
+  await window.loadRecipeIngredients(menuItemId);
+
+  // Load available ingredients for dropdown
+  await window.loadIngredientsForRecipeDropdown();
+
+  // Set up change event for ingredient select
+  setTimeout(() => {
+    const ingredientSelect = document.getElementById(
+      "recipe-ingredient-select",
+    );
+    if (ingredientSelect) {
+      ingredientSelect.addEventListener("change", function () {
+        const selected = this.options[this.selectedIndex];
+        const unit = selected.getAttribute("data-unit") || "";
+        const unitInput = document.getElementById("recipe-ingredient-unit");
+        if (unitInput) {
+          unitInput.value = unit;
+        }
+      });
+    }
+  }, 300);
+};
 
 // Show recipe management modal
 async function showRecipeManagementModal(menuItemId, itemName) {
@@ -15290,11 +15432,124 @@ async function showRecipeManagementModal(menuItemId, itemName) {
   await loadIngredientsForRecipeDropdown(menuItemId);
 }
 
-function closeRecipeManagementModal() {
-  document.getElementById("recipe-management-modal").style.display = "none";
-}
+// Close recipe management modal
+window.closeRecipeManagementModal = function () {
+  const modal = document.getElementById("recipe-management-modal");
+  if (modal) {
+    modal.style.display = "none";
+    modal.remove();
+  }
+  window.currentEditingRecipeItemId = null;
+};
 
-async function loadRecipeIngredients(menuItemId) {
+// Quick add ingredient for recipe modal
+window.showQuickAddIngredientModalForRecipe = function () {
+  window.closeRecipeManagementModal();
+
+  document.getElementById("quick-ingredient-name").value = "";
+  document.getElementById("quick-ingredient-unit").value = "kg";
+  document.getElementById("quick-ingredient-cost").value = "";
+  document.getElementById("quick-ingredient-stock").value = "0";
+  document.getElementById("quick-ingredient-reorder").value = "10";
+  document.getElementById("quick-add-ingredient-modal").style.display = "flex";
+
+  window.afterQuickAddCallback = async function () {
+    if (window.currentEditingRecipeItemId) {
+      const menuItem = menuItems.find(
+        (i) => i.id === window.currentEditingRecipeItemId,
+      );
+      if (menuItem) {
+        await window.manageRecipe(
+          window.currentEditingRecipeItemId,
+          menuItem.name,
+        );
+      }
+    }
+  };
+};
+
+// Override saveQuickIngredient to call callback
+const originalSaveQuickIngredientGlobal = window.saveQuickIngredient;
+window.saveQuickIngredient = async function () {
+  const name = document.getElementById("quick-ingredient-name").value.trim();
+  const unit = document.getElementById("quick-ingredient-unit").value;
+  const cost = parseFloat(
+    document.getElementById("quick-ingredient-cost").value,
+  );
+  const stock =
+    parseFloat(document.getElementById("quick-ingredient-stock").value) || 0;
+  const reorder =
+    parseInt(document.getElementById("quick-ingredient-reorder").value) || 10;
+
+  if (!name) {
+    showNotification("Please enter ingredient name", "error");
+    return;
+  }
+
+  if (isNaN(cost) || cost <= 0) {
+    showNotification("Please enter a valid cost", "error");
+    return;
+  }
+
+  const saveBtn = document.querySelector(
+    "#quick-add-ingredient-modal .btn-primary",
+  );
+  const originalText = saveBtn.innerHTML;
+  saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  saveBtn.disabled = true;
+
+  try {
+    const response = await fetch("/api/inventory", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ name, unit, reorder, cost, stock }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      window.closeQuickAddIngredientModal();
+
+      await loadInventory();
+
+      if (window.currentEditingRecipeItemId) {
+        await window.loadIngredientsForRecipeDropdown();
+      }
+
+      setTimeout(() => {
+        const select = document.getElementById("recipe-ingredient-select");
+        if (select) {
+          const options = Array.from(select.options);
+          const newOption = options.find((opt) => opt.text.includes(name));
+          if (newOption) {
+            newOption.selected = true;
+            const event = new Event("change");
+            select.dispatchEvent(event);
+          }
+        }
+      }, 500);
+
+      showNotification(`Ingredient "${name}" added!`, "success");
+
+      if (window.afterQuickAddCallback) {
+        window.afterQuickAddCallback();
+        window.afterQuickAddCallback = null;
+      }
+    } else {
+      throw new Error(data.error || "Failed to save ingredient");
+    }
+  } catch (error) {
+    console.error("Error saving ingredient:", error);
+    showNotification(error.message, "error");
+  } finally {
+    saveBtn.innerHTML = originalText;
+    saveBtn.disabled = false;
+  }
+};
+
+// Load recipe ingredients for display
+window.loadRecipeIngredients = async function (menuItemId) {
   try {
     const response = await fetch(`/api/menu-items/${menuItemId}/ingredients`, {
       credentials: "include",
@@ -15302,68 +15557,118 @@ async function loadRecipeIngredients(menuItemId) {
     const data = await response.json();
 
     const container = document.getElementById("current-recipe-ingredients");
-
-    if (!data.ingredients || data.ingredients.length === 0) {
-      container.innerHTML =
-        '<div style="text-align: center; padding: 15px; color: #95a5a6; background: #f8f9fa; border-radius: 4px;">No ingredients added yet.</div>';
+    if (!container) {
+      console.warn("⚠️ Current recipe ingredients container not found");
       return;
     }
 
-    let html = '<div style="display: flex; flex-direction: column; gap: 8px;">';
-    data.ingredients.forEach((ing) => {
+    if (!data.ingredients || data.ingredients.length === 0) {
+      container.innerHTML = `
+        <div style="text-align: center; padding: 20px; color: #95a5a6;">
+          <i class="fas fa-info-circle" style="font-size: 24px; margin-bottom: 10px; display: block;"></i>
+          No ingredients added yet. Add ingredients below.
+        </div>
+      `;
+      return;
+    }
+
+    let html =
+      '<div style="display: flex; flex-direction: column; gap: 10px;">';
+    for (const ing of data.ingredients) {
+      const lowStockWarning =
+        ing.current_stock < ing.quantity
+          ? '<span style="background: #ffebee; color: #e74c3c; padding: 2px 8px; border-radius: 12px; font-size: 11px; margin-left: 10px;"><i class="fas fa-exclamation-triangle"></i> Low Stock!</span>'
+          : "";
+
       html += `
-                <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px; background: #f8f9fa; border-radius: 4px;">
-                    <div>
-                        <strong>${escapeHtml(ing.inventory_name)}</strong>
-                        <span style="color: #7f8c8d; margin-left: 10px;">${ing.quantity} ${ing.unit}</span>
-                        ${ing.current_stock < ing.quantity ? '<span class="badge-danger" style="margin-left: 10px;">Low Stock!</span>' : ""}
-                    </div>
-                    <button class="btn-sm btn-danger" onclick="removeRecipeIngredient(${ing.id}, ${menuItemId})">
-                        <i class="fas fa-trash"></i>
-                    </button>
-                </div>
-            `;
-    });
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px; background: white; border-radius: 8px; border-left: 4px solid #27ae60; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+          <div>
+            <strong style="font-size: 14px;">${escapeHtml(ing.inventory_name)}</strong>
+            <span style="color: #2c3e50; margin-left: 10px; background: #ecf0f1; padding: 2px 8px; border-radius: 12px;">${ing.quantity} ${escapeHtml(ing.unit)}</span>
+            ${lowStockWarning}
+            <div style="font-size: 11px; color: #7f8c8d; margin-top: 4px;">
+              <i class="fas fa-boxes"></i> Current stock: ${ing.current_stock || 0} ${escapeHtml(ing.inventory_unit || "")}
+              ${ing.cost ? ` | <i class="fas fa-money-bill-wave"></i> Cost: ${formatPrice(ing.cost)}/${escapeHtml(ing.inventory_unit || "")}` : ""}
+            </div>
+          </div>
+          <button class="btn-sm btn-danger" onclick="window.removeRecipeIngredient(${ing.id})" style="padding: 6px 12px;" title="Remove ingredient">
+            <i class="fas fa-trash"></i> Remove
+          </button>
+        </div>
+      `;
+    }
     html += "</div>";
     container.innerHTML = html;
   } catch (error) {
     console.error("Error loading recipe ingredients:", error);
-    document.getElementById("current-recipe-ingredients").innerHTML =
-      '<div class="error">Failed to load ingredients</div>';
+    const container = document.getElementById("current-recipe-ingredients");
+    if (container) {
+      container.innerHTML = `
+        <div style="color: #e74c3c; padding: 20px; text-align: center;">
+          <i class="fas fa-exclamation-triangle"></i> Failed to load ingredients. Please try again.
+        </div>
+      `;
+    }
   }
-}
+};
 
-async function loadIngredientsForRecipeDropdown(menuItemId) {
+// Load available ingredients for the dropdown
+window.loadIngredientsForRecipeDropdown = async function () {
   try {
     const response = await fetch("/api/inventory/available-for-recipe", {
       credentials: "include",
     });
     const data = await response.json();
 
-    if (data.success) {
-      const select = document.getElementById("recipe-ingredient-select");
-      let options = '<option value="">-- Select ingredient --</option>';
-      data.items.forEach((item) => {
-        options += `<option value="${item.id}" data-unit="${item.unit}" data-name="${item.name}">${escapeHtml(item.name)} (${item.stock} ${item.unit})</option>`;
-      });
-      select.innerHTML = options;
+    const select = document.getElementById("recipe-ingredient-select");
+    if (!select) {
+      console.warn("⚠️ Recipe ingredient select not found in DOM");
+      return;
+    }
 
-      // Update unit on select change
-      select.onchange = function () {
-        const selected = this.options[this.selectedIndex];
-        document.getElementById("recipe-ingredient-unit").value =
-          selected.getAttribute("data-unit") || "";
-      };
+    if (data.success && data.items && data.items.length > 0) {
+      let options = '<option value="">-- Select an ingredient --</option>';
+      for (const item of data.items) {
+        const stockStatus =
+          item.stock <= 0
+            ? " (OUT OF STOCK)"
+            : item.stock <= item.reorder
+              ? " (LOW STOCK)"
+              : "";
+        options += `<option value="${item.id}" data-unit="${escapeHtml(item.unit)}" data-name="${escapeHtml(item.name)}" data-stock="${item.stock}">
+          ${escapeHtml(item.name)} - ${item.stock} ${escapeHtml(item.unit)} available${stockStatus}
+        </option>`;
+      }
+      select.innerHTML = options;
+    } else {
+      select.innerHTML =
+        '<option value="">No ingredients available - Add ingredients first</option>';
     }
   } catch (error) {
-    console.error("Error loading ingredients:", error);
+    console.error("Error loading ingredients for dropdown:", error);
+    const select = document.getElementById("recipe-ingredient-select");
+    if (select) {
+      select.innerHTML = '<option value="">Error loading ingredients</option>';
+    }
   }
-}
+};
 
-async function addIngredientToRecipe(menuItemId) {
+// Add ingredient to recipe
+window.addIngredientToRecipe = async function () {
+  const menuItemId = window.currentEditingRecipeItemId;
+  if (!menuItemId) {
+    showNotification("No menu item selected", "error");
+    return;
+  }
+
   const select = document.getElementById("recipe-ingredient-select");
   const qtyInput = document.getElementById("recipe-ingredient-qty");
   const unitInput = document.getElementById("recipe-ingredient-unit");
+
+  if (!select || !qtyInput || !unitInput) {
+    showNotification("Form elements not found. Please try again.", "error");
+    return;
+  }
 
   const inventoryItemId = select.value;
   const quantity = parseFloat(qtyInput.value);
@@ -15374,9 +15679,28 @@ async function addIngredientToRecipe(menuItemId) {
     return;
   }
 
-  if (!quantity || quantity <= 0) {
-    showNotification("Please enter a valid quantity", "warning");
+  if (!quantity || quantity <= 0 || isNaN(quantity)) {
+    showNotification(
+      "Please enter a valid quantity (greater than 0)",
+      "warning",
+    );
     return;
+  }
+
+  if (!unit) {
+    showNotification("Please select an ingredient to set the unit", "warning");
+    return;
+  }
+
+  // Show loading state
+  const addBtn = document.querySelector(
+    "#recipe-management-modal .btn-primary",
+  );
+  let originalText = "";
+  if (addBtn) {
+    originalText = addBtn.innerHTML;
+    addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Adding...';
+    addBtn.disabled = true;
   }
 
   try {
@@ -15399,25 +15723,51 @@ async function addIngredientToRecipe(menuItemId) {
       qtyInput.value = "";
       unitInput.value = "";
 
-      // Reload ingredients
-      await loadRecipeIngredients(menuItemId);
+      // Reload ingredients display
+      await window.loadRecipeIngredients(menuItemId);
 
-      // Refresh menu display
+      // Refresh menu items to update ingredient count
       await loadMenuItems();
-      loadMenuItemsForDisplay();
 
-      showNotification("Ingredient added successfully!", "success");
+      // Update menu management display if open
+      if (
+        document.getElementById("menu-management-modal").style.display ===
+        "flex"
+      ) {
+        await loadMenuItemsForDisplay();
+      }
+
+      showNotification("✅ Ingredient added successfully!", "success");
     } else {
       throw new Error(data.error || "Failed to add ingredient");
     }
   } catch (error) {
     console.error("Error adding ingredient:", error);
-    showNotification(error.message, "error");
+    showNotification(
+      "❌ " + (error.message || "Failed to add ingredient"),
+      "error",
+    );
+  } finally {
+    if (addBtn) {
+      addBtn.innerHTML = originalText;
+      addBtn.disabled = false;
+    }
   }
-}
+};
 
-async function removeRecipeIngredient(ingredientId, menuItemId) {
-  if (!confirm("Remove this ingredient from the recipe?")) {
+// Remove ingredient from recipe
+window.removeRecipeIngredient = async function (ingredientId) {
+  if (
+    !confirm(
+      "Remove this ingredient from the recipe? This action cannot be undone.",
+    )
+  ) {
+    return;
+  }
+
+  const menuItemId = window.currentEditingRecipeItemId;
+  if (!menuItemId) {
+    showNotification("No menu item selected", "error");
     return;
   }
 
@@ -15430,39 +15780,67 @@ async function removeRecipeIngredient(ingredientId, menuItemId) {
     const data = await response.json();
 
     if (data.success) {
-      await loadRecipeIngredients(menuItemId);
+      // Reload ingredients display
+      await window.loadRecipeIngredients(menuItemId);
+
+      // Refresh menu items
       await loadMenuItems();
-      loadMenuItemsForDisplay();
-      showNotification("Ingredient removed", "success");
+
+      // Update menu management display if open
+      if (
+        document.getElementById("menu-management-modal").style.display ===
+        "flex"
+      ) {
+        await loadMenuItemsForDisplay();
+      }
+
+      showNotification("✅ Ingredient removed from recipe", "success");
     } else {
       throw new Error(data.error || "Failed to remove ingredient");
     }
   } catch (error) {
     console.error("Error removing ingredient:", error);
-    showNotification(error.message, "error");
+    showNotification(
+      "❌ " + (error.message || "Failed to remove ingredient"),
+      "error",
+    );
   }
-}
+};
+
+// Refresh recipe ingredients
+window.refreshRecipeIngredients = async function () {
+  if (window.currentEditingRecipeItemId) {
+    await window.loadRecipeIngredients(window.currentEditingRecipeItemId);
+    showNotification("Ingredients refreshed", "success");
+  }
+};
 
 // Update openMenuManagement to load ingredients
 const originalOpenMenuManagement = window.openMenuManagement;
 window.openMenuManagement = function () {
-  originalOpenMenuManagement();
-  tempNewItemIngredients = [];
+  if (originalOpenMenuManagement) originalOpenMenuManagement();
+  window.tempNewItemIngredients = [];
   renderTempIngredients();
   loadAvailableIngredients();
 };
 
-// Expose new functions globally
+// Make functions globally available
 window.addIngredientToNewItem = addIngredientToNewItem;
 window.removeTempIngredient = removeTempIngredient;
 window.addMenuItemWithRecipe = addMenuItemWithRecipe;
-window.showQuickAddIngredientModal = showQuickAddIngredientModal;
-window.closeQuickAddIngredientModal = closeQuickAddIngredientModal;
-window.saveQuickIngredient = saveQuickIngredient;
 window.manageRecipe = manageRecipe;
 window.closeRecipeManagementModal = closeRecipeManagementModal;
 window.addIngredientToRecipe = addIngredientToRecipe;
 window.removeRecipeIngredient = removeRecipeIngredient;
+window.refreshRecipeIngredients = refreshRecipeIngredients;
+window.showQuickAddIngredientModalForRecipe =
+  showQuickAddIngredientModalForRecipe;
+window.loadRecipeIngredients = loadRecipeIngredients;
+window.loadIngredientsForRecipeDropdown = loadIngredientsForRecipeDropdown;
+window.showQuickAddIngredientModal = showQuickAddIngredientModal;
+window.closeQuickAddIngredientModal = closeQuickAddIngredientModal;
+window.saveQuickIngredient = saveQuickIngredient;
+window.updateInventoryStats = updateInventoryStats;
 
 // =============================================
 // UTILITY FUNCTIONS
