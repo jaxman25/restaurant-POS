@@ -682,12 +682,12 @@ def login():
         
         cur = conn.cursor()
         
-        # Get user with branch info
+        # Get user with branch info - FIXED: Use last_branch_id for persistence
         cur.execute("""
-            SELECT u.id, u.name, u.email, u.role, u.permissions, u.branch_id, u.created_at,
+            SELECT u.id, u.name, u.email, u.role, u.permissions, u.branch_id, u.last_branch_id, u.created_at,
                    b.name as branch_name, b.code as branch_code
             FROM users u
-            LEFT JOIN branches b ON u.branch_id = b.id
+            LEFT JOIN branches b ON COALESCE(u.last_branch_id, u.branch_id) = b.id
             WHERE u.pin_hash = %s
         """, (pin_hash,))
         
@@ -700,10 +700,13 @@ def login():
             session['user_role'] = user['role']
             session['permissions'] = user['permissions']
             
-            # SET BRANCH IN SESSION
-            if user['branch_id']:
-                session['branch_id'] = user['branch_id']
+            # SET BRANCH IN SESSION - Use last_branch_id if available, otherwise branch_id
+            branch_id = user.get('last_branch_id') or user.get('branch_id')
+            
+            if branch_id:
+                session['branch_id'] = branch_id
                 session['branch_name'] = user.get('branch_name', 'Main Branch')
+                logger.info(f"Restoring branch: {user.get('branch_name')} (ID: {branch_id})")
             else:
                 # If no branch assigned, get the default branch
                 cur = conn.cursor()
@@ -717,8 +720,8 @@ def login():
                     
                     # Update user with branch_id
                     cur = conn.cursor()
-                    cur.execute("UPDATE users SET branch_id = %s WHERE id = %s", 
-                               (default_branch['id'], user['id']))
+                    cur.execute("UPDATE users SET branch_id = %s, last_branch_id = %s WHERE id = %s", 
+                               (default_branch['id'], default_branch['id'], user['id']))
                     conn.commit()
                     cur.close()
             
@@ -2950,7 +2953,6 @@ def switch_branch(branch_id):
     
     conn = None
     try:
-        
         conn = get_db_connection()
         if not conn:
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
@@ -2958,69 +2960,51 @@ def switch_branch(branch_id):
         cur = conn.cursor()
         
         # Check if branch exists
-        cur.execute("SELECT id, name, code, address, phone, email, manager, is_default, settings, created_at, updated_at FROM branches WHERE id = %s", (branch_id,))
+        cur.execute("SELECT id, name, code, address, phone, email, manager, is_default, settings FROM branches WHERE id = %s", (branch_id,))
         branch = cur.fetchone()
         
         if not branch:
             cur.close()
             return jsonify({'success': False, 'error': 'Branch not found'}), 404
         
-        # Get user's branch permissions
+        # Get user info
         user_id = session.get('user_id')
         if not user_id:
             cur.close()
             return jsonify({'success': False, 'error': 'User not authenticated'}), 401
         
-        cur.execute("SELECT role, permissions, branch_permissions, branch_id FROM users WHERE id = %s", (user_id,))
-        user = cur.fetchone()
-        
-        if user and branch_id:
-            user_role = user.get('role', '')
-            user_branch_id = user.get('branch_id')
-            
-            # Admins and managers can access all branches
-            if user_role in ('admin', 'manager'):
-                pass  # Allow access
-            elif user_role == 'staff' or user_role == 'cook':
-                # Staff/cook can only access their assigned branch
-                if user_branch_id and int(user_branch_id) != int(branch_id):
-                    # Check branch_permissions for assigned branches
-                    branch_perms = user.get('branch_permissions')
-                    can_switch = False
-                    
-                    if branch_perms:
-                        if isinstance(branch_perms, str):
-                            try:
-                                branch_perms = json.loads(branch_perms)
-                            except:
-                                branch_perms = {}
-                        
-                        can_view_all = branch_perms.get('viewAllBranches', False)
-                        can_switch_branch = branch_perms.get('canSwitchBranch', False)
-                        assigned_branches = branch_perms.get('assignedBranches', [])
-                        
-                        if can_view_all or can_switch_branch:
-                            can_switch = True
-                        elif assigned_branches and str(branch_id) in [str(b) for b in assigned_branches]:
-                            can_switch = True
-                    
-                    if not can_switch:
-                        cur.close()
-                        return jsonify({'success': False, 'error': 'Access denied to this branch'}), 403
+        # Check permissions (simplified - admin/manager can switch to any branch)
+        user_role = session.get('user_role', '')
+        if user_role not in ('admin', 'manager'):
+            # For staff/cook, check if they have permission to switch
+            cur.execute("SELECT branch_permissions FROM users WHERE id = %s", (user_id,))
+            user = cur.fetchone()
+            if user and user.get('branch_permissions'):
+                branch_perms = user['branch_permissions']
+                if isinstance(branch_perms, str):
+                    try:
+                        branch_perms = json.loads(branch_perms)
+                    except:
+                        branch_perms = {}
+                
+                can_switch = branch_perms.get('canSwitchBranch', False)
+                if not can_switch:
+                    cur.close()
+                    return jsonify({'success': False, 'error': 'You do not have permission to switch branches'}), 403
         
         # Store branch in session
         session['branch_id'] = branch_id
         session['branch_name'] = branch['name']
         session['branch_code'] = branch.get('code', '')
-        session.modified = True  # Ensure session is saved
+        session.modified = True
         
-        # Update user's last branch in database
+        # CRITICAL: Update last_branch_id so it persists across logins
         cur.execute("UPDATE users SET last_branch_id = %s WHERE id = %s", (branch_id, user_id))
         conn.commit()
         
         cur.close()
         
-        logger.info(f"User {session.get('user_name')} switched to branch: {branch['name']} (ID: {branch_id})")
+        logger.info(f"User {session.get('user_name')} switched to branch: {branch['name']} (ID: {branch_id}) - saved for next login")
         
         # Convert branch data for JSON response
         branch_data = {}

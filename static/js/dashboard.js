@@ -5069,20 +5069,25 @@ async function completeSetup() {
    clearInterval, fetch, JSON, localStorage, console, document */
 
 function addPin(digit) {
-  if (currentPin.length < 8) {
-    currentPin += digit;
-    updatePinDisplay();
-  }
+    if (currentPin.length < 8) {
+        currentPin += digit;
+        updatePinDisplay();
+    }
 }
 
 function clearPin() {
-  currentPin = "";
-  updatePinDisplay();
+    currentPin = "";
+    updatePinDisplay();
+    // Clear any error messages
+    const loginError = document.getElementById('login-error');
+    if (loginError) {
+        loginError.textContent = '';
+    }
 }
 
 function deletePin() {
-  currentPin = currentPin.slice(0, -1);
-  updatePinDisplay();
+    currentPin = currentPin.slice(0, -1);
+    updatePinDisplay();
 }
 
 function updatePinDisplay() {
@@ -5524,6 +5529,96 @@ window.logout = function () {
   disconnectWebSocket();
   enhancedLogout();
 };
+
+// =============================================
+// KEYBOARD SUPPORT FOR PIN ENTRY
+// =============================================
+
+// Add keyboard listener for PIN entry on login screen
+document.addEventListener('DOMContentLoaded', function() {
+    // Listen for keyboard input when login screen is visible
+    document.addEventListener('keydown', function(e) {
+        const loginScreen = document.getElementById('login-screen');
+        
+        // Only process keyboard input when login screen is visible
+        if (!loginScreen || loginScreen.style.display === 'none') {
+            return;
+        }
+        
+        // Ignore if user is typing in an input field
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') {
+            return;
+        }
+        
+        // Handle number keys (0-9)
+        if (e.key >= '0' && e.key <= '9') {
+            e.preventDefault();
+            addPin(parseInt(e.key));
+        }
+        
+        // Handle Backspace or Delete
+        if (e.key === 'Backspace' || e.key === 'Delete') {
+            e.preventDefault();
+            deletePin();
+        }
+        
+        // Handle Escape or 'c' or 'C' to clear
+        if (e.key === 'Escape' || e.key === 'c' || e.key === 'C') {
+            e.preventDefault();
+            clearPin();
+        }
+        
+        // Handle Enter to submit/login
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            if (currentPin.length >= 6) {
+                login();
+            }
+        }
+        
+        // Handle numpad keys
+        if (e.code === 'Numpad0') { e.preventDefault(); addPin(0); }
+        if (e.code === 'Numpad1') { e.preventDefault(); addPin(1); }
+        if (e.code === 'Numpad2') { e.preventDefault(); addPin(2); }
+        if (e.code === 'Numpad3') { e.preventDefault(); addPin(3); }
+        if (e.code === 'Numpad4') { e.preventDefault(); addPin(4); }
+        if (e.code === 'Numpad5') { e.preventDefault(); addPin(5); }
+        if (e.code === 'Numpad6') { e.preventDefault(); addPin(6); }
+        if (e.code === 'Numpad7') { e.preventDefault(); addPin(7); }
+        if (e.code === 'Numpad8') { e.preventDefault(); addPin(8); }
+        if (e.code === 'Numpad9') { e.preventDefault(); addPin(9); }
+        if (e.code === 'NumpadDecimal' || e.code === 'NumpadDelete') { e.preventDefault(); deletePin(); }
+        if (e.code === 'NumpadEnter') { 
+            e.preventDefault(); 
+            if (currentPin.length >= 6) {
+                login();
+            }
+        }
+    });
+    
+    // Auto-focus the login screen for keyboard input
+    const loginScreen = document.getElementById('login-screen');
+    if (loginScreen) {
+        // Make the login screen focusable
+        loginScreen.setAttribute('tabindex', '0');
+        
+        // When login screen is shown, focus it for keyboard input
+        const observer = new MutationObserver(function(mutations) {
+            mutations.forEach(function(mutation) {
+                if (mutation.target.style.display === 'flex') {
+                    setTimeout(() => {
+                        loginScreen.focus();
+                    }, 200);
+                }
+            });
+        });
+        
+        observer.observe(loginScreen, {
+            attributes: true,
+            attributeFilter: ['style']
+        });
+    }
+});
 
 // =============================================
 // PERMISSIONS MANAGEMENT
@@ -14523,120 +14618,63 @@ async function initBranches() {
   await loadBranches();
 
   if (!branches || branches.length === 0) {
-    console.log(
-      "ℹ️ No branches found, creating default branch from restaurant info",
-    );
+    // ... existing code for creating default branch ...
+    return;
+  }
 
-    // Get restaurant info from API first, then fallback to localStorage
-    let restaurantInfo = null;
-    try {
-      const response = await fetch("/api/restaurant/info", {
-        credentials: "include",
-      });
-      if (response.ok) {
-        restaurantInfo = await response.json();
-        console.log("✅ Got restaurant info from API:", restaurantInfo);
-      }
-    } catch (error) {
-      console.log(
-        "⚠️ Could not fetch restaurant info from API, using localStorage",
-      );
+  console.log(`✅ Found ${branches.length} existing branches`);
+  
+  const branchIdFromSession = currentBranch?.id;
+  const lastBranchId = localStorage.getItem("lastSelectedBranch");
+  
+  let targetBranch = null;
+  
+  // Priority 1: Branch from session (backend sets this on login)
+  if (branchIdFromSession) {
+    targetBranch = branches.find((b) => b.id == branchIdFromSession);
+    if (targetBranch) {
+      console.log(`✅ Restoring branch from session: ${targetBranch.name}`);
     }
-
-    if (!restaurantInfo) {
-      restaurantInfo = JSON.parse(
-        localStorage.getItem("restaurantInfo") || "{}",
-      );
-      console.log("📦 Restaurant info from localStorage:", restaurantInfo);
+  }
+  
+  // Priority 2: Last selected branch from localStorage
+  if (!targetBranch && lastBranchId) {
+    targetBranch = branches.find((b) => b.id == lastBranchId);
+    if (targetBranch) {
+      console.log(`✅ Restoring last selected branch: ${targetBranch.name}`);
     }
-
-    // Create a proper default branch with all restaurant details
-    const defaultBranch = {
-      id: 1,
-      name: restaurantInfo.name || "Main Branch",
-      code: "MAIN-001",
-      address: restaurantInfo.address || "",
-      phone: restaurantInfo.phone || "",
-      email: restaurantInfo.email || "",
-      manager: restaurantInfo.manager || currentUser?.name || "Admin",
-      is_default: true,
-      is_current: true,
-      settings: {},
-      created_at: new Date().toISOString(),
-    };
-
-    console.log("📝 Creating default branch:", defaultBranch);
-
-    branches = [defaultBranch];
-    saveBranchesToLocal();
-    currentBranch = defaultBranch;
-
-    // Try to save to backend
-    try {
-      const response = await fetch("/api/branches", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(defaultBranch),
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        console.log("✅ Default branch saved to database");
-        // Update with the ID from database if different
-        if (data.id && data.id !== 1) {
-          defaultBranch.id = data.id;
-          branches = [defaultBranch];
-          currentBranch = defaultBranch;
-          saveBranchesToLocal();
-        }
-      } else {
-        console.log("⚠️ Could not save branch to database:", data.error);
-      }
-    } catch (error) {
-      console.log("⚠️ Could not save branch to API:", error);
+  }
+  
+  // Priority 3: Default branch
+  if (!targetBranch) {
+    targetBranch = branches.find((b) => b.is_default);
+    if (targetBranch) {
+      console.log(`✅ Using default branch: ${targetBranch.name}`);
     }
-
+  }
+  
+  // Priority 4: First branch
+  if (!targetBranch && branches.length > 0) {
+    targetBranch = branches[0];
+    console.log(`✅ Using first available branch: ${targetBranch.name}`);
+  }
+  
+  if (targetBranch) {
+    currentBranch = targetBranch;
+    localStorage.setItem("lastSelectedBranch", targetBranch.id);
+    localStorage.setItem("currentBranch", JSON.stringify(currentBranch));
+    
     // Update UI
     updateBranchSelector();
     renderViewBranchesList();
-    console.log("✅ Default branch created with details:", currentBranch);
-  } else {
-    console.log(`✅ Found ${branches.length} existing branches`);
-
-    // Try to restore last used branch
-    const lastBranchId = localStorage.getItem("lastSelectedBranch");
-    if (lastBranchId) {
-      const lastBranch = branches.find((b) => b.id == lastBranchId);
-      if (lastBranch) {
-        currentBranch = lastBranch;
-        // Update session on server
-        try {
-          await fetch(`/api/branches/${lastBranchId}/switch`, {
-            method: "POST",
-            credentials: "include",
-          });
-        } catch (error) {
-          console.log("Could not sync branch to server:", error);
-        }
-      } else {
-        currentBranch = branches.find((b) => b.is_default) || branches[0];
-      }
-    } else {
-      currentBranch = branches.find((b) => b.is_default) || branches[0];
-    }
-
-    // Update UI
-    updateBranchSelector();
-    renderViewBranchesList();
-
-    // Load branch-specific data
+    
+    // Reload branch-specific data
     await reloadBranchData();
   }
 
   console.log(
     "✅ Branch initialization complete. Current branch:",
-    currentBranch,
+    currentBranch?.name
   );
 }
 

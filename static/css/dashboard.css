@@ -197,6 +197,17 @@ body {
     margin-bottom: 15px;
 }
 
+/* Keyboard hint */
+.login-box:focus {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.5), 0 20px 60px rgba(0,0,0,0.3);
+}
+
+.login-box:focus .pin-display {
+    border-color: #667eea;
+    background: #f0f4ff;
+}
+
 /* Dashboard */
 .dashboard {
     height: 100vh;

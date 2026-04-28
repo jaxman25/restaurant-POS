@@ -12,6 +12,9 @@ reset_pin.py
 # Reset database
 reset_db.py
 
+# Assets
+assets/
+
 # Virtual environment
 venv/
 env/
