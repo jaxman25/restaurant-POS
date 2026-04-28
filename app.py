@@ -3562,6 +3562,521 @@ def get_suggested_inventory_items():
             release_db_connection(conn)
 
 # =============================================
+# TABLE MANAGEMENT API
+# =============================================
+
+@app.route('/api/table-sections', methods=['GET'])
+@login_required
+def get_table_sections():
+    """Get all table sections for current branch"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed', 'sections': []}), 500
+        
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        
+        if not branch_id:
+            return jsonify({'success': True, 'sections': []})
+        
+        cur.execute("""
+            SELECT * FROM table_sections 
+            WHERE branch_id = %s AND is_active = TRUE 
+            ORDER BY display_order, name
+        """, (branch_id,))
+        
+        sections = cur.fetchall()
+        cur.close()
+        
+        # Convert Decimal to float for JSON
+        sections_list = []
+        for section in sections:
+            section_dict = dict(section)
+            sections_list.append(section_dict)
+        
+        return jsonify({'success': True, 'sections': sections_list})
+        
+    except Exception as e:
+        logger.error(f"Error getting table sections: {e}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': str(e), 'sections': []}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/table-sections', methods=['POST'])
+@login_required
+@permission_required('settings')
+def create_table_section():
+    """Create a new table section"""
+    conn = None
+    try:
+        data = request.json
+        
+        if not data.get('name'):
+            return jsonify({'success': False, 'error': 'Section name is required'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        # Check if section name already exists
+        cur.execute("SELECT id FROM table_sections WHERE name = %s AND branch_id = %s", (data['name'], branch_id))
+        if cur.fetchone():
+            return jsonify({'success': False, 'error': 'Section name already exists'}), 400
+        
+        cur.execute("""
+            INSERT INTO table_sections (name, description, color, branch_id, display_order)
+            VALUES (%s, %s, %s, %s, %s)
+            RETURNING id
+        """, (
+            data['name'],
+            data.get('description', ''),
+            data.get('color', '#3498db'),
+            branch_id,
+            data.get('display_order', 0)
+        ))
+        
+        section_id = cur.fetchone()['id']
+        conn.commit()
+        cur.close()
+        
+        logger.info(f"✅ Table section created: {data['name']} (ID: {section_id})")
+        return jsonify({'success': True, 'id': section_id})
+        
+    except Exception as e:
+        logger.error(f"Error creating table section: {e}")
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/table-sections/<int:section_id>', methods=['PUT'])
+@login_required
+@permission_required('settings')
+def update_table_section(section_id):
+    """Update a table section"""
+    conn = None
+    try:
+        data = request.json
+        branch_id = session.get('branch_id')
+        
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Check if section belongs to current branch
+        cur.execute("SELECT id FROM table_sections WHERE id = %s AND branch_id = %s", (section_id, branch_id))
+        if not cur.fetchone():
+            return jsonify({'success': False, 'error': 'Section not found'}), 404
+        
+        update_fields = []
+        params = []
+        
+        if 'name' in data:
+            update_fields.append("name = %s")
+            params.append(data['name'])
+        if 'description' in data:
+            update_fields.append("description = %s")
+            params.append(data['description'])
+        if 'color' in data:
+            update_fields.append("color = %s")
+            params.append(data['color'])
+        if 'display_order' in data:
+            update_fields.append("display_order = %s")
+            params.append(data['display_order'])
+        if 'is_active' in data:
+            update_fields.append("is_active = %s")
+            params.append(data['is_active'])
+        
+        if update_fields:
+            update_fields.append("updated_at = CURRENT_TIMESTAMP")
+            params.append(section_id)
+            cur.execute(f"UPDATE table_sections SET {', '.join(update_fields)} WHERE id = %s", params)
+            conn.commit()
+        
+        cur.close()
+        return jsonify({'success': True})
+        
+    except Exception as e:
+        logger.error(f"Error updating table section: {e}")
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/table-sections/<int:section_id>', methods=['DELETE'])
+@login_required
+@permission_required('settings')
+def delete_table_section(section_id):
+    """Delete a table section (cascades to tables)"""
+    conn = None
+    try:
+        branch_id = session.get('branch_id')
+        
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Check if section has tables
+        cur.execute("SELECT COUNT(*) as count FROM restaurant_tables WHERE section_id = %s AND branch_id = %s", (section_id, branch_id))
+        count = cur.fetchone()['count']
+        
+        if count > 0:
+            return jsonify({'success': False, 'error': f'Cannot delete section with {count} table(s). Move or delete tables first.'}), 400
+        
+        cur.execute("DELETE FROM table_sections WHERE id = %s AND branch_id = %s", (section_id, branch_id))
+        conn.commit()
+        cur.close()
+        
+        return jsonify({'success': True})
+        
+    except Exception as e:
+        logger.error(f"Error deleting table section: {e}")
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/restaurant-tables', methods=['GET'])
+@login_required
+def get_restaurant_tables():
+    """Get all tables for current branch with section info"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed', 'tables': []}), 500
+        
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        
+        logger.info(f"🔍 Getting tables for branch_id: {branch_id} (from session)")
+        
+        if not branch_id:
+            logger.warning("No branch_id in session, returning empty tables")
+            return jsonify({'success': True, 'tables': []})
+        
+        cur.execute("""
+            SELECT 
+                t.*,
+                s.name as section_name,
+                s.color as section_color,
+                s.display_order as section_order
+            FROM restaurant_tables t
+            JOIN table_sections s ON t.section_id = s.id
+            WHERE t.branch_id = %s AND t.is_active = TRUE
+            ORDER BY s.display_order, t.display_order, t.table_number
+        """, (branch_id,))
+        
+        tables = cur.fetchall()
+        cur.close()
+        
+        logger.info(f"✅ Found {len(tables)} tables for branch {branch_id}")
+        
+        tables_list = []
+        for table in tables:
+            table_dict = dict(table)
+            tables_list.append(table_dict)
+        
+        return jsonify({'success': True, 'tables': tables_list})
+        
+    except Exception as e:
+        logger.error(f"Error getting restaurant tables: {e}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': str(e), 'tables': []}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+@app.route('/api/restaurant-tables', methods=['POST'])
+@login_required
+@permission_required('settings')
+def create_restaurant_table():
+    """Create a new restaurant table"""
+    conn = None
+    try:
+        data = request.json
+        
+        if not data.get('table_number'):
+            return jsonify({'success': False, 'error': 'Table number is required'}), 400
+        
+        if not data.get('section_id'):
+            return jsonify({'success': False, 'error': 'Section is required'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        # Check if table number already exists in this section
+        cur.execute("""
+            SELECT id FROM restaurant_tables 
+            WHERE table_number = %s AND section_id = %s AND branch_id = %s
+        """, (data['table_number'], data['section_id'], branch_id))
+        
+        if cur.fetchone():
+            return jsonify({'success': False, 'error': 'Table number already exists in this section'}), 400
+        
+        cur.execute("""
+            INSERT INTO restaurant_tables (table_number, section_id, capacity, status, notes, branch_id, display_order)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
+        """, (
+            data['table_number'],
+            data['section_id'],
+            data.get('capacity', 4),
+            data.get('status', 'available'),
+            data.get('notes', ''),
+            branch_id,
+            data.get('display_order', 0)
+        ))
+        
+        table_id = cur.fetchone()['id']
+        conn.commit()
+        cur.close()
+        
+        logger.info(f"✅ Table created: {data['table_number']} (ID: {table_id})")
+        return jsonify({'success': True, 'id': table_id})
+        
+    except Exception as e:
+        logger.error(f"Error creating table: {e}")
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/restaurant-tables/<int:table_id>', methods=['PUT'])
+@login_required
+@permission_required('settings')
+def update_restaurant_table(table_id):
+    """Update a restaurant table"""
+    conn = None
+    try:
+        data = request.json
+        branch_id = session.get('branch_id')
+        
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Check if table belongs to current branch
+        cur.execute("SELECT id FROM restaurant_tables WHERE id = %s AND branch_id = %s", (table_id, branch_id))
+        if not cur.fetchone():
+            return jsonify({'success': False, 'error': 'Table not found'}), 404
+        
+        update_fields = []
+        params = []
+        
+        if 'table_number' in data:
+            update_fields.append("table_number = %s")
+            params.append(data['table_number'])
+        if 'section_id' in data:
+            update_fields.append("section_id = %s")
+            params.append(data['section_id'])
+        if 'capacity' in data:
+            update_fields.append("capacity = %s")
+            params.append(data['capacity'])
+        if 'status' in data:
+            update_fields.append("status = %s")
+            params.append(data['status'])
+        if 'notes' in data:
+            update_fields.append("notes = %s")
+            params.append(data['notes'])
+        if 'display_order' in data:
+            update_fields.append("display_order = %s")
+            params.append(data['display_order'])
+        if 'is_active' in data:
+            update_fields.append("is_active = %s")
+            params.append(data['is_active'])
+        
+        if update_fields:
+            update_fields.append("updated_at = CURRENT_TIMESTAMP")
+            params.append(table_id)
+            cur.execute(f"UPDATE restaurant_tables SET {', '.join(update_fields)} WHERE id = %s", params)
+            conn.commit()
+        
+        cur.close()
+        return jsonify({'success': True})
+        
+    except Exception as e:
+        logger.error(f"Error updating table: {e}")
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/restaurant-tables/<int:table_id>', methods=['DELETE'])
+@login_required
+@permission_required('settings')
+def delete_restaurant_table(table_id):
+    """Delete a restaurant table"""
+    conn = None
+    try:
+        branch_id = session.get('branch_id')
+        
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Check if table is currently occupied
+        cur.execute("SELECT status FROM restaurant_tables WHERE id = %s AND branch_id = %s", (table_id, branch_id))
+        table = cur.fetchone()
+        
+        if table and table['status'] == 'occupied':
+            return jsonify({'success': False, 'error': 'Cannot delete an occupied table. Free the table first.'}), 400
+        
+        cur.execute("DELETE FROM restaurant_tables WHERE id = %s AND branch_id = %s", (table_id, branch_id))
+        conn.commit()
+        cur.close()
+        
+        return jsonify({'success': True})
+        
+    except Exception as e:
+        logger.error(f"Error deleting table: {e}")
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/restaurant-tables/status', methods=['PUT'])
+@login_required
+def update_table_status():
+    """Update table status (occupied, available, reserved, cleaning)"""
+    conn = None
+    try:
+        data = request.json
+        table_id = data.get('table_id')
+        new_status = data.get('status')
+        order_id = data.get('order_id')
+        
+        if not table_id or not new_status:
+            return jsonify({'success': False, 'error': 'Table ID and status required'}), 400
+        
+        valid_statuses = ['available', 'occupied', 'reserved', 'cleaning']
+        if new_status not in valid_statuses:
+            return jsonify({'success': False, 'error': f'Invalid status. Must be one of: {valid_statuses}'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        staff_name = session.get('user_name', 'System')
+        
+        # Get current table status
+        cur.execute("SELECT status, current_order_id FROM restaurant_tables WHERE id = %s AND branch_id = %s", (table_id, branch_id))
+        table = cur.fetchone()
+        
+        if not table:
+            return jsonify({'success': False, 'error': 'Table not found'}), 404
+        
+        old_status = table['status']
+        
+        # Record occupancy history
+        if new_status == 'occupied' and old_status != 'occupied':
+            cur.execute("""
+                INSERT INTO table_occupancy_history (table_id, order_id, status, started_at, staff_name, branch_id)
+                VALUES (%s, %s, %s, CURRENT_TIMESTAMP, %s, %s)
+            """, (table_id, order_id, new_status, staff_name, branch_id))
+        elif old_status == 'occupied' and new_status != 'occupied':
+            # Update end time for the current occupancy
+            cur.execute("""
+                UPDATE table_occupancy_history 
+                SET ended_at = CURRENT_TIMESTAMP, status = %s
+                WHERE table_id = %s AND ended_at IS NULL
+            """, (new_status, table_id))
+        
+        # Update table status
+        cur.execute("""
+            UPDATE restaurant_tables 
+            SET status = %s, 
+                current_order_id = CASE WHEN %s = 'occupied' THEN %s ELSE NULL END,
+                occupied_at = CASE WHEN %s = 'occupied' THEN CURRENT_TIMESTAMP ELSE NULL END,
+                occupied_by = CASE WHEN %s = 'occupied' THEN %s ELSE NULL END,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s AND branch_id = %s
+        """, (new_status, new_status, order_id, new_status, new_status, staff_name, table_id, branch_id))
+        
+        conn.commit()
+        cur.close()
+        
+        # Emit WebSocket update
+        socketio.emit('table_status_changed', {
+            'table_id': table_id,
+            'status': new_status,
+            'old_status': old_status,
+            'updated_by': staff_name
+        }, room=f'pos_{branch_id}')
+        
+        logger.info(f"Table {table_id} status changed from {old_status} to {new_status} by {staff_name}")
+        return jsonify({'success': True})
+        
+    except Exception as e:
+        logger.error(f"Error updating table status: {e}")
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+           
+# =============================================
 # CATCH-ALL ROUTE
 # =============================================
 

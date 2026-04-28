@@ -551,6 +551,14 @@
                                 <div class="loading" data-i18n="loadingInventory">Loading inventory...</div>
                             </div>
                         </div>
+                        <div class="card">
+                            <div class="card-header">
+                                <h3 data-i18n="tableMap">Table Map</h3>
+                            </div>
+                            <div class="card-body" id="tables-overview-container">
+                                <div class="loading" data-i18n="loadingTables">Loading tables...</div>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -588,7 +596,7 @@
                             
                             <!-- Customer Section in POS -->
                             <div class="customer-section" id="customer-section">
-                                <div class="customer-search-toggle" onclick="toggleCustomerSearch()" style="cursor: pointer; margin-bottom: 10px; color: #3498db;">
+                                <div class="customer-search-toggle" onclick="toggleCustomerSearch()" style="cursor: pointer; margin: 15px 0; color: #3498db;">
                                     <i class="fas fa-user-plus"></i> <span data-i18n="addCustomer">Add Customer</span> <span id="selected-customer-name" style="display: none;"></span>
                                 </div>
                                 
@@ -638,19 +646,23 @@
                                 <span data-i18n="orderDetails">ORDER DETAILS</span>
                             </div>
                             
-                            <label for="table-select" class="sr-only" data-i18n="selectTable">Select table</label>
-                            <select id="table-select" class="table-select" title="Select table number">
-                                <option value="1"><span data-i18n="table">Table</span> 1</option>
-                                <option value="2"><span data-i18n="table">Table</span> 2</option>
-                                <option value="3"><span data-i18n="table">Table</span> 3</option>
-                                <option value="4"><span data-i18n="table">Table</span> 4</option>
-                                <option value="5"><span data-i18n="table">Table</span> 5</option>
-                                <option value="6"><span data-i18n="table">Table</span> 6</option>
-                                <option value="7"><span data-i18n="table">Table</span> 7</option>
-                                <option value="8"><span data-i18n="table">Table</span> 8</option>
-                                <option value="takeout"><span data-i18n="takeout">Takeout</span></option>
-                                <option value="delivery"><span data-i18n="delivery">Delivery</span></option>
-                            </select>
+                            <!-- Table Selection Section in POS -->
+                            <div class="table-selection-section">
+                                <label for="table-section-select" style="margin-bottom: 5px; display: block;">Section</label>
+                                <select id="table-section-select" class="form-control" style="margin-bottom: 10px;" onchange="loadTablesBySection()">
+                                    <option value="">-- Select Section --</option>
+                                </select>
+    
+                                <label for="table-select" style="margin-bottom: 5px; display: block;">Table</label>
+                                <select id="table-select" class="table-select" onchange="onTableSelect()">
+                                    <option value="">-- Select Table --</option>
+                                </select>
+    
+                                <!-- Table status indicator -->
+                                <div id="table-status-indicator" style="margin-top: 10px; padding: 8px; border-radius: 6px; display: none;">
+                                    <i class="fas fa-info-circle"></i> <span id="table-status-text"></span>
+                                </div>
+                            </div>
                             
                             <div class="cart-items" id="cart-items" aria-label="Shopping cart items">
                                 <div class="empty-cart" data-i18n="noItems">No items in order</div>
@@ -1077,6 +1089,21 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Table Management Card -->
+                        <div class="settings-card table-management-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-chair"></i>
+                                <h3>Table Management</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p>Manage restaurant tables, sections, and seating arrangements.</p>
+                                <button class="btn btn-primary" onclick="openTableManagement()">
+                                    <i class="fas fa-chair"></i> Manage Tables
+                                </button>
+                            </div>
+                        </div>
+
                         <!-- Backup & Restore Card -->
                         <div class="settings-card">
                             <div class="settings-card-header">
@@ -2362,6 +2389,141 @@
             </div>
         </div>
     </div>
+
+<!-- Table Management Modal -->
+<div id="table-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="table-management-title">
+    <div class="modal-content" style="max-width: 800px;">
+        <div class="modal-header modal-header-blue">
+            <h3 id="table-management-title"><i class="fas fa-chair"></i> Table Management</h3>
+            <button class="close" onclick="closeTableManagementModal()" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+            <!-- Tab Navigation -->
+            <div class="table-mgmt-tabs" style="display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 1px solid #e0e0e0;">
+                <button class="tab-btn active" data-tab="sections" onclick="switchTableMgmtTab('sections')">
+                    <i class="fas fa-layer-group"></i> Sections
+                </button>
+                <button class="tab-btn" data-tab="tables" onclick="switchTableMgmtTab('tables')">
+                    <i class="fas fa-chair"></i> Tables
+                </button>
+            </div>
+            
+            <!-- Sections Tab -->
+            <div id="table-sections-tab" class="table-mgmt-tab active">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                    <h4 style="margin: 0;">Table Sections</h4>
+                    <button class="btn btn-primary btn-sm" onclick="showAddSectionModal()">
+                        <i class="fas fa-plus"></i> Add Section
+                    </button>
+                </div>
+                <div id="sections-list" class="sections-list" style="max-height: 400px; overflow-y: auto;">
+                    <!-- Sections will be loaded here -->
+                </div>
+            </div>
+            
+            <!-- Tables Tab -->
+            <div id="tables-tab" class="table-mgmt-tab" style="display: none;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <label>Section:</label>
+                        <select id="table-filter-section" class="form-control" style="width: auto;" onchange="loadTables()">
+                            <option value="all">All Sections</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-primary btn-sm" onclick="showAddTableModal()">
+                        <i class="fas fa-plus"></i> Add Table
+                    </button>
+                </div>
+                <div id="tables-list" class="tables-list" style="max-height: 400px; overflow-y: auto;">
+                    <!-- Tables will be loaded here -->
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeTableManagementModal()">Close</button>
+        </div>
+    </div>
+</div>
+
+<!-- Add/Edit Section Modal -->
+<div id="section-modal" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-content" style="max-width: 450px;">
+        <div class="modal-header modal-header-green">
+            <h3 id="section-modal-title"><i class="fas fa-layer-group"></i> Add Section</h3>
+            <button class="close" onclick="closeSectionModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="section-id">
+            <div class="form-group">
+                <label>Section Name *</label>
+                <input type="text" id="section-name" class="form-control" placeholder="e.g., Indoor, Outdoor, VIP, Bar">
+            </div>
+            <div class="form-group">
+                <label>Description</label>
+                <textarea id="section-description" class="form-control" rows="2" placeholder="Optional description"></textarea>
+            </div>
+            <div class="form-group">
+                <label>Color</label>
+                <input type="color" id="section-color" class="form-control" value="#3498db" style="height: 40px;" title="Choose a color to represent this section">
+            </div>
+            <div class="form-group">
+                <label>Display Order</label>
+                <input type="number" id="section-order" class="form-control" value="0" min="0" title="Tables in this section will be displayed in this order">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeSectionModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="saveSection()">Save Section</button>
+        </div>
+    </div>
+</div>
+
+<!-- Add/Edit Table Modal -->
+<div id="table-item-modal" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-content" style="max-width: 450px;">
+        <div class="modal-header modal-header-brown">
+            <h3 id="table-modal-title"><i class="fas fa-chair"></i> Add Table</h3>
+            <button class="close" onclick="closeTableItemModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="table-id">
+            <div class="form-group">
+                <label>Section *</label>
+                <select id="table-section" class="form-control" required title="Select the section this table belongs to">
+                    <option value="">-- Select Section --</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Table Number *</label>
+                <input type="text" id="table-number" class="form-control" placeholder="e.g., 1, 2, 3, A1, B2">
+            </div>
+            <div class="form-group">
+                <label>Number of Seats</label>
+                <input type="number" id="table-capacity" class="form-control" value="4" min="1" max="20" title="Enter the number of seats available at this table">
+            </div>
+            <div class="form-group">
+                <label>Status</label>
+                <select id="table-status" class="form-control" title="Select the current status of this table">
+                    <option value="available">Available</option>
+                    <option value="reserved">Reserved</option>
+                    <option value="cleaning">Cleaning</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Notes</label>
+                <textarea id="table-notes" class="form-control" rows="2" placeholder="Optional notes about this table" title="Add any additional information about this table"></textarea>
+            </div>
+            <div class="form-group">
+                <label>Display Order</label>
+                <input type="number" id="table-display-order" class="form-control" value="0" min="0" title="Tables will be displayed in this order">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeTableItemModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="saveTable()">Save Table</button>
+        </div>
+    </div>
+</div>
 
     <!-- Script for Currency Display Update -->
     <script>

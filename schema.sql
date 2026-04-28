@@ -219,6 +219,57 @@ CREATE TABLE audit_logs (
 );
 
 -- =============================================
+-- TABLE MANAGEMENT SCHEMA
+-- =============================================
+
+-- Table sections 
+CREATE TABLE table_sections (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+    color VARCHAR(20) DEFAULT '#3498db',
+    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+    display_order INTEGER DEFAULT 0,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT table_sections_name_branch_unique UNIQUE (name, branch_id)
+);
+
+-- Restaurant tables
+CREATE TABLE restaurant_tables (
+    id SERIAL PRIMARY KEY,
+    table_number VARCHAR(50) NOT NULL,
+    section_id INTEGER NOT NULL REFERENCES table_sections(id) ON DELETE CASCADE,
+    capacity INTEGER DEFAULT 4, -- Number of seats
+    status VARCHAR(20) DEFAULT 'available', -- available, occupied, reserved, cleaning
+    current_order_id BIGINT,
+    occupied_at TIMESTAMP,
+    occupied_by VARCHAR(255), -- staff name who marked as occupied
+    notes TEXT,
+    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+    display_order INTEGER DEFAULT 0,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT restaurant_tables_number_section_unique UNIQUE (table_number, section_id, branch_id),
+    CONSTRAINT restaurant_tables_status_check CHECK (status IN ('available', 'occupied', 'reserved', 'cleaning'))
+);
+
+-- Table reservation/order history
+CREATE TABLE table_occupancy_history (
+    id SERIAL PRIMARY KEY,
+    table_id INTEGER NOT NULL REFERENCES restaurant_tables(id) ON DELETE CASCADE,
+    order_id BIGINT,
+    status VARCHAR(20) NOT NULL,
+    started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    ended_at TIMESTAMP,
+    staff_name VARCHAR(255),
+    notes TEXT,
+    branch_id INTEGER REFERENCES branches(id)
+);
+
+-- =============================================
 -- INDEXES
 -- =============================================
 CREATE INDEX idx_users_pin_hash ON users(pin_hash);
@@ -261,6 +312,12 @@ CREATE INDEX idx_inventory_transactions_item ON inventory_transactions(item_id);
 CREATE INDEX idx_inventory_transactions_type ON inventory_transactions(type);
 
 CREATE INDEX idx_restaurant_info_branch ON restaurant_info(branch_id);
+
+CREATE INDEX idx_table_sections_branch ON table_sections(branch_id);
+CREATE INDEX idx_restaurant_tables_section ON restaurant_tables(section_id);
+CREATE INDEX idx_restaurant_tables_branch ON restaurant_tables(branch_id);
+CREATE INDEX idx_restaurant_tables_status ON restaurant_tables(status);
+CREATE INDEX idx_table_occupancy_history_table ON table_occupancy_history(table_id);
 
 -- =============================================
 -- TRIGGERS

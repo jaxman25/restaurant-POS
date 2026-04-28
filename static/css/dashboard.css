@@ -4458,3 +4458,263 @@ input:focus, select:focus, textarea:focus, button:focus {
   background: #bdc3c7;
   border-radius: 10px;
 }
+
+/* Table Management Styles */
+.table-mgmt-tabs .tab-btn {
+    padding: 8px 16px;
+    border: none;
+    background: none;
+    cursor: pointer;
+    font-size: 14px;
+    color: #7f8c8d;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+}
+
+.table-mgmt-tabs .tab-btn.active {
+    color: #3498db;
+    border-bottom-color: #3498db;
+}
+
+.section-card, .table-card {
+    background: white;
+    border: 1px solid #e0e0e0;
+    border-radius: 8px;
+    padding: 12px 15px;
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    transition: all 0.2s;
+}
+
+.section-card:hover, .table-card:hover {
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.section-info, .table-info {
+    flex: 1;
+}
+
+.section-name {
+    font-weight: 600;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.section-color-badge {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    display: inline-block;
+}
+
+.section-description {
+    font-size: 12px;
+    color: #7f8c8d;
+    margin-top: 4px;
+}
+
+.table-number {
+    font-weight: 600;
+    font-size: 16px;
+}
+
+.table-capacity {
+    font-size: 12px;
+    color: #7f8c8d;
+    margin-left: 10px;
+}
+
+.table-status {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 500;
+    margin-left: 10px;
+}
+
+.status-available {
+    background: #e8f5e9;
+    color: #27ae60;
+}
+
+.status-occupied {
+    background: #ffebee;
+    color: #e74c3c;
+}
+
+.status-reserved {
+    background: #fff3e0;
+    color: #f39c12;
+}
+
+.status-cleaning {
+    background: #e3f2fd;
+    color: #3498db;
+}
+
+.table-actions {
+    display: flex;
+    gap: 8px;
+}
+
+/* Table selector dropdown styles */
+.table-select option[data-status="occupied"] {
+    background-color: #ffebee;
+    color: #e74c3c;
+}
+
+.table-select option[data-status="reserved"] {
+    background-color: #fff3e0;
+    color: #f39c12;
+}
+
+.table-status-indicator {
+    background: #f8f9fa;
+    border-left: 4px solid #3498db;
+}
+
+.table-status-indicator.warning {
+    border-left-color: #f39c12;
+}
+
+.table-status-indicator.danger {
+    border-left-color: #e74c3c;
+}
+
+/* Visual table grid for overview */
+.tables-overview-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+    gap: 15px;
+    margin-top: 15px;
+}
+
+.table-card-small {
+    background: white;
+    border-radius: 10px;
+    padding: 15px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s;
+    border: 2px solid #e0e0e0;
+}
+
+.table-card-small:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+}
+
+.table-card-small.occupied {
+    background: #ffebee;
+    border-color: #e74c3c;
+}
+
+.table-card-small.reserved {
+    background: #fff3e0;
+    border-color: #f39c12;
+}
+
+.table-card-small.available {
+    background: #e8f5e9;
+    border-color: #27ae60;
+}
+
+.table-card-small.cleaning {
+    background: #e3f2fd;
+    border-color: #3498db;
+}
+
+.table-number-small {
+    font-size: 24px;
+    font-weight: bold;
+}
+
+.table-capacity-small {
+    font-size: 11px;
+    color: #7f8c8d;
+    margin-top: 5px;
+}
+
+.table-status-small {
+    font-size: 10px;
+    margin-top: 5px;
+    font-weight: 500;
+}
+
+/* Section and Table Dropdown Color Styling */
+#table-section-select option,
+#table-select option {
+    padding: 8px 12px;
+    margin: 2px 0;
+    border-radius: 6px;
+}
+
+#table-section-select option:hover,
+#table-select option:hover {
+    filter: brightness(0.95);
+}
+
+/* Color indicator for selected section */
+.section-color-indicator {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    margin-right: 8px;
+    vertical-align: middle;
+}
+
+/* Table status indicator styling */
+#table-status-indicator {
+    padding: 10px 15px;
+    border-radius: 8px;
+    margin-top: 10px;
+    font-size: 13px;
+    border-left: 4px solid;
+}
+
+#table-status-indicator.danger {
+    background: #ffebee;
+    border-left-color: #e74c3c;
+    color: #c0392b;
+}
+
+#table-status-indicator.warning {
+    background: #fff3e0;
+    border-left-color: #f39c12;
+    color: #e67e22;
+}
+
+#table-status-indicator.success {
+    background: #e8f5e9;
+    border-left-color: #27ae60;
+    color: #2e7d32;
+}
+
+/* Hide navigation items that are not authorized */
+.nav-item[style*="display: none"],
+.nav-item[style="display: none;"] {
+    display: none !important;
+}
+
+/* Ensure settings cards are properly hidden */
+.settings-card[style*="display: none"],
+.settings-card[style="display: none;"] {
+    display: none !important;
+}
+
+/* Make sure hidden elements don't take up space */
+.hidden-by-permission {
+    display: none !important;
+}
+
+/* Optional: Add a subtle indicator for disabled tabs */
+.nav-item.disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
