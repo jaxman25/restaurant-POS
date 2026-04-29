@@ -4000,12 +4000,28 @@ def update_table_status():
     conn = None
     try:
         data = request.json
+        
+        # Log the received data
+        logger.info(f"📝 Table status update request: {data}")
+        
         table_id = data.get('table_id')
         new_status = data.get('status')
         order_id = data.get('order_id')
         
-        if not table_id or not new_status:
-            return jsonify({'success': False, 'error': 'Table ID and status required'}), 400
+        if table_id is None:
+            logger.error("Missing table_id in request")
+            return jsonify({'success': False, 'error': 'Table ID required'}), 400
+        
+        # Convert table_id to int
+        try:
+            table_id = int(table_id)
+        except (ValueError, TypeError):
+            logger.error(f"Invalid table_id: {table_id}")
+            return jsonify({'success': False, 'error': 'Invalid table ID format'}), 400
+        
+        if not new_status:
+            logger.error("Missing status in request")
+            return jsonify({'success': False, 'error': 'Status required'}), 400
         
         valid_statuses = ['available', 'occupied', 'reserved', 'cleaning']
         if new_status not in valid_statuses:
@@ -4013,67 +4029,115 @@ def update_table_status():
         
         conn = get_db_connection()
         if not conn:
+            logger.error("Database connection failed")
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
         cur = conn.cursor()
         branch_id = session.get('branch_id')
         staff_name = session.get('user_name', 'System')
         
-        # Get current table status
-        cur.execute("SELECT status, current_order_id FROM restaurant_tables WHERE id = %s AND branch_id = %s", (table_id, branch_id))
+        if not branch_id:
+            logger.error("No branch_id in session")
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        logger.info(f"🔍 Updating table {table_id} in branch {branch_id} to status {new_status}")
+        
+        # Start transaction
+        conn.autocommit = False
+        
+        # First, check if the table exists in the current branch
+        cur.execute("SELECT id, status, current_order_id FROM restaurant_tables WHERE id = %s AND branch_id = %s", (table_id, branch_id))
         table = cur.fetchone()
         
         if not table:
+            conn.rollback()
+            logger.warning(f"❌ Table {table_id} not found in branch {branch_id}")
             return jsonify({'success': False, 'error': 'Table not found'}), 404
         
         old_status = table['status']
+        current_order_id = table['current_order_id']
         
-        # Record occupancy history
+        logger.info(f"✅ Found table: old_status={old_status}, current_order_id={current_order_id}")
+        
+        # Update table_occupancy_history
         if new_status == 'occupied' and old_status != 'occupied':
+            logger.info(f"📝 Recording occupancy start for table {table_id}")
             cur.execute("""
                 INSERT INTO table_occupancy_history (table_id, order_id, status, started_at, staff_name, branch_id)
                 VALUES (%s, %s, %s, CURRENT_TIMESTAMP, %s, %s)
             """, (table_id, order_id, new_status, staff_name, branch_id))
         elif old_status == 'occupied' and new_status != 'occupied':
-            # Update end time for the current occupancy
+            logger.info(f"📝 Recording occupancy end for table {table_id}")
             cur.execute("""
                 UPDATE table_occupancy_history 
                 SET ended_at = CURRENT_TIMESTAMP, status = %s
                 WHERE table_id = %s AND ended_at IS NULL
             """, (new_status, table_id))
         
-        # Update table status
-        cur.execute("""
-            UPDATE restaurant_tables 
-            SET status = %s, 
-                current_order_id = CASE WHEN %s = 'occupied' THEN %s ELSE NULL END,
-                occupied_at = CASE WHEN %s = 'occupied' THEN CURRENT_TIMESTAMP ELSE NULL END,
-                occupied_by = CASE WHEN %s = 'occupied' THEN %s ELSE NULL END,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = %s AND branch_id = %s
-        """, (new_status, new_status, order_id, new_status, new_status, staff_name, table_id, branch_id))
+        # Update the table status
+        if new_status == 'occupied':
+            # When occupying, set occupied_at, occupied_by, and optionally current_order_id
+            cur.execute("""
+                UPDATE restaurant_tables 
+                SET status = %s, 
+                    occupied_at = CURRENT_TIMESTAMP,
+                    occupied_by = %s,
+                    current_order_id = %s,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s AND branch_id = %s
+            """, (new_status, staff_name, order_id, table_id, branch_id))
+        else:
+            # When freeing/reserving/cleaning, clear occupation fields
+            cur.execute("""
+                UPDATE restaurant_tables 
+                SET status = %s, 
+                    occupied_at = NULL,
+                    occupied_by = NULL,
+                    current_order_id = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s AND branch_id = %s
+            """, (new_status, table_id, branch_id))
+        
+        # Check if update was successful
+        if cur.rowcount == 0:
+            conn.rollback()
+            logger.error(f"❌ No rows updated for table {table_id}")
+            return jsonify({'success': False, 'error': 'Failed to update table status - no rows affected'}), 500
         
         conn.commit()
         cur.close()
         
         # Emit WebSocket update
-        socketio.emit('table_status_changed', {
-            'table_id': table_id,
-            'status': new_status,
-            'old_status': old_status,
-            'updated_by': staff_name
-        }, room=f'pos_{branch_id}')
+        try:
+            socketio.emit('table_status_changed', {
+                'table_id': table_id,
+                'status': new_status,
+                'old_status': old_status,
+                'updated_by': staff_name
+            }, room=f'pos_{branch_id}')
+            logger.info(f"📡 WebSocket update emitted for table {table_id}")
+        except Exception as ws_error:
+            logger.warning(f"⚠️ WebSocket emit failed (non-critical): {ws_error}")
         
-        logger.info(f"Table {table_id} status changed from {old_status} to {new_status} by {staff_name}")
-        return jsonify({'success': True})
+        logger.info(f"✅ Table {table_id} status changed from {old_status} to {new_status} by {staff_name}")
+        return jsonify({'success': True, 'message': f'Table status updated to {new_status}'})
         
     except Exception as e:
-        logger.error(f"Error updating table status: {e}")
+        logger.error(f"❌ Error updating table status: {e}")
+        import traceback
+        traceback.print_exc()
         if conn:
-            conn.rollback()
+            try:
+                conn.rollback()
+            except:
+                pass
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
+            try:
+                conn.autocommit = True
+            except:
+                pass
             release_db_connection(conn)
            
 # =============================================

@@ -4033,7 +4033,7 @@ function autoLogout() {
     "TIMEOUT",
     "Session expired due to inactivity",
   );
-  showNotification(__("sessionExpired"), "warning");
+  showNotification(__("Session expired"), "warning");
   logout();
 }
 
@@ -4042,7 +4042,7 @@ function isLockedOut() {
   if (lockoutUntil && Date.now() < lockoutUntil) {
     const remainingMinutes = Math.ceil((lockoutUntil - Date.now()) / 60000);
     showNotification(
-      __("accountLocked").replace("{minutes}", remainingMinutes),
+      __("Account locked").replace("{minutes}", remainingMinutes),
       "error",
     );
     return true;
@@ -4062,7 +4062,10 @@ function recordFailedAttempt() {
       `Account locked for ${lockoutDuration / 60000} minutes after ${failedLoginAttempts} failed attempts`,
     );
     showNotification(
-      __("tooManyAttempts").replace("{minutes}", lockoutDuration / 60000),
+      __("Too many failed attempts").replace(
+        "{minutes}",
+        lockoutDuration / 60000,
+      ),
       "error",
     );
     return true;
@@ -4180,7 +4183,7 @@ function exportAuditLogs() {
   a.click();
 
   addAuditLog(currentUser?.name, "EXPORT", "Exported audit logs");
-  showNotification(__("auditLogsExported"), "success");
+  showNotification(__("Audit logs exported"), "success");
 }
 
 // Clear audit logs
@@ -4202,7 +4205,7 @@ function clearAuditLogs() {
 
 function openSecuritySettings() {
   if (!hasPermission("settings") && currentUser.role !== "admin") {
-    showNotification(__("accessDenied"), "error");
+    showNotification(__("Access denied"), "error");
     return;
   }
 
@@ -4227,12 +4230,12 @@ function saveSecuritySettings() {
     parseInt(document.getElementById("lockout-duration").value) * 60000;
 
   if (newTimeout < 60000) {
-    showNotification(__("timeoutMinError"), "error");
+    showNotification(__("Timeout minimum error"), "error");
     return;
   }
 
   if (newMaxAttempts < 3 || newMaxAttempts > 10) {
-    showNotification(__("maxAttemptsRangeError"), "error");
+    showNotification(__("Max attempts range error"), "error");
     return;
   }
 
@@ -4247,7 +4250,7 @@ function saveSecuritySettings() {
 
   addAuditLog(currentUser.name, "UPDATE", "Updated security settings");
   closeSecuritySettingsModal();
-  showNotification(__("securitySettingsSaved"), "success");
+  showNotification(__("Security settings saved"), "success");
 }
 
 // =============================================
@@ -4291,13 +4294,16 @@ window.changePIN = async function () {
 
   // Check if PINs match
   if (newPIN !== confirmPIN) {
-    showNotification("New PINs do not match", "error");
+    showNotification(__("New PINs do not match"), "error");
     return;
   }
 
   // Check if new PIN is different from current
   if (currentPIN === newPIN) {
-    showNotification("New PIN must be different from current PIN", "warning");
+    showNotification(
+      __("New PIN must be different from current PIN"),
+      "warning",
+    );
     return;
   }
 
@@ -4321,13 +4327,13 @@ window.changePIN = async function () {
 
     if (data.success) {
       closeChangePinModal();
-      showNotification("PIN changed successfully!", "success");
+      showNotification(__("PIN changed successfully!"), "success");
     } else {
-      showNotification(data.error || "Failed to change PIN", "error");
+      showNotification(data.error || __("Failed to change PIN"), "error");
     }
   } catch (error) {
     console.error("Failed to change PIN:", error);
-    showNotification("Network error. Please try again.", "error");
+    showNotification(__("Network error. Please try again."), "error");
   } finally {
     changeBtn.innerHTML = originalText;
     changeBtn.disabled = false;
@@ -4376,7 +4382,7 @@ async function handleOfflinePINChange(currentPIN, newPIN) {
   }
 
   if (!isValid) {
-    showNotification(__("incorrectPIN"), "error");
+    showNotification(__("Incorrect current PIN"), "error");
     addAuditLog(
       currentUser.name,
       "FAILED_PIN_CHANGE",
@@ -5069,25 +5075,25 @@ async function completeSetup() {
    clearInterval, fetch, JSON, localStorage, console, document */
 
 function addPin(digit) {
-    if (currentPin.length < 8) {
-        currentPin += digit;
-        updatePinDisplay();
-    }
+  if (currentPin.length < 8) {
+    currentPin += digit;
+    updatePinDisplay();
+  }
 }
 
 function clearPin() {
-    currentPin = "";
-    updatePinDisplay();
-    // Clear any error messages
-    const loginError = document.getElementById('login-error');
-    if (loginError) {
-        loginError.textContent = '';
-    }
+  currentPin = "";
+  updatePinDisplay();
+  // Clear any error messages
+  const loginError = document.getElementById("login-error");
+  if (loginError) {
+    loginError.textContent = "";
+  }
 }
 
 function deletePin() {
-    currentPin = currentPin.slice(0, -1);
-    updatePinDisplay();
+  currentPin = currentPin.slice(0, -1);
+  updatePinDisplay();
 }
 
 function updatePinDisplay() {
@@ -5214,7 +5220,7 @@ async function login() {
       clearPin();
       addAuditLog(currentUser.name, "LOGIN", "Successful login");
       showNotification(
-        __("welcome") + ", " + currentUser.name + "!",
+        __("Welcome") + ", " + currentUser.name + "!",
         "success",
       );
     } else {
@@ -5272,7 +5278,7 @@ async function login() {
 
       clearPin();
       addAuditLog(currentUser.name, "LOGIN", "Successful login (offline mode)");
-      showNotification(__("welcome") + ", " + foundUser.name + "!", "success");
+      showNotification(__("Welcome") + ", " + foundUser.name + "!", "success");
     }
   }
 }
@@ -5535,89 +5541,126 @@ window.logout = function () {
 // =============================================
 
 // Add keyboard listener for PIN entry on login screen
-document.addEventListener('DOMContentLoaded', function() {
-    // Listen for keyboard input when login screen is visible
-    document.addEventListener('keydown', function(e) {
-        const loginScreen = document.getElementById('login-screen');
-        
-        // Only process keyboard input when login screen is visible
-        if (!loginScreen || loginScreen.style.display === 'none') {
-            return;
-        }
-        
-        // Ignore if user is typing in an input field
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') {
-            return;
-        }
-        
-        // Handle number keys (0-9)
-        if (e.key >= '0' && e.key <= '9') {
-            e.preventDefault();
-            addPin(parseInt(e.key));
-        }
-        
-        // Handle Backspace or Delete
-        if (e.key === 'Backspace' || e.key === 'Delete') {
-            e.preventDefault();
-            deletePin();
-        }
-        
-        // Handle Escape or 'c' or 'C' to clear
-        if (e.key === 'Escape' || e.key === 'c' || e.key === 'C') {
-            e.preventDefault();
-            clearPin();
-        }
-        
-        // Handle Enter to submit/login
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            if (currentPin.length >= 6) {
-                login();
-            }
-        }
-        
-        // Handle numpad keys
-        if (e.code === 'Numpad0') { e.preventDefault(); addPin(0); }
-        if (e.code === 'Numpad1') { e.preventDefault(); addPin(1); }
-        if (e.code === 'Numpad2') { e.preventDefault(); addPin(2); }
-        if (e.code === 'Numpad3') { e.preventDefault(); addPin(3); }
-        if (e.code === 'Numpad4') { e.preventDefault(); addPin(4); }
-        if (e.code === 'Numpad5') { e.preventDefault(); addPin(5); }
-        if (e.code === 'Numpad6') { e.preventDefault(); addPin(6); }
-        if (e.code === 'Numpad7') { e.preventDefault(); addPin(7); }
-        if (e.code === 'Numpad8') { e.preventDefault(); addPin(8); }
-        if (e.code === 'Numpad9') { e.preventDefault(); addPin(9); }
-        if (e.code === 'NumpadDecimal' || e.code === 'NumpadDelete') { e.preventDefault(); deletePin(); }
-        if (e.code === 'NumpadEnter') { 
-            e.preventDefault(); 
-            if (currentPin.length >= 6) {
-                login();
-            }
-        }
-    });
-    
-    // Auto-focus the login screen for keyboard input
-    const loginScreen = document.getElementById('login-screen');
-    if (loginScreen) {
-        // Make the login screen focusable
-        loginScreen.setAttribute('tabindex', '0');
-        
-        // When login screen is shown, focus it for keyboard input
-        const observer = new MutationObserver(function(mutations) {
-            mutations.forEach(function(mutation) {
-                if (mutation.target.style.display === 'flex') {
-                    setTimeout(() => {
-                        loginScreen.focus();
-                    }, 200);
-                }
-            });
-        });
-        
-        observer.observe(loginScreen, {
-            attributes: true,
-            attributeFilter: ['style']
-        });
+document.addEventListener("DOMContentLoaded", function () {
+  // Listen for keyboard input when login screen is visible
+  document.addEventListener("keydown", function (e) {
+    const loginScreen = document.getElementById("login-screen");
+
+    // Only process keyboard input when login screen is visible
+    if (!loginScreen || loginScreen.style.display === "none") {
+      return;
     }
+
+    // Ignore if user is typing in an input field
+    if (
+      e.target.tagName === "INPUT" ||
+      e.target.tagName === "TEXTAREA" ||
+      e.target.tagName === "SELECT"
+    ) {
+      return;
+    }
+
+    // Handle number keys (0-9)
+    if (e.key >= "0" && e.key <= "9") {
+      e.preventDefault();
+      addPin(parseInt(e.key));
+    }
+
+    // Handle Backspace or Delete
+    if (e.key === "Backspace" || e.key === "Delete") {
+      e.preventDefault();
+      deletePin();
+    }
+
+    // Handle Escape or 'c' or 'C' to clear
+    if (e.key === "Escape" || e.key === "c" || e.key === "C") {
+      e.preventDefault();
+      clearPin();
+    }
+
+    // Handle Enter to submit/login
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (currentPin.length >= 6) {
+        login();
+      }
+    }
+
+    // Handle numpad keys
+    if (e.code === "Numpad0") {
+      e.preventDefault();
+      addPin(0);
+    }
+    if (e.code === "Numpad1") {
+      e.preventDefault();
+      addPin(1);
+    }
+    if (e.code === "Numpad2") {
+      e.preventDefault();
+      addPin(2);
+    }
+    if (e.code === "Numpad3") {
+      e.preventDefault();
+      addPin(3);
+    }
+    if (e.code === "Numpad4") {
+      e.preventDefault();
+      addPin(4);
+    }
+    if (e.code === "Numpad5") {
+      e.preventDefault();
+      addPin(5);
+    }
+    if (e.code === "Numpad6") {
+      e.preventDefault();
+      addPin(6);
+    }
+    if (e.code === "Numpad7") {
+      e.preventDefault();
+      addPin(7);
+    }
+    if (e.code === "Numpad8") {
+      e.preventDefault();
+      addPin(8);
+    }
+    if (e.code === "Numpad9") {
+      e.preventDefault();
+      addPin(9);
+    }
+    if (e.code === "NumpadDecimal" || e.code === "NumpadDelete") {
+      e.preventDefault();
+      deletePin();
+    }
+    if (e.code === "NumpadEnter") {
+      e.preventDefault();
+      if (currentPin.length >= 6) {
+        login();
+      }
+    }
+  });
+
+  // Auto-focus the login screen for keyboard input
+  const loginScreen = document.getElementById("login-screen");
+  if (loginScreen) {
+    // Make the login screen focusable
+    loginScreen.setAttribute("tabindex", "0");
+
+    // When login screen is shown, focus it for keyboard input
+    const observer = new MutationObserver(function (mutations) {
+      mutations.forEach(function (mutation) {
+        if (mutation.target.style.display === "flex") {
+          setTimeout(() => {
+            loginScreen.focus();
+          }, 200);
+        }
+      });
+    });
+
+    observer.observe(loginScreen, {
+      attributes: true,
+      attributeFilter: ["style"],
+    });
+  }
 });
 
 // =============================================
@@ -8651,6 +8694,7 @@ function switchTab(tabName, event) {
       updateCharts();
       updateTopItems();
       updateLowStockAlerts();
+      renderTablesOverview();
     }, 100);
   }
   if (tabName === "kitchen") {
@@ -12512,7 +12556,7 @@ async function loadRestaurantInfoWithCache() {
   return restaurantInfoCache;
 }
 
-// Print receipt - FIXED to use async restaurant info
+// Print receipt
 async function printReceipt(order) {
   const restaurant = await getRestaurantInfo();
 
@@ -12542,9 +12586,8 @@ async function printReceipt(order) {
 
   let itemsHtml = "";
   itemMap.forEach((item) => {
-    itemsHtml += "械";
-    itemsHtml +=
-      '<td style="text-align: left;">' + escapeHtml(item.name) + "<\/td>";
+    itemsHtml += "<tr>";
+    itemsHtml += '<td style="text-align: left;">' + escapeHtml(item.name) + "<\/td>";
     itemsHtml += '<td style="text-align: center;">' + item.quantity + "<\/td>";
     itemsHtml +=
       '<td style="text-align: right;">' +
@@ -12572,6 +12615,9 @@ async function printReceipt(order) {
   ]
     .filter((part) => part && part.trim() !== "")
     .join(", ");
+
+  // GET RECEIPT FOOTER FROM RESTAURANT INFO - FIXED!
+  const receiptFooter = restaurant.receiptFooter || "Thank you for dining with us! Please come again.";
 
   const receiptContent = `
         <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
@@ -12664,7 +12710,7 @@ async function printReceipt(order) {
             
             <div style="text-align: center; font-size: 12px;">
                 <p>${__("Thank You")}</p>
-                <p>${__("Please Come Again")}</p>
+                <p>${escapeHtml(receiptFooter)}</p>
                 <div style="margin-top: 10px;">******************</div>
             </div>
         </div>
@@ -14046,17 +14092,24 @@ async function handleBranchChange(branchId) {
 
 // Reload all branch-specific data
 async function reloadBranchData() {
-  console.log("🔄 Reloading branch-specific data...");
-  showNotification("Loading branch data...", "info");
+  console.log(
+    "🔄 Reloading branch-specific data for branch:",
+    currentBranch?.id,
+  );
+  showNotification(`Loading ${currentBranch?.name} branch data...`, "info");
 
   try {
     // Show loading indicators
     document.getElementById("menu-grid").innerHTML =
       '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Loading menu...</div>';
     document.getElementById("inventory-body").innerHTML =
-      '<tr><td colspan="5" class="loading">Loading inventory...</td></tr>';
+      '<tr><td colspan="5" class="loading">Loading inventory...</td></td>';
 
-    // Reload all data in parallel for better performance
+    // CRITICAL: Reload tables and sections for the new branch FIRST
+    await loadSections();
+    await loadTables();
+
+    // Reload all other data in parallel
     await Promise.all([
       loadMenuItems(),
       loadInventory(),
@@ -14070,6 +14123,11 @@ async function reloadBranchData() {
     updateCharts();
     updateLowStockAlerts();
     updateTopItems();
+
+    // Force refresh table overview if on overview tab
+    if (document.getElementById("overview-tab").classList.contains("active")) {
+      renderTablesOverview();
+    }
 
     // Refresh current cart (clear it since prices/menu might change)
     if (cart.length > 0) {
@@ -14623,12 +14681,12 @@ async function initBranches() {
   }
 
   console.log(`✅ Found ${branches.length} existing branches`);
-  
+
   const branchIdFromSession = currentBranch?.id;
   const lastBranchId = localStorage.getItem("lastSelectedBranch");
-  
+
   let targetBranch = null;
-  
+
   // Priority 1: Branch from session (backend sets this on login)
   if (branchIdFromSession) {
     targetBranch = branches.find((b) => b.id == branchIdFromSession);
@@ -14636,7 +14694,7 @@ async function initBranches() {
       console.log(`✅ Restoring branch from session: ${targetBranch.name}`);
     }
   }
-  
+
   // Priority 2: Last selected branch from localStorage
   if (!targetBranch && lastBranchId) {
     targetBranch = branches.find((b) => b.id == lastBranchId);
@@ -14644,7 +14702,7 @@ async function initBranches() {
       console.log(`✅ Restoring last selected branch: ${targetBranch.name}`);
     }
   }
-  
+
   // Priority 3: Default branch
   if (!targetBranch) {
     targetBranch = branches.find((b) => b.is_default);
@@ -14652,29 +14710,29 @@ async function initBranches() {
       console.log(`✅ Using default branch: ${targetBranch.name}`);
     }
   }
-  
+
   // Priority 4: First branch
   if (!targetBranch && branches.length > 0) {
     targetBranch = branches[0];
     console.log(`✅ Using first available branch: ${targetBranch.name}`);
   }
-  
+
   if (targetBranch) {
     currentBranch = targetBranch;
     localStorage.setItem("lastSelectedBranch", targetBranch.id);
     localStorage.setItem("currentBranch", JSON.stringify(currentBranch));
-    
+
     // Update UI
     updateBranchSelector();
     renderViewBranchesList();
-    
+
     // Reload branch-specific data
     await reloadBranchData();
   }
 
   console.log(
     "✅ Branch initialization complete. Current branch:",
-    currentBranch?.name
+    currentBranch?.name,
   );
 }
 
@@ -16943,72 +17001,76 @@ let restaurantTables = [];
 
 // Open Table Management Modal
 function openTableManagement() {
-    if (!hasPermission('settings') && currentUser?.role !== 'admin') {
-        showNotification("Access denied", "error");
-        return;
-    }
-    
-    document.getElementById("table-management-modal").style.display = "flex";
-    loadSections();
-    loadTables();
+  if (!hasPermission("settings") && currentUser?.role !== "admin") {
+    showNotification("Access denied", "error");
+    return;
+  }
+
+  document.getElementById("table-management-modal").style.display = "flex";
+  loadSections();
+  loadTables();
 }
 
 function closeTableManagementModal() {
-    document.getElementById("table-management-modal").style.display = "none";
+  document.getElementById("table-management-modal").style.display = "none";
 }
 
 function switchTableMgmtTab(tab) {
-    // Update tab buttons
-    document.querySelectorAll('.table-mgmt-tab').forEach(t => t.style.display = 'none');
-    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-    
-    if (tab === 'sections') {
-        document.getElementById('table-sections-tab').style.display = 'block';
-        document.querySelector('[data-tab="sections"]').classList.add('active');
-        loadSections();
-    } else {
-        document.getElementById('tables-tab').style.display = 'block';
-        document.querySelector('[data-tab="tables"]').classList.add('active');
-        loadTables();
-    }
+  // Update tab buttons
+  document
+    .querySelectorAll(".table-mgmt-tab")
+    .forEach((t) => (t.style.display = "none"));
+  document
+    .querySelectorAll(".tab-btn")
+    .forEach((btn) => btn.classList.remove("active"));
+
+  if (tab === "sections") {
+    document.getElementById("table-sections-tab").style.display = "block";
+    document.querySelector('[data-tab="sections"]').classList.add("active");
+    loadSections();
+  } else {
+    document.getElementById("tables-tab").style.display = "block";
+    document.querySelector('[data-tab="tables"]').classList.add("active");
+    loadTables();
+  }
 }
 
 // Load sections from API
 async function loadSections() {
-    try {
-        const response = await fetch('/api/table-sections', {
-            credentials: 'include'
-        });
-        const data = await response.json();
-        
-        if (data.success) {
-            tableSections = data.sections;
-            renderSectionsList();
-            updateSectionDropdowns();
-        }
-    } catch (error) {
-        console.error("Error loading sections:", error);
+  try {
+    const response = await fetch("/api/table-sections", {
+      credentials: "include",
+    });
+    const data = await response.json();
+
+    if (data.success) {
+      tableSections = data.sections;
+      renderSectionsList();
+      updateSectionDropdowns();
     }
+  } catch (error) {
+    console.error("Error loading sections:", error);
+  }
 }
 
 // Render sections list in modal
 function renderSectionsList() {
-    const container = document.getElementById('sections-list');
-    if (!container) return;
-    
-    if (!tableSections || tableSections.length === 0) {
-        container.innerHTML = `
+  const container = document.getElementById("sections-list");
+  if (!container) return;
+
+  if (!tableSections || tableSections.length === 0) {
+    container.innerHTML = `
             <div class="empty-state" style="text-align: center; padding: 30px;">
                 <i class="fas fa-layer-group" style="font-size: 48px; opacity: 0.5;"></i>
                 <p>No sections yet. Click "Add Section" to create one.</p>
             </div>
         `;
-        return;
-    }
-    
-    let html = '';
-    tableSections.forEach(section => {
-        html += `
+    return;
+  }
+
+  let html = "";
+  tableSections.forEach((section) => {
+    html += `
             <div class="section-card">
                 <div class="section-info">
                     <div class="section-name">
@@ -17016,7 +17078,7 @@ function renderSectionsList() {
                         ${escapeHtml(section.name)}
                         <span class="badge-info" style="font-size: 10px;">Order: ${section.display_order || 0}</span>
                     </div>
-                    ${section.description ? `<div class="section-description">${escapeHtml(section.description)}</div>` : ''}
+                    ${section.description ? `<div class="section-description">${escapeHtml(section.description)}</div>` : ""}
                 </div>
                 <div class="table-actions">
                     <button class="btn-sm btn-primary" onclick="editSection(${section.id})">
@@ -17028,155 +17090,186 @@ function renderSectionsList() {
                 </div>
             </div>
         `;
-    });
-    
-    container.innerHTML = html;
+  });
+
+  container.innerHTML = html;
 }
 
 // Show add section modal
 function showAddSectionModal() {
-    document.getElementById('section-id').value = '';
-    document.getElementById('section-name').value = '';
-    document.getElementById('section-description').value = '';
-    document.getElementById('section-color').value = '#3498db';
-    document.getElementById('section-order').value = '0';
-    document.getElementById('section-modal-title').innerHTML = '<i class="fas fa-layer-group"></i> Add Section';
-    document.getElementById('section-modal').style.display = 'flex';
+  document.getElementById("section-id").value = "";
+  document.getElementById("section-name").value = "";
+  document.getElementById("section-description").value = "";
+  document.getElementById("section-color").value = "#3498db";
+  document.getElementById("section-order").value = "0";
+  document.getElementById("section-modal-title").innerHTML =
+    '<i class="fas fa-layer-group"></i> Add Section';
+  document.getElementById("section-modal").style.display = "flex";
 }
 
 function closeSectionModal() {
-    document.getElementById('section-modal').style.display = 'none';
+  document.getElementById("section-modal").style.display = "none";
 }
 
 // Edit section
 function editSection(sectionId) {
-    const section = tableSections.find(s => s.id === sectionId);
-    if (!section) return;
-    
-    document.getElementById('section-id').value = section.id;
-    document.getElementById('section-name').value = section.name || '';
-    document.getElementById('section-description').value = section.description || '';
-    document.getElementById('section-color').value = section.color || '#3498db';
-    document.getElementById('section-order').value = section.display_order || 0;
-    document.getElementById('section-modal-title').innerHTML = '<i class="fas fa-edit"></i> Edit Section';
-    document.getElementById('section-modal').style.display = 'flex';
+  const section = tableSections.find((s) => s.id === sectionId);
+  if (!section) return;
+
+  document.getElementById("section-id").value = section.id;
+  document.getElementById("section-name").value = section.name || "";
+  document.getElementById("section-description").value =
+    section.description || "";
+  document.getElementById("section-color").value = section.color || "#3498db";
+  document.getElementById("section-order").value = section.display_order || 0;
+  document.getElementById("section-modal-title").innerHTML =
+    '<i class="fas fa-edit"></i> Edit Section';
+  document.getElementById("section-modal").style.display = "flex";
 }
 
 // Save section
 async function saveSection() {
-    const id = document.getElementById('section-id').value;
-    const name = document.getElementById('section-name').value.trim();
-    const description = document.getElementById('section-description').value;
-    const color = document.getElementById('section-color').value;
-    const displayOrder = parseInt(document.getElementById('section-order').value) || 0;
-    
-    if (!name) {
-        showNotification("Section name is required", "error");
-        return;
+  const id = document.getElementById("section-id").value;
+  const name = document.getElementById("section-name").value.trim();
+  const description = document.getElementById("section-description").value;
+  const color = document.getElementById("section-color").value;
+  const displayOrder =
+    parseInt(document.getElementById("section-order").value) || 0;
+
+  if (!name) {
+    showNotification("Section name is required", "error");
+    return;
+  }
+
+  const url = id ? `/api/table-sections/${id}` : "/api/table-sections";
+  const method = id ? "PUT" : "POST";
+
+  try {
+    const response = await fetch(url, {
+      method: method,
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        name,
+        description,
+        color,
+        display_order: displayOrder,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      closeSectionModal();
+      loadSections();
+      showNotification(id ? "Section updated" : "Section added", "success");
+    } else {
+      showNotification(data.error || "Failed to save section", "error");
     }
-    
-    const url = id ? `/api/table-sections/${id}` : '/api/table-sections';
-    const method = id ? 'PUT' : 'POST';
-    
-    try {
-        const response = await fetch(url, {
-            method: method,
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ name, description, color, display_order: displayOrder })
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            closeSectionModal();
-            loadSections();
-            showNotification(id ? "Section updated" : "Section added", "success");
-        } else {
-            showNotification(data.error || "Failed to save section", "error");
-        }
-    } catch (error) {
-        console.error("Error saving section:", error);
-        showNotification("Error saving section", "error");
-    }
+  } catch (error) {
+    console.error("Error saving section:", error);
+    showNotification("Error saving section", "error");
+  }
 }
 
 // Delete section
 async function deleteSection(sectionId) {
-    const section = tableSections.find(s => s.id === sectionId);
-    if (!section) return;
-    
-    if (!confirm(`Delete section "${section.name}"? This will also delete all tables in this section.`)) {
-        return;
+  const section = tableSections.find((s) => s.id === sectionId);
+  if (!section) return;
+
+  if (
+    !confirm(
+      `Delete section "${section.name}"? This will also delete all tables in this section.`,
+    )
+  ) {
+    return;
+  }
+
+  try {
+    const response = await fetch(`/api/table-sections/${sectionId}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      loadSections();
+      loadTables();
+      showNotification("Section deleted", "success");
+    } else {
+      showNotification(data.error || "Failed to delete section", "error");
     }
-    
-    try {
-        const response = await fetch(`/api/table-sections/${sectionId}`, {
-            method: 'DELETE',
-            credentials: 'include'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            loadSections();
-            loadTables();
-            showNotification("Section deleted", "success");
-        } else {
-            showNotification(data.error || "Failed to delete section", "error");
-        }
-    } catch (error) {
-        console.error("Error deleting section:", error);
-        showNotification("Error deleting section", "error");
-    }
+  } catch (error) {
+    console.error("Error deleting section:", error);
+    showNotification("Error deleting section", "error");
+  }
 }
 
-// Load tables
+// Load tables - ALWAYS use current branch
 async function loadTables() {
-    try {
-        const response = await fetch('/api/restaurant-tables', {
-            credentials: 'include'
-        });
-        const data = await response.json();
-        
-        if (data.success) {
-            restaurantTables = data.tables;
-            const sectionFilter = document.getElementById('table-filter-section')?.value;
-            renderTablesList(sectionFilter);
-            updateTableDropdowns();
-            updateActiveTablesCount();
-        }
-    } catch (error) {
-        console.error("Error loading tables:", error);
+  try {
+    console.log("🔄 Loading tables for branch:", currentBranch?.id);
+
+    const response = await fetch("/api/restaurant-tables", {
+      credentials: "include",
+      headers: {
+        "Cache-Control": "no-cache",
+        Pragma: "no-cache",
+      },
+    });
+    const data = await response.json();
+
+    if (data.success) {
+      restaurantTables = data.tables;
+      console.log(
+        `✅ Loaded ${restaurantTables.length} tables for branch ${currentBranch?.id}`,
+      );
+
+      const sectionFilter = document.getElementById(
+        "table-filter-section",
+      )?.value;
+      renderTablesList(sectionFilter);
+      updateTableDropdowns();
+      updateActiveTablesCount();
+      renderTablesOverview(); // <-- ADD THIS LINE
+    } else {
+      console.error("Failed to load tables:", data.error);
     }
+  } catch (error) {
+    console.error("Error loading tables:", error);
+  }
 }
 
 // Render tables list in modal
-function renderTablesList(sectionFilter = 'all') {
-    const container = document.getElementById('tables-list');
-    if (!container) return;
-    
-    let filteredTables = restaurantTables;
-    if (sectionFilter !== 'all') {
-        filteredTables = restaurantTables.filter(t => t.section_id == sectionFilter);
-    }
-    
-    if (!filteredTables || filteredTables.length === 0) {
-        container.innerHTML = `
+function renderTablesList(sectionFilter = "all") {
+  const container = document.getElementById("tables-list");
+  if (!container) return;
+
+  let filteredTables = restaurantTables;
+  if (sectionFilter !== "all") {
+    filteredTables = restaurantTables.filter(
+      (t) => t.section_id == sectionFilter,
+    );
+  }
+
+  if (!filteredTables || filteredTables.length === 0) {
+    container.innerHTML = `
             <div class="empty-state" style="text-align: center; padding: 30px;">
                 <i class="fas fa-chair" style="font-size: 48px; opacity: 0.5;"></i>
                 <p>No tables in this section. Click "Add Table" to create one.</p>
             </div>
         `;
-        return;
-    }
-    
-    let html = '';
-    filteredTables.forEach(table => {
-        const statusClass = `status-${table.status}`;
-        const statusText = table.status.charAt(0).toUpperCase() + table.status.slice(1);
-        
-        html += `
+    return;
+  }
+
+  let html = "";
+  filteredTables.forEach((table) => {
+    const statusClass = `status-${table.status}`;
+    const statusText =
+      table.status.charAt(0).toUpperCase() + table.status.slice(1);
+
+    html += `
             <div class="table-card">
                 <div class="table-info">
                     <div>
@@ -17186,7 +17279,7 @@ function renderTablesList(sectionFilter = 'all') {
                     </div>
                     <div class="section-description" style="font-size: 11px;">
                         Section: ${escapeHtml(table.section_name)} | Order: ${table.display_order || 0}
-                        ${table.notes ? ` | ${escapeHtml(table.notes)}` : ''}
+                        ${table.notes ? ` | ${escapeHtml(table.notes)}` : ""}
                     </div>
                 </div>
                 <div class="table-actions">
@@ -17199,332 +17292,448 @@ function renderTablesList(sectionFilter = 'all') {
                 </div>
             </div>
         `;
-    });
-    
-    container.innerHTML = html;
+  });
+
+  container.innerHTML = html;
 }
 
 // Show add table modal
 function showAddTableModal() {
-    updateSectionDropdowns();
-    document.getElementById('table-id').value = '';
-    document.getElementById('table-number').value = '';
-    document.getElementById('table-capacity').value = '4';
-    document.getElementById('table-status').value = 'available';
-    document.getElementById('table-notes').value = '';
-    document.getElementById('table-display-order').value = '0';
-    document.getElementById('table-modal-title').innerHTML = '<i class="fas fa-chair"></i> Add Table';
-    document.getElementById('table-item-modal').style.display = 'flex';
+  updateSectionDropdowns();
+  document.getElementById("table-id").value = "";
+  document.getElementById("table-number").value = "";
+  document.getElementById("table-capacity").value = "4";
+  document.getElementById("table-status").value = "available";
+  document.getElementById("table-notes").value = "";
+  document.getElementById("table-display-order").value = "0";
+  document.getElementById("table-modal-title").innerHTML =
+    '<i class="fas fa-chair"></i> Add Table';
+  document.getElementById("table-item-modal").style.display = "flex";
 }
 
 function closeTableItemModal() {
-    document.getElementById('table-item-modal').style.display = 'none';
+  document.getElementById("table-item-modal").style.display = "none";
 }
 
 // Edit table
 function editTable(tableId) {
-    const table = restaurantTables.find(t => t.id === tableId);
-    if (!table) return;
-    
-    updateSectionDropdowns(table.section_id);
-    
-    document.getElementById('table-id').value = table.id;
-    document.getElementById('table-number').value = table.table_number;
-    document.getElementById('table-capacity').value = table.capacity;
-    document.getElementById('table-status').value = table.status;
-    document.getElementById('table-notes').value = table.notes || '';
-    document.getElementById('table-display-order').value = table.display_order || 0;
-    document.getElementById('table-modal-title').innerHTML = '<i class="fas fa-edit"></i> Edit Table';
-    document.getElementById('table-item-modal').style.display = 'flex';
+  const table = restaurantTables.find((t) => t.id === tableId);
+  if (!table) return;
+
+  updateSectionDropdowns(table.section_id);
+
+  document.getElementById("table-id").value = table.id;
+  document.getElementById("table-number").value = table.table_number;
+  document.getElementById("table-capacity").value = table.capacity;
+  document.getElementById("table-status").value = table.status;
+  document.getElementById("table-notes").value = table.notes || "";
+  document.getElementById("table-display-order").value =
+    table.display_order || 0;
+  document.getElementById("table-modal-title").innerHTML =
+    '<i class="fas fa-edit"></i> Edit Table';
+  document.getElementById("table-item-modal").style.display = "flex";
 }
 
 // Save table
 async function saveTable() {
-    const id = document.getElementById('table-id').value;
-    const sectionId = document.getElementById('table-section').value;
-    const tableNumber = document.getElementById('table-number').value.trim();
-    const capacity = parseInt(document.getElementById('table-capacity').value) || 4;
-    const status = document.getElementById('table-status').value;
-    const notes = document.getElementById('table-notes').value;
-    const displayOrder = parseInt(document.getElementById('table-display-order').value) || 0;
-    
-    if (!sectionId) {
-        showNotification("Please select a section", "error");
-        return;
+  const id = document.getElementById("table-id").value;
+  const sectionId = document.getElementById("table-section").value;
+  const tableNumber = document.getElementById("table-number").value.trim();
+  const capacity =
+    parseInt(document.getElementById("table-capacity").value) || 4;
+  const status = document.getElementById("table-status").value;
+  const notes = document.getElementById("table-notes").value;
+  const displayOrder =
+    parseInt(document.getElementById("table-display-order").value) || 0;
+
+  if (!sectionId) {
+    showNotification("Please select a section", "error");
+    return;
+  }
+
+  if (!tableNumber) {
+    showNotification("Table number is required", "error");
+    return;
+  }
+
+  const url = id ? `/api/restaurant-tables/${id}` : "/api/restaurant-tables";
+  const method = id ? "PUT" : "POST";
+
+  try {
+    const response = await fetch(url, {
+      method: method,
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        section_id: sectionId,
+        table_number: tableNumber,
+        capacity,
+        status,
+        notes,
+        display_order: displayOrder,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      closeTableItemModal();
+      loadTables();
+      showNotification(id ? "Table updated" : "Table added", "success");
+    } else {
+      showNotification(data.error || "Failed to save table", "error");
     }
-    
-    if (!tableNumber) {
-        showNotification("Table number is required", "error");
-        return;
-    }
-    
-    const url = id ? `/api/restaurant-tables/${id}` : '/api/restaurant-tables';
-    const method = id ? 'PUT' : 'POST';
-    
-    try {
-        const response = await fetch(url, {
-            method: method,
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ section_id: sectionId, table_number: tableNumber, capacity, status, notes, display_order: displayOrder })
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            closeTableItemModal();
-            loadTables();
-            showNotification(id ? "Table updated" : "Table added", "success");
-        } else {
-            showNotification(data.error || "Failed to save table", "error");
-        }
-    } catch (error) {
-        console.error("Error saving table:", error);
-        showNotification("Error saving table", "error");
-    }
+  } catch (error) {
+    console.error("Error saving table:", error);
+    showNotification("Error saving table", "error");
+  }
 }
 
 // Delete table
 async function deleteTable(tableId) {
-    const table = restaurantTables.find(t => t.id === tableId);
-    if (!table) return;
-    
-    if (table.status === 'occupied') {
-        showNotification("Cannot delete an occupied table. Free the table first.", "warning");
-        return;
+  const table = restaurantTables.find((t) => t.id === tableId);
+  if (!table) return;
+
+  if (table.status === "occupied") {
+    showNotification(
+      "Cannot delete an occupied table. Free the table first.",
+      "warning",
+    );
+    return;
+  }
+
+  if (!confirm(`Delete Table ${table.table_number}?`)) {
+    return;
+  }
+
+  try {
+    const response = await fetch(`/api/restaurant-tables/${tableId}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      loadTables();
+      showNotification("Table deleted", "success");
+    } else {
+      showNotification(data.error || "Failed to delete table", "error");
     }
-    
-    if (!confirm(`Delete Table ${table.table_number}?`)) {
-        return;
-    }
-    
-    try {
-        const response = await fetch(`/api/restaurant-tables/${tableId}`, {
-            method: 'DELETE',
-            credentials: 'include'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            loadTables();
-            showNotification("Table deleted", "success");
-        } else {
-            showNotification(data.error || "Failed to delete table", "error");
-        }
-    } catch (error) {
-        console.error("Error deleting table:", error);
-        showNotification("Error deleting table", "error");
-    }
+  } catch (error) {
+    console.error("Error deleting table:", error);
+    showNotification("Error deleting table", "error");
+  }
 }
 
 // Update section dropdowns in forms
 function updateSectionDropdowns(selectedId = null) {
-    const selects = ['table-section', 'table-filter-section'];
-    
-    selects.forEach(selectId => {
-        const select = document.getElementById(selectId);
-        if (!select) return;
-        
-        if (!tableSections || tableSections.length === 0) {
-            select.innerHTML = '<option value="">No sections available</option>';
-            return;
-        }
-        
-        let options = selectId === 'table-filter-section' ? '<option value="all">All Sections</option>' : '<option value="">-- Select Section --</option>';
-        
-        tableSections.forEach(section => {
-            const selected = selectedId == section.id ? 'selected' : '';
-            options += `<option value="${section.id}" ${selected}>${escapeHtml(section.name)}</option>`;
-        });
-        
-        select.innerHTML = options;
+  const selects = ["table-section", "table-filter-section"];
+
+  selects.forEach((selectId) => {
+    const select = document.getElementById(selectId);
+    if (!select) return;
+
+    if (!tableSections || tableSections.length === 0) {
+      select.innerHTML = '<option value="">No sections available</option>';
+      return;
+    }
+
+    let options =
+      selectId === "table-filter-section"
+        ? '<option value="all">All Sections</option>'
+        : '<option value="">-- Select Section --</option>';
+
+    tableSections.forEach((section) => {
+      const selected = selectedId == section.id ? "selected" : "";
+      options += `<option value="${section.id}" ${selected}>${escapeHtml(section.name)}</option>`;
     });
+
+    select.innerHTML = options;
+  });
 }
 
 // Update table dropdown for POS
 function updateTableDropdowns() {
-    const sectionSelect = document.getElementById('table-section-select');
-    if (!sectionSelect) return;
-    
-    if (!tableSections || tableSections.length === 0) {
-        sectionSelect.innerHTML = '<option value="">No sections available</option>';
-        return;
-    }
-    
-    let options = '<option value="">-- Select Section --</option>';
-    tableSections.forEach(section => {
-        options += `<option value="${section.id}" data-color="${section.color}">${escapeHtml(section.name)}</option>`;
-    });
-    
-    sectionSelect.innerHTML = options;
+  const sectionSelect = document.getElementById("table-section-select");
+  if (!sectionSelect) return;
+
+  if (!tableSections || tableSections.length === 0) {
+    sectionSelect.innerHTML = '<option value="">No sections available</option>';
+    return;
+  }
+
+  let options = '<option value="">-- Select Section --</option>';
+  tableSections.forEach((section) => {
+    options += `<option value="${section.id}" data-color="${section.color}" style="background-color: ${section.color}20; border-left: 4px solid ${section.color};">
+                  <span style="display: inline-block; width: 12px; height: 12px; background-color: ${section.color}; border-radius: 2px; margin-right: 8px;"></span>
+                  ${escapeHtml(section.name)}
+                </option>`;
+  });
+
+  sectionSelect.innerHTML = options;
 }
 
 // Load tables by selected section for POS
 function loadTablesBySection() {
-    const sectionSelect = document.getElementById('table-section-select');
-    const tableSelect = document.getElementById('table-select');
-    const sectionId = sectionSelect.value;
-    
-    if (!sectionId) {
-        tableSelect.innerHTML = '<option value="">-- Select Table --</option>';
-        return;
+  const sectionSelect = document.getElementById("table-section-select");
+  const tableSelect = document.getElementById("table-select");
+  const sectionId = sectionSelect.value;
+
+  if (!sectionId) {
+    tableSelect.innerHTML = '<option value="">-- Select Table --</option>';
+    return;
+  }
+
+  // Get the selected section's color
+  const selectedOption = sectionSelect.options[sectionSelect.selectedIndex];
+  const sectionColor = selectedOption?.getAttribute("data-color") || "#3498db";
+
+  const filteredTables = restaurantTables.filter(
+    (t) => t.section_id == sectionId,
+  );
+
+  if (filteredTables.length === 0) {
+    tableSelect.innerHTML =
+      '<option value="">No tables in this section</option>';
+    return;
+  }
+
+  let options = '<option value="">-- Select Table --</option>';
+  filteredTables.forEach((table) => {
+    // Get status-based background color
+    let statusColor = "";
+    let statusIcon = "";
+
+    switch (table.status) {
+      case "occupied":
+        statusColor = "#ffebee";
+        statusIcon = "🔴";
+        break;
+      case "reserved":
+        statusColor = "#fff3e0";
+        statusIcon = "🟡";
+        break;
+      case "cleaning":
+        statusColor = "#e3f2fd";
+        statusIcon = "🧹";
+        break;
+      default: // available
+        statusColor = sectionColor; // Use SECTION COLOR for available tables!
+        statusIcon = "🟢";
+        break;
     }
-    
-    const filteredTables = restaurantTables.filter(t => t.section_id == sectionId);
-    
-    if (filteredTables.length === 0) {
-        tableSelect.innerHTML = '<option value="">No tables in this section</option>';
-        return;
-    }
-    
-    let options = '<option value="">-- Select Table --</option>';
-    filteredTables.forEach(table => {
-        const statusIcon = table.status === 'occupied' ? '🔴' : table.status === 'reserved' ? '🟡' : '🟢';
-        options += `<option value="${table.id}" data-status="${table.status}" data-number="${table.table_number}" data-capacity="${table.capacity}">
+
+    // Add style attribute to the option with the appropriate color
+    options += `<option value="${table.id}" 
+                       data-status="${table.status}" 
+                       data-number="${table.table_number}" 
+                       data-capacity="${table.capacity}"
+                       style="background-color: ${statusColor}; padding: 8px; border-radius: 4px;">
             ${statusIcon} Table ${escapeHtml(table.table_number)} (${table.capacity} seats) - ${table.status}
         </option>`;
-    });
-    
-    tableSelect.innerHTML = options;
-    hideTableStatusIndicator();
+  });
+
+  tableSelect.innerHTML = options;
+  hideTableStatusIndicator();
 }
 
 // Handle table selection in POS
 function onTableSelect() {
-    const tableSelect = document.getElementById('table-select');
-    const selectedOption = tableSelect.options[tableSelect.selectedIndex];
-    const tableStatus = selectedOption?.getAttribute('data-status');
-    const tableNumber = selectedOption?.getAttribute('data-number');
-    
-    const indicator = document.getElementById('table-status-indicator');
-    const statusText = document.getElementById('table-status-text');
-    
-    if (tableStatus === 'occupied') {
-        indicator.style.display = 'block';
-        indicator.className = 'table-status-indicator danger';
-        statusText.innerHTML = `<strong>⚠️ Table ${escapeHtml(tableNumber)} is currently OCCUPIED!</strong> Please select a different table or free the current table first.`;
-        document.getElementById('checkout-btn').disabled = true;
-    } else if (tableStatus === 'reserved') {
-        indicator.style.display = 'block';
-        indicator.className = 'table-status-indicator warning';
-        statusText.innerHTML = `<strong>📅 Table ${escapeHtml(tableNumber)} is RESERVED.</strong> You can still seat customers, but be aware of the reservation.`;
-        document.getElementById('checkout-btn').disabled = false;
-    } else if (tableStatus === 'cleaning') {
-        indicator.style.display = 'block';
-        indicator.className = 'table-status-indicator warning';
-        statusText.innerHTML = `<strong>🧹 Table ${escapeHtml(tableNumber)} is being CLEANED.</strong> Please wait a moment.`;
-        document.getElementById('checkout-btn').disabled = true;
-    } else {
-        hideTableStatusIndicator();
-    }
+  const tableSelect = document.getElementById("table-select");
+  const selectedOption = tableSelect.options[tableSelect.selectedIndex];
+  const tableStatus = selectedOption?.getAttribute("data-status");
+  const tableNumber = selectedOption?.getAttribute("data-number");
+
+  const indicator = document.getElementById("table-status-indicator");
+  const statusText = document.getElementById("table-status-text");
+
+  if (tableStatus === "occupied") {
+    indicator.style.display = "block";
+    indicator.className = "table-status-indicator danger";
+    statusText.innerHTML = `<strong>⚠️ Table ${escapeHtml(tableNumber)} is currently OCCUPIED!</strong> Please select a different table or free the current table first.`;
+    document.getElementById("checkout-btn").disabled = true;
+  } else if (tableStatus === "reserved") {
+    indicator.style.display = "block";
+    indicator.className = "table-status-indicator warning";
+    statusText.innerHTML = `<strong>📅 Table ${escapeHtml(tableNumber)} is RESERVED.</strong> You can still seat customers, but be aware of the reservation.`;
+    document.getElementById("checkout-btn").disabled = false;
+  } else if (tableStatus === "cleaning") {
+    indicator.style.display = "block";
+    indicator.className = "table-status-indicator warning";
+    statusText.innerHTML = `<strong>🧹 Table ${escapeHtml(tableNumber)} is being CLEANED.</strong> Please wait a moment.`;
+    document.getElementById("checkout-btn").disabled = true;
+  } else {
+    hideTableStatusIndicator();
+  }
 }
 
 function hideTableStatusIndicator() {
-    const indicator = document.getElementById('table-status-indicator');
-    if (indicator) {
-        indicator.style.display = 'none';
-        document.getElementById('checkout-btn').disabled = false;
-    }
+  const indicator = document.getElementById("table-status-indicator");
+  if (indicator) {
+    indicator.style.display = "none";
+    document.getElementById("checkout-btn").disabled = false;
+  }
 }
 
 // Update table status when order is completed
 async function markTableAsOccupied(tableId, orderId) {
-    try {
-        const response = await fetch('/api/restaurant-tables/status', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ table_id: tableId, status: 'occupied', order_id: orderId })
-        });
-        
-        const data = await response.json();
-        if (data.success) {
-            loadTables(); // Refresh tables list
-            updateActiveTablesCount();
+  try {
+    const response = await fetch("/api/restaurant-tables/status", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        table_id: parseInt(tableId),
+        status: "occupied",
+        order_id: orderId,
+      }),
+    });
+
+    const data = await response.json();
+    if (data.success) {
+      // Update local restaurantTables array
+      const tableIndex = restaurantTables.findIndex((t) => t.id == tableId);
+      if (tableIndex !== -1) {
+        restaurantTables[tableIndex].status = "occupied";
+        restaurantTables[tableIndex].occupied_at = new Date().toISOString();
+        restaurantTables[tableIndex].occupied_by = currentUser?.name;
+        restaurantTables[tableIndex].current_order_id = orderId;
+      }
+
+      // Refresh all UI components
+      await loadTables();
+      updateActiveTablesCount();
+      renderTablesOverview();
+
+      // Force refresh the POS dropdown if it's open
+      const posTab = document.getElementById("pos-tab");
+      if (posTab && posTab.classList.contains("active")) {
+        const sectionSelect = document.getElementById("table-section-select");
+        if (sectionSelect && sectionSelect.value) {
+          loadTablesBySection();
         }
-    } catch (error) {
-        console.error("Error marking table as occupied:", error);
+      }
+
+      console.log(
+        `✅ Table ${tableId} marked as occupied with order ${orderId}`,
+      );
+    } else {
+      console.error("Failed to mark table as occupied:", data.error);
     }
+  } catch (error) {
+    console.error("Error marking table as occupied:", error);
+  }
 }
 
 // Free a table (mark as available)
 async function freeTable(tableId) {
-    if (!confirm("Mark this table as available?")) return;
-    
-    try {
-        const response = await fetch('/api/restaurant-tables/status', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ table_id: tableId, status: 'available' })
-        });
-        
-        const data = await response.json();
-        if (data.success) {
-            loadTables();
-            updateActiveTablesCount();
-            showNotification("Table marked as available", "success");
-        }
-    } catch (error) {
-        console.error("Error freeing table:", error);
+  if (!confirm("Mark this table as available?")) return;
+
+  try {
+    const response = await fetch("/api/restaurant-tables/status", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ table_id: tableId, status: "available" }),
+    });
+
+    const data = await response.json();
+    if (data.success) {
+      loadTables();
+      updateActiveTablesCount();
+      showNotification("Table marked as available", "success");
     }
+  } catch (error) {
+    console.error("Error freeing table:", error);
+  }
 }
 
 // Update active tables count in dashboard
 function updateActiveTablesCount() {
-    const occupiedTables = restaurantTables.filter(t => t.status === 'occupied').length;
-    const totalTables = restaurantTables.length;
-    
-    const activeTablesEl = document.getElementById('active-tables');
-    if (activeTablesEl) {
-        activeTablesEl.textContent = `${occupiedTables}/${totalTables}`;
-    }
-    
-    const kitchenBadge = document.getElementById('kitchen-badge');
-    if (kitchenBadge && occupiedTables > 0) {
-        // Optionally show something
-    }
+  const occupiedTables = restaurantTables.filter(
+    (t) => t.status === "occupied",
+  ).length;
+  const totalTables = restaurantTables.length;
+
+  const activeTablesEl = document.getElementById("active-tables");
+  if (activeTablesEl) {
+    activeTablesEl.textContent = `${occupiedTables}/${totalTables}`;
+  }
+
+  const kitchenBadge = document.getElementById("kitchen-badge");
+  if (kitchenBadge && occupiedTables > 0) {
+    // Optionally show something
+  }
 }
 
 // Render tables overview on dashboard
 function renderTablesOverview() {
-    const container = document.getElementById('tables-overview-container');
-    if (!container) return;
-    
-    if (!restaurantTables || restaurantTables.length === 0) {
-        container.innerHTML = '<div class="alert alert-info">No tables configured. Go to Settings > Table Management to add tables.</div>';
-        return;
+  const container = document.getElementById("tables-overview-container");
+  if (!container) return;
+
+  if (!restaurantTables || restaurantTables.length === 0) {
+    container.innerHTML =
+      '<div class="alert alert-info">No tables configured. Go to Settings > Table Management to add tables.</div>';
+    return;
+  }
+
+  let html = '<div class="tables-overview-grid">';
+
+  // Group tables by section for better organization
+  const sections = {};
+  restaurantTables.forEach((table) => {
+    if (!sections[table.section_id]) {
+      sections[table.section_id] = {
+        name: table.section_name,
+        color: table.section_color || "#3498db",
+        tables: [],
+      };
     }
-    
-    let html = '<div class="tables-overview-grid">';
-    
-    restaurantTables.forEach(table => {
-        const statusClass = table.status;
-        const statusText = table.status.charAt(0).toUpperCase() + table.status.slice(1);
-        
-        html += `
-            <div class="table-card-small ${statusClass}" onclick="showTableDetails(${table.id})">
-                <div class="table-number-small">${escapeHtml(table.table_number)}</div>
-                <div class="table-capacity-small"><i class="fas fa-users"></i> ${table.capacity}</div>
-                <div class="table-status-small">${statusText}</div>
-            </div>
-        `;
+    sections[table.section_id].tables.push(table);
+  });
+
+  // Render each section
+  for (const [sectionId, section] of Object.entries(sections)) {
+    html += `<div class="overview-section" style="margin-bottom: 20px;">`;
+    html += `<div class="overview-section-header" style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding-bottom: 5px; border-bottom: 2px solid ${section.color};">`;
+    html += `<span style="display: inline-block; width: 12px; height: 12px; background: ${section.color}; border-radius: 3px;"></span>`;
+    html += `<strong style="color: ${section.color};">${escapeHtml(section.name)}</strong>`;
+    html += `<span style="font-size: 12px; color: #7f8c8d;">(${section.tables.length} tables)</span>`;
+    html += `</div>`;
+    html += `<div class="tables-overview-grid-inner" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 12px;">`;
+
+    section.tables.forEach((table) => {
+      const statusClass = table.status;
+      const statusText =
+        table.status.charAt(0).toUpperCase() + table.status.slice(1);
+
+      html += `
+                <div class="table-card-small ${statusClass}" onclick="showTableDetails(${table.id})" style="cursor: pointer; background: ${statusClass === "occupied" ? "#ffebee" : statusClass === "reserved" ? "#fff3e0" : statusClass === "cleaning" ? "#e3f2fd" : "#e8f5e9"}; border: 2px solid ${section.color};">
+                    <div class="table-number-small" style="font-size: 20px; font-weight: bold;">${escapeHtml(table.table_number)}</div>
+                    <div class="table-capacity-small" style="font-size: 11px; color: #7f8c8d;"><i class="fas fa-users"></i> ${table.capacity}</div>
+                    <div class="table-status-small" style="font-size: 10px; margin-top: 5px; font-weight: 500;">${statusText}</div>
+                </div>
+            `;
     });
-    
-    html += '</div>';
-    container.innerHTML = html;
+
+    html += `</div></div>`;
+  }
+
+  html += "</div>";
+  container.innerHTML = html;
 }
 
 // Show table details modal
 function showTableDetails(tableId) {
-    const table = restaurantTables.find(t => t.id === tableId);
-    if (!table) return;
-    
-    const statusClass = `status-${table.status}`;
-    const statusText = table.status.charAt(0).toUpperCase() + table.status.slice(1);
-    
-    let modalHtml = `
+  const table = restaurantTables.find((t) => t.id === tableId);
+  if (!table) return;
+
+  const statusClass = `status-${table.status}`;
+  const statusText =
+    table.status.charAt(0).toUpperCase() + table.status.slice(1);
+
+  let modalHtml = `
         <div id="table-details-modal" class="modal" style="display: flex;">
             <div class="modal-content" style="max-width: 400px;">
                 <div class="modal-header modal-header-blue">
@@ -17541,41 +17750,41 @@ function showTableDetails(tableId) {
                     <div class="info-row" style="margin-bottom: 10px;">
                         <strong><i class="fas fa-users"></i> Capacity:</strong> ${table.capacity} seats
                     </div>
-                    ${table.notes ? `<div class="info-row" style="margin-bottom: 10px;"><strong><i class="fas fa-sticky-note"></i> Notes:</strong> ${escapeHtml(table.notes)}</div>` : ''}
-                    ${table.occupied_at ? `<div class="info-row" style="margin-bottom: 10px;"><strong><i class="fas fa-clock"></i> Occupied since:</strong> ${new Date(table.occupied_at).toLocaleString()}</div>` : ''}
-                    ${table.occupied_by ? `<div class="info-row" style="margin-bottom: 10px;"><strong><i class="fas fa-user"></i> Server:</strong> ${escapeHtml(table.occupied_by)}</div>` : ''}
+                    ${table.notes ? `<div class="info-row" style="margin-bottom: 10px;"><strong><i class="fas fa-sticky-note"></i> Notes:</strong> ${escapeHtml(table.notes)}</div>` : ""}
+                    ${table.occupied_at ? `<div class="info-row" style="margin-bottom: 10px;"><strong><i class="fas fa-clock"></i> Occupied since:</strong> ${new Date(table.occupied_at).toLocaleString()}</div>` : ""}
+                    ${table.occupied_by ? `<div class="info-row" style="margin-bottom: 10px;"><strong><i class="fas fa-user"></i> Server:</strong> ${escapeHtml(table.occupied_by)}</div>` : ""}
                 </div>
                 <div class="modal-footer">
-                    ${table.status === 'occupied' ? `<button class="btn btn-success" onclick="freeTable(${table.id}); closeTableDetailsModal();"><i class="fas fa-check"></i> Mark Available</button>` : ''}
+                    ${table.status === "occupied" ? `<button class="btn btn-success" onclick="freeTable(${table.id}); closeTableDetailsModal();"><i class="fas fa-check"></i> Mark Available</button>` : ""}
                     <button class="btn btn-secondary" onclick="closeTableDetailsModal()">Close</button>
                 </div>
             </div>
         </div>
     `;
-    
-    // Remove existing modal if present
-    const existingModal = document.getElementById('table-details-modal');
-    if (existingModal) existingModal.remove();
-    
-    document.body.insertAdjacentHTML('beforeend', modalHtml);
+
+  // Remove existing modal if present
+  const existingModal = document.getElementById("table-details-modal");
+  if (existingModal) existingModal.remove();
+
+  document.body.insertAdjacentHTML("beforeend", modalHtml);
 }
 
 function closeTableDetailsModal() {
-    const modal = document.getElementById('table-details-modal');
-    if (modal) modal.remove();
+  const modal = document.getElementById("table-details-modal");
+  if (modal) modal.remove();
 }
 
 // Add Table Management button to Settings
 function addTableManagementButton() {
-    const settingsGrid = document.querySelector('.settings-grid');
-    if (!settingsGrid) return;
-    
-    // Check if already added
-    if (document.querySelector('.table-management-card')) return;
-    
-    const tableCard = document.createElement('div');
-    tableCard.className = 'settings-card table-management-card';
-    tableCard.innerHTML = `
+  const settingsGrid = document.querySelector(".settings-grid");
+  if (!settingsGrid) return;
+
+  // Check if already added
+  if (document.querySelector(".table-management-card")) return;
+
+  const tableCard = document.createElement("div");
+  tableCard.className = "settings-card table-management-card";
+  tableCard.innerHTML = `
         <div class="settings-card-header">
             <i class="fas fa-chair"></i>
             <h3>Table Management</h3>
@@ -17587,63 +17796,474 @@ function addTableManagementButton() {
             </button>
         </div>
     `;
-    
-    settingsGrid.appendChild(tableCard);
+
+  settingsGrid.appendChild(tableCard);
 }
 
 // Call initialization
-document.addEventListener('DOMContentLoaded', function() {
-    setTimeout(() => {
-        addTableManagementButton();
-        loadTables();
-    }, 1000);
+document.addEventListener("DOMContentLoaded", function () {
+  setTimeout(() => {
+    addTableManagementButton();
+    loadTables();
+  }, 1000);
 });
 
 // Override processPayment to mark table as occupied
 const originalProcessPayment = window.processPayment;
-window.processPayment = function() {
-    const tableSelect = document.getElementById('table-select');
-    const selectedTableId = tableSelect.value;
-    
-    if (selectedTableId && selectedTableId !== '') {
-        const selectedOption = tableSelect.options[tableSelect.selectedIndex];
-        const tableStatus = selectedOption?.getAttribute('data-status');
-        
-        if (tableStatus === 'occupied') {
-            showNotification("This table is already occupied. Please select a different table.", "error");
-            return;
-        }
+window.processPayment = function () {
+  const tableSelect = document.getElementById("table-select");
+  const selectedTableId = tableSelect.value;
+
+  if (selectedTableId && selectedTableId !== "") {
+    const selectedOption = tableSelect.options[tableSelect.selectedIndex];
+    const tableStatus = selectedOption?.getAttribute("data-status");
+
+    if (tableStatus === "occupied") {
+      showNotification(
+        "This table is already occupied. Please select a different table.",
+        "error",
+      );
+      return;
     }
-    
-    originalProcessPayment();
+  }
+
+  originalProcessPayment();
 };
 
 // Override completePayment to mark table as occupied
 const originalCompletePayment = window.completePayment;
-window.completePayment = async function() {
-    const tableSelect = document.getElementById('table-select');
-    const selectedTableId = tableSelect.value;
-    
-    // Call original first
-    await originalCompletePayment();
-    
-    // Mark table as occupied after successful payment
-    if (selectedTableId && selectedTableId !== '') {
-        // Wait for order creation
-        setTimeout(async () => {
-            // Get the latest order ID from the completed order
-            const salesData = await getSalesData();
-            const lastOrder = salesData[0];
-            if (lastOrder) {
-                await markTableAsOccupied(selectedTableId, lastOrder.id);
-            }
-        }, 1000);
-    }
+window.completePayment = async function () {
+  const tableSelect = document.getElementById("table-select");
+  const selectedTableId = tableSelect.value;
+
+  // Call original first
+  await originalCompletePayment();
+
+  // Mark table as occupied after successful payment
+  if (selectedTableId && selectedTableId !== "") {
+    setTimeout(async () => {
+      const salesData = await getSalesData();
+      const lastOrder = salesData[0];
+      if (lastOrder) {
+        await markTableAsOccupied(selectedTableId, lastOrder.id);
+
+        await loadTables();
+
+        const sectionSelect = document.getElementById("table-section-select");
+        if (sectionSelect && sectionSelect.value) {
+          loadTablesBySection();
+        }
+
+        // Show notification that table is now occupied
+        showNotification(`Table ${selectedTableId} is now occupied`, "info");
+      }
+    }, 1000);
+  }
 };
 
 // Override clearCart to optionally free table
 const originalClearCart = window.clearCart;
-window.clearCart = function() {
-    originalClearCart();
-    hideTableStatusIndicator();
+window.clearCart = function () {
+  originalClearCart();
+  hideTableStatusIndicator();
+};
+
+// Free current table (mark as available)
+async function freeCurrentTable() {
+  const tableSelect = document.getElementById("table-select");
+  const selectedTableId = tableSelect?.value;
+
+  if (!selectedTableId) {
+    showNotification("No table selected", "warning");
+    return;
+  }
+
+  const selectedOption = tableSelect.options[tableSelect.selectedIndex];
+  const tableNumber =
+    selectedOption?.getAttribute("data-number") || selectedTableId;
+
+  if (
+    !confirm(
+      `Mark Table ${tableNumber} as available? This will free the table for new customers.`,
+    )
+  ) {
+    return;
+  }
+
+  try {
+    // FIXED: Use proper number conversion
+    const response = await fetch("/api/restaurant-tables/status", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        table_id: Number(selectedTableId),
+        status: "available",
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      // Update local array
+      const tableIndex = restaurantTables.findIndex(
+        (t) => t.id == selectedTableId,
+      );
+      if (tableIndex !== -1) {
+        restaurantTables[tableIndex].status = "available";
+        restaurantTables[tableIndex].occupied_at = null;
+        restaurantTables[tableIndex].occupied_by = null;
+        restaurantTables[tableIndex].current_order_id = null;
+      }
+
+      // Refresh UI
+      await loadTables();
+      updateActiveTablesCount();
+      renderTablesOverview();
+
+      // Refresh POS dropdown
+      const sectionSelect = document.getElementById("table-section-select");
+      if (sectionSelect && sectionSelect.value) {
+        loadTablesBySection();
+      }
+
+      // Hide the free table button
+      const freeBtn = document.getElementById("free-table-btn");
+      if (freeBtn) freeBtn.style.display = "none";
+      hideTableStatusIndicator();
+
+      showNotification(`Table ${tableNumber} is now available`, "success");
+    } else {
+      showNotification(data.error || "Failed to free table", "error");
+    }
+  } catch (error) {
+    console.error("Error freeing table:", error);
+    showNotification(
+      "Error freeing table: " + (error.message || "Unknown error"),
+      "error",
+    );
+  }
+}
+
+// Update the onTableSelect function to show/hide the free button
+const originalOnTableSelect = window.onTableSelect;
+window.onTableSelect = function () {
+  originalOnTableSelect();
+
+  const tableSelect = document.getElementById("table-select");
+  const freeBtn = document.getElementById("free-table-btn");
+  const selectedOption = tableSelect?.options[tableSelect.selectedIndex];
+  const tableStatus = selectedOption?.getAttribute("data-status");
+
+  if (freeBtn) {
+    freeBtn.style.display = tableStatus === "occupied" ? "block" : "none";
+  }
+};
+
+// Show occupied tables modal
+async function showOccupiedTablesModal() {
+  // Refresh tables first
+  await loadTables();
+
+  const occupiedTables = restaurantTables.filter(
+    (t) => t.status === "occupied",
+  );
+
+  if (occupiedTables.length === 0) {
+    showNotification("No occupied tables at the moment", "info");
+    return;
+  }
+
+  const modal = document.getElementById("occupied-tables-modal");
+  const listContainer = document.getElementById("occupied-tables-list");
+  const freeAllBtn = document.getElementById("free-all-btn");
+
+  if (!modal || !listContainer) {
+    console.error("Modal elements not found");
+    return;
+  }
+
+  // Build the list HTML
+  let html = '<div style="display: flex; flex-direction: column; gap: 12px;">';
+
+  occupiedTables.forEach((table) => {
+    // Find section color
+    const section = tableSections.find((s) => s.id === table.section_id);
+    const sectionColor = section?.color || "#3498db";
+
+    // Format occupied time
+    let occupiedTime = "Unknown";
+    if (table.occupied_at) {
+      const occupiedDate = new Date(table.occupied_at);
+      const now = new Date();
+      const diffMinutes = Math.floor((now - occupiedDate) / 60000);
+      if (diffMinutes < 60) {
+        occupiedTime = `${diffMinutes} minutes ago`;
+      } else {
+        const diffHours = Math.floor(diffMinutes / 60);
+        occupiedTime = `${diffHours} hour${diffHours > 1 ? "s" : ""} ago`;
+      }
+    }
+
+    html += `
+            <div class="occupied-table-card" style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border-left: 5px solid ${sectionColor}; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+                <div>
+                    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 5px;">
+                        <span style="font-size: 20px; font-weight: bold; color: #e74c3c;">🔴</span>
+                        <span style="font-size: 18px; font-weight: bold;">Table ${escapeHtml(table.table_number)}</span>
+                        <span style="font-size: 12px; background: ${sectionColor}20; color: ${sectionColor}; padding: 2px 8px; border-radius: 12px;">${escapeHtml(section?.name || "No Section")}</span>
+                    </div>
+                    <div style="font-size: 13px; color: #7f8c8d;">
+                        <i class="fas fa-users"></i> ${table.capacity} seats
+                        ${occupiedTime !== "Unknown" ? ` | <i class="fas fa-clock"></i> Occupied: ${occupiedTime}` : ""}
+                        ${table.occupied_by ? ` | <i class="fas fa-user"></i> Server: ${escapeHtml(table.occupied_by)}` : ""}
+                        ${table.current_order_id ? ` | <i class="fas fa-receipt"></i> Order #${table.current_order_id}` : ""}
+                    </div>
+                </div>
+                <button class="btn btn-success btn-sm" onclick="freeSingleTable(${table.id}, '${escapeHtml(table.table_number)}')" style="padding: 8px 16px;">
+                    <i class="fas fa-check-circle"></i> Free Table
+                </button>
+            </div>
+        `;
+  });
+
+  html += "</div>";
+  listContainer.innerHTML = html;
+
+  // Show "Free All" button only if there are multiple occupied tables
+  freeAllBtn.style.display = occupiedTables.length > 1 ? "inline-flex" : "none";
+
+  modal.style.display = "flex";
+}
+
+// Close occupied tables modal
+function closeOccupiedTablesModal() {
+  const modal = document.getElementById("occupied-tables-modal");
+  if (modal) {
+    modal.style.display = "none";
+  }
+}
+
+// Free a single table (from the modal)
+async function freeSingleTable(tableId, tableNumber) {
+  if (
+    !confirm(
+      `Free Table ${tableNumber}? This will mark it as available for new customers.`,
+    )
+  ) {
+    return;
+  }
+
+  // Show loading state on the button
+  const buttons = document.querySelectorAll(
+    `button[onclick*="freeSingleTable(${tableId},"]`,
+  );
+  let targetButton = null;
+  let originalText = "";
+
+  if (buttons.length > 0) {
+    targetButton = buttons[0];
+    originalText = targetButton.innerHTML;
+    targetButton.innerHTML =
+      '<i class="fas fa-spinner fa-spin"></i> Freeing...';
+    targetButton.disabled = true;
+  }
+
+  try {
+    // FIXED: Don't use parseInt on the URL, send as number in body
+    const response = await fetch("/api/restaurant-tables/status", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        table_id: Number(tableId), // Convert to number properly
+        status: "available",
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      // Update local array
+      const tableIndex = restaurantTables.findIndex((t) => t.id == tableId);
+      if (tableIndex !== -1) {
+        restaurantTables[tableIndex].status = "available";
+        restaurantTables[tableIndex].occupied_at = null;
+        restaurantTables[tableIndex].occupied_by = null;
+        restaurantTables[tableIndex].current_order_id = null;
+      }
+
+      // Refresh all UI components
+      await loadTables();
+      updateActiveTablesCount();
+      renderTablesOverview();
+
+      // Refresh POS dropdown if a section is selected
+      const sectionSelect = document.getElementById("table-section-select");
+      if (sectionSelect && sectionSelect.value) {
+        loadTablesBySection();
+      }
+
+      // Update the occupied count badge
+      updateOccupiedCountBadge();
+
+      // Refresh the modal (remove this table from the list)
+      const modal = document.getElementById("occupied-tables-modal");
+      if (modal && modal.style.display === "flex") {
+        await showOccupiedTablesModal();
+      }
+
+      showNotification(`Table ${tableNumber} is now available`, "success");
+    } else {
+      showNotification(data.error || "Failed to free table", "error");
+    }
+  } catch (error) {
+    console.error("Error freeing table:", error);
+    showNotification(
+      "Error freeing table: " + (error.message || "Unknown error"),
+      "error",
+    );
+  } finally {
+    if (targetButton) {
+      targetButton.innerHTML = originalText;
+      targetButton.disabled = false;
+    }
+  }
+}
+
+// Free all occupied tables at once
+async function freeAllOccupiedTables() {
+  const occupiedTables = restaurantTables.filter(
+    (t) => t.status === "occupied",
+  );
+
+  if (occupiedTables.length === 0) {
+    showNotification("No occupied tables to free", "info");
+    return;
+  }
+
+  if (
+    !confirm(
+      `Free ALL ${occupiedTables.length} occupied tables? This will mark them all as available.`,
+    )
+  ) {
+    return;
+  }
+
+  const freeAllBtn = document.getElementById("free-all-btn");
+  const originalText = freeAllBtn?.innerHTML || "";
+  if (freeAllBtn) {
+    freeAllBtn.innerHTML =
+      '<i class="fas fa-spinner fa-spin"></i> Freeing all...';
+    freeAllBtn.disabled = true;
+  }
+
+  let successCount = 0;
+  let failCount = 0;
+
+  for (const table of occupiedTables) {
+    try {
+      // FIXED: Use proper number conversion
+      const response = await fetch("/api/restaurant-tables/status", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          table_id: Number(table.id),
+          status: "available",
+        }),
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        successCount++;
+        const tableIndex = restaurantTables.findIndex((t) => t.id === table.id);
+        if (tableIndex !== -1) {
+          restaurantTables[tableIndex].status = "available";
+          restaurantTables[tableIndex].occupied_at = null;
+          restaurantTables[tableIndex].occupied_by = null;
+          restaurantTables[tableIndex].current_order_id = null;
+        }
+      } else {
+        failCount++;
+        console.error(
+          `Failed to free table ${table.table_number}:`,
+          data.error,
+        );
+      }
+    } catch (error) {
+      console.error(`Error freeing table ${table.table_number}:`, error);
+      failCount++;
+    }
+  }
+
+  // Refresh all UI components
+  await loadTables();
+  updateActiveTablesCount();
+  renderTablesOverview();
+
+  // Refresh POS dropdown
+  const sectionSelect = document.getElementById("table-section-select");
+  if (sectionSelect && sectionSelect.value) {
+    loadTablesBySection();
+  }
+
+  // Update the occupied count badge
+  updateOccupiedCountBadge();
+
+  // Close modal and show result
+  closeOccupiedTablesModal();
+
+  if (successCount > 0) {
+    showNotification(
+      `✅ Freed ${successCount} table${successCount > 1 ? "s" : ""}`,
+      "success",
+    );
+  }
+  if (failCount > 0) {
+    showNotification(
+      `⚠️ Failed to free ${failCount} table${failCount > 1 ? "s" : ""}`,
+      "warning",
+    );
+  }
+
+  if (freeAllBtn) {
+    freeAllBtn.innerHTML = originalText;
+    freeAllBtn.disabled = false;
+  }
+}
+
+// Update the occupied count badge on the button
+function updateOccupiedCountBadge() {
+  const occupiedTables = restaurantTables.filter(
+    (t) => t.status === "occupied",
+  );
+  const countSpan = document.getElementById("occupied-count");
+  const manageBtn = document.getElementById("manage-occupied-tables-btn");
+
+  if (countSpan) {
+    countSpan.textContent = occupiedTables.length;
+  }
+
+  if (manageBtn) {
+    if (occupiedTables.length > 0) {
+      manageBtn.style.background = "#e74c3c";
+      manageBtn.style.borderColor = "#e74c3c";
+      manageBtn.style.color = "white";
+    } else {
+      manageBtn.style.background = "";
+      manageBtn.style.borderColor = "";
+      manageBtn.style.color = "";
+    }
+  }
+}
+
+// Override loadTables to update the badge
+const originalLoadTablesForBadge = window.loadTables;
+window.loadTables = async function () {
+  if (originalLoadTablesForBadge) {
+    await originalLoadTablesForBadge();
+  }
+  updateOccupiedCountBadge();
 };

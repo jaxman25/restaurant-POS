@@ -777,6 +777,17 @@ body {
     overflow-y: auto;
 }
 
+.pos-cart > h2 {
+    flex-shrink: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: #2c3e50;
+    margin-bottom: 15px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid #3498db;
+    display: inline-block;
+}
+
 .table-select {
     width: 100%;
     padding: 10px;
@@ -789,11 +800,12 @@ body {
 .cart-items {
     flex: 1;
     overflow-y: auto;
-    min-height: 200px;
-    border: 1px solid #eee;
-    border-radius: 8px;
-    padding: 10px;
-    margin-bottom: 20px;
+    min-height: 0;
+    max-height: none;
+    background: #f8f9fa;
+    border-radius: 12px;
+    margin: 15px 0;
+    border: 1px solid #e9ecef;
 }
 
 .cart-items::-webkit-scrollbar {
@@ -822,10 +834,11 @@ body {
 
 .cart-item {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    padding: 10px;
-    border-bottom: 1px solid #eee;
+    justify-content: space-between;
+    padding: 12px 15px;
+    border-bottom: 1px solid #e9ecef;
+    transition: background 0.2s ease;
 }
 
 .cart-item:last-child {
@@ -838,6 +851,7 @@ body {
 
 .cart-item-name {
     font-weight: 500;
+    font-size: 14px;
 }
 
 .cart-item-price {
@@ -855,9 +869,11 @@ body {
 }
 
 .cart-summary {
-    border-top: 2px solid #eee;
-    padding-top: 15px;
-    margin-bottom: 15px;
+    flex-shrink: 0;
+    background: #f8f9fa;
+    border-radius: 12px;
+    padding: 15px;
+    margin: 15px 0;
 }
 
 .summary-row {
@@ -877,22 +893,41 @@ body {
 }
 
 .cart-actions {
-    display: grid;
-    grid-template-columns: 1fr 2fr;
-    gap: 10px;
-    margin-bottom: 15px;
+    display: flex;
+    gap: 12px;
+    margin: 15px 0;
 }
 
 .order-staff-info {
-    margin-top: 10px;
-    padding: 8px;
-    background: #f8f9fa;
-    border-radius: 5px;
-    font-size: 13px;
-    color: var(--primary);
+    margin-top: 15px;
+    padding: 8px 12px;
+    background: #b0c0cc;
+    border-radius: 8px;
+    font-size: 12px;
+    color: #2c3e50;
+    text-align: center;
     display: flex;
     align-items: center;
-    gap: 5px;
+    justify-content: flex-start;
+    gap: 8px;
+    width: fit-content;
+}
+
+@media (max-width: 768px) {
+    .pos-container {
+        grid-template-columns: 1fr;
+        height: auto;
+        gap: 15px;
+    }
+    
+    .pos-cart {
+        height: auto;
+        max-height: 600px;
+    }
+    
+    .cart-items {
+        max-height: 250px;
+    }
 }
 
 /* Kitchen Display */
@@ -3201,7 +3236,8 @@ body {
 }
 
 .customer-section-divider {
-    margin: 20px 0;
+    flex-shrink: 0;
+    margin: 10px 0 15px 0;
     border-top: 2px dashed #e0e0e0;
     position: relative;
     text-align: center;
@@ -4586,64 +4622,117 @@ input:focus, select:focus, textarea:focus, button:focus {
     border-left-color: #e74c3c;
 }
 
-/* Visual table grid for overview */
+/* Tables Overview Section Styling */
 .tables-overview-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.overview-section {
+    background: white;
+    border-radius: 10px;
+    padding: 15px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+
+.overview-section-header {
+    margin-bottom: 15px;
+    padding-bottom: 8px;
+}
+
+.tables-overview-grid-inner {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-    gap: 15px;
-    margin-top: 15px;
+    gap: 12px;
 }
 
 .table-card-small {
     background: white;
     border-radius: 10px;
-    padding: 15px;
+    padding: 12px;
     text-align: center;
     cursor: pointer;
-    transition: all 0.3s;
-    border: 2px solid #e0e0e0;
+    transition: all 0.3s ease;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
 }
 
 .table-card-small:hover {
     transform: translateY(-3px);
-    box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+    box-shadow: 0 5px 15px rgba(0,0,0,0.15);
 }
 
 .table-card-small.occupied {
-    background: #ffebee;
-    border-color: #e74c3c;
+    background: #ffebee !important;
 }
 
 .table-card-small.reserved {
-    background: #fff3e0;
-    border-color: #f39c12;
+    background: #fff3e0 !important;
 }
 
 .table-card-small.available {
-    background: #e8f5e9;
-    border-color: #27ae60;
+    background: #e8f5e9 !important;
 }
 
 .table-card-small.cleaning {
-    background: #e3f2fd;
-    border-color: #3498db;
+    background: #e3f2fd !important;
 }
 
 .table-number-small {
-    font-size: 24px;
+    font-size: 22px;
     font-weight: bold;
+    margin-bottom: 5px;
 }
 
 .table-capacity-small {
     font-size: 11px;
     color: #7f8c8d;
-    margin-top: 5px;
 }
 
 .table-status-small {
     font-size: 10px;
     margin-top: 5px;
     font-weight: 500;
+    text-transform: capitalize;
+}
+
+.table-selection-section {
+    background: #f8f9fa;
+    border-radius: 12px;
+    padding: 15px;
+    margin: 10px 0;
+    border: 1px solid #e9ecef;
+}
+
+/* Section Select */
+#table-section-select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    font-size: 14px;
+    background: white;
+    cursor: pointer;
+    transition: all 0.2s;
+    margin-bottom: 10px;
+}
+
+#table-select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    font-size: 14px;
+    background: white;
+    cursor: pointer;
+    transition: all 0.2s;
+    margin-bottom: 15px;
+}
+
+#table-select:focus {
+    outline: none;
+    border-color: #3498db;
+    box-shadow: 0 0 0 3px rgba(52,152,219,0.2);
 }
 
 /* Section and Table Dropdown Color Styling */
@@ -4696,6 +4785,40 @@ input:focus, select:focus, textarea:focus, button:focus {
     color: #2e7d32;
 }
 
+/* Manage Occupied Tables Button */
+#manage-occupied-tables-btn {
+    width: 100%;
+    padding: 12px;
+    background: #f39c12;
+    color: white;
+    border: none;
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 15px;
+    box-shadow: 0 2px 5px rgba(243,156,18,0.3);
+}
+
+#manage-occupied-tables-btn:hover {
+    background: #e67e22;
+    transform: translateY(-2px);
+    box-shadow: 0 4px 10px rgba(243,156,18,0.4);
+}
+
+#manage-occupied-tables-btn:active {
+    transform: translateY(0);
+}
+
+#manage-occupied-tables-btn i {
+    font-size: 14px;
+}
+
 /* Hide navigation items that are not authorized */
 .nav-item[style*="display: none"],
 .nav-item[style="display: none;"] {
@@ -4718,3 +4841,47 @@ input:focus, select:focus, textarea:focus, button:focus {
     opacity: 0.5;
     cursor: not-allowed;
 }
+
+/* Occupied Tables Modal Styles */
+#occupied-tables-modal .occupied-table-card {
+    transition: all 0.2s ease;
+}
+
+#occupied-tables-modal .occupied-table-card:hover {
+    transform: translateX(5px);
+    box-shadow: 0 3px 10px rgba(0,0,0,0.15);
+}
+
+#occupied-tables-modal .btn-success {
+    background: #27ae60;
+    color: white;
+    border: none;
+    cursor: pointer;
+    border-radius: 6px;
+    font-weight: 500;
+    transition: all 0.2s;
+}
+
+#occupied-tables-modal .btn-success:hover {
+    background: #219a52;
+    transform: scale(1.02);
+}
+
+#occupied-tables-modal .btn-success:active {
+    transform: scale(0.98);
+}
+
+/* Manage Occupied Tables Button */
+#manage-occupied-tables-btn {
+    transition: all 0.3s ease;
+}
+
+#manage-occupied-tables-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+}
+
+#manage-occupied-tables-btn:active {
+    transform: translateY(0);
+}
+
