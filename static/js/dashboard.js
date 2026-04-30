@@ -2796,7 +2796,17 @@ async function generateReport() {
     const salesData = await getSalesData();
 
     if (!salesData || salesData.length === 0) {
-      showNoDataMessage();
+      // Show empty state
+      document.getElementById("report-stats").innerHTML = `
+        <div style="grid-column:1/-1;padding:40px;text-align:center;color:#7f8c8d;">
+          <i class="fas fa-inbox" style="font-size:48px;margin-bottom:15px;opacity:0.5;"></i>
+          <p>No sales data available for the selected period</p>
+        </div>
+      `;
+      document.getElementById("report-table-body").innerHTML = `
+        <tr><td colspan="6" class="loading">No data to display</td></tr>
+      `;
+      showNotification("No data found for the selected date range", "info");
       return;
     }
 
@@ -2812,7 +2822,17 @@ async function generateReport() {
     });
 
     if (filtered.length === 0) {
-      showNoDataMessage();
+      // Show empty state for filtered data
+      document.getElementById("report-stats").innerHTML = `
+        <div style="grid-column:1/-1;padding:40px;text-align:center;color:#7f8c8d;">
+          <i class="fas fa-inbox" style="font-size:48px;margin-bottom:15px;opacity:0.5;"></i>
+          <p>No sales data available for the selected period</p>
+        </div>
+      `;
+      document.getElementById("report-table-body").innerHTML = `
+        <tr><td colspan="6" class="loading">No data to display</td></tr>
+      `;
+      showNotification("No data found for the selected date range", "info");
       return;
     }
 
@@ -2833,7 +2853,7 @@ async function generateReport() {
     // Calculate top products
     const productRevenue = calculateProductRevenueFromMenu(filtered);
 
-    // Store for export
+    // Store for export - use grouped data structure
     reportData.data = filtered.map((sale) => ({
       date: sale.date || new Date(sale.timestamp).toLocaleDateString(),
       order: `#${sale.id || sale.order_id || "N/A"}`,
@@ -2842,6 +2862,12 @@ async function generateReport() {
       total: sale.total || 0,
       payment: sale.paymentMethod || "Cash",
     }));
+
+    // Set pagination info
+    reportData.totalPages = Math.ceil(
+      reportData.data.length / reportData.pageSize,
+    );
+    reportData.currentPage = 1;
 
     // Render report
     renderReportStats(totalSales, totalOrders, avgOrderValue);
@@ -3318,7 +3344,23 @@ function renderReportCharts(categoryData, productData) {
 // Render report table with real data
 function renderReportTable(salesData) {
   const tableBody = document.getElementById("report-table-body");
+  const tableHeader = document.getElementById("report-table-header");
+
   if (!tableBody) return;
+
+  // Update table header
+  if (tableHeader) {
+    tableHeader.innerHTML = `
+      <tr>
+        <th>Date</th>
+        <th>Order #</th>
+        <th>Customer</th>
+        <th class="text-center">Items</th>
+        <th class="text-right">Total</th>
+        <th>Payment</th>
+      </tr>
+    `;
+  }
 
   if (!salesData || salesData.length === 0) {
     tableBody.innerHTML =
@@ -3327,29 +3369,59 @@ function renderReportTable(salesData) {
   }
 
   let html = "";
-  salesData.slice(0, 20).forEach((sale) => {
+  const startIdx = (reportData.currentPage - 1) * reportData.pageSize;
+  const endIdx = startIdx + reportData.pageSize;
+  const pageData = salesData.slice(startIdx, endIdx);
+
+  pageData.forEach((sale) => {
     html += "<tr>";
-    html += `<td>${sale.date || new Date(sale.timestamp).toLocaleDateString()}</td>`;
-    html += `<td>#${sale.id || sale.order_id || "N/A"}</td>`;
-    html += `<td>${sale.customer?.name || "Walk-in"}</td>`;
-    html += `<td class="text-center">${Array.isArray(sale.items) ? sale.items.length : 0}</td>`;
+    html += `<td>${escapeHtml(sale.date || new Date(sale.timestamp).toLocaleDateString())}</td>`;
+    html += `<td>${escapeHtml(sale.order || "#" + (sale.id || sale.order_id || "N/A"))}</td>`;
+    html += `<td>${escapeHtml(sale.customer || "Walk-in")}</td>`;
+    html += `<td class="text-center">${sale.items || 0}</td>`;
     html += `<td class="text-right">${formatPrice(sale.total || 0)}</td>`;
-    html += `<td>${sale.paymentMethod || "Cash"}</td>`;
+    html += `<td>${escapeHtml(sale.payment || "Cash")}</td>`;
     html += "</tr>";
   });
 
   tableBody.innerHTML = html;
+
+  // Update pagination
+  updateReportPagination();
+}
+
+// Update report pagination display
+function updateReportPagination() {
+  const paginationDiv = document.getElementById("report-pagination");
+  if (!paginationDiv || reportData.totalPages <= 1) return;
+
+  let html = "";
+  const maxButtons = 5;
+  const startPage = Math.max(
+    1,
+    reportData.currentPage - Math.floor(maxButtons / 2),
+  );
+  const endPage = Math.min(reportData.totalPages, startPage + maxButtons - 1);
+
+  // Previous button
+  html += `<button onclick="goToReportPage(${reportData.currentPage - 1})" ${reportData.currentPage === 1 ? "disabled" : ""}><i class="fas fa-chevron-left"></i></button>`;
+
+  // Page numbers
+  for (let i = startPage; i <= endPage; i++) {
+    html += `<button onclick="goToReportPage(${i})" class="${i === reportData.currentPage ? "active" : ""}">${i}</button>`;
+  }
+
+  // Next button
+  html += `<button onclick="goToReportPage(${reportData.currentPage + 1})" ${reportData.currentPage === reportData.totalPages ? "disabled" : ""}><i class="fas fa-chevron-right"></i></button>`;
+
+  paginationDiv.innerHTML = html;
 }
 
 // Go to page in report table
-function goToPage(page) {
-  if (
-    page < 1 ||
-    page > Math.ceil(reportData.data.length / reportData.pageSize)
-  )
-    return;
+function goToReportPage(page) {
+  if (page < 1 || page > reportData.totalPages) return;
   reportData.currentPage = page;
-  renderReportTable();
+  renderReportTable(reportData.data);
 }
 
 // Export chart as image/PDF
@@ -3584,27 +3656,29 @@ function exportData(format) {
       html += `<p>Generated on: ${new Date().toLocaleString()}</p>`;
       html += '<table border="1" cellspacing="0" cellpadding="5">';
       html +=
-        "<tr><th>Date</th><th>Order #</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th>数量";
+        "<thead><tr><th>Date</th><th>Order #</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th></tr></thead>";
+      html += "<tbody>";
 
       let totalSum = 0;
       data.forEach((row) => {
         totalSum += row.total || 0;
         html += `<tr>
-                    <td>${row.date || ""}数量
-                    <td>${row.order || ""}数量
-                    <td>${row.customer || "Walk-in"}数量
-                    <td align="center">${row.items || 0}数量
-                    <td align="right">${formatPrice(row.total || 0)}数量
-                    <td>${row.payment || "Cash"}数量
+                    <td>${escapeHtml(row.date || "")}</td>
+                    <td>${escapeHtml(row.order || "")}</td>
+                    <td>${escapeHtml(row.customer || "Walk-in")}</td>
+                    <td align="center">${row.items || 0}</td>
+                    <td align="right">${formatPrice(row.total || 0)}</td>
+                    <td>${escapeHtml(row.payment || "Cash")}</td>
                 </tr>`;
       });
 
       // Add total row
       html += `<tr class="total-row">
-                <td colspan="4" align="right"><strong>Total:</strong>数量
-                <td align="right"><strong>${formatPrice(totalSum)}</strong>数量
-                <td>数量
+                <td colspan="4" align="right"><strong>Total:</strong></td>
+                <td align="right"><strong>${formatPrice(totalSum)}</strong></td>
+                <td></td>
              </tr>`;
+      html += "</tbody>";
 
       html += "</table>";
       html += `<p><em>${data.length} orders total</em></p>`;
@@ -12440,6 +12514,20 @@ async function completePayment() {
       // Refresh low stock alerts on overview
       updateLowStockAlerts();
 
+      // =============================================
+      // CASH DRAWER TRIGGER - ADD THIS SECTION
+      // =============================================
+      if (currentPaymentMethod === "cash") {
+        setTimeout(async () => {
+          const drawerOpened = await triggerCashDrawerOnPayment(order);
+          if (drawerOpened) {
+            console.log("💰 Cash drawer opened successfully");
+          } else {
+            console.log("⚠️ Cash drawer could not be opened");
+          }
+        }, 500);
+      }
+
       // User-friendly success message
       let successMessage = `✅ Payment successful! ${formatPrice(totalKES)} paid. Thank you!`;
       if (pointsEarned > 0 && selectedCustomer) {
@@ -12560,6 +12648,37 @@ async function completePayment() {
     paymentBtn.innerHTML = originalText;
     paymentBtn.disabled = false;
   }
+}
+
+// ESC/POS Commands for Cash Drawer
+const ESC_POS_COMMANDS = {
+  // Drawer kick pulse (pin #2)
+  DRAWER_KICK_PIN_2: new Uint8Array([0x1b, 0x70, 0x00, 0x19, 0xfa]),
+  // Drawer kick pulse (pin #5)
+  DRAWER_KICK_PIN_5: new Uint8Array([0x1b, 0x70, 0x01, 0x19, 0xfa]),
+  // Cash drawer status
+  DRAWER_STATUS: new Uint8Array([0x1b, 0x73, 0x01]),
+};
+
+// Send raw ESC/POS command to printer
+async function sendESCPOSCommand(command) {
+  if (
+    hardwareSettings.printer.type === "network" &&
+    hardwareSettings.printer.ip
+  ) {
+    try {
+      const socket = new WebSocket(`ws://${hardwareSettings.printer.ip}:9100`);
+      socket.onopen = () => {
+        socket.send(command);
+        setTimeout(() => socket.close(), 500);
+      };
+      return true;
+    } catch (error) {
+      console.error("Failed to send ESC/POS command:", error);
+      return false;
+    }
+  }
+  return false;
 }
 
 function validateCartItems() {
@@ -18677,3 +18796,527 @@ function updateCustomerPointsDisplay(customer) {
   const pointsInput = document.getElementById("points-to-redeem-input");
   if (pointsInput) pointsInput.value = "";
 }
+
+// =============================================
+// CASH DRAWER INTEGRATION
+// =============================================
+
+let cashDrawer = {
+  type: "none",
+  connected: false,
+  device: null,
+  port: null,
+  writer: null,
+};
+
+let drawerSettings = {
+  type: "none",
+  comPort: "COM1",
+  baudRate: 9600,
+  ip: "",
+  port: 80,
+  apiEndpoint: "/open",
+  autoOpen: true,
+  openOnlyOnChange: false,
+};
+
+// Load drawer settings
+function loadDrawerSettings() {
+  const saved = localStorage.getItem("drawerSettings");
+  if (saved) {
+    try {
+      const settings = JSON.parse(saved);
+      drawerSettings = { ...drawerSettings, ...settings };
+
+      // Update UI
+      const drawerTypeSelect = document.getElementById("drawer-type");
+      if (drawerTypeSelect) drawerTypeSelect.value = drawerSettings.type;
+
+      document.getElementById("auto-open-drawer").checked =
+        drawerSettings.autoOpen;
+      document.getElementById("open-drawer-only-on-change").checked =
+        drawerSettings.openOnlyOnChange;
+
+      document.getElementById("drawer-com-port").value = drawerSettings.comPort;
+      document.getElementById("drawer-baud-rate").value =
+        drawerSettings.baudRate;
+      document.getElementById("drawer-ip").value = drawerSettings.ip;
+      document.getElementById("drawer-port").value = drawerSettings.port;
+      document.getElementById("drawer-api-endpoint").value =
+        drawerSettings.apiEndpoint;
+
+      updateDrawerSettings();
+    } catch (e) {
+      console.error("Failed to load drawer settings:", e);
+    }
+  }
+}
+
+// Save drawer settings
+function saveDrawerSettings() {
+  drawerSettings.type = document.getElementById("drawer-type").value;
+  drawerSettings.autoOpen = document.getElementById("auto-open-drawer").checked;
+  drawerSettings.openOnlyOnChange = document.getElementById(
+    "open-drawer-only-on-change",
+  ).checked;
+  drawerSettings.comPort = document.getElementById("drawer-com-port").value;
+  drawerSettings.baudRate = parseInt(
+    document.getElementById("drawer-baud-rate").value,
+  );
+  drawerSettings.ip = document.getElementById("drawer-ip").value;
+  drawerSettings.port = parseInt(document.getElementById("drawer-port").value);
+  drawerSettings.apiEndpoint = document.getElementById(
+    "drawer-api-endpoint",
+  ).value;
+
+  localStorage.setItem("drawerSettings", JSON.stringify(drawerSettings));
+
+  updateDrawerStatusDisplay();
+  console.log("✅ Drawer settings saved");
+}
+
+// Update drawer settings UI based on type
+function updateDrawerSettings() {
+  const type = document.getElementById("drawer-type").value;
+
+  document.getElementById("drawer-usb-settings").style.display =
+    type === "usb" ? "block" : "none";
+  document.getElementById("drawer-serial-settings").style.display =
+    type === "serial" ? "block" : "none";
+  document.getElementById("drawer-network-settings").style.display =
+    type === "network" ? "block" : "none";
+  document.getElementById("drawer-printer-settings").style.display =
+    type === "printer" ? "block" : "none";
+
+  if (type !== "usb") {
+    updateDrawerStatusDisplay();
+  }
+}
+
+// Update drawer status display in UI
+function updateDrawerStatusDisplay() {
+  const statusDiv = document.getElementById("usb-drawer-status");
+  if (!statusDiv) return;
+
+  if (cashDrawer.connected) {
+    statusDiv.className = "drawer-status connected";
+    statusDiv.innerHTML =
+      '<i class="fas fa-circle"></i> Connected - Drawer ready';
+    document.getElementById("connect-usb-drawer-btn").style.display = "none";
+    document.getElementById("disconnect-usb-drawer-btn").style.display =
+      "inline-block";
+  } else {
+    statusDiv.className = "drawer-status disconnected";
+    statusDiv.innerHTML =
+      '<i class="fas fa-circle"></i> Not connected - Click "Connect USB Drawer"';
+    document.getElementById("connect-usb-drawer-btn").style.display =
+      "inline-block";
+    document.getElementById("disconnect-usb-drawer-btn").style.display = "none";
+  }
+}
+
+// Connect USB Cash Drawer via WebUSB
+async function connectUSBDrawer() {
+  if (!("usb" in navigator)) {
+    showNotification(
+      "WebUSB not supported. Please use Chrome/Edge with HTTPS.",
+      "error",
+    );
+    return false;
+  }
+
+  try {
+    // Common cash drawer vendor IDs
+    const DRAWER_VENDORS = [
+      0x0416, // POSIFLEX
+      0x0aa6, // Epson
+      0x04b8, // Seiko
+      0x067b, // Prolific
+      0x0403, // FTDI
+      0x10c4, // Silicon Labs
+      0x1a86, // QinHeng
+      0x0a5c, // Broadcom
+      0x046d, // Logitech (some combo devices)
+      0x0bda, // Realtek
+    ];
+
+    const device = await navigator.usb.requestDevice({
+      filters: DRAWER_VENDORS.map((vid) => ({ vendorId: vid })),
+    });
+
+    await device.open();
+
+    if (device.configuration === null) {
+      await device.selectConfiguration(1);
+    }
+
+    await device.claimInterface(0);
+
+    cashDrawer.device = device;
+    cashDrawer.connected = true;
+    cashDrawer.type = "usb";
+
+    updateDrawerStatusDisplay();
+
+    // Save connection info
+    localStorage.setItem("drawerConnected", "true");
+    localStorage.setItem("drawerVendorId", device.vendorId);
+    localStorage.setItem("drawerProductId", device.productId);
+
+    showNotification("✅ Cash drawer connected successfully!", "success");
+
+    // Test the drawer
+    setTimeout(() => testCashDrawer(), 1000);
+
+    return true;
+  } catch (error) {
+    console.error("Failed to connect cash drawer:", error);
+    showNotification(
+      "Failed to connect cash drawer: " + error.message,
+      "error",
+    );
+    return false;
+  }
+}
+
+// Disconnect USB Cash Drawer
+async function disconnectUSBDrawer() {
+  if (cashDrawer.device && cashDrawer.device.opened) {
+    try {
+      await cashDrawer.device.close();
+    } catch (error) {
+      console.error("Error disconnecting drawer:", error);
+    }
+  }
+
+  cashDrawer.device = null;
+  cashDrawer.connected = false;
+
+  updateDrawerStatusDisplay();
+  localStorage.setItem("drawerConnected", "false");
+
+  showNotification("Cash drawer disconnected", "info");
+}
+
+// Open the cash drawer
+async function openCashDrawer() {
+  if (!drawerSettings.autoOpen) {
+    console.log("Auto-open drawer disabled in settings");
+    return false;
+  }
+
+  console.log("💰 Attempting to open cash drawer...");
+
+  switch (drawerSettings.type) {
+    case "usb":
+      return await openUSBDrawer();
+    case "serial":
+      return await openSerialDrawer();
+    case "network":
+      return await openNetworkDrawer();
+    case "printer":
+      return await openDrawerViaPrinter();
+    default:
+      console.log("No cash drawer configured");
+      return false;
+  }
+}
+
+// Open USB drawer
+async function openUSBDrawer() {
+  if (!cashDrawer.connected || !cashDrawer.device) {
+    // Try to reconnect
+    await autoReconnectDrawer();
+    if (!cashDrawer.connected) {
+      console.warn("USB drawer not connected");
+      return false;
+    }
+  }
+
+  try {
+    // Send drawer open command (typically 0x1B 0x70 0x00 0x19 0xFA)
+    const openCommand = new Uint8Array([0x1b, 0x70, 0x00, 0x19, 0xfa]);
+
+    const result = await cashDrawer.device.transferOut(1, openCommand);
+
+    if (result.status === "ok") {
+      console.log("✅ Cash drawer opened successfully (USB)");
+      return true;
+    } else {
+      throw new Error("Transfer failed");
+    }
+  } catch (error) {
+    console.error("Failed to open USB drawer:", error);
+    return false;
+  }
+}
+
+// Open Serial/COM drawer
+async function openSerialDrawer() {
+  try {
+    if (!("serial" in navigator)) {
+      console.warn("Web Serial API not supported");
+      return false;
+    }
+
+    // If not connected, try to connect
+    if (!cashDrawer.port) {
+      const port = await navigator.serial.requestPort();
+      await port.open({ baudRate: drawerSettings.baudRate });
+      cashDrawer.port = port;
+      cashDrawer.writer = port.writable.getWriter();
+    }
+
+    // Send drawer open command
+    const openCommand = new Uint8Array([0x1b, 0x70, 0x00, 0x19, 0xfa]);
+    await cashDrawer.writer.write(openCommand);
+
+    console.log("✅ Cash drawer opened successfully (Serial)");
+    return true;
+  } catch (error) {
+    console.error("Failed to open serial drawer:", error);
+    return false;
+  }
+}
+
+// Open Network/Ethernet drawer
+async function openNetworkDrawer() {
+  if (!drawerSettings.ip) {
+    console.warn("No IP address configured for network drawer");
+    return false;
+  }
+
+  try {
+    const url = `http://${drawerSettings.ip}:${drawerSettings.port}${drawerSettings.apiEndpoint}`;
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ command: "open" }),
+    });
+
+    if (response.ok) {
+      console.log("✅ Cash drawer opened successfully (Network)");
+      return true;
+    } else {
+      throw new Error(`HTTP ${response.status}`);
+    }
+  } catch (error) {
+    console.error("Failed to open network drawer:", error);
+
+    // Fallback: try raw TCP socket (requires additional setup)
+    return false;
+  }
+}
+
+// Open drawer via printer (ESC/POS)
+async function openDrawerViaPrinter() {
+  try {
+    // If we have a printer connection, send ESC/POS drawer kick command
+    if (window.printerConnection) {
+      // ESC/POS command for drawer kick (pin #2)
+      const drawerCommand = new Uint8Array([0x1b, 0x70, 0x00, 0x19, 0xfa]);
+      await window.printerConnection.write(drawerCommand);
+      console.log("✅ Cash drawer opened via printer");
+      return true;
+    }
+
+    // Alternative: Print a dummy receipt with drawer open command
+    const printWindow = window.open("", "_blank", "width=1,height=1");
+    if (printWindow) {
+      printWindow.document.write('<div style="font-family: monospace;">');
+      printWindow.document.write(
+        String.fromCharCode(0x1b) +
+          "p" +
+          String.fromCharCode(0x00) +
+          String.fromCharCode(0x19) +
+          String.fromCharCode(0xfa),
+      );
+      printWindow.document.write("</div>");
+      printWindow.document.close();
+      printWindow.print();
+      setTimeout(() => printWindow.close(), 500);
+      return true;
+    }
+
+    return false;
+  } catch (error) {
+    console.error("Failed to open drawer via printer:", error);
+    return false;
+  }
+}
+
+// Auto-reconnect drawer on page load
+async function autoReconnectDrawer() {
+  const wasConnected = localStorage.getItem("drawerConnected") === "true";
+  const drawerType = drawerSettings.type;
+
+  if (!wasConnected) return;
+
+  if (drawerType === "usb" && "usb" in navigator) {
+    try {
+      const devices = await navigator.usb.getDevices();
+      const savedVid = parseInt(localStorage.getItem("drawerVendorId"), 10);
+      const savedPid = parseInt(localStorage.getItem("drawerProductId"), 10);
+
+      const savedDevice = devices.find(
+        (d) => d.vendorId === savedVid && d.productId === savedPid,
+      );
+
+      if (savedDevice) {
+        await savedDevice.open();
+        if (savedDevice.configuration === null) {
+          await savedDevice.selectConfiguration(1);
+        }
+        await savedDevice.claimInterface(0);
+
+        cashDrawer.device = savedDevice;
+        cashDrawer.connected = true;
+        cashDrawer.type = "usb";
+
+        updateDrawerStatusDisplay();
+        console.log("✅ Cash drawer auto-reconnected");
+      }
+    } catch (error) {
+      console.error("Auto-reconnect failed:", error);
+    }
+  }
+}
+
+// Test cash drawer
+async function testCashDrawer() {
+  showNotification("Testing cash drawer...", "info");
+
+  const success = await openCashDrawer();
+
+  if (success) {
+    showNotification("✅ Cash drawer opened successfully!", "success");
+    addAuditLog(
+      currentUser?.name,
+      "DRAWER_TEST",
+      "Cash drawer test successful",
+    );
+  } else {
+    showNotification(
+      "❌ Cash drawer test failed. Check connection and settings.",
+      "error",
+    );
+    addAuditLog(currentUser?.name, "DRAWER_TEST", "Cash drawer test failed");
+  }
+}
+
+// Trigger drawer open on cash payment (called from completePayment)
+async function triggerCashDrawerOnPayment(order) {
+  // Check if payment method is cash
+  if (order.paymentMethod !== "cash") {
+    console.log("Not a cash payment, skipping drawer open");
+    return false;
+  }
+
+  // Check if auto-open is enabled
+  if (!drawerSettings.autoOpen) {
+    console.log("Auto-open drawer disabled in settings");
+    return false;
+  }
+
+  // Check if we should only open on change
+  if (drawerSettings.openOnlyOnChange) {
+    const changeDue = order.change || 0;
+    if (changeDue <= 0) {
+      console.log(
+        "Exact amount paid, no change due. Drawer not opened (settings: open only on change)",
+      );
+      return false;
+    }
+    console.log(`Change due: ${formatPrice(changeDue)} - opening drawer`);
+  }
+
+  // Open the drawer
+  const success = await openCashDrawer();
+
+  if (success) {
+    addAuditLog(
+      currentUser?.name,
+      "DRAWER_OPEN",
+      `Drawer opened for order #${order.id} - Cash payment ${formatPrice(order.total)}`,
+    );
+  } else {
+    addAuditLog(
+      currentUser?.name,
+      "DRAWER_FAIL",
+      `Failed to open drawer for order #${order.id}`,
+    );
+  }
+
+  return success;
+}
+
+// Add drawer indicator to top bar
+function addDrawerIndicator() {
+  const topBarActions = document.querySelector(".top-bar-actions");
+  if (!topBarActions) return;
+
+  // Check if indicator already exists
+  if (document.getElementById("drawer-indicator")) return;
+
+  const drawerIndicator = document.createElement("div");
+  drawerIndicator.id = "drawer-indicator";
+  drawerIndicator.className = "cash-drawer-indicator";
+  drawerIndicator.innerHTML = `
+        <i class="fas fa-cash-register"></i>
+        <span>Drawer: <span id="drawer-status-text">${drawerSettings.type !== "none" ? "Ready" : "Not Configured"}</span></span>
+    `;
+
+  if (drawerSettings.type !== "none") {
+    drawerIndicator.classList.add("connected");
+  }
+
+  topBarActions.insertBefore(drawerIndicator, topBarActions.firstChild);
+}
+
+// Update drawer indicator
+function updateDrawerIndicator() {
+  const statusText = document.getElementById("drawer-status-text");
+  const indicator = document.getElementById("drawer-indicator");
+
+  if (!statusText) return;
+
+  if (drawerSettings.type === "none") {
+    statusText.textContent = "Not Configured";
+    if (indicator) indicator.classList.remove("connected");
+  } else if (drawerSettings.type === "usb" && !cashDrawer.connected) {
+    statusText.textContent = "Disconnected";
+    if (indicator) indicator.classList.remove("connected");
+  } else {
+    statusText.textContent = "Ready";
+    if (indicator) indicator.classList.add("connected");
+  }
+}
+
+// Override saveHardwareSettings to include drawer settings
+const originalSaveHardwareSettingsForDrawer = window.saveHardwareSettings;
+window.saveHardwareSettings = function () {
+  if (originalSaveHardwareSettingsForDrawer) {
+    originalSaveHardwareSettingsForDrawer();
+  }
+  saveDrawerSettings();
+  updateDrawerIndicator();
+  showNotification("Hardware and drawer settings saved", "success");
+};
+
+// Override openHardwareSettings to load drawer settings
+const originalOpenHardwareSettingsForDrawer = window.openHardwareSettings;
+window.openHardwareSettings = function () {
+  if (originalOpenHardwareSettingsForDrawer) {
+    originalOpenHardwareSettingsForDrawer();
+  }
+  loadDrawerSettings();
+  updateDrawerSettings();
+};
+
+// Initialize drawer on page load
+document.addEventListener("DOMContentLoaded", function () {
+  loadDrawerSettings();
+  setTimeout(autoReconnectDrawer, 2000);
+  setTimeout(addDrawerIndicator, 1000);
+});
