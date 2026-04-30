@@ -1961,47 +1961,101 @@
         </div>
     </div>
 
-    <!-- Customer Management Modal (for viewing all customers) -->
-    <div id="customer-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-management-title">
-        <div class="modal-content large"  style=" max-width: 1100px; width: 90%;">
-            <div class="modal-header modal-header-gold">
-                <h3 id="customer-management-title"><span data-i18n="customerManagement">Customer Management</span></h3>
-                <button class="close" onclick="closeCustomerManagementModal()" aria-label="Close">&times;</button>
-            </div>
-            <div class="modal-body">
-                <!-- Search Bar -->
-                <div class="customer-search-section" style="margin-bottom: 20px;">
-                    <div class="customer-search-input">
-                        <input type="text" id="customer-management-search" placeholder="Search customers by name or phone..." onkeyup="searchManagementCustomers()">
-                        <button class="btn btn-primary" onclick="showAddCustomerModal()"><span data-i18n="addNewCustomer">Add New Customer</span></button>
+<!-- Professional Customer Management Modal -->
+<div id="customer-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-management-title">
+    <div class="modal-content" style="max-width: 1300px; width: 95%;">
+        <div class="modal-header modal-header-gold">
+            <h3 id="customer-management-title">
+                <i class="fas fa-users"></i> Customer Management
+            </h3>
+            <button class="close" onclick="closeCustomerManagementModal()" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body" style="padding: 20px;">
+            
+            <!-- Search and Actions Bar -->
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 15px;">
+                <div style="flex: 2; min-width: 300px;">
+                    <div style="display: flex; gap: 10px;">
+                        <div style="position: relative; flex: 1;">
+                            <i class="fas fa-search" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #95a5a6;"></i>
+                            <input type="text" id="customer-management-search" class="form-control" 
+                                   placeholder="Search by name, phone, or email..." 
+                                   onkeyup="searchManagementCustomers()"
+                                   style="padding-left: 35px; border-radius: 8px; border: 1px solid #ddd;">
+                        </div>
+                        <button class="btn btn-primary" onclick="showAddCustomerModal()" style="white-space: nowrap;">
+                            <i class="fas fa-user-plus"></i> Add Customer
+                        </button>
+                        <button class="btn btn-secondary" onclick="exportCustomerData()" style="white-space: nowrap;">
+                            <i class="fas fa-download"></i> Export
+                        </button>
                     </div>
                 </div>
                 
-                <!-- Customers Table -->
-                <div class="inventory-table-container">
-                    <table class="inventory-table">
-                        <thead>
-                            <tr>
-                                <th data-i18n="name">Name</th>
-                                <th data-i18n="phone">Phone</th>
-                                <th data-i18n="email">Email</th>
-                                <th data-i18n="loyaltyPoints">Loyalty Points</th>
-                                <th data-i18n="tier">Tier</th>
-                                <th data-i18n="totalSpent">Total Spent</th>
-                                <th data-i18n="actions">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody id="customers-table-body">
-                            <tr><td colspan="7" class="loading" data-i18n="loadingCustomers">Loading customers...</td></tr>
-                        </tbody>
-                    </table>
+                <!-- Quick Stats -->
+                <div style="display: flex; gap: 15px; background: #f8f9fa; padding: 8px 16px; border-radius: 40px;">
+                    <span><i class="fas fa-users"></i> <strong id="total-customers-stat">0</strong></span>
+                    <span style="color: #f1c40f;">🥇 <span id="gold-stat-count">0</span></span>
+                    <span style="color: #95a5a6;">🥈 <span id="silver-stat-count">0</span></span>
+                    <span style="color: #cd7f32;">🥉 <span id="bronze-stat-count">0</span></span>
                 </div>
             </div>
-            <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeCustomerManagementModal()"><span data-i18n="close">Close</span></button>
+            
+            <!-- Customers Table - Fixed Column Alignment -->
+            <div style="overflow-x: auto; border-radius: 12px; border: 1px solid #e9ecef; background: white;">
+                <table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 900px;">
+                    <thead>
+                        <tr style="background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%); color: white;">
+                            <th style="padding: 14px 16px; text-align: left; width: 20%;">Customer</th>
+                            <th style="padding: 14px 16px; text-align: left; width: 20%;">Contact</th>
+                            <th style="padding: 14px 16px; text-align: center; width: 10%;">Points</th>
+                            <th style="padding: 14px 16px; text-align: center; width: 10%;">Tier</th>
+                            <th style="padding: 14px 16px; text-align: right; width: 12%;">Total Spent</th>
+                            <th style="padding: 14px 16px; text-align: center; width: 8%;">Visits</th>
+                            <th style="padding: 14px 16px; text-align: right; width: 10%;">Avg Order</th>
+                            <th style="padding: 14px 16px; text-align: center; width: 10%;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="customers-table-body" style="background: white;">
+                        <tr>
+                            <td colspan="8" style="text-align: center; padding: 60px 20px; color: #95a5a6;">
+                                <i class="fas fa-spinner fa-spin" style="font-size: 32px; margin-bottom: 15px; display: block;"></i>
+                                Loading customers...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Customer CLV Analytics Modal -->
+            <div id="customer-clv-modal" class="modal" role="dialog" aria-modal="true">
+                <div class="modal-content" style="max-width: 800px;">
+                    <div class="modal-header modal-header-gold">
+                        <h3><i class="fas fa-chart-line"></i> Customer Lifetime Value Analytics</h3>
+                        <button class="close" onclick="closeCustomerCLVModal()">&times;</button>
+                    </div>
+                    <div class="modal-body" id="customer-clv-content">
+                        <div style="text-align: center; padding: 40px;">
+                            <i class="fas fa-spinner fa-spin" style="font-size: 32px; color: #3498db;"></i>
+                            <p style="margin-top: 15px;">Loading customer analytics...</p>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" onclick="closeCustomerCLVModal()">Close</button>
+                        <button class="btn btn-primary" onclick="printCustomerCLVReport()">
+                            <i class="fas fa-print"></i> Print Report
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
+        <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 15px 20px; border-top: 1px solid #e9ecef;">
+            <button class="btn btn-secondary" onclick="closeCustomerManagementModal()">
+                <i class="fas fa-times"></i> Close
+            </button>
+        </div>
     </div>
+</div>
 
     <!-- Add Inventory Item Modal -->
     <div id="add-inventory-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="add-inventory-title">

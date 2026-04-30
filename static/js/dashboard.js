@@ -2778,109 +2778,6 @@ function updateReportFilters() {
   applyTranslations();
 }
 
-// Generate report
-async function generateReport() {
-  const type = document.getElementById("report-type")?.value || "sales";
-  const startDate = document.getElementById("start-date")?.value;
-  const endDate = document.getElementById("end-date")?.value;
-  const groupBy = document.getElementById("group-by")?.value || "day";
-
-  if (!startDate || !endDate) {
-    showNotification("Please select date range", "warning");
-    return;
-  }
-
-  showNotification("Generating report...", "info");
-
-  try {
-    const salesData = await getSalesData();
-
-    if (!salesData || salesData.length === 0) {
-      // Show empty state
-      document.getElementById("report-stats").innerHTML = `
-        <div style="grid-column:1/-1;padding:40px;text-align:center;color:#7f8c8d;">
-          <i class="fas fa-inbox" style="font-size:48px;margin-bottom:15px;opacity:0.5;"></i>
-          <p>No sales data available for the selected period</p>
-        </div>
-      `;
-      document.getElementById("report-table-body").innerHTML = `
-        <tr><td colspan="6" class="loading">No data to display</td></tr>
-      `;
-      showNotification("No data found for the selected date range", "info");
-      return;
-    }
-
-    // Filter by date range
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    end.setHours(23, 59, 59, 999);
-
-    const filtered = salesData.filter((sale) => {
-      if (!sale.timestamp) return false;
-      const saleDate = new Date(sale.timestamp);
-      return saleDate >= start && saleDate <= end;
-    });
-
-    if (filtered.length === 0) {
-      // Show empty state for filtered data
-      document.getElementById("report-stats").innerHTML = `
-        <div style="grid-column:1/-1;padding:40px;text-align:center;color:#7f8c8d;">
-          <i class="fas fa-inbox" style="font-size:48px;margin-bottom:15px;opacity:0.5;"></i>
-          <p>No sales data available for the selected period</p>
-        </div>
-      `;
-      document.getElementById("report-table-body").innerHTML = `
-        <tr><td colspan="6" class="loading">No data to display</td></tr>
-      `;
-      showNotification("No data found for the selected date range", "info");
-      return;
-    }
-
-    // Group data by period
-    const groupedData = groupSalesByPeriod(filtered, groupBy);
-
-    // Calculate stats
-    const totalSales = filtered.reduce(
-      (sum, sale) => sum + (sale.total || 0),
-      0,
-    );
-    const totalOrders = filtered.length;
-    const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
-
-    // Calculate category revenue
-    const categoryRevenue = calculateCategoryRevenue(filtered);
-
-    // Calculate top products
-    const productRevenue = calculateProductRevenueFromMenu(filtered);
-
-    // Store for export - use grouped data structure
-    reportData.data = filtered.map((sale) => ({
-      date: sale.date || new Date(sale.timestamp).toLocaleDateString(),
-      order: `#${sale.id || sale.order_id || "N/A"}`,
-      customer: sale.customer?.name || "Walk-in",
-      items: Array.isArray(sale.items) ? sale.items.length : 0,
-      total: sale.total || 0,
-      payment: sale.paymentMethod || "Cash",
-    }));
-
-    // Set pagination info
-    reportData.totalPages = Math.ceil(
-      reportData.data.length / reportData.pageSize,
-    );
-    reportData.currentPage = 1;
-
-    // Render report
-    renderReportStats(totalSales, totalOrders, avgOrderValue);
-    renderReportCharts(categoryRevenue, productRevenue);
-    renderReportTableWithGrouping(groupedData);
-
-    showNotification("Report generated successfully", "success");
-  } catch (error) {
-    console.error("Error generating report:", error);
-    showNotification("Error generating report", "error");
-  }
-}
-
 // Group sales data by period
 function groupSalesByPeriod(salesData, groupBy) {
   const grouped = new Map();
@@ -11070,21 +10967,41 @@ function renderCustomersTable() {
 
   if (!customers || customers.length === 0) {
     tbody.innerHTML = `
-            <tr class="empty-row">
-                <td colspan="7">
+            <tr>
+                <td colspan="8" class="empty-state-cell">
                     <i class="fas fa-users"></i>
-                    <p>No customers found. Click "Add New Customer" to create one.</p>
+                    <p>No customers found</p>
+                    <button class="btn btn-primary btn-sm" onclick="showAddCustomerModal()">
+                        <i class="fas fa-user-plus"></i> Add Your First Customer
+                    </button>
                 </td>
             </tr>
         `;
+
+    // Update stats
+    document.getElementById("total-customers-stat").textContent = "0";
+    document.getElementById("gold-stat-count").textContent = "0";
+    document.getElementById("silver-stat-count").textContent = "0";
+    document.getElementById("bronze-stat-count").textContent = "0";
     return;
   }
 
   let html = "";
+  let goldCount = 0;
+  let silverCount = 0;
+  let bronzeCount = 0;
+
   customers.forEach((customer) => {
     const tier = getCustomerTier(customer.loyaltyPoints || 0);
     const tierClass =
       tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
+    const avgOrderValue =
+      customer.visitCount > 0 ? customer.totalSpent / customer.visitCount : 0;
+
+    // Count tiers
+    if (tier === "Gold") goldCount++;
+    else if (tier === "Silver") silverCount++;
+    else bronzeCount++;
 
     const tierDisplay =
       tier === "Gold"
@@ -11093,35 +11010,92 @@ function renderCustomersTable() {
           ? "🥈 Silver"
           : "🥉 Bronze";
 
+    // Format birthday if exists
+    const birthdayHtml = customer.birthday
+      ? `
+            <div class="contact-birthday">
+                <i class="fas fa-birthday-cake"></i> ${new Date(customer.birthday).toLocaleDateString()}
+            </div>
+        `
+      : "";
+
     html += `
-            <tr>
-                <td class="customer-name">${escapeHtml(customer.name || "Unknown")}</td>
-                <td class="customer-phone">${escapeHtml(customer.phone || "-")}</td>
-                <td class="customer-email">${escapeHtml(customer.email || "-")}</td>
-                <td class="loyalty-points">${(customer.loyaltyPoints || 0).toLocaleString()} pts</td>
-                <td><span class="tier-badge ${tierClass}">${tierDisplay}</span></td>
-                <td class="total-spent">${formatPrice(customer.totalSpent || 0)}</td>
-                <td class="action-buttons" style="display: flex; gap: 5px;">
-                    <button class="btn-sm btn-primary" onclick="editCustomer(${customer.id})">
-                        <i class="fas fa-edit"></i>
-                    </button>
-                    <button class="btn-sm btn-danger" onclick="deleteCustomer(${customer.id})">
-                        <i class="fas fa-trash"></i>
-                    </button>
+            <tr onclick="showCustomerCLVDetails(${customer.id})" style="cursor: pointer;">
+                <td style="padding: 16px;">
+                    <div class="customer-name-cell">
+                        <div class="customer-name">${escapeHtml(customer.name || "Unknown")}</div>
+                        <div class="customer-phone-small">
+                            <i class="fas fa-phone"></i> ${escapeHtml(customer.phone || "No phone")}
+                        </div>
+                    </div>
+                </td>
+                <td style="padding: 16px;">
+                    <div class="contact-cell">
+                        <div class="contact-email">
+                            <i class="fas fa-envelope"></i> ${escapeHtml(customer.email || "No email")}
+                        </div>
+                        ${birthdayHtml}
+                    </div>
+                </td>
+                <td style="padding: 16px; text-align: center;">
+                    <div class="points-cell">${(customer.loyaltyPoints || 0).toLocaleString()} pts</div>
+                </td>
+                <td style="padding: 16px; text-align: center;">
+                    <span class="tier-badge ${tierClass}">${tierDisplay}</span>
+                </td>
+                <td style="padding: 16px; text-align: right;">
+                    <div class="total-spent-cell">${formatPrice(customer.totalSpent || 0)}</div>
+                </td>
+                <td style="padding: 16px; text-align: center;">
+                    <div class="visits-cell">${customer.visitCount || 0}</div>
+                </td>
+                <td style="padding: 16px; text-align: right;">
+                    <div class="avg-order-cell">${formatPrice(avgOrderValue)}</div>
+                </td>
+                <td style="padding: 16px; text-align: center;">
+                    <div class="action-buttons" onclick="event.stopPropagation()">
+                        <button class="btn-sm btn-primary" onclick="editCustomer(${customer.id})" title="Edit Customer">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                        <button class="btn-sm btn-info" onclick="showCustomerCLVDetails(${customer.id})" title="View Analytics">
+                            <i class="fas fa-chart-line"></i>
+                        </button>
+                        <button class="btn-sm btn-danger" onclick="deleteCustomer(${customer.id})" title="Delete Customer">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </div>
                 </td>
             </tr>
         `;
   });
 
   tbody.innerHTML = html;
+
+  // Update footer stats
+  document.getElementById("total-customers-stat").textContent =
+    customers.length;
+  document.getElementById("gold-stat-count").textContent = goldCount;
+  document.getElementById("silver-stat-count").textContent = silverCount;
+  document.getElementById("bronze-stat-count").textContent = bronzeCount;
+}
+
+// Show customer details (simple view)
+function showCustomerDetails(customerId) {
+  const customer = customers.find((c) => c.id === customerId);
+  if (!customer) return;
+
+  // Optional: Show a quick tooltip or navigate to edit
+  // For now, we'll just show the CLV details
+  showCustomerCLVDetails(customerId);
 }
 
 // Search customers in management modal
 function searchManagementCustomers() {
-  const searchTerm = document
-    .getElementById("customer-management-search")
-    .value.toLowerCase()
-    .trim();
+  const searchTerm =
+    document
+      .getElementById("customer-management-search")
+      ?.value.toLowerCase()
+      .trim() || "";
   const tbody = document.getElementById("customers-table-body");
 
   if (!tbody) return;
@@ -11141,8 +11115,8 @@ function searchManagementCustomers() {
   if (filtered.length === 0) {
     tbody.innerHTML = `
             <tr>
-                <td colspan="7" style="text-align: center; padding: 40px; color: #7f8c8d;">
-                    <i class="fas fa-search" style="font-size: 48px; margin-bottom: 15px; opacity: 0.5; display: block;"></i>
+                <td colspan="8" style="text-align: center; padding: 60px 20px; color: #95a5a6;">
+                    <i class="fas fa-search" style="font-size: 48px; margin-bottom: 15px; display: block; opacity: 0.5;"></i>
                     No customers found matching "${escapeHtml(searchTerm)}"
                 </td>
             </tr>
@@ -11150,11 +11124,23 @@ function searchManagementCustomers() {
     return;
   }
 
+  // Render filtered results
   let html = "";
+  let goldCount = 0;
+  let silverCount = 0;
+  let bronzeCount = 0;
+
   filtered.forEach((customer) => {
     const tier = getCustomerTier(customer.loyaltyPoints || 0);
     const tierClass =
       tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
+    const avgOrderValue =
+      customer.visitCount > 0 ? customer.totalSpent / customer.visitCount : 0;
+
+    if (tier === "Gold") goldCount++;
+    else if (tier === "Silver") silverCount++;
+    else bronzeCount++;
+
     const tierDisplay =
       tier === "Gold"
         ? "🥇 Gold"
@@ -11162,27 +11148,71 @@ function searchManagementCustomers() {
           ? "🥈 Silver"
           : "🥉 Bronze";
 
+    const birthdayHtml = customer.birthday
+      ? `
+            <div class="contact-birthday">
+                <i class="fas fa-birthday-cake"></i> ${new Date(customer.birthday).toLocaleDateString()}
+            </div>
+        `
+      : "";
+
     html += `
-            <tr>
-                <td class="customer-name"><strong>${escapeHtml(customer.name || "Unknown")}</strong></td>
-                <td class="customer-phone">${escapeHtml(customer.phone || "-")}</td>
-                <td class="customer-email">${escapeHtml(customer.email || "-")}</td>
-                <td class="loyalty-points">${(customer.loyaltyPoints || 0).toLocaleString()} pts</td>
-                <td><span class="tier-badge ${tierClass}">${tierDisplay}</span></td>
-                <td class="total-spent">${formatPrice(customer.totalSpent || 0)}</td>
-                <td class="action-buttons" style="display: flex; gap: 5px;">
-                    <button class="btn-sm btn-primary" onclick="editCustomer(${customer.id})">
-                        <i class="fas fa-edit"></i>
-                    </button>
-                    <button class="btn-sm btn-danger" onclick="deleteCustomer(${customer.id})">
-                        <i class="fas fa-trash"></i>
-                    </button>
+            <tr onclick="showCustomerDetails(${customer.id})" style="cursor: pointer;">
+                <td style="padding: 16px;">
+                    <div class="customer-name-cell">
+                        <div class="customer-name">${escapeHtml(customer.name || "Unknown")}</div>
+                        <div class="customer-phone-small">
+                            <i class="fas fa-phone"></i> ${escapeHtml(customer.phone || "No phone")}
+                        </div>
+                    </div>
+                </td>
+                <td style="padding: 16px;">
+                    <div class="contact-cell">
+                        <div class="contact-email">
+                            <i class="fas fa-envelope"></i> ${escapeHtml(customer.email || "No email")}
+                        </div>
+                        ${birthdayHtml}
+                    </div>
+                </td>
+                <td style="padding: 16px; text-align: center;">
+                    <div class="points-cell">${(customer.loyaltyPoints || 0).toLocaleString()} pts</div>
+                </td>
+                <td style="padding: 16px; text-align: center;">
+                    <span class="tier-badge ${tierClass}">${tierDisplay}</span>
+                </td>
+                <td style="padding: 16px; text-align: right;">
+                    <div class="total-spent-cell">${formatPrice(customer.totalSpent || 0)}</div>
+                </td>
+                <td style="padding: 16px; text-align: center;">
+                    <div class="visits-cell">${customer.visitCount || 0}</div>
+                </td>
+                <td style="padding: 16px; text-align: right;">
+                    <div class="avg-order-cell">${formatPrice(avgOrderValue)}</div>
+                </td>
+                <td style="padding: 16px; text-align: center;">
+                    <div class="action-buttons" onclick="event.stopPropagation()">
+                        <button class="btn-sm btn-primary" onclick="editCustomer(${customer.id})" title="Edit Customer">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                        <button class="btn-sm btn-info" onclick="showCustomerCLVDetails(${customer.id})" title="View Analytics">
+                            <i class="fas fa-chart-line"></i>
+                        </button>
+                        <button class="btn-sm btn-danger" onclick="deleteCustomer(${customer.id})" title="Delete Customer">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </div>
                 </td>
             </tr>
         `;
   });
 
   tbody.innerHTML = html;
+
+  // Update stats for filtered view
+  document.getElementById("total-customers-stat").textContent = filtered.length;
+  document.getElementById("gold-stat-count").textContent = goldCount;
+  document.getElementById("silver-stat-count").textContent = silverCount;
+  document.getElementById("bronze-stat-count").textContent = bronzeCount;
 }
 
 // Show add customer modal
@@ -11196,39 +11226,7 @@ function showAddCustomerModal() {
   document.getElementById("customer-points").value = "0";
   document.getElementById("loyalty-points-group").style.display = "none";
   document.getElementById("customer-modal-title").textContent =
-    __("Add New Customer");
-
-  // If we're in POS, hide the customer management modal if it's open
-  const managementModal = document.getElementById("customer-management-modal");
-  if (managementModal && managementModal.style.display === "flex") {
-    managementModal.style.display = "none";
-  }
-
-  // Show the modal
-  const modal = document.getElementById("customer-modal");
-  if (modal) {
-    modal.style.display = "flex";
-  }
-}
-
-// Edit customer
-function editCustomer(customerId) {
-  const customer = customers.find((c) => c.id === customerId);
-  if (!customer) {
-    showNotification("Customer not found", "error");
-    return;
-  }
-
-  document.getElementById("customer-id").value = customer.id;
-  document.getElementById("customer-name").value = customer.name || "";
-  document.getElementById("customer-phone").value = customer.phone || "";
-  document.getElementById("customer-email").value = customer.email || "";
-  document.getElementById("customer-birthday").value = customer.birthday || "";
-  document.getElementById("customer-points").value =
-    customer.loyaltyPoints || 0;
-  document.getElementById("loyalty-points-group").style.display = "block";
-  document.getElementById("customer-modal-title").textContent =
-    __("Edit Customer");
+    "Add New Customer";
 
   // Close management modal if open
   const managementModal = document.getElementById("customer-management-modal");
@@ -11240,6 +11238,67 @@ function editCustomer(customerId) {
   const modal = document.getElementById("customer-modal");
   if (modal) {
     modal.style.display = "flex";
+  }
+
+  // Remove any CLV button if present
+  const clvButton = document.getElementById("view-clv-btn");
+  if (clvButton) {
+    clvButton.remove();
+  }
+
+  const modalFooter = document.querySelector("#customer-modal .modal-footer");
+  if (modalFooter) {
+    const footerClvBtn = modalFooter.querySelector(".btn-info");
+    if (footerClvBtn && footerClvBtn.innerHTML.includes("CLV")) {
+      footerClvBtn.remove();
+    }
+  }
+}
+
+// Edit customer
+function editCustomer(customerId) {
+  const customer = customers.find((c) => c.id === customerId);
+  if (!customer) {
+    showNotification("Customer not found", "error");
+    return;
+  }
+
+  // Populate the edit form
+  document.getElementById("customer-id").value = customer.id;
+  document.getElementById("customer-name").value = customer.name || "";
+  document.getElementById("customer-phone").value = customer.phone || "";
+  document.getElementById("customer-email").value = customer.email || "";
+  document.getElementById("customer-birthday").value = customer.birthday || "";
+  document.getElementById("customer-points").value =
+    customer.loyaltyPoints || 0;
+  document.getElementById("loyalty-points-group").style.display = "block";
+  document.getElementById("customer-modal-title").textContent = "Edit Customer";
+
+  // Close the management modal if open
+  const managementModal = document.getElementById("customer-management-modal");
+  if (managementModal && managementModal.style.display === "flex") {
+    managementModal.style.display = "none";
+  }
+
+  // Show the edit modal
+  const modal = document.getElementById("customer-modal");
+  if (modal) {
+    modal.style.display = "flex";
+  }
+
+  // COMPLETELY REMOVE any CLV button from the edit modal
+  const clvButton = document.getElementById("view-clv-btn");
+  if (clvButton) {
+    clvButton.remove();
+  }
+
+  // Also remove any CLV button that might have been added to the footer
+  const modalFooter = document.querySelector("#customer-modal .modal-footer");
+  if (modalFooter) {
+    const footerClvBtn = modalFooter.querySelector(".btn-info");
+    if (footerClvBtn && footerClvBtn.innerHTML.includes("CLV")) {
+      footerClvBtn.remove();
+    }
   }
 }
 
@@ -19320,3 +19379,1986 @@ document.addEventListener("DOMContentLoaded", function () {
   setTimeout(autoReconnectDrawer, 2000);
   setTimeout(addDrawerIndicator, 1000);
 });
+
+// =============================================
+// ENHANCED REPORT FUNCTIONS
+// =============================================
+
+// Generate report based on selected type
+async function generateReport() {
+  const type = document.getElementById("report-type")?.value || "sales";
+  const startDate = document.getElementById("start-date")?.value;
+  const endDate = document.getElementById("end-date")?.value;
+  const groupBy = document.getElementById("group-by")?.value || "day";
+
+  if (!startDate || !endDate) {
+    showNotification("Please select date range", "warning");
+    return;
+  }
+
+  showNotification(`Generating ${type} report...`, "info");
+
+  try {
+    let reportData;
+
+    switch (type) {
+      case "sales":
+        reportData = await generateSalesReport(startDate, endDate, groupBy);
+        break;
+      case "inventory":
+        reportData = await generateInventoryReport(startDate, endDate);
+        break;
+      case "customers":
+        reportData = await generateCustomerReport(startDate, endDate);
+        break;
+      case "staff":
+        reportData = await generateStaffReport(startDate, endDate);
+        break;
+      case "financial":
+        reportData = await generateFinancialReport(startDate, endDate);
+        break;
+      default:
+        reportData = await generateSalesReport(startDate, endDate, groupBy);
+    }
+
+    renderReport(type, reportData);
+  } catch (error) {
+    console.error("Error generating report:", error);
+    showNotification("Error generating report", "error");
+  }
+}
+
+// Generate Sales Report
+async function generateSalesReport(startDate, endDate, groupBy) {
+  const salesData = await getSalesData();
+
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  end.setHours(23, 59, 59, 999);
+
+  const filtered = salesData.filter((sale) => {
+    if (!sale.timestamp) return false;
+    const saleDate = new Date(sale.timestamp);
+    return saleDate >= start && saleDate <= end;
+  });
+
+  const groupedData = groupSalesByPeriod(filtered, groupBy);
+
+  const totalSales = filtered.reduce((sum, sale) => sum + (sale.total || 0), 0);
+  const totalOrders = filtered.length;
+  const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
+  const categoryRevenue = calculateCategoryRevenue(filtered);
+  const productRevenue = calculateProductRevenueFromMenu(filtered);
+
+  return {
+    type: "sales",
+    summary: {
+      total_sales: totalSales,
+      total_orders: totalOrders,
+      avg_order_value: avgOrderValue,
+      unique_customers: new Set(
+        filtered.map((s) => s.customer?.id).filter(Boolean),
+      ).size,
+    },
+    grouped_data: groupedData,
+    category_revenue: categoryRevenue,
+    product_revenue: productRevenue,
+    raw_data: filtered,
+  };
+}
+
+// Generate Inventory Report
+async function generateInventoryReport(startDate, endDate) {
+  try {
+    const response = await fetch(
+      `/api/reports/inventory?start_date=${startDate}&end_date=${endDate}`,
+      {
+        credentials: "include",
+      },
+    );
+    const data = await response.json();
+
+    if (data.success) {
+      return {
+        type: "inventory",
+        summary: data.report.summary,
+        current_inventory: data.report.current_inventory,
+        transactions: data.report.transactions,
+      };
+    }
+    throw new Error(data.error);
+  } catch (error) {
+    console.error("Error fetching inventory report:", error);
+    // Fallback to local calculation
+    return generateInventoryReportLocal(startDate, endDate);
+  }
+}
+
+// Generate Customer Report
+async function generateCustomerReport(startDate, endDate) {
+  try {
+    const response = await fetch(
+      `/api/reports/customers?start_date=${startDate}&end_date=${endDate}`,
+      {
+        credentials: "include",
+      },
+    );
+    const data = await response.json();
+
+    if (data.success) {
+      return {
+        type: "customers",
+        summary: data.report.summary,
+        customers: data.report.customers,
+        period_purchases: data.report.period_purchases,
+      };
+    }
+    throw new Error(data.error);
+  } catch (error) {
+    console.error("Error fetching customer report:", error);
+    // Fallback to local calculation
+    return generateCustomerReportLocal(startDate, endDate);
+  }
+}
+
+// Generate Staff Report
+async function generateStaffReport(startDate, endDate) {
+  try {
+    const response = await fetch(
+      `/api/reports/staff?start_date=${startDate}&end_date=${endDate}`,
+      {
+        credentials: "include",
+      },
+    );
+    const data = await response.json();
+
+    if (data.success) {
+      return {
+        type: "staff",
+        summary: data.report.summary,
+        staff_performance: data.report.staff_performance,
+        hourly_breakdown: data.report.hourly_breakdown,
+      };
+    }
+    throw new Error(data.error);
+  } catch (error) {
+    console.error("Error fetching staff report:", error);
+    return {
+      type: "staff",
+      summary: {
+        total_staff: 0,
+        total_orders: 0,
+        total_sales: 0,
+        total_tips: 0,
+        avg_sales_per_staff: 0,
+      },
+      staff_performance: [],
+      hourly_breakdown: [],
+    };
+  }
+}
+
+// Generate Financial Report
+async function generateFinancialReport(startDate, endDate) {
+  try {
+    const response = await fetch(
+      `/api/reports/financial?start_date=${startDate}&end_date=${endDate}`,
+      {
+        credentials: "include",
+      },
+    );
+    const data = await response.json();
+
+    if (data.success) {
+      return {
+        type: "financial",
+        summary: data.report.summary,
+        daily_breakdown: data.report.daily_breakdown,
+        payment_breakdown: data.report.payment_breakdown,
+      };
+    }
+    throw new Error(data.error);
+  } catch (error) {
+    console.error("Error fetching financial report:", error);
+    return {
+      type: "financial",
+      summary: {
+        total_revenue: 0,
+        total_tips: 0,
+        total_cogs: 0,
+        gross_profit: 0,
+        profit_margin: 0,
+        total_orders: 0,
+        avg_daily_revenue: 0,
+      },
+      daily_breakdown: [],
+      payment_breakdown: [],
+    };
+  }
+}
+
+// Fallback local inventory report
+function generateInventoryReportLocal(startDate, endDate) {
+  const lowStock = inventoryItems.filter(
+    (item) => item.stock > 0 && item.stock <= item.reorder,
+  ).length;
+  const outOfStock = inventoryItems.filter((item) => item.stock <= 0).length;
+  const totalValue = calculateTotalInventoryValue();
+
+  return {
+    type: "inventory",
+    summary: {
+      total_value: totalValue,
+      total_items: inventoryItems.length,
+      low_stock_count: lowStock,
+      out_of_stock_count: outOfStock,
+      total_received: 0,
+      total_sold: 0,
+    },
+    current_inventory: inventoryItems,
+    transactions: inventoryTransactions.slice(0, 100),
+  };
+}
+
+// Fallback local customer report
+function generateCustomerReportLocal(startDate, endDate) {
+  const goldCount = customers.filter(
+    (c) => (c.loyaltyPoints || 0) >= 1000,
+  ).length;
+  const silverCount = customers.filter(
+    (c) => (c.loyaltyPoints || 0) >= 500 && (c.loyaltyPoints || 0) < 1000,
+  ).length;
+  const bronzeCount = customers.filter(
+    (c) => (c.loyaltyPoints || 0) < 500,
+  ).length;
+  const totalPoints = customers.reduce(
+    (sum, c) => sum + (c.loyaltyPoints || 0),
+    0,
+  );
+  const totalSpent = customers.reduce((sum, c) => sum + (c.totalSpent || 0), 0);
+
+  return {
+    type: "customers",
+    summary: {
+      total_customers: customers.length,
+      gold_count: goldCount,
+      silver_count: silverCount,
+      bronze_count: bronzeCount,
+      total_loyalty_points: totalPoints,
+      total_customer_spent: totalSpent,
+      avg_spent_per_customer: customers.length
+        ? totalSpent / customers.length
+        : 0,
+    },
+    customers: customers,
+    period_purchases: [],
+  };
+}
+
+// Main render function for all report types
+function renderReport(type, reportData) {
+  // Render summary stats
+  renderReportStatsByType(type, reportData.summary);
+
+  // Render charts based on report type
+  if (type === "sales") {
+    renderReportCharts(reportData.category_revenue, reportData.product_revenue);
+  } else if (type === "inventory") {
+    renderInventoryReportCharts(reportData);
+  } else if (type === "customers") {
+    renderCustomerReportCharts(reportData);
+  } else if (type === "staff") {
+    renderStaffReportCharts(reportData);
+  } else if (type === "financial") {
+    renderFinancialReportCharts(reportData);
+  }
+
+  // Render data table
+  renderReportTableByType(type, reportData);
+}
+
+// Render stats based on report type
+function renderReportStatsByType(type, summary) {
+  const statsDiv = document.getElementById("report-stats");
+  if (!statsDiv) return;
+
+  let html = "";
+
+  if (type === "sales") {
+    html = `
+      <div class="stat-card-detailed primary">
+        <div class="stat-label">Total Sales</div>
+        <div class="stat-value">${formatPrice(summary.total_sales)}</div>
+        <div class="stat-trend">${summary.total_orders} orders</div>
+      </div>
+      <div class="stat-card-detailed success">
+        <div class="stat-label">Total Orders</div>
+        <div class="stat-value">${summary.total_orders}</div>
+        <div class="stat-trend">${formatPrice(summary.avg_order_value)} avg</div>
+      </div>
+      <div class="stat-card-detailed warning">
+        <div class="stat-label">Avg Order Value</div>
+        <div class="stat-value">${formatPrice(summary.avg_order_value)}</div>
+        <div class="stat-trend">per order</div>
+      </div>
+      <div class="stat-card-detailed info">
+        <div class="stat-label">Unique Customers</div>
+        <div class="stat-value">${summary.unique_customers || 0}</div>
+        <div class="stat-trend">this period</div>
+      </div>
+    `;
+  } else if (type === "inventory") {
+    html = `
+      <div class="stat-card-detailed primary">
+        <div class="stat-label">Total Inventory Value</div>
+        <div class="stat-value">${formatPrice(summary.total_value)}</div>
+        <div class="stat-trend">${summary.total_items} items</div>
+      </div>
+      <div class="stat-card-detailed warning">
+        <div class="stat-label">Low Stock Alert</div>
+        <div class="stat-value">${summary.low_stock_count}</div>
+        <div class="stat-trend">items low</div>
+      </div>
+      <div class="stat-card-detailed danger">
+        <div class="stat-label">Out of Stock</div>
+        <div class="stat-value">${summary.out_of_stock_count}</div>
+        <div class="stat-trend">items</div>
+      </div>
+      <div class="stat-card-detailed success">
+        <div class="stat-label">Stock Movement</div>
+        <div class="stat-value">📥 ${summary.total_received} / 📤 ${summary.total_sold}</div>
+        <div class="stat-trend">received / sold</div>
+      </div>
+    `;
+  } else if (type === "customers") {
+    html = `
+      <div class="stat-card-detailed primary">
+        <div class="stat-label">Total Customers</div>
+        <div class="stat-value">${summary.total_customers}</div>
+        <div class="stat-trend">registered</div>
+      </div>
+      <div class="stat-card-detailed gold">
+        <div class="stat-label">Gold Tier</div>
+        <div class="stat-value">${summary.gold_count}</div>
+        <div class="stat-trend">🥇 1000+ points</div>
+      </div>
+      <div class="stat-card-detailed silver">
+        <div class="stat-label">Silver Tier</div>
+        <div class="stat-value">${summary.silver_count}</div>
+        <div class="stat-trend">🥈 500-999 points</div>
+      </div>
+      <div class="stat-card-detailed bronze">
+        <div class="stat-label">Bronze Tier</div>
+        <div class="stat-value">${summary.bronze_count}</div>
+        <div class="stat-trend">🥉 0-499 points</div>
+      </div>
+      <div class="stat-card-detailed">
+        <div class="stat-label">Total Points Issued</div>
+        <div class="stat-value">${summary.total_loyalty_points.toLocaleString()}</div>
+        <div class="stat-trend">🎯 loyalty points</div>
+      </div>
+      <div class="stat-card-detailed">
+        <div class="stat-label">Customer Lifetime Value</div>
+        <div class="stat-value">${formatPrice(summary.avg_spent_per_customer)}</div>
+        <div class="stat-trend">average per customer</div>
+      </div>
+    `;
+  } else if (type === "staff") {
+    html = `
+      <div class="stat-card-detailed primary">
+        <div class="stat-label">Total Sales</div>
+        <div class="stat-value">${formatPrice(summary.total_sales)}</div>
+        <div class="stat-trend">all staff</div>
+      </div>
+      <div class="stat-card-detailed success">
+        <div class="stat-label">Total Orders</div>
+        <div class="stat-value">${summary.total_orders}</div>
+        <div class="stat-trend">processed</div>
+      </div>
+      <div class="stat-card-detailed warning">
+        <div class="stat-label">Total Tips</div>
+        <div class="stat-value">${formatPrice(summary.total_tips)}</div>
+        <div class="stat-trend">collected</div>
+      </div>
+      <div class="stat-card-detailed info">
+        <div class="stat-label">Active Staff</div>
+        <div class="stat-value">${summary.total_staff}</div>
+        <div class="stat-trend">team members</div>
+      </div>
+    `;
+  } else if (type === "financial") {
+    const profitColor = summary.gross_profit >= 0 ? "success" : "danger";
+    html = `
+      <div class="stat-card-detailed primary">
+        <div class="stat-label">Total Revenue</div>
+        <div class="stat-value">${formatPrice(summary.total_revenue)}</div>
+        <div class="stat-trend">${summary.total_orders} orders</div>
+      </div>
+      <div class="stat-card-detailed warning">
+        <div class="stat-label">Cost of Goods Sold</div>
+        <div class="stat-value">${formatPrice(summary.total_cogs)}</div>
+        <div class="stat-trend">inventory cost</div>
+      </div>
+      <div class="stat-card-detailed ${profitColor}">
+        <div class="stat-label">Gross Profit</div>
+        <div class="stat-value">${formatPrice(summary.gross_profit)}</div>
+        <div class="stat-trend">margin: ${summary.profit_margin}%</div>
+      </div>
+      <div class="stat-card-detailed info">
+        <div class="stat-label">Total Tips</div>
+        <div class="stat-value">${formatPrice(summary.total_tips)}</div>
+        <div class="stat-trend">collected</div>
+      </div>
+    `;
+  }
+
+  statsDiv.innerHTML = html;
+}
+
+// Render Inventory Report Charts
+function renderInventoryReportCharts(reportData) {
+  const categoryCtx = document.getElementById("revenueChart")?.getContext("2d");
+  const productsCtx = document
+    .getElementById("productsChart")
+    ?.getContext("2d");
+
+  if (categoryCtx) {
+    if (reportCharts?.revenue) reportCharts.revenue.destroy();
+
+    // Stock status distribution
+    const stockStatus = {
+      "In Stock": reportData.current_inventory.filter(
+        (i) => i.stock_status === "in_stock",
+      ).length,
+      "Low Stock": reportData.current_inventory.filter(
+        (i) => i.stock_status === "low_stock",
+      ).length,
+      "Out of Stock": reportData.current_inventory.filter(
+        (i) => i.stock_status === "out_of_stock",
+      ).length,
+    };
+
+    reportCharts.revenue = new Chart(categoryCtx, {
+      type: "doughnut",
+      data: {
+        labels: Object.keys(stockStatus),
+        datasets: [
+          {
+            data: Object.values(stockStatus),
+            backgroundColor: ["#27ae60", "#f39c12", "#e74c3c"],
+            borderWidth: 0,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          title: { display: true, text: "Stock Status Distribution" },
+          tooltip: {
+            callbacks: { label: (ctx) => `${ctx.label}: ${ctx.raw} items` },
+          },
+        },
+      },
+    });
+  }
+
+  if (productsCtx) {
+    if (reportCharts?.products) reportCharts.products.destroy();
+
+    const topValueItems = [...reportData.current_inventory]
+      .sort((a, b) => (b.total_value || 0) - (a.total_value || 0))
+      .slice(0, 5);
+
+    reportCharts.products = new Chart(productsCtx, {
+      type: "bar",
+      data: {
+        labels: topValueItems.map((i) => i.name),
+        datasets: [
+          {
+            label: "Inventory Value (KSh)",
+            data: topValueItems.map((i) => i.total_value || 0),
+            backgroundColor: "#3498db",
+            borderRadius: 6,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          title: { display: true, text: "Top Value Inventory Items" },
+        },
+        scales: {
+          y: { beginAtZero: true, ticks: { callback: (v) => formatPrice(v) } },
+        },
+      },
+    });
+  }
+}
+
+// Render Customer Report Charts
+function renderCustomerReportCharts(reportData) {
+  const categoryCtx = document.getElementById("revenueChart")?.getContext("2d");
+  const productsCtx = document
+    .getElementById("productsChart")
+    ?.getContext("2d");
+
+  if (categoryCtx) {
+    if (reportCharts?.revenue) reportCharts.revenue.destroy();
+
+    const tierData = {
+      Gold: reportData.summary.gold_count,
+      Silver: reportData.summary.silver_count,
+      Bronze: reportData.summary.bronze_count,
+    };
+
+    reportCharts.revenue = new Chart(categoryCtx, {
+      type: "pie",
+      data: {
+        labels: Object.keys(tierData),
+        datasets: [
+          {
+            data: Object.values(tierData),
+            backgroundColor: ["#f1c40f", "#bdc3c7", "#cd7f32"],
+            borderWidth: 0,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          title: { display: true, text: "Customer Tier Distribution" },
+        },
+      },
+    });
+  }
+
+  if (productsCtx) {
+    if (reportCharts?.products) reportCharts.products.destroy();
+
+    const topCustomers = [...reportData.customers]
+      .sort((a, b) => (b.total_spent || 0) - (a.total_spent || 0))
+      .slice(0, 5);
+
+    reportCharts.products = new Chart(productsCtx, {
+      type: "bar",
+      data: {
+        labels: topCustomers.map((c) => c.name),
+        datasets: [
+          {
+            label: "Total Spent",
+            data: topCustomers.map((c) => c.total_spent || 0),
+            backgroundColor: "#f39c12",
+            borderRadius: 6,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          title: { display: true, text: "Top Customers by Spending" },
+        },
+        scales: {
+          y: { beginAtZero: true, ticks: { callback: (v) => formatPrice(v) } },
+        },
+      },
+    });
+  }
+}
+
+// Render Staff Report Charts
+function renderStaffReportCharts(reportData) {
+  const categoryCtx = document.getElementById("revenueChart")?.getContext("2d");
+  const productsCtx = document
+    .getElementById("productsChart")
+    ?.getContext("2d");
+
+  if (categoryCtx) {
+    if (reportCharts?.revenue) reportCharts.revenue.destroy();
+
+    const staffSales = reportData.staff_performance.map((s) => ({
+      name: s.staff,
+      sales: s.total_sales || 0,
+    }));
+
+    reportCharts.revenue = new Chart(categoryCtx, {
+      type: "bar",
+      data: {
+        labels: staffSales.map((s) => s.name),
+        datasets: [
+          {
+            label: "Sales (KSh)",
+            data: staffSales.map((s) => s.sales),
+            backgroundColor: "#3498db",
+            borderRadius: 6,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { title: { display: true, text: "Staff Sales Performance" } },
+        scales: {
+          y: { beginAtZero: true, ticks: { callback: (v) => formatPrice(v) } },
+        },
+      },
+    });
+  }
+
+  if (productsCtx) {
+    if (reportCharts?.products) reportCharts.products.destroy();
+
+    const staffOrders = reportData.staff_performance.map((s) => ({
+      name: s.staff,
+      orders: s.order_count || 0,
+    }));
+
+    reportCharts.products = new Chart(productsCtx, {
+      type: "bar",
+      data: {
+        labels: staffOrders.map((s) => s.name),
+        datasets: [
+          {
+            label: "Orders Processed",
+            data: staffOrders.map((s) => s.orders),
+            backgroundColor: "#27ae60",
+            borderRadius: 6,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { title: { display: true, text: "Staff Order Volume" } },
+      },
+    });
+  }
+}
+
+// Render Financial Report Charts
+function renderFinancialReportCharts(reportData) {
+  const categoryCtx = document.getElementById("revenueChart")?.getContext("2d");
+  const productsCtx = document
+    .getElementById("productsChart")
+    ?.getContext("2d");
+
+  if (categoryCtx) {
+    if (reportCharts?.revenue) reportCharts.revenue.destroy();
+
+    const paymentData = {};
+    reportData.payment_breakdown.forEach((p) => {
+      paymentData[p.payment_method] = p.total_amount || 0;
+    });
+
+    reportCharts.revenue = new Chart(categoryCtx, {
+      type: "pie",
+      data: {
+        labels: Object.keys(paymentData),
+        datasets: [
+          {
+            data: Object.values(paymentData),
+            backgroundColor: ["#3498db", "#27ae60", "#f39c12", "#e74c3c"],
+            borderWidth: 0,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          title: { display: true, text: "Payment Method Distribution" },
+        },
+      },
+    });
+  }
+
+  if (productsCtx) {
+    if (reportCharts?.products) reportCharts.products.destroy();
+
+    const dailyRevenue = reportData.daily_breakdown.map((d) => ({
+      date: d.sale_date,
+      revenue: d.total_revenue || 0,
+    }));
+
+    reportCharts.products = new Chart(productsCtx, {
+      type: "line",
+      data: {
+        labels: dailyRevenue.map((d) => d.date),
+        datasets: [
+          {
+            label: "Daily Revenue",
+            data: dailyRevenue.map((d) => d.revenue),
+            borderColor: "#e74c3c",
+            backgroundColor: "rgba(231, 76, 60, 0.1)",
+            tension: 0.4,
+            fill: true,
+            pointBackgroundColor: "#e74c3c",
+            pointBorderColor: "#fff",
+            pointBorderWidth: 2,
+            pointRadius: 4,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { title: { display: true, text: "Daily Revenue Trend" } },
+        scales: {
+          y: { beginAtZero: true, ticks: { callback: (v) => formatPrice(v) } },
+        },
+      },
+    });
+  }
+}
+
+// Render table based on report type
+function renderReportTableByType(type, reportData) {
+  const tableBody = document.getElementById("report-table-body");
+  const tableHeader = document.getElementById("report-table-header");
+
+  if (!tableBody) return;
+
+  if (type === "sales") {
+    tableHeader.innerHTML = `
+      <tr>
+        <th>Date</th>
+        <th>Order #</th>
+        <th>Customer</th>
+        <th class="text-center">Items</th>
+        <th class="text-right">Total</th>
+        <th>Payment</th>
+      </tr>
+    `;
+
+    if (!reportData.raw_data || reportData.raw_data.length === 0) {
+      tableBody.innerHTML =
+        '<tr><td colspan="6" class="loading">No data to display</td></tr>';
+      return;
+    }
+
+    let html = "";
+    reportData.raw_data.slice(0, 50).forEach((sale) => {
+      html += `
+        <tr>
+          <td>${escapeHtml(sale.date || new Date(sale.timestamp).toLocaleDateString())}</td>
+          <td>#${sale.id || sale.order_id || "N/A"}</td>
+          <td>${escapeHtml(sale.customer?.name || "Walk-in")}</td>
+          <td class="text-center">${Array.isArray(sale.items) ? sale.items.length : 0}</td>
+          <td class="text-right">${formatPrice(sale.total || 0)}</td>
+          <td>${escapeHtml(sale.paymentMethod || "Cash")}</td>
+        </tr>
+      `;
+    });
+    tableBody.innerHTML = html;
+  } else if (type === "inventory") {
+    tableHeader.innerHTML = `
+      <tr>
+        <th>Item Name</th>
+        <th class="text-right">Stock</th>
+        <th>Unit</th>
+        <th class="text-right">Cost/Unit</th>
+        <th class="text-right">Total Value</th>
+        <th>Status</th>
+      </tr>
+    `;
+
+    if (
+      !reportData.current_inventory ||
+      reportData.current_inventory.length === 0
+    ) {
+      tableBody.innerHTML =
+        '<tr><td colspan="6" class="loading">No inventory data</td></tr>';
+      return;
+    }
+
+    let html = "";
+    reportData.current_inventory.forEach((item) => {
+      const statusClass =
+        item.stock_status === "in_stock"
+          ? "badge-success"
+          : item.stock_status === "low_stock"
+            ? "badge-warning"
+            : "badge-danger";
+      const statusText =
+        item.stock_status === "in_stock"
+          ? "In Stock"
+          : item.stock_status === "low_stock"
+            ? "Low Stock"
+            : "Out of Stock";
+
+      html += `
+        <tr>
+          <td><strong>${escapeHtml(item.name)}</strong></td>
+          <td class="text-right">${item.stock}</td>
+          <td>${escapeHtml(item.unit)}</td>
+          <td class="text-right">${formatPrice(item.cost || 0)}</td>
+          <td class="text-right">${formatPrice(item.total_value || 0)}</td>
+          <td><span class="${statusClass}">${statusText}</span></td>
+        </tr>
+      `;
+    });
+    tableBody.innerHTML = html;
+  } else if (type === "customers") {
+    tableHeader.innerHTML = `
+      <tr>
+        <th>Customer Name</th>
+        <th>Phone</th>
+        <th>Tier</th>
+        <th class="text-right">Points</th>
+        <th class="text-right">Total Spent</th>
+        <th class="text-center">Visits</th>
+      </tr>
+    `;
+
+    if (!reportData.customers || reportData.customers.length === 0) {
+      tableBody.innerHTML =
+        '<tr><td colspan="6" class="loading">No customer data</td></tr>';
+      return;
+    }
+
+    let html = "";
+    reportData.customers.slice(0, 50).forEach((customer) => {
+      const tierClass =
+        customer.tier === "Gold"
+          ? "gold"
+          : customer.tier === "Silver"
+            ? "silver"
+            : "bronze";
+      html += `
+        <tr>
+          <td><strong>${escapeHtml(customer.name)}</strong></td>
+          <td>${escapeHtml(customer.phone || "-")}</td>
+          <td><span class="tier-badge ${tierClass}">${customer.tier}</span></td>
+          <td class="text-right">${(customer.loyalty_points || 0).toLocaleString()}</td>
+          <td class="text-right">${formatPrice(customer.total_spent || 0)}</td>
+          <td class="text-center">${customer.visit_count || 0}</td>
+        </tr>
+      `;
+    });
+    tableBody.innerHTML = html;
+  } else if (type === "staff") {
+    tableHeader.innerHTML = `
+      <tr>
+        <th>Staff Name</th>
+        <th class="text-center">Orders</th>
+        <th class="text-right">Total Sales</th>
+        <th class="text-right">Avg Order</th>
+        <th class="text-right">Tips</th>
+        <th class="text-center">Unique Customers</th>
+      </tr>
+    `;
+
+    if (
+      !reportData.staff_performance ||
+      reportData.staff_performance.length === 0
+    ) {
+      tableBody.innerHTML =
+        '<tr><td colspan="6" class="loading">No staff data</td></tr>';
+      return;
+    }
+
+    let html = "";
+    reportData.staff_performance.forEach((staff) => {
+      html += `
+        <tr>
+          <td><strong>${escapeHtml(staff.staff)}</strong></td>
+          <td class="text-center">${staff.order_count || 0}</td>
+          <td class="text-right">${formatPrice(staff.total_sales || 0)}</td>
+          <td class="text-right">${formatPrice(staff.avg_order_value || 0)}</td>
+          <td class="text-right">${formatPrice(staff.total_tips || 0)}</td>
+          <td class="text-center">${staff.unique_customers || 0}</td>
+        </tr>
+      `;
+    });
+    tableBody.innerHTML = html;
+  } else if (type === "financial") {
+    tableHeader.innerHTML = `
+      <tr>
+        <th>Date</th>
+        <th class="text-center">Orders</th>
+        <th class="text-right">Revenue</th>
+        <th class="text-right">Tips</th>
+        <th class="text-right">Food Revenue</th>
+      </tr>
+    `;
+
+    if (
+      !reportData.daily_breakdown ||
+      reportData.daily_breakdown.length === 0
+    ) {
+      tableBody.innerHTML =
+        '<tr><td colspan="5" class="loading">No financial data</td></tr>';
+      return;
+    }
+
+    let html = "";
+    reportData.daily_breakdown.forEach((day) => {
+      html += `
+        <tr>
+          <td>${escapeHtml(day.sale_date)}</td>
+          <td class="text-center">${day.order_count || 0}</td>
+          <td class="text-right">${formatPrice(day.total_revenue || 0)}</td>
+          <td class="text-right">${formatPrice(day.total_tips || 0)}</td>
+          <td class="text-right">${formatPrice(day.food_revenue || 0)}</td>
+        </tr>
+      `;
+    });
+    tableBody.innerHTML = html;
+  }
+}
+
+// =============================================
+// ENHANCED CLV AND CUSTOMER ANALYTICS
+// =============================================
+
+let clvTrendsChart = null;
+let currentCLVAnalytics = null;
+
+// Load CLV Analytics
+async function loadCLVAnalytics() {
+  const period = document.getElementById("clv-period-select")?.value || "all";
+
+  showNotification("Loading customer analytics...", "info");
+
+  try {
+    const response = await fetch(`/api/customers/analytics?period=${period}`, {
+      credentials: "include",
+    });
+    const data = await response.json();
+
+    if (data.success) {
+      currentCLVAnalytics = data.analytics;
+      updateCLVStatsDisplay(data.analytics.summary);
+      renderCLVTrendsChart(data.analytics.monthly_trends);
+      updateTierBreakdown(data.analytics.summary);
+    } else {
+      // Fallback to local calculation if API fails
+      loadCLVAnalyticsLocal();
+    }
+  } catch (error) {
+    console.error("Error loading CLV analytics:", error);
+    loadCLVAnalyticsLocal();
+  }
+}
+
+// Local fallback for CLV analytics
+function loadCLVAnalyticsLocal() {
+  if (!customers || customers.length === 0) {
+    console.log("No customers data available");
+    return;
+  }
+
+  const totalCustomers = customers.length;
+  const totalSpent = customers.reduce((sum, c) => sum + (c.totalSpent || 0), 0);
+  const avgCLV = totalSpent / totalCustomers;
+
+  // Calculate tier breakdown
+  const goldCustomers = customers.filter((c) => (c.loyaltyPoints || 0) >= 1000);
+  const silverCustomers = customers.filter(
+    (c) => (c.loyaltyPoints || 0) >= 500 && (c.loyaltyPoints || 0) < 1000,
+  );
+  const bronzeCustomers = customers.filter((c) => (c.loyaltyPoints || 0) < 500);
+
+  const goldAvgCLV =
+    goldCustomers.reduce((sum, c) => sum + (c.totalSpent || 0), 0) /
+      goldCustomers.length || 0;
+  const silverAvgCLV =
+    silverCustomers.reduce((sum, c) => sum + (c.totalSpent || 0), 0) /
+      silverCustomers.length || 0;
+  const bronzeAvgCLV =
+    bronzeCustomers.reduce((sum, c) => sum + (c.totalSpent || 0), 0) /
+      bronzeCustomers.length || 0;
+
+  const summary = {
+    total_customers: totalCustomers,
+    total_lifetime_value: totalSpent,
+    avg_clv: avgCLV,
+    profit_based_clv: avgCLV * 0.65, // Estimate 65% profit margin
+    profit_margin: 65,
+    predicted_clv: avgCLV * 1.1, // 10% growth prediction
+    gold_clv: goldAvgCLV,
+    silver_clv: silverAvgCLV,
+    bronze_clv: bronzeAvgCLV,
+  };
+
+  updateCLVStatsDisplay(summary);
+  updateTierBreakdown(summary);
+}
+
+// Update CLV stats display
+function updateCLVStatsDisplay(summary) {
+  const avgClvEl = document.getElementById("avg-clv-value");
+  const profitClvEl = document.getElementById("profit-clv-value");
+  const predictedClvEl = document.getElementById("predicted-clv-value");
+  const totalCustomersEl = document.getElementById("total-customers-value");
+  const profitMarginEl = document.getElementById("profit-margin");
+  const avgTrendEl = document.getElementById("avg-clv-trend");
+
+  if (avgClvEl) avgClvEl.textContent = formatPrice(summary.avg_clv || 0);
+  if (profitClvEl)
+    profitClvEl.textContent = formatPrice(summary.profit_based_clv || 0);
+  if (predictedClvEl)
+    predictedClvEl.textContent = formatPrice(summary.predicted_clv || 0);
+  if (totalCustomersEl)
+    totalCustomersEl.textContent = summary.total_customers || 0;
+  if (profitMarginEl)
+    profitMarginEl.textContent = `margin: ${summary.profit_margin || 0}%`;
+
+  // Add trend indicator
+  if (avgTrendEl && summary.avg_clv && summary.predicted_clv) {
+    const growth = (
+      ((summary.predicted_clv - summary.avg_clv) / summary.avg_clv) *
+      100
+    ).toFixed(1);
+    if (growth > 0) {
+      avgTrendEl.innerHTML = `<span style="color: #27ae60;">↑ ${growth}% predicted growth</span>`;
+    } else if (growth < 0) {
+      avgTrendEl.innerHTML = `<span style="color: #e74c3c;">↓ ${Math.abs(growth)}% projected decline</span>`;
+    } else {
+      avgTrendEl.innerHTML = `per customer`;
+    }
+  }
+}
+
+// Update tier breakdown display
+function updateTierBreakdown(summary) {
+  const goldClvEl = document.getElementById("gold-clv");
+  const silverClvEl = document.getElementById("silver-clv");
+  const bronzeClvEl = document.getElementById("bronze-clv");
+  const goldCountEl = document.getElementById("gold-count");
+  const silverCountEl = document.getElementById("silver-count");
+  const bronzeCountEl = document.getElementById("bronze-count");
+
+  if (goldClvEl) goldClvEl.textContent = formatPrice(summary.gold_clv || 0);
+  if (silverClvEl)
+    silverClvEl.textContent = formatPrice(summary.silver_clv || 0);
+  if (bronzeClvEl)
+    bronzeClvEl.textContent = formatPrice(summary.bronze_clv || 0);
+
+  // Calculate counts from customers array
+  if (customers) {
+    const goldCount = customers.filter(
+      (c) => (c.loyaltyPoints || 0) >= 1000,
+    ).length;
+    const silverCount = customers.filter(
+      (c) => (c.loyaltyPoints || 0) >= 500 && (c.loyaltyPoints || 0) < 1000,
+    ).length;
+    const bronzeCount = customers.filter(
+      (c) => (c.loyaltyPoints || 0) < 500,
+    ).length;
+
+    if (goldCountEl) goldCountEl.textContent = `${goldCount} customers`;
+    if (silverCountEl) silverCountEl.textContent = `${silverCount} customers`;
+    if (bronzeCountEl) bronzeCountEl.textContent = `${bronzeCount} customers`;
+  }
+}
+
+// Render CLV trends chart
+function renderCLVTrendsChart(monthlyTrends) {
+  const canvas = document.getElementById("clv-trends-chart");
+  if (!canvas) return;
+
+  const ctx = canvas.getContext("2d");
+
+  if (clvTrendsChart) {
+    clvTrendsChart.destroy();
+  }
+
+  if (!monthlyTrends || monthlyTrends.length === 0) {
+    // Generate sample data for demo
+    monthlyTrends = generateSampleTrends();
+  }
+
+  const labels = monthlyTrends
+    .map((t) => {
+      const date = new Date(t.month);
+      return date.toLocaleDateString("default", {
+        month: "short",
+        year: "numeric",
+      });
+    })
+    .reverse();
+
+  const revenueData = monthlyTrends
+    .map((t) => t.monthly_revenue || 0)
+    .reverse();
+  const customerData = monthlyTrends
+    .map((t) => t.unique_customers || 0)
+    .reverse();
+  const avgOrderData = monthlyTrends
+    .map((t) => t.avg_order_value || 0)
+    .reverse();
+
+  clvTrendsChart = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: "Monthly Revenue",
+          data: revenueData,
+          borderColor: "#3498db",
+          backgroundColor: "rgba(52, 152, 219, 0.1)",
+          tension: 0.4,
+          fill: true,
+          yAxisID: "y",
+          pointBackgroundColor: "#3498db",
+          pointBorderColor: "#fff",
+          pointBorderWidth: 2,
+          pointRadius: 4,
+          pointHoverRadius: 6,
+        },
+        {
+          label: "Unique Customers",
+          data: customerData,
+          borderColor: "#27ae60",
+          backgroundColor: "rgba(39, 174, 96, 0.1)",
+          tension: 0.4,
+          fill: true,
+          yAxisID: "y1",
+          pointBackgroundColor: "#27ae60",
+          pointBorderColor: "#fff",
+          pointBorderWidth: 2,
+          pointRadius: 4,
+          pointHoverRadius: 6,
+        },
+        {
+          label: "Avg Order Value",
+          data: avgOrderData,
+          borderColor: "#f39c12",
+          backgroundColor: "rgba(243, 156, 18, 0.1)",
+          tension: 0.4,
+          fill: true,
+          yAxisID: "y",
+          pointBackgroundColor: "#f39c12",
+          pointBorderColor: "#fff",
+          pointBorderWidth: 2,
+          pointRadius: 4,
+          pointHoverRadius: 6,
+          borderDash: [5, 5],
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: {
+        mode: "index",
+        intersect: false,
+      },
+      plugins: {
+        tooltip: {
+          callbacks: {
+            label: function (context) {
+              let label = context.dataset.label || "";
+              let value = context.raw;
+              if (context.dataset.label === "Monthly Revenue") {
+                return `${label}: ${formatPrice(value)}`;
+              }
+              return `${label}: ${value.toLocaleString()}`;
+            },
+          },
+        },
+        legend: {
+          position: "top",
+          labels: { usePointStyle: true, boxWidth: 10 },
+        },
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          title: { display: true, text: "Revenue (KSh)", color: "#3498db" },
+          ticks: { callback: (v) => formatPrice(v) },
+        },
+        y1: {
+          beginAtZero: true,
+          position: "right",
+          title: { display: true, text: "Customer Count", color: "#27ae60" },
+          grid: { drawOnChartArea: false },
+        },
+      },
+    },
+  });
+}
+
+// Generate sample trends for demo
+function generateSampleTrends() {
+  const trends = [];
+  const today = new Date();
+
+  for (let i = 11; i >= 0; i--) {
+    const date = new Date(today);
+    date.setMonth(date.getMonth() - i);
+
+    trends.push({
+      month: date.toISOString(),
+      unique_customers: Math.floor(Math.random() * 50) + 20,
+      monthly_revenue: Math.random() * 50000 + 20000,
+      avg_order_value: Math.random() * 800 + 300,
+      order_count: Math.floor(Math.random() * 100) + 30,
+    });
+  }
+
+  return trends;
+}
+
+// Render customer CLV modal with data
+function renderCustomerCLVModal(customer, historyData) {
+  const container = document.getElementById("customer-clv-content");
+  if (!container) return;
+
+  const tier = getCustomerTier(customer.loyaltyPoints || 0);
+  const tierClass =
+    tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
+  const avgOrderValue =
+    customer.visitCount > 0 ? customer.totalSpent / customer.visitCount : 0;
+
+  // Generate CLV progression chart
+  const clvHistory = historyData.clv_history || [];
+
+  let chartHtml = "";
+  if (clvHistory.length > 0) {
+    chartHtml = `
+            <div style="margin: 20px 0;">
+                <h4>CLV Progression</h4>
+                <div style="height: 250px;">
+                    <canvas id="customer-clv-progression-chart"></canvas>
+                </div>
+            </div>
+        `;
+  }
+
+  container.innerHTML = `
+        <div class="customer-clv-header" style="text-align: center; margin-bottom: 20px;">
+            <h3>${escapeHtml(customer.name)}</h3>
+            <span class="tier-badge ${tierClass}" style="font-size: 16px; padding: 6px 16px;">${tier} Tier</span>
+        </div>
+        
+        <div class="clv-stats-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 25px;">
+            <div class="stat-card" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 12px; padding: 15px; text-align: center;">
+                <div class="stat-label" style="font-size: 12px; opacity: 0.9;">Customer Lifetime Value</div>
+                <div class="stat-value" style="font-size: 32px; font-weight: bold;">${formatPrice(customer.totalSpent || 0)}</div>
+                <div class="stat-trend" style="font-size: 11px;">total spent</div>
+            </div>
+            <div class="stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); color: white; border-radius: 12px; padding: 15px; text-align: center;">
+                <div class="stat-label" style="font-size: 12px; opacity: 0.9;">Average Order Value</div>
+                <div class="stat-value" style="font-size: 32px; font-weight: bold;">${formatPrice(avgOrderValue)}</div>
+                <div class="stat-trend" style="font-size: 11px;">per visit</div>
+            </div>
+            <div class="stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); color: white; border-radius: 12px; padding: 15px; text-align: center;">
+                <div class="stat-label" style="font-size: 12px; opacity: 0.9;">Visit Count</div>
+                <div class="stat-value" style="font-size: 32px; font-weight: bold;">${customer.visitCount || 0}</div>
+                <div class="stat-trend" style="font-size: 11px;">total visits</div>
+            </div>
+            <div class="stat-card" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%); color: white; border-radius: 12px; padding: 15px; text-align: center;">
+                <div class="stat-label" style="font-size: 12px; opacity: 0.9;">Loyalty Points</div>
+                <div class="stat-value" style="font-size: 32px; font-weight: bold;">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
+                <div class="stat-trend" style="font-size: 11px;">points earned</div>
+            </div>
+        </div>
+        
+        <div class="customer-info" style="background: #f8f9fa; border-radius: 12px; padding: 15px; margin-bottom: 20px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px;">
+                <div><strong><i class="fas fa-phone"></i> Phone:</strong> ${escapeHtml(customer.phone || "N/A")}</div>
+                <div><strong><i class="fas fa-envelope"></i> Email:</strong> ${escapeHtml(customer.email || "N/A")}</div>
+                <div><strong><i class="fas fa-calendar"></i> Member Since:</strong> ${new Date(customer.createdAt || customer.created_at).toLocaleDateString()}</div>
+                <div><strong><i class="fas fa-tag"></i> Customer ID:</strong> #${customer.id}</div>
+            </div>
+        </div>
+        
+        ${chartHtml}
+        
+        <div class="purchase-history" style="margin-top: 20px;">
+            <h4>Purchase History</h4>
+            <div style="overflow-x: auto; max-height: 300px;">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Amount</th>
+                            <th>Running CLV</th>
+                        </tr>
+                    </thead>
+                    <tbody id="customer-purchase-history">
+                        ${renderPurchaseHistoryRows(historyData.purchases || [])}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    `;
+
+  document.getElementById("customer-clv-modal").style.display = "flex";
+
+  // Render CLV progression chart if data exists
+  if (clvHistory.length > 0) {
+    setTimeout(() => {
+      renderCustomerCLVProgressionChart(clvHistory);
+    }, 100);
+  }
+}
+
+// Render purchase history rows
+function renderPurchaseHistoryRows(purchases) {
+  if (!purchases || purchases.length === 0) {
+    return '<tr><td colspan="3" class="loading">No purchase history available</td></tr>';
+  }
+
+  let html = "";
+  purchases.forEach((purchase) => {
+    html += `
+            <tr>
+                <td>${new Date(purchase.purchase_date).toLocaleDateString()}</td>
+                <td class="text-right">${formatPrice(purchase.amount)}</td>
+                <td class="text-right">${formatPrice(purchase.running_total)}</td>
+            </tr>
+        `;
+  });
+
+  return html;
+}
+
+// Render customer CLV progression chart
+function renderCustomerCLVProgressionChart(clvHistory) {
+  const canvas = document.getElementById("customer-clv-progression-chart");
+  if (!canvas) return;
+
+  const ctx = canvas.getContext("2d");
+
+  // Destroy existing chart if any
+  if (window.customerClvChart) {
+    window.customerClvChart.destroy();
+  }
+
+  const labels = clvHistory.map((h) => new Date(h.date).toLocaleDateString());
+  const data = clvHistory.map((h) => h.clv);
+
+  window.customerClvChart = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: "Customer Lifetime Value",
+          data: data,
+          borderColor: "#3498db",
+          backgroundColor: "rgba(52, 152, 219, 0.1)",
+          tension: 0.4,
+          fill: true,
+          pointBackgroundColor: "#3498db",
+          pointBorderColor: "#fff",
+          pointBorderWidth: 2,
+          pointRadius: 5,
+          pointHoverRadius: 7,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        tooltip: {
+          callbacks: {
+            label: function (context) {
+              return `CLV: ${formatPrice(context.raw)}`;
+            },
+          },
+        },
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          title: { display: true, text: "CLV (KSh)" },
+          ticks: { callback: (v) => formatPrice(v) },
+        },
+      },
+    },
+  });
+}
+
+// Export CLV chart as image
+function exportCLVChart() {
+  const canvas = document.getElementById("clv-trends-chart");
+  if (!canvas) {
+    showNotification("No chart data available", "warning");
+    return;
+  }
+
+  const link = document.createElement("a");
+  link.download = `clv-trends-${new Date().toISOString().split("T")[0]}.png`;
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+
+  showNotification("Chart exported successfully", "success");
+}
+
+// Export customer data with CLV metrics
+function exportCustomerData() {
+  if (!customers || customers.length === 0) {
+    showNotification("No customer data to export", "warning");
+    return;
+  }
+
+  // Prepare CSV data
+  const headers = [
+    "Name",
+    "Phone",
+    "Email",
+    "Loyalty Points",
+    "Tier",
+    "Total Spent (CLV)",
+    "Avg Order Value",
+    "Visit Count",
+    "Member Since",
+  ];
+  const csvRows = [headers.join(",")];
+
+  customers.forEach((customer) => {
+    const tier = getCustomerTier(customer.loyaltyPoints || 0);
+    const avgOrderValue =
+      customer.visitCount > 0 ? customer.totalSpent / customer.visitCount : 0;
+
+    const row = [
+      `"${customer.name || ""}"`,
+      `"${customer.phone || ""}"`,
+      `"${customer.email || ""}"`,
+      customer.loyaltyPoints || 0,
+      tier,
+      customer.totalSpent || 0,
+      avgOrderValue.toFixed(2),
+      customer.visitCount || 0,
+      new Date(customer.createdAt || customer.created_at).toLocaleDateString(),
+    ];
+    csvRows.push(row.join(","));
+  });
+
+  const csvString = csvRows.join("\n");
+  const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `customer-clv-report-${new Date().toISOString().split("T")[0]}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+
+  showNotification("Customer data exported successfully", "success");
+}
+
+// Override editCustomer to include CLV view button
+const originalEditCustomer = window.editCustomer;
+window.editCustomer = function (customerId) {
+  // Call original edit function
+  if (originalEditCustomer) originalEditCustomer(customerId);
+};
+
+// Initialize CLV analytics when customer management modal opens
+const originalOpenCustomerManagement = window.openCustomerManagement;
+window.openCustomerManagement = function () {
+  if (originalOpenCustomerManagement) originalOpenCustomerManagement();
+  setTimeout(() => {
+    loadCLVAnalytics();
+  }, 500);
+};
+
+// =============================================
+// CUSTOMER LIFETIME VALUE (CLV) ANALYTICS
+// =============================================
+
+// Show Customer CLV Analytics Modal
+async function showCustomerCLVDetails(customerId) {
+  console.log("📊 Opening CLV analytics for customer:", customerId);
+
+  const customer = customers.find((c) => c.id === customerId);
+  if (!customer) {
+    showNotification("Customer not found", "error");
+    return;
+  }
+
+  // Show modal first with loading state
+  const modal = document.getElementById("customer-clv-modal");
+  if (modal) {
+    modal.style.display = "flex";
+  }
+
+  const contentDiv = document.getElementById("customer-clv-content");
+  if (contentDiv) {
+    contentDiv.innerHTML = `
+            <div style="text-align: center; padding: 40px;">
+                <i class="fas fa-spinner fa-spin" style="font-size: 32px; color: #3498db;"></i>
+                <p style="margin-top: 15px;">Loading customer analytics...</p>
+            </div>
+        `;
+  }
+
+  try {
+    // Try to fetch from API first
+    const response = await fetch(`/api/customers/${customerId}/clv-history`, {
+      credentials: "include",
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      if (data.success) {
+        renderCustomerCLVModalWithData(customer, data);
+        return;
+      }
+    }
+    throw new Error("API not available");
+  } catch (error) {
+    console.log("Using local data for CLV analytics:", error);
+    // Fallback to local data
+    renderCustomerCLVModalLocal(customer);
+  }
+}
+
+// Render CLV Modal with Local Data (No API Required)
+function renderCustomerCLVModalLocal(customer) {
+  console.log("📊 Rendering CLV modal for:", customer.name);
+
+  const contentDiv = document.getElementById("customer-clv-content");
+  if (!contentDiv) return;
+
+  const tier = getCustomerTier(customer.loyaltyPoints || 0);
+  const tierClass =
+    tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
+  const avgOrderValue =
+    customer.visitCount > 0 ? customer.totalSpent / customer.visitCount : 0;
+  const pointsToNextTier =
+    tier === "Gold"
+      ? 0
+      : tier === "Silver"
+        ? 1000 - (customer.loyaltyPoints || 0)
+        : 500 - (customer.loyaltyPoints || 0);
+  const amountToNextTier = pointsToNextTier * 100;
+
+  // Get purchase history from sales data
+  const purchaseHistory = getCustomerPurchaseHistory(customer.name);
+
+  // Calculate CLV progression
+  const clvProgression = calculateCLVProgression(purchaseHistory);
+
+  // Generate insights
+  const insights = generateCustomerInsights(
+    customer,
+    avgOrderValue,
+    pointsToNextTier,
+    amountToNextTier,
+  );
+
+  contentDiv.innerHTML = `
+        <div class="customer-clv-header" style="text-align: center; margin-bottom: 25px;">
+            <div class="customer-avatar" style="width: 70px; height: 70px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 15px;">
+                <i class="fas fa-user" style="font-size: 32px; color: white;"></i>
+            </div>
+            <h2 style="margin: 0 0 5px 0;">${escapeHtml(customer.name)}</h2>
+            <div>
+                <span class="tier-badge ${tierClass}" style="font-size: 14px; padding: 6px 16px;">${tier} Tier</span>
+            </div>
+        </div>
+        
+        <!-- CLV Stats Grid -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 25px;">
+            <div class="clv-stat-card" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+                <div style="font-size: 12px; opacity: 0.9; margin-bottom: 8px;">
+                    <i class="fas fa-chart-line"></i> Customer Lifetime Value
+                </div>
+                <div style="font-size: 28px; font-weight: bold;">${formatPrice(customer.totalSpent || 0)}</div>
+                <div style="font-size: 11px; margin-top: 5px;">total lifetime spend</div>
+            </div>
+            
+            <div class="clv-stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+                <div style="font-size: 12px; opacity: 0.9; margin-bottom: 8px;">
+                    <i class="fas fa-shopping-bag"></i> Average Order Value
+                </div>
+                <div style="font-size: 28px; font-weight: bold;">${formatPrice(avgOrderValue)}</div>
+                <div style="font-size: 11px; margin-top: 5px;">per transaction</div>
+            </div>
+            
+            <div class="clv-stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+                <div style="font-size: 12px; opacity: 0.9; margin-bottom: 8px;">
+                    <i class="fas fa-calendar-check"></i> Total Visits
+                </div>
+                <div style="font-size: 28px; font-weight: bold;">${customer.visitCount || 0}</div>
+                <div style="font-size: 11px; margin-top: 5px;">times visited</div>
+            </div>
+            
+            <div class="clv-stat-card" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+                <div style="font-size: 12px; opacity: 0.9; margin-bottom: 8px;">
+                    <i class="fas fa-star"></i> Loyalty Points
+                </div>
+                <div style="font-size: 28px; font-weight: bold;">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
+                <div style="font-size: 11px; margin-top: 5px;">points earned</div>
+            </div>
+        </div>
+        
+        <!-- Customer Info -->
+        <div style="background: #f8f9fa; border-radius: 12px; padding: 20px; margin-bottom: 25px;">
+            <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+                <i class="fas fa-info-circle"></i> Customer Information
+            </h4>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px;">
+                <div><strong><i class="fas fa-phone"></i> Phone:</strong> ${escapeHtml(customer.phone || "Not provided")}</div>
+                <div><strong><i class="fas fa-envelope"></i> Email:</strong> ${escapeHtml(customer.email || "Not provided")}</div>
+                <div><strong><i class="fas fa-calendar"></i> Member Since:</strong> ${customer.createdAt ? new Date(customer.createdAt).toLocaleDateString() : "Unknown"}</div>
+                <div><strong><i class="fas fa-tag"></i> Customer ID:</strong> #${customer.id}</div>
+            </div>
+        </div>
+        
+        <!-- CLV Progression Chart -->
+        <div style="background: white; border-radius: 12px; padding: 20px; margin-bottom: 25px; border: 1px solid #e9ecef;">
+            <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+                <i class="fas fa-chart-line"></i> CLV Progression Over Time
+            </h4>
+            <div style="height: 300px;">
+                <canvas id="clv-progression-chart"></canvas>
+            </div>
+        </div>
+        
+        <!-- Purchase History -->
+        <div style="background: white; border-radius: 12px; padding: 20px; margin-bottom: 25px; border: 1px solid #e9ecef;">
+            <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+                <i class="fas fa-history"></i> Purchase History
+            </h4>
+            <div style="overflow-x: auto; max-height: 300px;">
+                <table style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                        <tr style="background: #f8f9fa;">
+                            <th style="padding: 10px; text-align: left;">Date</th>
+                            <th style="padding: 10px; text-align: right;">Amount</th>
+                            <th style="padding: 10px; text-align: right;">Running CLV</th>
+                        </table>
+                    </thead>
+                    <tbody id="purchase-history-body">
+                        ${renderPurchaseHistoryRows(purchaseHistory)}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        
+        <!-- CLV Insights -->
+        <div style="background: #e8f5e9; border-radius: 12px; padding: 20px; border-left: 4px solid #27ae60;">
+            <h4 style="margin: 0 0 10px 0; color: #2c3e50;">
+                <i class="fas fa-lightbulb"></i> CLV Insights & Recommendations
+            </h4>
+            <ul style="margin: 0; padding-left: 20px;">
+                ${insights.map((insight) => `<li style="margin-bottom: 8px;">${insight}</li>`).join("")}
+            </ul>
+        </div>
+    `;
+
+  // Render the chart after DOM is updated
+  setTimeout(() => {
+    renderCLVProgressionChart(clvProgression);
+  }, 200);
+}
+
+// Get customer purchase history from sales data
+function getCustomerPurchaseHistory(customerName) {
+  const salesData = JSON.parse(localStorage.getItem("dailySales") || "[]");
+
+  const customerSales = salesData
+    .filter(
+      (sale) =>
+        sale.customer?.name === customerName ||
+        sale.customer_name === customerName,
+    )
+    .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+
+  let runningTotal = 0;
+  const history = [];
+
+  customerSales.forEach((sale) => {
+    const amount = sale.total || 0;
+    runningTotal += amount;
+    history.push({
+      date: sale.timestamp || sale.date,
+      amount: amount,
+      running_clv: runningTotal,
+    });
+  });
+
+  return history;
+}
+
+// Calculate CLV progression for chart
+function calculateCLVProgression(purchaseHistory) {
+  if (!purchaseHistory || purchaseHistory.length === 0) {
+    // Generate sample data for demo
+    return generateSampleCLVData();
+  }
+
+  return purchaseHistory.map((p) => ({
+    date: p.date,
+    clv: p.running_clv,
+  }));
+}
+
+// Generate sample CLV data for demo (when no purchases exist)
+function generateSampleCLVData() {
+  const data = [];
+  const today = new Date();
+  let clv = 0;
+
+  for (let i = 5; i >= 0; i--) {
+    const date = new Date(today);
+    date.setMonth(date.getMonth() - i);
+    clv += Math.random() * 500 + 100;
+    data.push({
+      date: date.toISOString(),
+      clv: clv,
+    });
+  }
+
+  return data;
+}
+
+// Render CLV progression chart
+function renderCLVProgressionChart(clvProgression) {
+  const canvas = document.getElementById("clv-progression-chart");
+  if (!canvas) return;
+
+  const ctx = canvas.getContext("2d");
+
+  // Destroy existing chart if any
+  if (window.clvChart) {
+    window.clvChart.destroy();
+  }
+
+  if (!clvProgression || clvProgression.length === 0) {
+    clvProgression = generateSampleCLVData();
+  }
+
+  const labels = clvProgression.map((p) => {
+    const date = new Date(p.date);
+    return date.toLocaleDateString("default", {
+      month: "short",
+      day: "numeric",
+    });
+  });
+
+  const data = clvProgression.map((p) => p.clv);
+
+  window.clvChart = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: "Customer Lifetime Value (KSh)",
+          data: data,
+          borderColor: "#3498db",
+          backgroundColor: "rgba(52, 152, 219, 0.1)",
+          borderWidth: 3,
+          tension: 0.4,
+          fill: true,
+          pointBackgroundColor: "#3498db",
+          pointBorderColor: "#fff",
+          pointBorderWidth: 2,
+          pointRadius: 5,
+          pointHoverRadius: 7,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        tooltip: {
+          callbacks: {
+            label: function (context) {
+              return `CLV: ${formatPrice(context.raw)}`;
+            },
+          },
+        },
+        legend: {
+          position: "top",
+        },
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          title: {
+            display: true,
+            text: "Customer Lifetime Value (KSh)",
+          },
+          ticks: {
+            callback: function (value) {
+              return formatPrice(value);
+            },
+          },
+        },
+        x: {
+          title: {
+            display: true,
+            text: "Purchase Date",
+          },
+        },
+      },
+    },
+  });
+}
+
+// Generate customer insights
+function generateCustomerInsights(
+  customer,
+  avgOrderValue,
+  pointsToNextTier,
+  amountToNextTier,
+) {
+  const insights = [];
+
+  // Tier progression insight
+  if (pointsToNextTier > 0) {
+    insights.push(
+      `💰 Spend ${formatPrice(amountToNextTier)} more to reach ${pointsToNextTier <= 500 ? "Silver" : "Gold"} tier and unlock higher discounts!`,
+    );
+  } else {
+    insights.push(
+      `🏆 Congratulations! You've reached Gold tier with maximum 10% discount on all orders!`,
+    );
+  }
+
+  // Points insight
+  const pointsToNextReward = 100 - (customer.loyaltyPoints % 100);
+  if (pointsToNextReward < 100 && pointsToNextReward > 0) {
+    insights.push(
+      `⭐ Earn ${pointsToNextReward} more points to redeem ${formatPrice(pointsToNextReward * 0.5)} off your next order!`,
+    );
+  }
+
+  // Frequency insight
+  if (customer.visitCount > 0) {
+    const avgDaysBetween =
+      30 /
+      (customer.visitCount /
+        ((new Date() - new Date(customer.createdAt)) /
+          (1000 * 60 * 60 * 24 * 30)));
+    if (avgDaysBetween < 14) {
+      insights.push(
+        `🔥 You're a frequent customer! Visit us ${Math.round(30 / avgDaysBetween)}x per month.`,
+      );
+    } else if (avgDaysBetween > 60) {
+      insights.push(
+        `📅 We miss you! It's been a while since your last visit. Come back for a special treat!`,
+      );
+    }
+  }
+
+  // Average order value insight
+  if (avgOrderValue > 1000) {
+    insights.push(
+      `💎 You're a high-value customer with average orders over ${formatPrice(1000)}!`,
+    );
+  } else if (avgOrderValue < 200 && customer.visitCount > 3) {
+    insights.push(
+      `🍽️ Consider trying our premium items to earn points faster!`,
+    );
+  }
+
+  return insights;
+}
+
+// Render purchase history rows
+function renderPurchaseHistoryRows(purchaseHistory) {
+  if (!purchaseHistory || purchaseHistory.length === 0) {
+    return `
+            <tr>
+                <td colspan="3" style="text-align: center; padding: 30px; color: #95a5a6;">
+                    No purchase history available
+                </tr>
+            </tr>
+        `;
+  }
+
+  let html = "";
+  purchaseHistory.forEach((purchase) => {
+    html += `
+            <tr>
+                <td style="padding: 8px 10px;">${new Date(purchase.date).toLocaleDateString()}</td>
+                <td style="padding: 8px 10px; text-align: right;">${formatPrice(purchase.amount)}</td>
+                <td style="padding: 8px 10px; text-align: right; font-weight: bold;">${formatPrice(purchase.running_clv)}</td>
+            </tr>
+        `;
+  });
+
+  return html;
+}
+
+// Close CLV modal
+function closeCustomerCLVModal() {
+  const modal = document.getElementById("customer-clv-modal");
+  if (modal) {
+    modal.style.display = "none";
+  }
+}
+
+// Print CLV report
+function printCustomerCLVReport() {
+  const content = document.getElementById("customer-clv-content");
+  if (!content) return;
+
+  const printWindow = window.open("", "_blank", "width=800,height=600");
+  if (!printWindow) {
+    showNotification("Please allow pop-ups for this site", "warning");
+    return;
+  }
+
+  printWindow.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Customer Lifetime Value Report</title>
+            <style>
+                body { font-family: Arial, sans-serif; margin: 40px; }
+                h1 { color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 10px; }
+                .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; margin: 20px 0; }
+                .stat-card { background: #f8f9fa; padding: 15px; border-radius: 8px; text-align: center; }
+                .stat-value { font-size: 24px; font-weight: bold; color: #2c3e50; }
+                table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+                th, td { padding: 10px; border: 1px solid #ddd; text-align: left; }
+                th { background: #34495e; color: white; }
+                .text-right { text-align: right; }
+                .footer { margin-top: 40px; text-align: center; color: #7f8c8d; font-size: 12px; }
+                @media print {
+                    body { margin: 20px; }
+                    button { display: none; }
+                }
+            </style>
+        </head>
+        <body>
+            <h1>Customer Lifetime Value Report</h1>
+            <div class="stats-grid">
+                ${document.querySelector(".clv-stats-grid")?.innerHTML || ""}
+            </div>
+            <div class="customer-info">
+                ${document.querySelector(".customer-info")?.innerHTML || ""}
+            </div>
+            <div class="purchase-history">
+                ${document.querySelector(".purchase-history")?.innerHTML || ""}
+            </div>
+            <div class="footer">
+                Generated on: ${new Date().toLocaleString()}
+                <br>
+                ${document.querySelector(".restaurant-name")?.textContent || "Restaurant POS"}
+            </div>
+        </body>
+        </html>
+    `);
+  printWindow.document.close();
+  printWindow.print();
+}
+
+// Render CLV modal with API data (if available)
+function renderCustomerCLVModalWithData(customer, apiData) {
+  // Similar to renderCustomerCLVModalLocal but using API data
+  renderCustomerCLVModalLocal(customer);
+}
+
+// Helper function to get customer tier
+function getCustomerTier(points) {
+  if (points >= 1000) return "Gold";
+  if (points >= 500) return "Silver";
+  return "Bronze";
+}

@@ -193,6 +193,7 @@ CREATE TABLE daily_sales (
     date VARCHAR(20) NOT NULL,
     hour INTEGER,
     total DECIMAL(10,2) NOT NULL,
+    subtotal DECIMAL(10,2),
     items JSONB,
     table_number VARCHAR(50),
     payment_method VARCHAR(50),
@@ -202,6 +203,11 @@ CREATE TABLE daily_sales (
     change DECIMAL(10,2),
     timestamp VARCHAR(50),
     branch_id INTEGER REFERENCES branches(id),
+    customer_id BIGINT,
+    customer_name VARCHAR(255),
+    loyalty_discount DECIMAL(10,2) DEFAULT 0,
+    points_earned INTEGER DEFAULT 0,
+    points_redeemed INTEGER DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

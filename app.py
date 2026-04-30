@@ -4207,6 +4207,590 @@ def update_table_status():
             except:
                 pass
             release_db_connection(conn)
+
+# =============================================
+# ENHANCED REPORTING API ENDPOINTS
+# =============================================
+
+@app.route('/api/reports/inventory', methods=['GET'])
+@login_required
+@permission_required('reports')
+def get_inventory_report():
+    """Get inventory report with stock levels, value, and movement"""
+    conn = None
+    try:
+        start_date = request.args.get('start_date')
+        end_date = request.args.get('end_date')
+        branch_id = session.get('branch_id')
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Get current inventory levels
+        cur.execute("""
+            SELECT 
+                i.id, i.name, i.stock, i.unit, i.reorder, i.cost,
+                (i.stock * i.cost) as total_value,
+                CASE 
+                    WHEN i.stock <= 0 THEN 'out_of_stock'
+                    WHEN i.stock <= i.reorder THEN 'low_stock'
+                    ELSE 'in_stock'
+                END as stock_status
+            FROM inventory_items i
+            WHERE i.branch_id = %s
+            ORDER BY i.name
+        """, (branch_id,))
+        
+        current_inventory = cur.fetchall()
+        
+        # Get inventory transactions for the period
+        cur.execute("""
+            SELECT 
+                it.*,
+                DATE(it.created_at) as transaction_date
+            FROM inventory_transactions it
+            WHERE it.branch_id = %s
+                AND DATE(it.created_at) BETWEEN %s AND %s
+            ORDER BY it.created_at DESC
+        """, (branch_id, start_date, end_date))
+        
+        transactions = cur.fetchall()
+        
+        # Calculate summary statistics
+        total_value = sum((item['total_value'] or 0) for item in current_inventory)
+        low_stock_count = sum(1 for item in current_inventory if item['stock_status'] == 'low_stock')
+        out_of_stock_count = sum(1 for item in current_inventory if item['stock_status'] == 'out_of_stock')
+        
+        # Calculate total received and sold in period
+        total_received = sum(t['quantity'] for t in transactions if t['type'] == 'received')
+        total_sold = sum(t['quantity'] for t in transactions if t['type'] == 'sold')
+        
+        cur.close()
+        
+        return jsonify({
+            'success': True,
+            'report': {
+                'summary': {
+                    'total_value': float(total_value),
+                    'total_items': len(current_inventory),
+                    'low_stock_count': low_stock_count,
+                    'out_of_stock_count': out_of_stock_count,
+                    'total_received': float(total_received),
+                    'total_sold': float(total_sold)
+                },
+                'current_inventory': current_inventory,
+                'transactions': transactions
+            }
+        })
+        
+    except Exception as e:
+        logger.error(f"Error generating inventory report: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/reports/customers', methods=['GET'])
+@login_required
+@permission_required('reports')
+def get_customer_report():
+    """Get customer report with loyalty tiers and purchase history"""
+    conn = None
+    try:
+        start_date = request.args.get('start_date')
+        end_date = request.args.get('end_date')
+        branch_id = session.get('branch_id')
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Get all customers with their stats
+        cur.execute("""
+            SELECT 
+                c.id, c.name, c.phone, c.email,
+                c.loyalty_points, c.total_spent, c.visit_count,
+                c.created_at,
+                CASE 
+                    WHEN c.loyalty_points >= 1000 THEN 'Gold'
+                    WHEN c.loyalty_points >= 500 THEN 'Silver'
+                    ELSE 'Bronze'
+                END as tier
+            FROM customers c
+            WHERE c.branch_id = %s
+            ORDER BY c.total_spent DESC
+        """, (branch_id,))
+        
+        customers = cur.fetchall()
+        
+        # Get customer purchases in date range
+        cur.execute("""
+            SELECT 
+                ds.customer_name,
+                COUNT(ds.id) as order_count,
+                SUM(ds.total) as total_spent_period
+            FROM daily_sales ds
+            WHERE ds.branch_id = %s
+                AND ds.customer_name IS NOT NULL
+                AND DATE(ds.timestamp) BETWEEN %s AND %s
+            GROUP BY ds.customer_name
+            ORDER BY total_spent_period DESC
+        """, (branch_id, start_date, end_date))
+        
+        period_purchases = cur.fetchall()
+        
+        # Calculate summary
+        total_customers = len(customers)
+        gold_count = sum(1 for c in customers if c['tier'] == 'Gold')
+        silver_count = sum(1 for c in customers if c['tier'] == 'Silver')
+        bronze_count = sum(1 for c in customers if c['tier'] == 'Bronze')
+        total_loyalty_points = sum(c['loyalty_points'] or 0 for c in customers)
+        total_customer_spent = sum(c['total_spent'] or 0 for c in customers)
+        
+        cur.close()
+        
+        return jsonify({
+            'success': True,
+            'report': {
+                'summary': {
+                    'total_customers': total_customers,
+                    'gold_count': gold_count,
+                    'silver_count': silver_count,
+                    'bronze_count': bronze_count,
+                    'total_loyalty_points': total_loyalty_points,
+                    'total_customer_spent': float(total_customer_spent),
+                    'avg_spent_per_customer': float(total_customer_spent / total_customers) if total_customers > 0 else 0
+                },
+                'customers': customers,
+                'period_purchases': period_purchases
+            }
+        })
+        
+    except Exception as e:
+        logger.error(f"Error generating customer report: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/reports/staff', methods=['GET'])
+@login_required
+@permission_required('reports')
+def get_staff_report():
+    """Get staff performance report"""
+    conn = None
+    try:
+        start_date = request.args.get('start_date')
+        end_date = request.args.get('end_date')
+        branch_id = session.get('branch_id')
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Get staff performance metrics
+        cur.execute("""
+            SELECT 
+                ds.staff,
+                COUNT(ds.id) as order_count,
+                SUM(ds.total) as total_sales,
+                AVG(ds.total) as avg_order_value,
+                COUNT(DISTINCT ds.customer_name) as unique_customers,
+                SUM(ds.tip) as total_tips
+            FROM daily_sales ds
+            WHERE ds.branch_id = %s
+                AND ds.staff IS NOT NULL
+                AND DATE(ds.timestamp) BETWEEN %s AND %s
+            GROUP BY ds.staff
+            ORDER BY total_sales DESC
+        """, (branch_id, start_date, end_date))
+        
+        staff_performance = cur.fetchall()
+        
+        # Get hourly breakdown by staff
+        cur.execute("""
+            SELECT 
+                ds.staff,
+                EXTRACT(HOUR FROM ds.timestamp) as hour,
+                COUNT(ds.id) as orders
+            FROM daily_sales ds
+            WHERE ds.branch_id = %s
+                AND ds.staff IS NOT NULL
+                AND DATE(ds.timestamp) BETWEEN %s AND %s
+            GROUP BY ds.staff, EXTRACT(HOUR FROM ds.timestamp)
+            ORDER BY ds.staff, hour
+        """, (branch_id, start_date, end_date))
+        
+        hourly_breakdown = cur.fetchall()
+        
+        # Calculate summary
+        total_orders = sum(s['order_count'] or 0 for s in staff_performance)
+        total_sales = sum(s['total_sales'] or 0 for s in staff_performance)
+        total_tips = sum(s['total_tips'] or 0 for s in staff_performance)
+        
+        cur.close()
+        
+        return jsonify({
+            'success': True,
+            'report': {
+                'summary': {
+                    'total_staff': len(staff_performance),
+                    'total_orders': total_orders,
+                    'total_sales': float(total_sales),
+                    'total_tips': float(total_tips),
+                    'avg_sales_per_staff': float(total_sales / len(staff_performance)) if staff_performance else 0
+                },
+                'staff_performance': staff_performance,
+                'hourly_breakdown': hourly_breakdown
+            }
+        })
+        
+    except Exception as e:
+        logger.error(f"Error generating staff report: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/reports/financial', methods=['GET'])
+@login_required
+@permission_required('reports')
+def get_financial_report():
+    """Get financial summary with profit/loss"""
+    conn = None
+    try:
+        start_date = request.args.get('start_date')
+        end_date = request.args.get('end_date')
+        branch_id = session.get('branch_id')
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Get sales data
+        cur.execute("""
+            SELECT 
+                DATE(ds.timestamp) as sale_date,
+                COUNT(ds.id) as order_count,
+                SUM(ds.total) as total_revenue,
+                SUM(ds.tip) as total_tips,
+                SUM(ds.total - COALESCE(ds.tip, 0)) as food_revenue
+            FROM daily_sales ds
+            WHERE ds.branch_id = %s
+                AND DATE(ds.timestamp) BETWEEN %s AND %s
+            GROUP BY DATE(ds.timestamp)
+            ORDER BY sale_date
+        """, (branch_id, start_date, end_date))
+        
+        daily_revenue = cur.fetchall()
+        
+        # Get cost of goods sold from inventory transactions
+        cur.execute("""
+            SELECT 
+                SUM(it.quantity * it.cost_per_unit) as total_cogs
+            FROM inventory_transactions it
+            WHERE it.branch_id = %s
+                AND it.type = 'sold'
+                AND DATE(it.created_at) BETWEEN %s AND %s
+        """, (branch_id, start_date, end_date))
+        
+        cogs_result = cur.fetchone()
+        total_cogs = cogs_result['total_cogs'] if cogs_result and cogs_result['total_cogs'] else 0
+        
+        # Get payment method breakdown
+        cur.execute("""
+            SELECT 
+                ds.payment_method,
+                COUNT(ds.id) as order_count,
+                SUM(ds.total) as total_amount
+            FROM daily_sales ds
+            WHERE ds.branch_id = %s
+                AND DATE(ds.timestamp) BETWEEN %s AND %s
+            GROUP BY ds.payment_method
+        """, (branch_id, start_date, end_date))
+        
+        payment_breakdown = cur.fetchall()
+        
+        # Calculate totals
+        total_revenue = sum(d['total_revenue'] or 0 for d in daily_revenue)
+        total_tips = sum(d['total_tips'] or 0 for d in daily_revenue)
+        
+        # Calculate profit (simple: revenue - COGS)
+        gross_profit = total_revenue - (total_cogs or 0)
+        profit_margin = (gross_profit / total_revenue * 100) if total_revenue > 0 else 0
+        
+        cur.close()
+        
+        return jsonify({
+            'success': True,
+            'report': {
+                'summary': {
+                    'total_revenue': float(total_revenue),
+                    'total_tips': float(total_tips),
+                    'total_cogs': float(total_cogs or 0),
+                    'gross_profit': float(gross_profit),
+                    'profit_margin': round(profit_margin, 2),
+                    'total_orders': sum(d['order_count'] or 0 for d in daily_revenue),
+                    'avg_daily_revenue': float(total_revenue / len(daily_revenue)) if daily_revenue else 0
+                },
+                'daily_breakdown': daily_revenue,
+                'payment_breakdown': payment_breakdown
+            }
+        })
+        
+    except Exception as e:
+        logger.error(f"Error generating financial report: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+# =============================================
+# ENHANCED CLV AND CUSTOMER ANALYTICS API
+# =============================================
+
+@app.route('/api/customers/analytics', methods=['GET'])
+@login_required
+@permission_required('reports')
+def get_customer_analytics():
+    """Get comprehensive customer analytics including CLV trends"""
+    conn = None
+    try:
+        period = request.args.get('period', 'all')  # all, 30days, 90days, 365days
+        branch_id = session.get('branch_id')
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Get date filter based on period
+        date_filter = ""
+        if period != 'all':
+            days = int(period.replace('days', ''))
+            date_filter = f"AND ds.created_at >= NOW() - INTERVAL '{days} days'"
+        
+        # Get all customers with their stats
+        cur.execute("""
+            SELECT 
+                c.id, c.name, c.phone, c.email,
+                c.loyalty_points, c.total_spent, c.visit_count,
+                c.created_at,
+                CASE 
+                    WHEN c.loyalty_points >= 1000 THEN 'Gold'
+                    WHEN c.loyalty_points >= 500 THEN 'Silver'
+                    ELSE 'Bronze'
+                END as tier,
+                c.total_spent / NULLIF(c.visit_count, 0) as avg_order_value
+            FROM customers c
+            WHERE c.branch_id = %s
+            ORDER BY c.total_spent DESC
+        """, (branch_id,))
+        
+        customers = cur.fetchall()
+        
+        # Calculate CLV metrics
+        total_customers = len(customers)
+        total_lifetime_value = sum(c['total_spent'] or 0 for c in customers)
+        avg_clv = total_lifetime_value / total_customers if total_customers > 0 else 0
+        
+        # Calculate CLV by tier
+        gold_customers = [c for c in customers if c['tier'] == 'Gold']
+        silver_customers = [c for c in customers if c['tier'] == 'Silver']
+        bronze_customers = [c for c in customers if c['tier'] == 'Bronze']
+        
+        gold_avg_clv = sum(c['total_spent'] or 0 for c in gold_customers) / len(gold_customers) if gold_customers else 0
+        silver_avg_clv = sum(c['total_spent'] or 0 for c in silver_customers) / len(silver_customers) if silver_customers else 0
+        bronze_avg_clv = sum(c['total_spent'] or 0 for c in bronze_customers) / len(bronze_customers) if bronze_customers else 0
+        
+        # Get CLV trends over time (monthly aggregates)
+        cur.execute(f"""
+            SELECT 
+                DATE_TRUNC('month', ds.created_at) as month,
+                COUNT(DISTINCT ds.customer_name) as unique_customers,
+                SUM(ds.total) as monthly_revenue,
+                AVG(ds.total) as avg_order_value,
+                COUNT(ds.id) as order_count
+            FROM daily_sales ds
+            WHERE ds.branch_id = %s
+                AND ds.customer_name IS NOT NULL
+                {date_filter}
+            GROUP BY DATE_TRUNC('month', ds.created_at)
+            ORDER BY month DESC
+            LIMIT 12
+        """, (branch_id,))
+        
+        monthly_trends = cur.fetchall()
+        
+        # Get customer segment analysis by order type
+        cur.execute(f"""
+            SELECT 
+                COALESCE(ds.customer_name, 'Walk-in') as customer_segment,
+                ds.table_number as order_type,
+                COUNT(ds.id) as order_count,
+                SUM(ds.total) as total_revenue,
+                AVG(ds.total) as avg_order_value
+            FROM daily_sales ds
+            WHERE ds.branch_id = %s
+                {date_filter}
+            GROUP BY COALESCE(ds.customer_name, 'Walk-in'), ds.table_number
+            ORDER BY total_revenue DESC
+            LIMIT 50
+        """, (branch_id,))
+        
+        segment_analysis = cur.fetchall()
+        
+        # Calculate profit-based CLV (if cost data available)
+        cur.execute("""
+            SELECT 
+                SUM(ds.total) as total_revenue,
+                SUM(it.quantity * it.cost_per_unit) as total_cogs
+            FROM daily_sales ds
+            LEFT JOIN inventory_transactions it ON ds.id = it.order_id
+            WHERE ds.branch_id = %s
+                AND ds.customer_name IS NOT NULL
+        """, (branch_id,))
+        
+        profit_data = cur.fetchone()
+        total_revenue = profit_data['total_revenue'] or 0
+        total_cogs = profit_data['total_cogs'] or 0
+        gross_profit = total_revenue - total_cogs
+        profit_margin = (gross_profit / total_revenue * 100) if total_revenue > 0 else 0
+        
+        # Calculate profit-based CLV
+        profit_based_clv = gross_profit / total_customers if total_customers > 0 else 0
+        
+        # Simple CLV prediction (based on recent trends)
+        predicted_clv = predict_clv(monthly_trends, avg_clv)
+        
+        cur.close()
+        
+        return jsonify({
+            'success': True,
+            'analytics': {
+                'summary': {
+                    'total_customers': total_customers,
+                    'total_lifetime_value': float(total_lifetime_value),
+                    'avg_clv': float(avg_clv),
+                    'profit_based_clv': float(profit_based_clv),
+                    'profit_margin': round(profit_margin, 2),
+                    'gold_clv': float(gold_avg_clv),
+                    'silver_clv': float(silver_avg_clv),
+                    'bronze_clv': float(bronze_avg_clv),
+                    'predicted_clv': float(predicted_clv)
+                },
+                'monthly_trends': monthly_trends,
+                'customers': customers,
+                'segment_analysis': segment_analysis
+            }
+        })
+        
+    except Exception as e:
+        logger.error(f"Error generating customer analytics: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+def predict_clv(monthly_trends, current_avg_clv):
+    """Simple CLV prediction based on recent trends"""
+    if not monthly_trends or len(monthly_trends) < 3:
+        return current_avg_clv
+    
+    # Calculate growth rate from last 3 months
+    recent_trends = monthly_trends[:3]
+    growth_rates = []
+    
+    for i in range(len(recent_trends) - 1):
+        if recent_trends[i+1]['monthly_revenue'] and recent_trends[i+1]['monthly_revenue'] > 0:
+            growth = (recent_trends[i]['monthly_revenue'] - recent_trends[i+1]['monthly_revenue']) / recent_trends[i+1]['monthly_revenue']
+            growth_rates.append(growth)
+    
+    avg_growth_rate = sum(growth_rates) / len(growth_rates) if growth_rates else 0
+    
+    # Predict next 12 months CLV with 10% growth assumption
+    predicted = current_avg_clv * (1 + min(avg_growth_rate, 0.15))  # Cap at 15% growth
+    
+    return predicted
+
+
+@app.route('/api/customers/<int:customer_id>/clv-history', methods=['GET'])
+@login_required
+def get_customer_clv_history(customer_id):
+    """Get CLV history for a specific customer"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        
+        # Get customer basic info
+        cur.execute("""
+            SELECT name, total_spent, loyalty_points, visit_count, created_at
+            FROM customers
+            WHERE id = %s AND branch_id = %s
+        """, (customer_id, branch_id))
+        
+        customer = cur.fetchone()
+        if not customer:
+            return jsonify({'success': False, 'error': 'Customer not found'}), 404
+        
+        # Get purchase history with running total
+        cur.execute("""
+            SELECT 
+                DATE(ds.timestamp) as purchase_date,
+                ds.total as amount,
+                SUM(ds.total) OVER (ORDER BY ds.timestamp) as running_total
+            FROM daily_sales ds
+            WHERE ds.customer_name = %s AND ds.branch_id = %s
+            ORDER BY ds.timestamp ASC
+        """, (customer['name'], branch_id))
+        
+        purchase_history = cur.fetchall()
+        
+        # Calculate CLV progression
+        clv_progression = []
+        running_sum = 0
+        
+        for purchase in purchase_history:
+            running_sum += purchase['amount']
+            clv_progression.append({
+                'date': purchase['purchase_date'],
+                'clv': float(running_sum)
+            })
+        
+        cur.close()
+        
+        return jsonify({
+            'success': True,
+            'customer': customer,
+            'clv_history': clv_progression,
+            'purchases': purchase_history
+        })
+        
+    except Exception as e:
+        logger.error(f"Error getting customer CLV history: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
            
 # =============================================
 # CATCH-ALL ROUTE
