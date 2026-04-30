@@ -2113,6 +2113,52 @@
                     </div>
                 </div>
 
+                <!-- Inside payment-modal, after the loyalty discount section and before tip section -->
+<div class="payment-section" style="margin-top: 15px; border-top: 1px solid #e0e0e0; padding-top: 15px;">
+    <div class="points-redemption-section" id="points-redemption-section" style="display: none;">
+        <h4 style="margin-bottom: 10px;">
+            <i class="fas fa-star" style="color: #f39c12;"></i> 
+            Redeem Loyalty Points
+        </h4>
+        <div class="points-summary" style="background: #f8f9fa; padding: 12px; border-radius: 8px; margin-bottom: 12px;">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                <span>Available Points:</span>
+                <span id="payment-available-points" style="font-weight: bold; color: #f39c12;">0</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                <span>Points Value (100 pts = KSh 50):</span>
+                <span id="payment-points-value" style="font-weight: bold; color: #27ae60;">KSh 0.00</span>
+            </div>
+            <div class="points-conversion-info" style="font-size: 11px; color: #7f8c8d; margin-top: 8px;">
+                <i class="fas fa-info-circle"></i> 100 loyalty points = KSh 50 off your order
+            </div>
+        </div>
+        
+        <div class="form-group" style="margin-bottom: 10px;">
+            <label for="points-to-redeem" style="display: flex; align-items: center; gap: 8px;">
+                <input type="checkbox" id="use-points-checkbox" onchange="togglePointsRedemption()">
+                <span><i class="fas fa-gift"></i> Use points for discount</span>
+            </label>
+        </div>
+        
+        <div id="points-redeem-controls" style="display: none;">
+            <div class="form-row">
+                <div class="form-group half">
+                    <label for="points-to-redeem-input">Points to Redeem</label>
+                    <input type="number" id="points-to-redeem-input" class="form-control" min="100" step="100" value="0" onchange="calculatePointsDiscount()" oninput="calculatePointsDiscount()">
+                </div>
+                <div class="form-group half">
+                    <label>Discount Amount</label>
+                    <div id="points-discount-preview" style="font-size: 18px; font-weight: bold; color: #27ae60; margin-top: 5px;">KSh 0.00</div>
+                </div>
+            </div>
+            <button type="button" class="btn-sm btn-success" onclick="applyPointsDiscount()" style="width: 100%; margin-top: 5px;">
+                <i class="fas fa-check-circle"></i> Apply Points Discount
+            </button>
+        </div>
+    </div>
+</div>
+
                 <!-- Tip Section -->
                 <div class="tip-section">
                     <h4 data-i18n="addTip">Add Tip</h4>

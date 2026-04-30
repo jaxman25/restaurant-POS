@@ -35,6 +35,11 @@ let productsChart = null;
 let hourlyChart = null;
 let categoryChart = null;
 
+// Points redemption state
+let pointsRedeemed = 0;
+let pointsUsed = 0;
+let customerAvailablePoints = 0;
+
 // Global error handler
 window.addEventListener("error", function (e) {
   console.error("Global error caught:", e.error);
@@ -5480,8 +5485,9 @@ function initWebSocket() {
 function playNewOrderSound() {
   try {
     // Create a simple beep using Web Audio API
-    const audioContext = new (window.AudioContext ||
-      window.webkitAudioContext)();
+    const audioContext = new (
+      window.AudioContext || window.webkitAudioContext
+    )();
     const oscillator = audioContext.createOscillator();
     const gain = audioContext.createGain();
 
@@ -11832,58 +11838,139 @@ function updatePaymentModal() {
     document.getElementById("tax-rate-display")?.textContent || "16.0",
   );
 
-  // Calculate loyalty discount
+  // Calculate loyalty discount (tier-based: Bronze/Silver/Gold)
   const discountRate = calculateLoyaltyDiscount();
-  const discountKES = subtotalKES * discountRate;
-  const discountedSubtotalKES = subtotalKES - discountKES;
+  const loyaltyDiscountKES = subtotalKES * discountRate;
+  const afterLoyaltyDiscount = subtotalKES - loyaltyDiscountKES;
 
-  const taxKES = discountedSubtotalKES * (taxRate / 100);
-  const totalKES = discountedSubtotalKES + taxKES + tipAmount;
+  // Apply points redemption discount (if any)
+  const afterPointsRedemption = Math.max(
+    0,
+    afterLoyaltyDiscount - pointsRedeemed,
+  );
+  const taxKES = afterPointsRedemption * (taxRate / 100);
+  const totalKES = afterPointsRedemption + taxKES + tipAmount;
 
-  // Calculate points to earn
+  // Calculate points to earn (based on original subtotal before any discounts)
   const pointsToEarn = calculatePointsToEarn(subtotalKES);
 
   // Update summary displays (converted)
   document.getElementById("payment-subtotal").textContent =
     formatPrice(subtotalKES);
 
-  // Show/hide discount row
+  // Show/hide loyalty discount row
   const discountRow = document.getElementById("payment-discount-row");
-  if (discountKES > 0) {
-    discountRow.style.display = "flex";
-    document.getElementById("payment-discount").textContent =
-      "-" + formatPrice(discountKES);
-  } else {
+  if (loyaltyDiscountKES > 0) {
+    if (discountRow) {
+      discountRow.style.display = "flex";
+      document.getElementById("payment-discount").textContent =
+        "-" + formatPrice(loyaltyDiscountKES);
+    }
+  } else if (discountRow) {
     discountRow.style.display = "none";
+  }
+
+  // Show/hide points redemption row
+  let pointsRow = document.getElementById("payment-points-redemption-row");
+  if (pointsRedeemed > 0) {
+    if (!pointsRow) {
+      pointsRow = document.createElement("div");
+      pointsRow.id = "payment-points-redemption-row";
+      pointsRow.className = "payment-row";
+      pointsRow.style.color = "#27ae60";
+      pointsRow.style.fontSize = "13px";
+      if (discountRow) {
+        discountRow.insertAdjacentElement("afterend", pointsRow);
+      } else {
+        const taxRow = document.getElementById("payment-tax")?.parentElement;
+        if (taxRow) taxRow.insertAdjacentElement("beforebegin", pointsRow);
+      }
+    }
+    pointsRow.innerHTML = `
+            <span><i class="fas fa-star" style="color: #f39c12;"></i> Points Redeemed:</span>
+            <span>-${formatPrice(pointsRedeemed)} (${pointsUsed} pts)</span>
+        `;
+    pointsRow.style.display = "flex";
+  } else if (pointsRow) {
+    pointsRow.style.display = "none";
   }
 
   document.getElementById("payment-tax").textContent = formatPrice(taxKES);
   document.getElementById("payment-total").textContent = formatPrice(totalKES);
 
-  // Show/hide points row
-  const pointsRow = document.getElementById("payment-points-row");
+  // Show/hide points to earn row
+  const pointsRowEarn = document.getElementById("payment-points-row");
   if (selectedCustomer && pointsToEarn > 0) {
-    pointsRow.style.display = "flex";
-    document.getElementById("payment-points").textContent = pointsToEarn;
-  } else {
-    pointsRow.style.display = "none";
+    if (pointsRowEarn) {
+      pointsRowEarn.style.display = "flex";
+      document.getElementById("payment-points").textContent = pointsToEarn;
+    }
+  } else if (pointsRowEarn) {
+    pointsRowEarn.style.display = "none";
   }
 
   // Show customer info in payment modal
   const customerInfo = document.getElementById("payment-customer-info");
   if (selectedCustomer) {
-    customerInfo.style.display = "block";
-    document.getElementById("payment-customer-name").textContent = escapeHtml(
-      selectedCustomer.name,
-    );
-    document.getElementById("payment-customer-points").textContent =
-      (selectedCustomer.loyaltyPoints || 0) + " pts";
+    if (customerInfo) {
+      customerInfo.style.display = "block";
+      document.getElementById("payment-customer-name").textContent = escapeHtml(
+        selectedCustomer.name,
+      );
+      document.getElementById("payment-customer-points").textContent =
+        (selectedCustomer.loyaltyPoints || 0) + " pts";
 
-    const tier = getCustomerTier(selectedCustomer.loyaltyPoints || 0);
-    document.getElementById("payment-customer-tier").textContent =
-      tier + " " + __("tier") + " • " + discountRate * 100 + "% " + __("off");
-  } else {
+      const tier = getCustomerTier(selectedCustomer.loyaltyPoints || 0);
+      document.getElementById("payment-customer-tier").textContent =
+        tier + " " + __("tier") + " • " + discountRate * 100 + "% " + __("off");
+    }
+  } else if (customerInfo) {
     customerInfo.style.display = "none";
+  }
+
+  if (selectedCustomer) {
+    const customerAvailablePoints = selectedCustomer.loyaltyPoints || 0;
+    const availableSpan = document.getElementById("payment-available-points");
+    const valueSpan = document.getElementById("payment-points-value");
+    const redemptionSection = document.getElementById(
+      "points-redemption-section",
+    );
+
+    if (availableSpan) availableSpan.textContent = customerAvailablePoints;
+    if (valueSpan)
+      valueSpan.textContent = formatPrice(
+        customerAvailablePoints * POINTS_TO_KSH_RATIO,
+      );
+
+    // Show redemption section only if customer has enough points (minimum 100)
+    const MIN_POINTS_REDEEM = 100;
+    if (redemptionSection) {
+      redemptionSection.style.display =
+        customerAvailablePoints >= MIN_POINTS_REDEEM ? "block" : "none";
+    }
+
+    // Reset redemption state for new customer
+    const checkbox = document.getElementById("use-points-checkbox");
+    if (checkbox && !checkbox.checked) {
+      // Only reset if checkbox is not checked (avoid resetting during active redemption)
+      pointsRedeemed = 0;
+      pointsUsed = 0;
+      const controlsDiv = document.getElementById("points-redeem-controls");
+      if (controlsDiv) controlsDiv.style.display = "none";
+      const pointsInput = document.getElementById("points-to-redeem-input");
+      if (pointsInput) pointsInput.value = "";
+    }
+  } else {
+    // Hide redemption section if no customer selected
+    const redemptionSection = document.getElementById(
+      "points-redemption-section",
+    );
+    if (redemptionSection) redemptionSection.style.display = "none";
+    // Reset points redemption
+    pointsRedeemed = 0;
+    pointsUsed = 0;
+    const checkbox = document.getElementById("use-points-checkbox");
+    if (checkbox) checkbox.checked = false;
   }
 
   // Display items - FIXED: Better item grouping and calculation
@@ -12113,6 +12200,17 @@ async function completePayment() {
   const tableSelect = document.getElementById("table-select");
   const table = tableSelect ? tableSelect.value : "1";
 
+  // Get points redemption values
+  const checkbox = document.getElementById("use-points-checkbox");
+  const usePointsRedemption = checkbox && checkbox.checked;
+  let pointsRedeemedValue = 0;
+  let pointsUsedCount = 0;
+
+  if (usePointsRedemption && selectedCustomer) {
+    pointsRedeemedValue = pointsRedeemed;
+    pointsUsedCount = pointsUsed;
+  }
+
   const subtotalKES = cart.reduce((sum, item) => {
     const price = parseFloat(item.price) || 0;
     return sum + price;
@@ -12122,10 +12220,14 @@ async function completePayment() {
     document.getElementById("tax-rate-display")?.textContent || "16.0",
   );
   const discountRate = calculateLoyaltyDiscount();
-  const discountKES = subtotalKES * discountRate;
-  const discountedSubtotalKES = subtotalKES - discountKES;
-  const taxKES = discountedSubtotalKES * (taxRate / 100);
-  const totalKES = discountedSubtotalKES + taxKES + tipAmount;
+  const loyaltyDiscountKES = subtotalKES * discountRate;
+  const afterLoyaltyDiscount = subtotalKES - loyaltyDiscountKES;
+  const afterPointsRedemption = Math.max(
+    0,
+    afterLoyaltyDiscount - pointsRedeemedValue,
+  );
+  const taxKES = afterPointsRedemption * (taxRate / 100);
+  const totalKES = afterPointsRedemption + taxKES + tipAmount;
   const pointsEarned = calculatePointsToEarn(subtotalKES);
 
   // Group items for inventory checking
@@ -12145,19 +12247,22 @@ async function completePayment() {
       category: item.category,
     })),
     subtotal: subtotalKES,
-    discount: discountKES,
+    discount: loyaltyDiscountKES,
+    pointsRedemption: pointsRedeemedValue,
+    pointsUsed: pointsUsedCount,
     tax: taxKES,
     total: totalKES,
     tip: tipAmount,
     paymentMethod: currentPaymentMethod,
     staff: currentUser ? currentUser.name : "unknown",
     timestamp: new Date().toLocaleString(),
-    branch_id: currentBranch ? currentBranch.id : null, // ADD THIS LINE
+    branch_id: currentBranch ? currentBranch.id : null,
     customer: selectedCustomer
       ? {
           id: selectedCustomer.id,
           name: selectedCustomer.name,
           pointsEarned: pointsEarned,
+          pointsUsed: pointsUsedCount,
         }
       : null,
   };
@@ -12207,13 +12312,17 @@ async function completePayment() {
       }
 
       // Update customer points if customer was selected
-      if (selectedCustomer && pointsEarned > 0) {
-        const newPoints = (selectedCustomer.loyaltyPoints || 0) + pointsEarned;
+      if (selectedCustomer) {
+        // Calculate new points: subtract used points, add earned points
+        const newPoints =
+          (selectedCustomer.loyaltyPoints || 0) -
+          pointsUsedCount +
+          pointsEarned;
         const newTotalSpent = (selectedCustomer.totalSpent || 0) + totalKES;
         const newVisitCount = (selectedCustomer.visitCount || 0) + 1;
 
         try {
-          // Update via API - use camelCase to match backend expectations
+          // Update via API
           const updateResponse = await fetch(
             `/api/customers/${selectedCustomer.id}`,
             {
@@ -12221,9 +12330,9 @@ async function completePayment() {
               headers: { "Content-Type": "application/json" },
               credentials: "include",
               body: JSON.stringify({
-                loyaltyPoints: newPoints, // Changed from loyalty_points
-                totalSpent: newTotalSpent, // Changed from total_spent
-                visitCount: newVisitCount, // Changed from visit_count
+                loyaltyPoints: newPoints,
+                totalSpent: newTotalSpent,
+                visitCount: newVisitCount,
               }),
             },
           );
@@ -12241,9 +12350,18 @@ async function completePayment() {
               customers[customerIndex].visitCount = newVisitCount;
               saveCustomers();
             }
-            console.log(
-              `✅ Customer points updated: +${pointsEarned} (Total: ${newPoints})`,
-            );
+
+            // Show points redemption confirmation
+            if (pointsUsedCount > 0) {
+              showNotification(
+                `🎁 ${pointsUsedCount} points redeemed for ${formatPrice(pointsRedeemedValue)} discount! New balance: ${newPoints} points`,
+                "success",
+              );
+            } else {
+              console.log(
+                `✅ Customer points updated: +${pointsEarned} (Total: ${newPoints})`,
+              );
+            }
           } else {
             console.error("API returned error:", updateData.error);
           }
@@ -12271,13 +12389,22 @@ async function completePayment() {
         }
       }
 
-      // Show points earned message
-      if (pointsEarned > 0 && selectedCustomer) {
-        const newTier = getCustomerTier(newPoints);
-        showNotification(
-          `🎉 You earned ${pointsEarned} loyalty points! Now at ${newTier} tier (${newPoints} total points)`,
-          "success",
-        );
+      // Show points earned/used message
+      if (selectedCustomer) {
+        let message = "";
+        if (pointsEarned > 0 && pointsUsedCount > 0) {
+          message = `🎉 You earned ${pointsEarned} points and redeemed ${pointsUsedCount} points!`;
+        } else if (pointsEarned > 0) {
+          const newTier = getCustomerTier(
+            (selectedCustomer.loyaltyPoints || 0) -
+              pointsUsedCount +
+              pointsEarned,
+          );
+          message = `🎉 You earned ${pointsEarned} loyalty points! Now at ${newTier} tier`;
+        } else if (pointsUsedCount > 0) {
+          message = `🎁 ${pointsUsedCount} points redeemed for ${formatPrice(pointsRedeemedValue)} discount!`;
+        }
+        if (message) showNotification(message, "success");
       }
 
       closePaymentModal();
@@ -12297,6 +12424,12 @@ async function completePayment() {
       clearCart();
       await refreshData();
 
+      // Reset points redemption state
+      pointsRedeemed = 0;
+      pointsUsed = 0;
+      const pointsCheckbox = document.getElementById("use-points-checkbox");
+      if (pointsCheckbox) pointsCheckbox.checked = false;
+
       // Refresh inventory display if inventory tab is open
       if (
         document.getElementById("inventory-tab").classList.contains("active")
@@ -12312,19 +12445,22 @@ async function completePayment() {
       if (pointsEarned > 0 && selectedCustomer) {
         successMessage += ` You earned ${pointsEarned} loyalty points!`;
       }
+      if (pointsUsedCount > 0 && selectedCustomer) {
+        successMessage += ` You redeemed ${pointsUsedCount} points!`;
+      }
       showNotification(successMessage, "success");
+
       addAuditLog(
         currentUser.name,
         "PAYMENT",
-        `Processed payment of ${formatPrice(totalKES)} for order #${order.id}`,
+        `Processed payment of ${formatPrice(totalKES)} for order #${order.id}${
+          pointsUsedCount > 0 ? ` (Redeemed ${pointsUsedCount} points)` : ""
+        }`,
       );
     } else {
       // Handle specific error messages
       if (data.error && data.error.includes("Out of stock")) {
-        // Parse out of stock items from error message
         showNotification(data.error, "error");
-
-        // If we have detailed out_of_stock info, show a more detailed message
         if (data.out_of_stock && data.out_of_stock.length > 0) {
           const details = data.out_of_stock
             .map(
@@ -12364,7 +12500,7 @@ async function completePayment() {
     localStorage.setItem("dailySales", JSON.stringify(salesData));
 
     // Also save kitchen order locally
-    let kitchenOrders = JSON.parse(
+    let kitchenOrdersLocal = JSON.parse(
       localStorage.getItem("kitchenOrders") || "[]",
     );
     const kitchenOrder = {
@@ -12386,14 +12522,15 @@ async function completePayment() {
         quantity: 1,
       })),
     };
-    kitchenOrders.unshift(kitchenOrder);
-    localStorage.setItem("kitchenOrders", JSON.stringify(kitchenOrders));
+    kitchenOrdersLocal.unshift(kitchenOrder);
+    localStorage.setItem("kitchenOrders", JSON.stringify(kitchenOrdersLocal));
 
     // Update customer points locally if customer was selected
-    if (selectedCustomer && pointsEarned > 0) {
+    if (selectedCustomer) {
       const customer = customers.find((c) => c.id === selectedCustomer.id);
       if (customer) {
-        customer.loyaltyPoints = (customer.loyaltyPoints || 0) + pointsEarned;
+        customer.loyaltyPoints =
+          (customer.loyaltyPoints || 0) - pointsUsedCount + pointsEarned;
         customer.totalSpent = (customer.totalSpent || 0) + totalKES;
         customer.visitCount = (customer.visitCount || 0) + 1;
         saveCustomers();
@@ -12402,6 +12539,12 @@ async function completePayment() {
 
     closePaymentModal();
     clearCart();
+
+    // Reset points redemption state
+    pointsRedeemed = 0;
+    pointsUsed = 0;
+    const pointsCheckbox = document.getElementById("use-points-checkbox");
+    if (pointsCheckbox) pointsCheckbox.checked = false;
 
     // Refresh UI from localStorage
     await refreshData();
@@ -12587,7 +12730,8 @@ async function printReceipt(order) {
   let itemsHtml = "";
   itemMap.forEach((item) => {
     itemsHtml += "<tr>";
-    itemsHtml += '<td style="text-align: left;">' + escapeHtml(item.name) + "<\/td>";
+    itemsHtml +=
+      '<td style="text-align: left;">' + escapeHtml(item.name) + "<\/td>";
     itemsHtml += '<td style="text-align: center;">' + item.quantity + "<\/td>";
     itemsHtml +=
       '<td style="text-align: right;">' +
@@ -12601,7 +12745,8 @@ async function printReceipt(order) {
     ? `
         <div style="margin-bottom: 10px; padding: 5px; background: #f1c40f; color: #2c3e50; border-radius: 3px;">
             <p><strong>👤 ${__("Loyalty Customer")}:</strong> ${escapeHtml(order.customer.name)}</p>
-            <p><strong>⭐ ${__("Points Earned")}:</strong> ${order.customer.pointsEarned}</p>
+            ${order.customer.pointsEarned > 0 ? `<p><strong>⭐ ${__("Points Earned")}:</strong> +${order.customer.pointsEarned}</p>` : ""}
+            ${order.customer.pointsUsed > 0 ? `<p><strong>🎁 ${__("Points Redeemed")}:</strong> -${order.customer.pointsUsed} points</p>` : ""}
         </div>
     `
     : "";
@@ -12616,8 +12761,32 @@ async function printReceipt(order) {
     .filter((part) => part && part.trim() !== "")
     .join(", ");
 
-  // GET RECEIPT FOOTER FROM RESTAURANT INFO - FIXED!
-  const receiptFooter = restaurant.receiptFooter || "Thank you for dining with us! Please come again.";
+  // GET RECEIPT FOOTER FROM RESTAURANT INFO
+  const receiptFooter =
+    restaurant.receiptFooter ||
+    "Thank you for dining with us! Please come again.";
+
+  // Build points redemption section for receipt
+  const pointsRedemptionHtml =
+    order.pointsUsed > 0 && order.pointsRedemption > 0
+      ? `
+        <div style="display: flex; justify-content: space-between; color: #27ae60; margin-top: 5px;">
+            <span>🎁 Points Redeemed (${order.pointsUsed} pts):</span>
+            <span>-${formatPrice(order.pointsRedemption)}</span>
+        </div>
+    `
+      : "";
+
+  // Build points earned section
+  const pointsEarnedHtml =
+    order.customer && order.customer.pointsEarned > 0
+      ? `
+        <div style="display: flex; justify-content: space-between; color: #f39c12; margin-top: 5px; border-top: 1px dashed #dee2e6; padding-top: 8px;">
+            <span><i class="fas fa-star"></i> ${__("Points Earned")}:</span>
+            <span>+${order.customer.pointsEarned} pts</span>
+        </div>
+    `
+      : "";
 
   const receiptContent = `
         <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
@@ -12666,12 +12835,13 @@ async function printReceipt(order) {
                   order.discount > 0
                     ? `
                     <div style="display: flex; justify-content: space-between; color: #27ae60;">
-                        <span>${__("Loyalty Discount")}:</span>
+                        <span>🏆 ${__("Tier Discount")}:</span>
                         <span>-${formatPrice(order.discount)}</span>
                     </div>
                 `
                     : ""
                 }
+                ${pointsRedemptionHtml}
                 <div style="display: flex; justify-content: space-between;">
                     <span>${__("tax")} (${restaurant.tax_rate || 16}%):</span>
                     <span>${formatPrice(order.tax)}</span>
@@ -12690,6 +12860,7 @@ async function printReceipt(order) {
                     <span>${__("Total")}:</span>
                     <span>${formatPrice(order.total)}</span>
                 </div>
+                ${pointsEarnedHtml}
             </div>
             
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
@@ -12711,6 +12882,8 @@ async function printReceipt(order) {
             <div style="text-align: center; font-size: 12px;">
                 <p>${__("Thank You")}</p>
                 <p>${escapeHtml(receiptFooter)}</p>
+                ${order.pointsUsed > 0 ? `<p style="color: #f39c12; margin-top: 8px;">🎁 You saved ${formatPrice(order.pointsRedemption)} with loyalty points!</p>` : ""}
+                ${order.customer && order.customer.pointsEarned > 0 ? `<p style="color: #27ae60;">⭐ You earned ${order.customer.pointsEarned} loyalty points!</p>` : ""}
                 <div style="margin-top: 10px;">******************</div>
             </div>
         </div>
@@ -18267,3 +18440,240 @@ window.loadTables = async function () {
   }
   updateOccupiedCountBadge();
 };
+
+// =============================================
+// LOYALTY POINTS REDEMPTION FUNCTIONS
+// =============================================
+
+// Conversion rate: 100 points = KSh 50
+const POINTS_TO_KSH_RATIO = 0.5;
+
+// Toggle points redemption UI visibility
+function togglePointsRedemption() {
+  const checkbox = document.getElementById("use-points-checkbox");
+  const controls = document.getElementById("points-redeem-controls");
+
+  if (checkbox && controls) {
+    controls.style.display = checkbox.checked ? "block" : "none";
+
+    if (!checkbox.checked) {
+      // Reset redemption when unchecked
+      pointsRedeemed = 0;
+      pointsUsed = 0;
+      updatePaymentTotalsAfterRedemption();
+    } else {
+      // Pre-fill with max redeemable points
+      const maxPoints = Math.floor(customerAvailablePoints / 100) * 100;
+      const pointsInput = document.getElementById("points-to-redeem-input");
+      if (pointsInput && maxPoints >= MIN_POINTS_REDEEM) {
+        pointsInput.value = Math.min(maxPoints, 1000); // Default to 1000 points or max
+        calculatePointsDiscount();
+      }
+    }
+  }
+}
+
+// Calculate discount from points input
+function calculatePointsDiscount() {
+  const pointsInput = document.getElementById("points-to-redeem-input");
+  let points = parseInt(pointsInput.value) || 0;
+
+  // Validate points
+  if (points < MIN_POINTS_REDEEM && points > 0) {
+    showNotification(
+      `Minimum points to redeem is ${MIN_POINTS_REDEEM}`,
+      "warning",
+    );
+    points = 0;
+    pointsInput.value = 0;
+  }
+
+  // Round down to nearest 100
+  points = Math.floor(points / 100) * 100;
+
+  if (points > customerAvailablePoints) {
+    showNotification(
+      `You only have ${customerAvailablePoints} points available`,
+      "warning",
+    );
+    points = Math.floor(customerAvailablePoints / 100) * 100;
+    pointsInput.value = points;
+  }
+
+  const discountAmount = points * POINTS_TO_KSH_RATIO;
+  const previewDiv = document.getElementById("points-discount-preview");
+  if (previewDiv) {
+    previewDiv.textContent = formatPrice(discountAmount);
+    previewDiv.style.color = discountAmount > 0 ? "#27ae60" : "#7f8c8d";
+  }
+
+  return { points, discountAmount };
+}
+
+// Apply points discount to order
+function applyPointsDiscount() {
+  const checkbox = document.getElementById("use-points-checkbox");
+
+  if (!checkbox || !checkbox.checked) {
+    showNotification('Please check "Use points for discount" first', "warning");
+    return;
+  }
+
+  const { points, discountAmount } = calculatePointsDiscount();
+
+  if (points < MIN_POINTS_REDEEM && points > 0) {
+    showNotification(
+      `Minimum redemption is ${MIN_POINTS_REDEEM} points`,
+      "warning",
+    );
+    return;
+  }
+
+  if (points <= 0) {
+    showNotification(
+      "Please enter a valid number of points to redeem",
+      "warning",
+    );
+    return;
+  }
+
+  // Validate against current total (don't discount more than the total)
+  const currentTotalKES = parsePriceToKES(
+    document.getElementById("payment-total").textContent,
+  );
+  if (discountAmount >= currentTotalKES) {
+    const maxPoints =
+      Math.floor(currentTotalKES / POINTS_TO_KSH_RATIO / 100) * 100;
+    showNotification(
+      `Discount cannot exceed order total. Maximum ${maxPoints} points can be used.`,
+      "warning",
+    );
+    document.getElementById("points-to-redeem-input").value = maxPoints;
+    calculatePointsDiscount();
+    return;
+  }
+
+  pointsRedeemed = discountAmount;
+  pointsUsed = points;
+
+  // Update the payment modal display
+  updatePaymentTotalsAfterRedemption();
+
+  showNotification(
+    `✅ ${points} points redeemed for ${formatPrice(discountAmount)} discount!`,
+    "success",
+  );
+}
+
+// Remove points discount
+function removePointsDiscount() {
+  const checkbox = document.getElementById("use-points-checkbox");
+  if (checkbox) {
+    checkbox.checked = false;
+  }
+  pointsRedeemed = 0;
+  pointsUsed = 0;
+  updatePaymentTotalsAfterRedemption();
+
+  const controls = document.getElementById("points-redeem-controls");
+  if (controls) controls.style.display = "none";
+
+  showNotification("Points discount removed", "info");
+}
+
+// Update payment modal totals with redemption
+function updatePaymentTotalsAfterRedemption() {
+  // Get current values
+  const subtotalKES = cart.reduce((sum, item) => {
+    const price = parseFloat(item.price) || 0;
+    return sum + price;
+  }, 0);
+
+  const taxRate = parseFloat(
+    document.getElementById("tax-rate-display")?.textContent || "16.0",
+  );
+  const discountRate = calculateLoyaltyDiscount();
+  const loyaltyDiscountKES = subtotalKES * discountRate;
+  const afterLoyaltyDiscount = subtotalKES - loyaltyDiscountKES;
+
+  // Apply points redemption discount after loyalty discount
+  const afterPointsDiscount = Math.max(
+    0,
+    afterLoyaltyDiscount - pointsRedeemed,
+  );
+  const taxKES = afterPointsDiscount * (taxRate / 100);
+  const totalKES = afterPointsDiscount + taxKES;
+
+  // Update display
+  const paymentTotal = document.getElementById("payment-total");
+  if (paymentTotal) paymentTotal.textContent = formatPrice(totalKES);
+
+  // Add points redemption row to payment summary
+  let pointsRow = document.getElementById("payment-points-redemption-row");
+  if (pointsRedeemed > 0) {
+    if (!pointsRow) {
+      const discountRow = document.getElementById("payment-discount-row");
+      if (discountRow) {
+        pointsRow = document.createElement("div");
+        pointsRow.id = "payment-points-redemption-row";
+        pointsRow.className = "payment-row";
+        pointsRow.style.color = "#27ae60";
+        pointsRow.style.fontSize = "13px";
+        discountRow.insertAdjacentElement("afterend", pointsRow);
+      }
+    }
+    if (pointsRow) {
+      pointsRow.innerHTML = `
+                <span><i class="fas fa-star" style="color: #f39c12;"></i> Points Redeemed:</span>
+                <span>-${formatPrice(pointsRedeemed)} (${pointsUsed} pts)</span>
+            `;
+      pointsRow.style.display = "flex";
+    }
+  } else if (pointsRow) {
+    pointsRow.style.display = "none";
+  }
+
+  // Update points remaining display in the modal
+  const remainingPoints = Math.max(0, customerAvailablePoints - pointsUsed);
+  const pointsRemainingSpan = document.getElementById("points-remaining-after");
+  if (pointsRemainingSpan) {
+    pointsRemainingSpan.textContent = remainingPoints;
+  }
+}
+
+// Get customer available points (called when customer is selected)
+function updateCustomerPointsDisplay(customer) {
+  if (!customer) return;
+
+  customerAvailablePoints = customer.loyaltyPoints || 0;
+
+  const availableSpan = document.getElementById("payment-available-points");
+  const valueSpan = document.getElementById("payment-points-value");
+  const redemptionSection = document.getElementById(
+    "points-redemption-section",
+  );
+
+  if (availableSpan) availableSpan.textContent = customerAvailablePoints;
+  if (valueSpan)
+    valueSpan.textContent = formatPrice(
+      customerAvailablePoints * POINTS_TO_KSH_RATIO,
+    );
+
+  // Show redemption section only if customer has enough points
+  if (redemptionSection) {
+    redemptionSection.style.display =
+      customerAvailablePoints >= MIN_POINTS_REDEEM ? "block" : "none";
+  }
+
+  // Reset redemption state
+  pointsRedeemed = 0;
+  pointsUsed = 0;
+  const checkbox = document.getElementById("use-points-checkbox");
+  if (checkbox) checkbox.checked = false;
+
+  const controls = document.getElementById("points-redeem-controls");
+  if (controls) controls.style.display = "none";
+
+  const pointsInput = document.getElementById("points-to-redeem-input");
+  if (pointsInput) pointsInput.value = "";
+}

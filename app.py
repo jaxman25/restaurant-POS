@@ -2449,6 +2449,74 @@ def delete_customer(customer_id):
         if conn:
             release_db_connection(conn)
 
+@app.route('/api/customers/<int:customer_id>/redeem-points', methods=['POST'])
+@login_required
+def redeem_customer_points(customer_id):
+    """Redeem customer loyalty points for discount"""
+    conn = None
+    try:
+        data = request.json
+        points_to_redeem = data.get('points', 0)
+        
+        if points_to_redeem <= 0:
+            return jsonify({'success': False, 'error': 'Points to redeem must be positive'}), 400
+        
+        # Minimum points to redeem
+        if points_to_redeem < 100:
+            return jsonify({'success': False, 'error': 'Minimum 100 points to redeem'}), 400
+        
+        # Round down to nearest 100
+        points_to_redeem = (points_to_redeem // 100) * 100
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        conn.autocommit = False
+        
+        # Lock customer row
+        cur.execute("SELECT loyalty_points FROM customers WHERE id = %s FOR UPDATE", (customer_id,))
+        customer = cur.fetchone()
+        
+        if not customer:
+            conn.rollback()
+            return jsonify({'success': False, 'error': 'Customer not found'}), 404
+        
+        if customer['loyalty_points'] < points_to_redeem:
+            conn.rollback()
+            return jsonify({'success': False, 'error': f'Insufficient points. You have {customer["loyalty_points"]} points'}), 400
+        
+        # Calculate discount amount (100 points = KSh 50)
+        discount_amount = points_to_redeem * 0.5
+        
+        # Deduct points
+        cur.execute("""
+            UPDATE customers 
+            SET loyalty_points = loyalty_points - %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
+        """, (points_to_redeem, customer_id))
+        
+        conn.commit()
+        cur.close()
+        
+        return jsonify({
+            'success': True,
+            'discount': discount_amount,
+            'points_redeemed': points_to_redeem,
+            'remaining_points': customer['loyalty_points'] - points_to_redeem
+        })
+        
+    except Exception as e:
+        logger.error(f"Error redeeming points: {e}")
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
 # =============================================
 # SALES API
 # =============================================
