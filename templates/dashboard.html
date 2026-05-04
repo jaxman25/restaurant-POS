@@ -437,6 +437,10 @@
                             </select>
                         </div>
 
+                        <button class="btn-sm btn-secondary" onclick="extendSession()" title="Extend Session">
+                            <i class="fas fa-hourglass-half"></i>
+                        </button>
+
                         <!-- Hardware Status Indicators -->
                         <div class="hardware-status">
                             <div class="printer-status disconnected" id="printer-status">
@@ -1408,6 +1412,13 @@
                         placeholder="Thank you for dining with us! Please come again."></textarea>
                     <small class="input-hint" data-i18n="receiptFooterHint">This message will appear at the bottom of all receipts and kitchen tickets</small>
                 </div>
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="settings-use-branch-footer">
+                        <span>Use this footer for this branch only (overrides restaurant default)</span>
+                    </label>
+                    <small class="input-hint">If checked, this footer will only apply to the current branch</small>
+                </div>
             </div>
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closeRestaurantSettingsModal()"><span data-i18n="cancel">Cancel</span></button>
@@ -1417,147 +1428,147 @@
     </div>
 
     <!-- Menu Management Modal -->
-<div id="menu-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="menu-management-title">
-    <div class="modal-content" style="max-width: 800px;">
-        <div class="modal-header modal-header-brown">
-            <h3 id="menu-management-title"><span data-i18n="menuManagement">Menu Management</span></h3>
-            <button class="close" onclick="closeMenuManagementModal()" aria-label="Close">&times;</button>
-        </div>
-        <div class="modal-body">
-            <!-- Add New Menu Item Section -->
-            <div class="menu-management-section">
-                <h4 data-i18n="addNewMenuItem">Add New Menu Item</h4>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="new-menu-name" data-i18n="itemName">Item Name</label>
-                        <input type="text" id="new-menu-name" class="form-control" placeholder="e.g., Nyama Choma">
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group half">
-                        <label for="new-menu-price" data-i18n="price">Price (KSh)</label>
-                        <input type="number" id="new-menu-price" class="form-control" step="0.01" min="0" placeholder="e.g., 800">
-                    </div>
-                    <div class="form-group half">
-                        <label for="new-menu-category" data-i18n="category">Category</label>
-                        <select id="new-menu-category" class="form-control">
-                            <option value="Mains" data-i18n="mains">Mains</option>
-                            <option value="Appetizers" data-i18n="appetizers">Appetizers</option>
-                            <option value="Sides" data-i18n="sides">Sides</option>
-                            <option value="Drinks" data-i18n="drinks">Drinks</option>
-                            <option value="Desserts" data-i18n="desserts">Desserts</option>
-                        </select>
-                    </div>
-                </div>
-                
-                <!-- Recipe Ingredients Section (NEW) -->
-                <div class="recipe-section" id="new-item-recipe-section" style="margin-top: 15px; padding: 15px; background: #f8f9fa; border-radius: 8px;">
-                    <h5 style="margin: 0 0 10px 0; color: #2c3e50;">
-                        <i class="fas fa-list-ul"></i> Recipe Ingredients (Optional)
-                    </h5>
-                    <p style="font-size: 12px; color: #7f8c8d; margin-bottom: 10px;">
-                        Add ingredients that make up this menu item. These will be deducted from inventory when sold.
-                    </p>
-                    
-                    <div id="new-item-ingredients-list" style="margin-bottom: 10px;">
-                        <!-- Ingredients will be added here -->
-                        <div class="empty-ingredients" style="text-align: center; padding: 10px; color: #95a5a6;">
-                            No ingredients added yet. Click "Add Ingredient" below.
+    <div id="menu-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="menu-management-title">
+        <div class="modal-content" style="max-width: 800px;">
+            <div class="modal-header modal-header-brown">
+                <h3 id="menu-management-title"><span data-i18n="menuManagement">Menu Management</span></h3>
+                <button class="close" onclick="closeMenuManagementModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <!-- Add New Menu Item Section -->
+                <div class="menu-management-section">
+                    <h4 data-i18n="addNewMenuItem">Add New Menu Item</h4>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="new-menu-name" data-i18n="itemName">Item Name</label>
+                            <input type="text" id="new-menu-name" class="form-control" placeholder="e.g., Nyama Choma">
                         </div>
                     </div>
-                    
-                    <div class="add-ingredient-row" style="display: flex; gap: 10px; align-items: flex-end;">
-                        <div class="form-group" style="flex: 2; margin: 0;">
-                            <label style="font-size: 12px;">Ingredient</label>
-                            <select id="new-item-ingredient-select" title="Select ingredient" class="form-control" style="font-size: 13px;">
-                                <option value="">-- Select ingredient --</option>
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="new-menu-price" data-i18n="price">Price (KSh)</label>
+                            <input type="number" id="new-menu-price" class="form-control" step="0.01" min="0" placeholder="e.g., 800">
+                        </div>
+                        <div class="form-group half">
+                            <label for="new-menu-category" data-i18n="category">Category</label>
+                            <select id="new-menu-category" class="form-control">
+                                <option value="Mains" data-i18n="mains">Mains</option>
+                                <option value="Appetizers" data-i18n="appetizers">Appetizers</option>
+                                <option value="Sides" data-i18n="sides">Sides</option>
+                                <option value="Drinks" data-i18n="drinks">Drinks</option>
+                                <option value="Desserts" data-i18n="desserts">Desserts</option>
                             </select>
                         </div>
-                        <div class="form-group" style="flex: 1; margin: 0;">
-                            <label style="font-size: 12px;">Quantity</label>
-                            <input type="number" id="new-item-ingredient-qty" class="form-control" step="0.01" min="0.01" placeholder="Qty" style="font-size: 13px;">
-                        </div>
-                        <div class="form-group" style="flex: 0.8; margin: 0;">
-                            <label style="font-size: 12px;">Unit</label>
-                            <input type="text" id="new-item-ingredient-unit" class="form-control" placeholder="Unit" style="font-size: 13px;" readonly>
-                        </div>
-                        <button type="button" class="btn-sm btn-primary" onclick="addIngredientToNewItem()" style="margin-bottom: 0;">
-                            <i class="fas fa-plus"></i> Add
-                        </button>
                     </div>
-                    
-                    <div style="margin-top: 10px;">
-                        <button type="button" class="btn-sm btn-secondary" onclick="showQuickAddIngredientModal()">
-                            <i class="fas fa-box"></i> Quick Add New Ingredient
-                        </button>
-                    </div>
-                </div>
                 
-                <button class="btn btn-primary" onclick="addMenuItemWithRecipe()" style="margin-top: 15px;">
-                    <i class="fas fa-plus"></i> <span data-i18n="addToMenu">Add to Menu</span>
-                </button>
-            </div>
+                    <!-- Recipe Ingredients Section (NEW) -->
+                    <div class="recipe-section" id="new-item-recipe-section" style="margin-top: 15px; padding: 15px; background: #f8f9fa; border-radius: 8px;">
+                        <h5 style="margin: 0 0 10px 0; color: #2c3e50;">
+                            <i class="fas fa-list-ul"></i> Recipe Ingredients (Optional)
+                        </h5>
+                        <p style="font-size: 12px; color: #7f8c8d; margin-bottom: 10px;">
+                            Add ingredients that make up this menu item. These will be deducted from inventory when sold.
+                        </p>
+                    
+                        <div id="new-item-ingredients-list" style="margin-bottom: 10px;">
+                            <!-- Ingredients will be added here -->
+                            <div class="empty-ingredients" style="text-align: center; padding: 10px; color: #95a5a6;">
+                                No ingredients added yet. Click "Add Ingredient" below.
+                            </div>
+                        </div>
+                    
+                        <div class="add-ingredient-row" style="display: flex; gap: 10px; align-items: flex-end;">
+                            <div class="form-group" style="flex: 2; margin: 0;">
+                                <label style="font-size: 12px;">Ingredient</label>
+                                <select id="new-item-ingredient-select" title="Select ingredient" class="form-control" style="font-size: 13px;">
+                                    <option value="">-- Select ingredient --</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="flex: 1; margin: 0;">
+                                <label style="font-size: 12px;">Quantity</label>
+                                <input type="number" id="new-item-ingredient-qty" class="form-control" step="0.01" min="0.01" placeholder="Qty" style="font-size: 13px;">
+                            </div>
+                            <div class="form-group" style="flex: 0.8; margin: 0;">
+                                <label style="font-size: 12px;">Unit</label>
+                                <input type="text" id="new-item-ingredient-unit" class="form-control" placeholder="Unit" style="font-size: 13px;" readonly>
+                            </div>
+                            <button type="button" class="btn-sm btn-primary" onclick="addIngredientToNewItem()" style="margin-bottom: 0;">
+                                <i class="fas fa-plus"></i> Add
+                            </button>
+                        </div>
+                    
+                        <div style="margin-top: 10px;">
+                            <button type="button" class="btn-sm btn-secondary" onclick="showQuickAddIngredientModal()">
+                                <i class="fas fa-box"></i> Quick Add New Ingredient
+                            </button>
+                        </div>
+                    </div>
+                
+                    <button class="btn btn-primary" onclick="addMenuItemWithRecipe()" style="margin-top: 15px;">
+                        <i class="fas fa-plus"></i> <span data-i18n="addToMenu">Add to Menu</span>
+                    </button>
+                </div>
             
-            <div class="menu-management-divider">
-                <span data-i18n="currentMenuItems">Current Menu Items</span>
-            </div>
+                <div class="menu-management-divider">
+                    <span data-i18n="currentMenuItems">Current Menu Items</span>
+                </div>
             
-            <!-- Menu Items List with Recipe Status -->
-            <div class="menu-items-list" id="menu-items-list" aria-label="Current menu items">
-                <!-- Menu items will be loaded here -->
+                <!-- Menu Items List with Recipe Status -->
+                <div class="menu-items-list" id="menu-items-list" aria-label="Current menu items">
+                    <!-- Menu items will be loaded here -->
+                </div>
             </div>
-        </div>
-        <div class="modal-footer">
-            <button class="btn btn-secondary" onclick="closeMenuManagementModal()"><span data-i18n="close">Close</span></button>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeMenuManagementModal()"><span data-i18n="close">Close</span></button>
+            </div>
         </div>
     </div>
-</div>
 
-<!-- Quick Add Ingredient Modal -->
-<div id="quick-add-ingredient-modal" class="modal" role="dialog" aria-modal="true">
-    <div class="modal-content" style="max-width: 450px;">
-        <div class="modal-header modal-header-green">
-            <h3><i class="fas fa-box"></i> Quick Add Ingredient</h3>
-            <button class="close" onclick="closeQuickAddIngredientModal()">&times;</button>
-        </div>
-        <div class="modal-body">
-            <div class="form-group">
-                <label>Ingredient Name</label>
-                <input type="text" id="quick-ingredient-name" class="form-control" placeholder="e.g., Beef">
+    <!-- Quick Add Ingredient Modal -->
+    <div id="quick-add-ingredient-modal" class="modal" role="dialog" aria-modal="true">
+        <div class="modal-content" style="max-width: 450px;">
+            <div class="modal-header modal-header-green">
+                <h3><i class="fas fa-box"></i> Quick Add Ingredient</h3>
+                <button class="close" onclick="closeQuickAddIngredientModal()">&times;</button>
             </div>
-            <div class="form-row">
-                <div class="form-group half">
-                    <label>Unit</label>
-                    <select id="quick-ingredient-unit" class="form-control" title="Select unit of measurement">
-                        <option value="kg">Kilograms (kg)</option>
-                        <option value="g">Grams (g)</option>
-                        <option value="liter">Liters</option>
-                        <option value="ml">Milliliters</option>
-                        <option value="piece">Pieces</option>
-                        <option value="bunch">Bunch</option>
-                        <option value="pack">Pack</option>
-                    </select>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Ingredient Name</label>
+                    <input type="text" id="quick-ingredient-name" class="form-control" placeholder="e.g., Beef">
                 </div>
-                <div class="form-group half">
-                    <label>Cost per Unit (KSh)</label>
-                    <input type="number" id="quick-ingredient-cost" class="form-control" step="0.01" min="0" placeholder="e.g., 500">
+                <div class="form-row">
+                    <div class="form-group half">
+                        <label>Unit</label>
+                        <select id="quick-ingredient-unit" class="form-control" title="Select unit of measurement">
+                            <option value="kg">Kilograms (kg)</option>
+                            <option value="g">Grams (g)</option>
+                            <option value="liter">Liters</option>
+                            <option value="ml">Milliliters</option>
+                            <option value="piece">Pieces</option>
+                            <option value="bunch">Bunch</option>
+                            <option value="pack">Pack</option>
+                        </select>
+                    </div>
+                    <div class="form-group half">
+                        <label>Cost per Unit (KSh)</label>
+                        <input type="number" id="quick-ingredient-cost" class="form-control" step="0.01" min="0" placeholder="e.g., 500">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Initial Stock</label>
+                    <input type="number" id="quick-ingredient-stock" class="form-control" step="0.01" min="0" value="0" placeholder="e.g., 100">
+                </div>
+                <div class="form-group">
+                    <label>Reorder Level</label>
+                    <input type="number" id="quick-ingredient-reorder" class="form-control" min="1" value="10" placeholder="e.g., 10">
                 </div>
             </div>
-            <div class="form-group">
-                <label>Initial Stock</label>
-                <input type="number" id="quick-ingredient-stock" class="form-control" step="0.01" min="0" value="0" placeholder="e.g., 100">
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeQuickAddIngredientModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="saveQuickIngredient()">Save Ingredient</button>
             </div>
-            <div class="form-group">
-                <label>Reorder Level</label>
-                <input type="number" id="quick-ingredient-reorder" class="form-control" min="1" value="10" placeholder="e.g., 10">
-            </div>
-        </div>
-        <div class="modal-footer">
-            <button class="btn btn-secondary" onclick="closeQuickAddIngredientModal()">Cancel</button>
-            <button class="btn btn-primary" onclick="saveQuickIngredient()">Save Ingredient</button>
         </div>
     </div>
-</div>
 
     <!-- Tax Settings Modal -->
     <div id="tax-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="tax-settings-title">
@@ -1961,101 +1972,99 @@
         </div>
     </div>
 
-<!-- Professional Customer Management Modal -->
-<div id="customer-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-management-title">
-    <div class="modal-content" style="max-width: 1300px; width: 95%;">
-        <div class="modal-header modal-header-gold">
-            <h3 id="customer-management-title">
-                <i class="fas fa-users"></i> Customer Management
-            </h3>
-            <button class="close" onclick="closeCustomerManagementModal()" aria-label="Close">&times;</button>
-        </div>
-        <div class="modal-body" style="padding: 20px;">
+    <!-- Customer Management Modal -->
+    <div id="customer-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-management-title">
+        <div class="modal-content" style="max-width: 1300px; width: 95%;">
+            <div class="modal-header modal-header-gold">
+                <h3 id="customer-management-title">
+                    <i class="fas fa-users"></i> Customer Management
+                </h3>
+                <button class="close" onclick="closeCustomerManagementModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 20px;">
             
-            <!-- Search and Actions Bar -->
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 15px;">
-                <div style="flex: 2; min-width: 300px;">
-                    <div style="display: flex; gap: 10px;">
-                        <div style="position: relative; flex: 1;">
-                            <i class="fas fa-search" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #95a5a6;"></i>
-                            <input type="text" id="customer-management-search" class="form-control" 
-                                   placeholder="Search by name, phone, or email..." 
-                                   onkeyup="searchManagementCustomers()"
-                                   style="padding-left: 35px; border-radius: 8px; border: 1px solid #ddd;">
+                <!-- Search and Actions Bar -->
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 15px;">
+                    <div style="flex: 2; min-width: 300px;">
+                        <div style="display: flex; gap: 10px;">
+                            <div style="position: relative; flex: 1;">
+                                <i class="fas fa-search" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #95a5a6;"></i>
+                                <input type="text" id="customer-management-search" class="form-control" 
+                                    placeholder="Search by name, phone, or email..." 
+                                    onkeyup="searchManagementCustomers()"
+                                    style="padding-left: 35px; border-radius: 8px; border: 1px solid #ddd;">
+                            </div>
+                            <button class="btn btn-primary" onclick="showAddCustomerModal()" style="white-space: nowrap;">
+                                <i class="fas fa-user-plus"></i> Add Customer
+                            </button>
+                            <button class="btn btn-secondary" onclick="exportCustomerData()" style="white-space: nowrap;">
+                                <i class="fas fa-download"></i> Export
+                            </button>
                         </div>
-                        <button class="btn btn-primary" onclick="showAddCustomerModal()" style="white-space: nowrap;">
-                            <i class="fas fa-user-plus"></i> Add Customer
-                        </button>
-                        <button class="btn btn-secondary" onclick="exportCustomerData()" style="white-space: nowrap;">
-                            <i class="fas fa-download"></i> Export
-                        </button>
                     </div>
-                </div>
                 
-                <!-- Quick Stats -->
-                <div style="display: flex; gap: 15px; background: #f8f9fa; padding: 8px 16px; border-radius: 40px;">
-                    <span><i class="fas fa-users"></i> <strong id="total-customers-stat">0</strong></span>
-                    <span style="color: #f1c40f;">🥇 <span id="gold-stat-count">0</span></span>
-                    <span style="color: #95a5a6;">🥈 <span id="silver-stat-count">0</span></span>
-                    <span style="color: #cd7f32;">🥉 <span id="bronze-stat-count">0</span></span>
-                </div>
-            </div>
-            
-            <!-- Customers Table - Fixed Column Alignment -->
-            <div style="overflow-x: auto; border-radius: 12px; border: 1px solid #e9ecef; background: white;">
-                <table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 900px;">
-                    <thead>
-                        <tr style="background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%); color: white;">
-                            <th style="padding: 14px 16px; text-align: left; width: 20%;">Customer</th>
-                            <th style="padding: 14px 16px; text-align: left; width: 20%;">Contact</th>
-                            <th style="padding: 14px 16px; text-align: center; width: 10%;">Points</th>
-                            <th style="padding: 14px 16px; text-align: center; width: 10%;">Tier</th>
-                            <th style="padding: 14px 16px; text-align: right; width: 12%;">Total Spent</th>
-                            <th style="padding: 14px 16px; text-align: center; width: 8%;">Visits</th>
-                            <th style="padding: 14px 16px; text-align: right; width: 10%;">Avg Order</th>
-                            <th style="padding: 14px 16px; text-align: center; width: 10%;">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="customers-table-body" style="background: white;">
-                        <tr>
-                            <td colspan="8" style="text-align: center; padding: 60px 20px; color: #95a5a6;">
-                                <i class="fas fa-spinner fa-spin" style="font-size: 32px; margin-bottom: 15px; display: block;"></i>
-                                Loading customers...
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-            
-            <!-- Customer CLV Analytics Modal -->
-            <div id="customer-clv-modal" class="modal" role="dialog" aria-modal="true">
-                <div class="modal-content" style="max-width: 800px;">
-                    <div class="modal-header modal-header-gold">
-                        <h3><i class="fas fa-chart-line"></i> Customer Lifetime Value Analytics</h3>
-                        <button class="close" onclick="closeCustomerCLVModal()">&times;</button>
+                    <!-- Quick Stats -->
+                    <div style="display: flex; gap: 15px; background: #f8f9fa; padding: 8px 16px; border-radius: 40px;">
+                        <span><i class="fas fa-users"></i> <strong id="total-customers-stat">0</strong></span>
+                        <span style="color: #f1c40f;">🥇 <span id="gold-stat-count">0</span></span>
+                        <span style="color: #95a5a6;">🥈 <span id="silver-stat-count">0</span></span>
+                        <span style="color: #cd7f32;">🥉 <span id="bronze-stat-count">0</span></span>
                     </div>
-                    <div class="modal-body" id="customer-clv-content">
-                        <div style="text-align: center; padding: 40px;">
-                            <i class="fas fa-spinner fa-spin" style="font-size: 32px; color: #3498db;"></i>
-                            <p style="margin-top: 15px;">Loading customer analytics...</p>
+                </div>
+            
+                <!-- Customers Table -->
+                <div style="overflow-x: auto; border-radius: 12px; border: 1px solid #e9ecef; background: white;">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 900px;">
+                        <thead>
+                            <tr style="background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%); color: white;">
+                                <th style="padding: 14px 16px; text-align: left; width: 20%;">Customer</th>
+                                <th style="padding: 14px 16px; text-align: left; width: 20%;">Contact</th>
+                                <th style="padding: 14px 16px; text-align: center; width: 10%;">Points</th>
+                                <th style="padding: 14px 16px; text-align: center; width: 10%;">Tier</th>
+                                <th style="padding: 14px 16px; text-align: right; width: 12%;">Total Spent</th>
+                                <th style="padding: 14px 16px; text-align: center; width: 8%;">Visits</th>
+                                <th style="padding: 14px 16px; text-align: right; width: 10%;">Avg Order</th>
+                                <th style="padding: 14px 16px; text-align: center; width: 10%;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="customers-table-body" style="background: white;">
+                            <tr>
+                                <td colspan="8" style="text-align: center; padding: 60px 20px; color: #95a5a6;">
+                                    <i class="fas fa-spinner fa-spin" style="font-size: 32px; margin-bottom: 15px; display: block;"></i>
+                                    Loading customers...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            
+                <!-- Customer CLV Analytics Modal -->
+                <div id="customer-clv-modal" class="modal" role="dialog" aria-modal="true">
+                    <div class="modal-content" style="max-width: 800px;">
+                        <div class="modal-header modal-header-gold">
+                            <h3><i class="fas fa-chart-line"></i> Customer Lifetime Value Analytics</h3>
+                            <button class="close" onclick="closeCustomerCLVModal()">&times;</button>
+                        </div>
+                        <div class="modal-body" id="customer-clv-content">
+                            <div style="text-align: center; padding: 40px;">
+                                <i class="fas fa-spinner fa-spin" style="font-size: 32px; color: #3498db;"></i>
+                                <p style="margin-top: 15px;">Loading customer analytics...</p>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn btn-secondary" onclick="closeCustomerCLVModal()">Close</button>
+                            <button class="btn btn-primary" onclick="printCustomerCLVReport()">
+                                <i class="fas fa-print"></i> Print Report
+                            </button>
                         </div>
                     </div>
-                    <div class="modal-footer">
-                        <button class="btn btn-secondary" onclick="closeCustomerCLVModal()">Close</button>
-                        <button class="btn btn-primary" onclick="printCustomerCLVReport()">
-                            <i class="fas fa-print"></i> Print Report
-                        </button>
-                    </div>
                 </div>
             </div>
-        </div>
-        <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 15px 20px; border-top: 1px solid #e9ecef;">
-            <button class="btn btn-secondary" onclick="closeCustomerManagementModal()">
-                <i class="fas fa-times"></i> Close
-            </button>
+            <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 15px 20px; border-top: 1px solid #e9ecef;">
+                <button class="btn btn-secondary" onclick="closeCustomerManagementModal()">Close</button>
+            </div>
         </div>
     </div>
-</div>
 
     <!-- Add Inventory Item Modal -->
     <div id="add-inventory-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="add-inventory-title">

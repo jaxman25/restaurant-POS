@@ -6601,3 +6601,43 @@ input:focus, select:focus, textarea:focus, button:focus {
 .empty-state-cell p {
     margin-bottom: 15px;
 }
+
+/* Session indicator styles */
+.session-indicator {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    background: #f8f9fa;
+    border-radius: 20px;
+    font-size: 13px;
+    color: #2c3e50;
+    border: 1px solid #e0e0e0;
+    transition: all 0.3s ease;
+}
+
+.session-indicator.warning {
+    background: #fff3e0 !important;
+    color: #f57c00 !important;
+    border-color: #f39c12 !important;
+    animation: pulseWarning 2s infinite;
+}
+
+.session-indicator.danger {
+    background: #ffebee !important;
+    color: #e74c3c !important;
+    border-color: #e74c3c !important;
+    animation: pulseDanger 1s infinite;
+}
+
+@keyframes pulseWarning {
+    0% { opacity: 1; }
+    50% { opacity: 0.7; background: #ffe0b2; }
+    100% { opacity: 1; }
+}
+
+@keyframes pulseDanger {
+    0% { opacity: 1; }
+    50% { opacity: 0.7; background: #ffcdd2; }
+    100% { opacity: 1; }
+}

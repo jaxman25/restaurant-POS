@@ -31,6 +31,7 @@ logs/
 # IDE
 .vscode/
 .idea/
+.qodo/
 
 # OS
 .DS_Store
@@ -38,6 +39,9 @@ Thumbs.db
 
 # Screenshots
 screenshots/
+
+# Test reports
+reports/
 
 # Backup files
 *.bak

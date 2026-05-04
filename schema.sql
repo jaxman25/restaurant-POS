@@ -37,6 +37,9 @@ CREATE TABLE branches (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Branch-specific footers
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS receipt_footer TEXT DEFAULT NULL;
+
 -- =============================================
 -- USERS TABLE (with branch support)
 -- =============================================
@@ -274,6 +277,9 @@ CREATE TABLE table_occupancy_history (
     notes TEXT,
     branch_id INTEGER REFERENCES branches(id)
 );
+
+-- Receipt_footer table
+ALTER TABLE restaurant_info ADD COLUMN IF NOT EXISTS receipt_footer TEXT DEFAULT 'Thank you for dining with us! Please come again.';
 
 -- =============================================
 -- INDEXES

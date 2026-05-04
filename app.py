@@ -1165,7 +1165,8 @@ def get_restaurant_info():
                 'zip': '',
                 'phone': '',
                 'tax_rate': 16.0,
-                'logo': None
+                'logo': None,
+                'receipt_footer': 'Thank you for dining with us! Please come again.'
             })
         
         cur = conn.cursor()
@@ -1173,13 +1174,21 @@ def get_restaurant_info():
         # Get restaurant info for current branch
         branch_id = session.get('branch_id')
         if branch_id:
-            cur.execute("SELECT * FROM restaurant_info WHERE branch_id = %s", (branch_id,))
+            cur.execute("""
+                SELECT ri.*, b.receipt_footer as branch_receipt_footer 
+                FROM restaurant_info ri
+                LEFT JOIN branches b ON b.id = ri.branch_id
+                WHERE ri.branch_id = %s
+            """, (branch_id,))
             info = cur.fetchone()
             if info:
+                # Use branch-specific footer if available, otherwise use restaurant_info footer
+                if info.get('branch_receipt_footer'):
+                    info['receipt_footer'] = info['branch_receipt_footer']
                 cur.close()
                 return jsonify(info)
         
-        # Fallback: get default restaurant info (id=1) if no branch-specific info exists
+        # Fallback: get default restaurant info (id=1)
         cur.execute("SELECT * FROM restaurant_info WHERE id = 1")
         info = cur.fetchone()
         cur.close()
@@ -1195,7 +1204,8 @@ def get_restaurant_info():
                 'zip': '',
                 'phone': '',
                 'tax_rate': 16.0,
-                'logo': None
+                'logo': None,
+                'receipt_footer': 'Thank you for dining with us! Please come again.'
             })
             
     except Exception as e:
@@ -1204,6 +1214,7 @@ def get_restaurant_info():
     finally:
         if conn:
             release_db_connection(conn)
+
 
 @app.route('/api/restaurant/info', methods=['POST'])
 @login_required
@@ -1221,6 +1232,7 @@ def update_restaurant_info():
         state = sanitize_string(data.get('state', ''))
         zip_code = sanitize_string(data.get('zip', ''))
         phone = sanitize_string(data.get('phone', ''))
+        receipt_footer = sanitize_string(data.get('receipt_footer', 'Thank you for dining with us! Please come again.'))
         
         # Validate logo data (base64 images)
         logo = data.get('logo')
@@ -1241,10 +1253,10 @@ def update_restaurant_info():
         if not branch_id:
             return jsonify({'success': False, 'error': 'No branch selected'}), 400
         
-        # Update restaurant info for current branch - REMOVED updated_at
+        # Update restaurant info for current branch with receipt_footer
         cur.execute("""
-            INSERT INTO restaurant_info (id, branch_id, name, address, city, state, zip, phone, tax_rate, logo)
-            VALUES (1, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO restaurant_info (id, branch_id, name, address, city, state, zip, phone, tax_rate, logo, receipt_footer)
+            VALUES (1, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (id) DO UPDATE SET
             branch_id = EXCLUDED.branch_id,
             name = EXCLUDED.name,
@@ -1254,7 +1266,9 @@ def update_restaurant_info():
             zip = EXCLUDED.zip,
             phone = EXCLUDED.phone,
             tax_rate = EXCLUDED.tax_rate,
-            logo = EXCLUDED.logo
+            logo = EXCLUDED.logo,
+            receipt_footer = EXCLUDED.receipt_footer,
+            updated_at = CURRENT_TIMESTAMP
         """, (
             branch_id,
             name,
@@ -1264,15 +1278,28 @@ def update_restaurant_info():
             zip_code,
             phone,
             data.get('tax_rate', 16.0),
-            logo
+            logo,
+            receipt_footer
         ))
+        
+        # Also update branch-specific footer if checkbox is checked
+        if data.get('use_branch_specific_footer', False):
+            cur.execute("""
+                UPDATE branches 
+                SET receipt_footer = %s, updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s
+            """, (receipt_footer, branch_id))
+        
         conn.commit()
         cur.close()
         
+        logger.info(f"✅ Restaurant info updated for branch {branch_id} with footer: {receipt_footer[:50]}...")
         return jsonify({'success': True})
         
     except Exception as e:
         logger.error(f"Error updating restaurant info: {e}")
+        if conn:
+            conn.rollback()
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
@@ -1488,7 +1515,7 @@ def delete_menu_item(item_id):
 @app.route('/api/inventory', methods=['GET'])
 @login_required
 def get_inventory():
-    """Get all inventory items for current branch"""
+    """Get all inventory items for current branch with proper precision"""
     conn = None
     try:
         logger.info("GET /api/inventory called")
@@ -1518,14 +1545,15 @@ def get_inventory():
         items = cur.fetchall()
         cur.close()
         
-        # Convert Decimal to float for JSON serialization
+        # Convert Decimal to float with proper precision for JSON serialization
         inventory_list = []
         for item in items:
             inventory_item = dict(item)
             if 'stock' in inventory_item and inventory_item['stock'] is not None:
-                inventory_item['stock'] = float(inventory_item['stock'])
+                # Round to 3 decimal places for consistency
+                inventory_item['stock'] = round(float(str(inventory_item['stock'])), 3)
             if 'cost' in inventory_item and inventory_item['cost'] is not None:
-                inventory_item['cost'] = float(inventory_item['cost'])
+                inventory_item['cost'] = round(float(str(inventory_item['cost'])), 2)
             if 'reorder' in inventory_item and inventory_item['reorder'] is not None:
                 inventory_item['reorder'] = int(inventory_item['reorder'])
             inventory_list.append(inventory_item)
@@ -1563,11 +1591,11 @@ def add_inventory_item():
         stock = data.get('stock', 0)
         category = data.get('category', 'Other')
         
-        # Convert to proper types
+        # Convert to proper types with precision
         try:
             reorder = int(reorder)
-            cost = float(cost)
-            stock = float(stock)
+            cost = round(float(cost), 2)
+            stock = round(float(stock), 3)
         except (ValueError, TypeError) as e:
             return jsonify({'success': False, 'error': f'Invalid number format: {e}'}), 400
         
@@ -1592,7 +1620,7 @@ def add_inventory_item():
             cur.close()
             return jsonify({'success': False, 'error': f'Item "{name}" already exists in inventory'}), 400
         
-        # Insert the item
+        # Insert the item with precise stock value
         cur.execute("""
             INSERT INTO inventory_items (name, stock, unit, reorder, cost, status, category, branch_id)
             VALUES (%s, %s, %s, %s, %s, 'out', %s, %s)
@@ -1605,7 +1633,7 @@ def add_inventory_item():
         conn.commit()
         cur.close()
         
-        logger.info(f"✅ Inventory item created: {name} (ID: {item_id}, Branch: {branch_id})")
+        logger.info(f"✅ Inventory item created: {name} (ID: {item_id}, Branch: {branch_id}, Stock: {stock})")
         
         return jsonify({
             'success': True, 
@@ -1666,8 +1694,12 @@ def receive_inventory(item_id):
                 conn.rollback()
                 return jsonify({'success': False, 'error': 'Item not found'}), 404
             
-            # Calculate new stock
-            new_stock = item['stock'] + quantity
+            # Convert Decimal to float with proper precision
+            current_stock = float(str(item['stock'])) if isinstance(item['stock'], Decimal) else float(item['stock'])
+            qty_to_add = float(quantity)
+            
+            # Calculate new stock with rounding to avoid floating point artifacts
+            new_stock = round(current_stock + qty_to_add, 3)
             
             # Update stock with optimistic check
             cur.execute("""
@@ -1676,14 +1708,14 @@ def receive_inventory(item_id):
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = %s AND stock = %s
                 RETURNING stock
-            """, (new_stock, item_id, item['stock']))
+            """, (new_stock, item_id, current_stock))
             
             updated_row = cur.fetchone()
             if not updated_row:
                 raise Exception("Inventory conflict - someone else updated this item")
             
             # Record transaction
-            transaction_id = f"{int(datetime.now().timestamp())}{item_id}"
+            transaction_id = f"{int(datetime.now().timestamp() * 1000)}{item_id}"
             timestamp_str = datetime.now().strftime('%m/%d/%Y, %I:%M:%S %p')
             
             cur.execute("""
@@ -1693,17 +1725,17 @@ def receive_inventory(item_id):
                 transaction_id,
                 item_id,
                 item['name'],
-                quantity,
+                round(qty_to_add, 3),
                 staff_name,
                 timestamp_str,
                 item['unit'],
-                item['cost']
+                float(str(item['cost'])) if item['cost'] else 0
             ))
             
             # Commit transaction - release lock
             conn.commit()
             
-            logger.info(f"Received {quantity} {item['unit']} of {item['name']} (New stock: {new_stock})")
+            logger.info(f"Received {round(qty_to_add, 3)} {item['unit']} of {item['name']} (New stock: {new_stock})")
             return jsonify({'success': True, 'new_stock': float(new_stock)})
             
         except Exception as e:
@@ -1840,13 +1872,13 @@ def delete_inventory_item(item_id):
             release_db_connection(conn)
 
 # =============================================
-# ORDERS API - UPDATED WITH RECIPE-BASED INVENTORY
+# ORDERS API
 # =============================================
 
 @app.route('/api/orders', methods=['POST'])
 @login_required
 def create_order():
-    """Create a new order with recipe-based inventory deduction"""
+    """Create a new order with recipe-based inventory deduction - CONCURRENCY SAFE"""
     conn = None
     try:
         data = request.json
@@ -1859,282 +1891,465 @@ def create_order():
         cur = conn.cursor()
         conn.autocommit = False
         
-        try:
-            # =============================================
-            # 1. CALCULATE INGREDIENT REQUIREMENTS BASED ON RECIPES
-            # =============================================
-            
-            menu_item_quantities = {}
-            items_without_id = []
-            
-            for item in data['items']:
-                menu_item_id = item.get('id')
-                if menu_item_id:
-                    menu_item_quantities[menu_item_id] = menu_item_quantities.get(menu_item_id, 0) + 1
-                else:
-                    item_name = item.get('name')
-                    if item_name:
-                        cur.execute("SELECT id FROM menu_items WHERE LOWER(name) = LOWER(%s)", (item_name,))
-                        result = cur.fetchone()
-                        if result:
-                            menu_item_id = result['id']
-                            menu_item_quantities[menu_item_id] = menu_item_quantities.get(menu_item_id, 0) + 1
-                        else:
-                            items_without_id.append(item_name)
-            
-            if items_without_id:
-                logger.warning(f"Items without menu ID: {items_without_id}")
-            
-            ingredient_requirements = {}
-            missing_recipes = []
-            
-            for menu_item_id, order_quantity in menu_item_quantities.items():
-                cur.execute("SELECT name FROM menu_items WHERE id = %s", (menu_item_id,))
-                menu_item_result = cur.fetchone()
-                menu_item_name = menu_item_result['name'] if menu_item_result else f"Item #{menu_item_id}"
+        max_retries = 3
+        retry_count = 0
+        retry_delay = 0.1  # Start with 100ms
+        
+        while retry_count < max_retries:
+            try:
+                # =============================================
+                # 1. CALCULATE INGREDIENT REQUIREMENTS BASED ON RECIPES
+                # =============================================
                 
-                cur.execute("""
-                    SELECT 
-                        ri.inventory_item_id,
-                        ri.quantity as recipe_quantity,
-                        ri.unit,
-                        ii.name as inventory_name,
-                        ii.stock as current_stock,
-                        ii.unit as inventory_unit,
-                        ii.cost
-                    FROM recipe_ingredients ri
-                    JOIN inventory_items ii ON ri.inventory_item_id = ii.id
-                    WHERE ri.menu_item_id = %s
-                """, (menu_item_id,))
+                menu_item_quantities = {}
+                items_without_id = []
                 
-                recipe_items = cur.fetchall()
+                for item in data['items']:
+                    menu_item_id = item.get('id')
+                    if menu_item_id:
+                        menu_item_quantities[menu_item_id] = menu_item_quantities.get(menu_item_id, 0) + 1
+                    else:
+                        item_name = item.get('name')
+                        if item_name:
+                            cur.execute("SELECT id FROM menu_items WHERE LOWER(name) = LOWER(%s)", (item_name,))
+                            result = cur.fetchone()
+                            if result:
+                                menu_item_id = result['id']
+                                menu_item_quantities[menu_item_id] = menu_item_quantities.get(menu_item_id, 0) + 1
+                            else:
+                                items_without_id.append(item_name)
                 
-                if not recipe_items:
-                    missing_recipes.append(menu_item_name)
-                    continue
-                
-                for ingredient in recipe_items:
-                    inv_id = ingredient['inventory_item_id']
-                    required_qty = float(ingredient['recipe_quantity']) * order_quantity
-                    
-                    if inv_id not in ingredient_requirements:
-                        ingredient_requirements[inv_id] = {
-                            'name': ingredient['inventory_name'],
-                            'required': 0,
-                            'current_stock': float(ingredient['current_stock']),
-                            'unit': ingredient['inventory_unit'],
-                            'cost': float(ingredient['cost']) if ingredient['cost'] else 0
-                        }
-                    ingredient_requirements[inv_id]['required'] += required_qty
-            
-            if missing_recipes:
-                conn.rollback()
-                return jsonify({
-                    'success': False,
-                    'error': f"The following items don't have recipes set up: {', '.join(missing_recipes)}",
-                    'missing_recipes': missing_recipes
-                }), 400
-            
-            # =============================================
-            # 2. LOCK AND CHECK INVENTORY (FIXED DECIMAL COMPARISON)
-            # =============================================
-            
-            out_of_stock = []
-            low_stock_warnings = []
-            
-            if ingredient_requirements:
-                inv_ids = list(ingredient_requirements.keys())
-                inv_ids.sort()
-                placeholders = ','.join(['%s'] * len(inv_ids))
-                
-                cur.execute(f"""
-                    SELECT id, name, stock, unit, cost
-                    FROM inventory_items 
-                    WHERE id IN ({placeholders})
-                    ORDER BY id
-                    FOR UPDATE NOWAIT
-                """, inv_ids)
-                
-                locked_items = cur.fetchall()
-                
-                for item in locked_items:
-                    req = ingredient_requirements[item['id']]
-                    # FIXED: Convert to float explicitly before calculation
-                    current_stock = float(item['stock']) if isinstance(item['stock'], Decimal) else float(item['stock'])
-                    required_qty = float(req['required']) if isinstance(req['required'], Decimal) else float(req['required'])
-                    
-                    # FIXED: Use proper float comparison instead of Decimal vs int
-                    if current_stock < required_qty:
-                        out_of_stock.append({
-                            'name': item['name'],
-                            'available': current_stock,
-                            'required': required_qty,
-                            'unit': item['unit']
-                        })
-                    # FIXED: Convert to float before comparing with integer 10
-                    elif float(current_stock - required_qty) <= 10:
-                        low_stock_warnings.append({
-                            'name': item['name'],
-                            'remaining': float(current_stock - required_qty),
-                            'unit': item['unit']
-                        })
-                
-                if out_of_stock:
+                if items_without_id:
                     conn.rollback()
-                    error_msg = "Out of stock ingredients: " + ", ".join(
-                        [f"{item['name']} (need {item['required']:.2f} {item['unit']}, have {item['available']:.2f} {item['unit']})" 
-                         for item in out_of_stock]
-                    )
+                    logger.warning(f"Items without menu ID: {items_without_id}")
+                    return jsonify({
+                        'success': False, 
+                        'error': f"The following items are not in the menu: {', '.join(items_without_id)}"
+                    }), 400
+                
+                ingredient_requirements = {}
+                missing_recipes = []
+                
+                for menu_item_id, order_quantity in menu_item_quantities.items():
+                    cur.execute("SELECT name FROM menu_items WHERE id = %s", (menu_item_id,))
+                    menu_item_result = cur.fetchone()
+                    menu_item_name = menu_item_result['name'] if menu_item_result else f"Item #{menu_item_id}"
+                    
+                    cur.execute("""
+                        SELECT 
+                            ri.inventory_item_id,
+                            ri.quantity as recipe_quantity,
+                            ri.unit,
+                            ii.name as inventory_name,
+                            ii.stock as current_stock,
+                            ii.unit as inventory_unit,
+                            ii.cost
+                        FROM recipe_ingredients ri
+                        JOIN inventory_items ii ON ri.inventory_item_id = ii.id
+                        WHERE ri.menu_item_id = %s
+                        AND ri.branch_id = COALESCE(%s, ri.branch_id)
+                    """, (menu_item_id, session.get('branch_id')))
+                    
+                    recipe_items = cur.fetchall()
+                    
+                    if not recipe_items:
+                        missing_recipes.append(menu_item_name)
+                        continue
+                    
+                    for ingredient in recipe_items:
+                        inv_id = ingredient['inventory_item_id']
+                        required_qty = float(str(ingredient['recipe_quantity'])) * order_quantity
+                        
+                        if inv_id not in ingredient_requirements:
+                            ingredient_requirements[inv_id] = {
+                                'name': ingredient['inventory_name'],
+                                'required': 0.0,
+                                'current_stock': float(str(ingredient['current_stock'])) if ingredient['current_stock'] is not None else 0.0,
+                                'unit': ingredient['inventory_unit'],
+                                'cost': float(str(ingredient['cost'])) if ingredient['cost'] else 0
+                            }
+                        ingredient_requirements[inv_id]['required'] += required_qty
+                
+                if missing_recipes:
+                    conn.rollback()
                     return jsonify({
                         'success': False,
-                        'error': error_msg,
-                        'out_of_stock': out_of_stock
+                        'error': f"The following items don't have recipes set up: {', '.join(missing_recipes)}",
+                        'missing_recipes': missing_recipes
                     }), 400
                 
                 # =============================================
-                # 3. DEDUCT INGREDIENTS FROM INVENTORY
+                # 2. LOCK AND CHECK INVENTORY WITH PROPER LOCKING
                 # =============================================
                 
-                for inv_id, req in ingredient_requirements.items():
-                    current_stock = float(req['current_stock']) if req['current_stock'] else 0
-                    required_qty = float(req['required']) if req['required'] else 0
-                    new_stock = current_stock - required_qty
+                if ingredient_requirements:
+                    inv_ids = list(ingredient_requirements.keys())
+                    inv_ids.sort()
+                    placeholders = ','.join(['%s'] * len(inv_ids))
                     
-                    # Ensure new_stock doesn't go negative
-                    if new_stock < 0:
-                        new_stock = 0
+                    # Use FOR UPDATE (not NOWAIT) to wait for locks
+                    # This prevents deadlocks by locking in consistent order
+                    cur.execute(f"""
+                        SELECT id, name, stock, unit, cost
+                        FROM inventory_items 
+                        WHERE id IN ({placeholders})
+                        ORDER BY id
+                        FOR UPDATE
+                    """, inv_ids)
+                    
+                    locked_items = cur.fetchall()
+                    
+                    if len(locked_items) != len(inv_ids):
+                        missing_ids = set(inv_ids) - {item['id'] for item in locked_items}
+                        conn.rollback()
+                        return jsonify({
+                            'success': False,
+                            'error': f"Inventory items not found: {missing_ids}"
+                        }), 400
+                    
+                    out_of_stock = []
+                    low_stock_warnings = []
+                    
+                    for item in locked_items:
+                        req = ingredient_requirements[item['id']]
+                        current_stock = float(str(item['stock'])) if item['stock'] is not None else 0.0
+                        required_qty = req['required']
+                        
+                        EPSILON = 0.000001
+                        
+                        if current_stock + EPSILON < required_qty:
+                            out_of_stock.append({
+                                'name': item['name'],
+                                'available': round(current_stock, 3),
+                                'required': round(required_qty, 3),
+                                'unit': item['unit']
+                            })
+                        elif round(current_stock - required_qty, 3) <= item.get('reorder', 10):
+                            low_stock_warnings.append({
+                                'name': item['name'],
+                                'remaining': round(current_stock - required_qty, 3),
+                                'unit': item['unit']
+                            })
+                    
+                    if out_of_stock:
+                        conn.rollback()
+                        error_msg = "Out of stock ingredients: " + ", ".join(
+                            [f"{item['name']} (need {item['required']:.3f} {item['unit']}, have {item['available']:.3f} {item['unit']})" 
+                             for item in out_of_stock]
+                        )
+                        return jsonify({
+                            'success': False,
+                            'error': error_msg,
+                            'out_of_stock': out_of_stock
+                        }), 400
+                    
+                    # =============================================
+                    # 3. DEDUCT INGREDIENTS FROM INVENTORY (WITH VERSION CHECK)
+                    # =============================================
+                    
+                    for inv_id, req in ingredient_requirements.items():
+                        # Get the current stock again (still locked)
+                        cur.execute("SELECT stock FROM inventory_items WHERE id = %s FOR UPDATE", (inv_id,))
+                        current_row = cur.fetchone()
+                        current_stock = float(str(current_row['stock'])) if current_row else 0
+                        required_qty = req['required']
+                        
+                        # Round to 3 decimal places to avoid floating point artifacts
+                        new_stock = round(current_stock - required_qty, 3)
+                        
+                        # Ensure new_stock doesn't go negative due to floating point
+                        if new_stock < 0 and abs(new_stock) < 0.001:
+                            new_stock = 0
+                        
+                        # Update with optimistic lock - check stock hasn't changed
+                        cur.execute("""
+                            UPDATE inventory_items 
+                            SET stock = %s, 
+                                updated_at = CURRENT_TIMESTAMP
+                            WHERE id = %s AND stock = %s
+                            RETURNING id
+                        """, (new_stock, inv_id, current_stock))
+                        
+                        if not cur.fetchone():
+                            raise Exception(f"Inventory conflict for {req['name']} - please try again")
+                        
+                        # Record transaction
+                        transaction_id = f"{int(datetime.now().timestamp() * 1000)}{inv_id}{retry_count}"
+                        timestamp_str = datetime.now().strftime('%m/%d/%Y, %I:%M:%S %p')
+                        
+                        cur.execute("""
+                            INSERT INTO inventory_transactions 
+                            (id, item_id, item_name, quantity, type, staff, timestamp, unit, cost_per_unit, branch_id)
+                            VALUES (%s, %s, %s, %s, 'sold', %s, %s, %s, %s, %s)
+                        """, (
+                            transaction_id,
+                            inv_id,
+                            req['name'],
+                            round(required_qty, 3),
+                            staff_name,
+                            timestamp_str,
+                            req['unit'],
+                            round(req['cost'], 2) if req['cost'] else 0,
+                            session.get('branch_id')
+                        ))
+                        
+                        logger.info(f"Stock deducted: {round(required_qty, 3)} {req['unit']} of {req['name']} - New stock: {new_stock}")
+                    
+                    # =============================================
+                    # 4. CREATE ORDER RECORDS
+                    # =============================================
+                    
+                    order_id = int(datetime.now().timestamp() * 1000)
+                    now = datetime.now()
+                    branch_id = session.get('branch_id')
+                    
+                    if data['table'] == 'takeout':
+                        table_display = 'Takeout'
+                    elif data['table'] == 'delivery':
+                        table_display = 'Delivery'
+                    else:
+                        table_display = f"Table {data['table']}"
+                    
+                    item_map = {}
+                    for item in data['items']:
+                        item_name = item.get('name', 'Unknown Item')
+                        if item_name in item_map:
+                            item_map[item_name] += 1
+                        else:
+                            item_map[item_name] = 1
+                    
+                    items_json = [{'name': name, 'quantity': qty} for name, qty in item_map.items()]
                     
                     cur.execute("""
-                        UPDATE inventory_items 
-                        SET stock = %s, updated_at = CURRENT_TIMESTAMP
-                        WHERE id = %s
-                    """, (new_stock, inv_id))
-                    
-                    transaction_id = f"{int(datetime.now().timestamp() * 1000)}{inv_id}"
-                    timestamp_str = datetime.now().strftime('%m/%d/%Y, %I:%M:%S %p')
-                    
-                    cur.execute("""
-                        INSERT INTO inventory_transactions 
-                        (id, item_id, item_name, quantity, type, staff, timestamp, unit, cost_per_unit)
-                        VALUES (%s, %s, %s, %s, 'sold', %s, %s, %s, %s)
+                        INSERT INTO kitchen_orders (id, table_number, time, status, created_by, items, branch_id)
+                        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s)
                     """, (
-                        transaction_id,
-                        inv_id,
-                        req['name'],
-                        req['required'],
+                        order_id,
+                        table_display,
+                        now.strftime('%I:%M %p'),
+                        'new',
                         staff_name,
-                        timestamp_str,
-                        req['unit'],
-                        req['cost']
+                        json.dumps(items_json),
+                        branch_id
                     ))
                     
-                    logger.info(f"Stock deducted: {req['required']} {req['unit']} of {req['name']} - New stock: {new_stock}")
-            
-            # =============================================
-            # 4. CREATE ORDER RECORDS (rest of function remains same)
-            # =============================================
-            
-            order_id = int(datetime.now().timestamp() * 1000)
-            now = datetime.now()
-            
-            if data['table'] == 'takeout':
-                table_display = 'Takeout'
-            elif data['table'] == 'delivery':
-                table_display = 'Delivery'
-            else:
-                table_display = f"Table {data['table']}"
-            
-            item_map = {}
-            for item in data['items']:
-                item_name = item.get('name', 'Unknown Item')
-                if item_name in item_map:
-                    item_map[item_name] += 1
+                    date_str = f"{now.month}/{now.day}/{now.year}"
+                    timestamp_str = now.strftime('%m/%d/%Y, %I:%M:%S %p')
+                    
+                    # Get customer name if customer ID is provided
+                    customer_name = None
+                    if data.get('customer'):
+                        cur.execute("SELECT name FROM customers WHERE id = %s", (data['customer'].get('id'),))
+                        customer_result = cur.fetchone()
+                        customer_name = customer_result['name'] if customer_result else None
+                    
+                    cur.execute("""
+                        INSERT INTO daily_sales (date, hour, total, items, table_number, payment_method, staff, tip, tendered, change, timestamp, branch_id, customer_name, loyalty_discount, points_earned, points_redeemed)
+                        VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """, (
+                        date_str,
+                        now.hour,
+                        round(data['total'], 2),
+                        json.dumps(data['items']),
+                        data['table'],
+                        data['paymentMethod'],
+                        staff_name,
+                        round(data.get('tip', 0), 2),
+                        round(data.get('tendered', 0), 2) if data.get('tendered') else None,
+                        round(data.get('change', 0), 2) if data.get('change') else None,
+                        timestamp_str,
+                        branch_id,
+                        customer_name,
+                        round(data.get('discount', 0), 2),
+                        data.get('customer', {}).get('pointsEarned', 0) if data.get('customer') else 0,
+                        data.get('customer', {}).get('pointsUsed', 0) if data.get('customer') else 0
+                    ))
+                    
+                    # Update customer points if applicable
+                    if data.get('customer'):
+                        cur.execute("""
+                            UPDATE customers 
+                            SET loyalty_points = loyalty_points + %s,
+                                total_spent = total_spent + %s,
+                                visit_count = visit_count + 1,
+                                updated_at = CURRENT_TIMESTAMP
+                            WHERE id = %s
+                        """, (
+                            data['customer'].get('pointsEarned', 0),
+                            round(data['total'], 2),
+                            data['customer']['id']
+                        ))
+                    
+                    # Update table status if table is selected (not takeout/delivery)
+                    table_id = data.get('table_id')
+                    if table_id and data['table'] not in ['takeout', 'delivery']:
+                        try:
+                            cur.execute("""
+                                UPDATE restaurant_tables 
+                                SET status = 'occupied',
+                                    occupied_at = CURRENT_TIMESTAMP,
+                                    occupied_by = %s,
+                                    current_order_id = %s,
+                                    updated_at = CURRENT_TIMESTAMP
+                                WHERE id = %s AND branch_id = %s
+                            """, (staff_name, order_id, table_id, branch_id))
+                            
+                            # Record occupancy history
+                            cur.execute("""
+                                INSERT INTO table_occupancy_history (table_id, order_id, status, staff_name, branch_id)
+                                VALUES (%s, %s, 'occupied', %s, %s)
+                            """, (table_id, order_id, staff_name, branch_id))
+                        except Exception as table_error:
+                            logger.warning(f"Failed to update table status: {table_error}")
+                    
+                    # Commit all changes
+                    conn.commit()
+                    
+                    response = {'success': True, 'order_id': order_id}
+                    if low_stock_warnings:
+                        response['warnings'] = {'low_stock': low_stock_warnings}
+                    
+                    # Emit WebSocket updates
+                    if branch_id:
+                        try:
+                            order_update_data = {
+                                'table': table_display,
+                                'items': items_json,
+                                'staff': staff_name,
+                                'time': now.strftime('%I:%M %p')
+                            }
+                            emit_order_update(order_id, order_update_data, branch_id)
+                        except Exception as e:
+                            logger.error(f"Failed to emit WebSocket update: {e}")
+                    
+                    logger.info(f"Order {order_id} created successfully by {staff_name}")
+                    return jsonify(response)
+                
+                # If no ingredients to deduct, just create order
                 else:
-                    item_map[item_name] = 1
-            
-            items_json = [{'name': name, 'quantity': qty} for name, qty in item_map.items()]
-            
-            branch_id = session.get('branch_id')
-            cur.execute("""
-                INSERT INTO kitchen_orders (id, table_number, time, status, created_by, items, branch_id)
-                VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s)
-            """, (
-                order_id,
-                table_display,
-                now.strftime('%I:%M %p'),
-                'new',
-                staff_name,
-                json.dumps(items_json),
-                branch_id
-            ))
-            
-            date_str = f"{now.month}/{now.day}/{now.year}"
-            timestamp_str = now.strftime('%m/%d/%Y, %I:%M:%S %p')
-            
-            cur.execute("""
-                INSERT INTO daily_sales (date, hour, total, items, table_number, payment_method, staff, tip, tendered, change, timestamp, branch_id)
-                VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s)
-            """, (
-                date_str,
-                now.hour,
-                data['total'],
-                json.dumps(data['items']),
-                data['table'],
-                data['paymentMethod'],
-                staff_name,
-                data.get('tip', 0),
-                data.get('tendered'),
-                data.get('change'),
-                timestamp_str,
-                branch_id
-            ))
-            
-            if data.get('customer'):
-                cur.execute("""
-                    UPDATE customers 
-                    SET loyalty_points = loyalty_points + %s,
-                        total_spent = total_spent + %s,
-                        visit_count = visit_count + 1,
-                        updated_at = CURRENT_TIMESTAMP
-                    WHERE id = %s
-                """, (
-                    data['customer'].get('pointsEarned', 0),
-                    data['total'],
-                    data['customer']['id']
-                ))
-            
-            conn.commit()
-            
-            response = {'success': True, 'order_id': order_id}
-            if low_stock_warnings:
-                response['warnings'] = {'low_stock': low_stock_warnings}
-            
-            if branch_id:
-                try:
-                    order_update_data = {
-                        'table': table_display,
-                        'items': items_json,
-                        'staff': staff_name,
-                        'time': now.strftime('%I:%M %p')
-                    }
-                    emit_order_update(order_id, order_update_data, branch_id)
-                except Exception as e:
-                    logger.error(f"Failed to emit WebSocket update: {e}")
-            
-            logger.info(f"Order {order_id} created successfully by {staff_name}")
-            return jsonify(response)
-            
-        except Exception as e:
-            conn.rollback()
-            logger.error(f"Order creation failed, rolling back: {e}")
-            raise e
+                    # Same order creation without inventory deduction
+                    order_id = int(datetime.now().timestamp() * 1000)
+                    now = datetime.now()
+                    branch_id = session.get('branch_id')
+                    
+                    if data['table'] == 'takeout':
+                        table_display = 'Takeout'
+                    elif data['table'] == 'delivery':
+                        table_display = 'Delivery'
+                    else:
+                        table_display = f"Table {data['table']}"
+                    
+                    item_map = {}
+                    for item in data['items']:
+                        item_name = item.get('name', 'Unknown Item')
+                        if item_name in item_map:
+                            item_map[item_name] += 1
+                        else:
+                            item_map[item_name] = 1
+                    
+                    items_json = [{'name': name, 'quantity': qty} for name, qty in item_map.items()]
+                    
+                    cur.execute("""
+                        INSERT INTO kitchen_orders (id, table_number, time, status, created_by, items, branch_id)
+                        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s)
+                    """, (
+                        order_id,
+                        table_display,
+                        now.strftime('%I:%M %p'),
+                        'new',
+                        staff_name,
+                        json.dumps(items_json),
+                        branch_id
+                    ))
+                    
+                    date_str = f"{now.month}/{now.day}/{now.year}"
+                    timestamp_str = now.strftime('%m/%d/%Y, %I:%M:%S %p')
+                    
+                    cur.execute("""
+                        INSERT INTO daily_sales (date, hour, total, items, table_number, payment_method, staff, tip, tendered, change, timestamp, branch_id)
+                        VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """, (
+                        date_str,
+                        now.hour,
+                        round(data['total'], 2),
+                        json.dumps(data['items']),
+                        data['table'],
+                        data['paymentMethod'],
+                        staff_name,
+                        round(data.get('tip', 0), 2),
+                        round(data.get('tendered', 0), 2) if data.get('tendered') else None,
+                        round(data.get('change', 0), 2) if data.get('change') else None,
+                        timestamp_str,
+                        branch_id
+                    ))
+                    
+                    # Update customer points if applicable
+                    if data.get('customer'):
+                        cur.execute("""
+                            UPDATE customers 
+                            SET loyalty_points = loyalty_points + %s,
+                                total_spent = total_spent + %s,
+                                visit_count = visit_count + 1,
+                                updated_at = CURRENT_TIMESTAMP
+                            WHERE id = %s
+                        """, (
+                            data['customer'].get('pointsEarned', 0),
+                            round(data['total'], 2),
+                            data['customer']['id']
+                        ))
+                    
+                    conn.commit()
+                    
+                    response = {'success': True, 'order_id': order_id}
+                    
+                    if branch_id:
+                        try:
+                            order_update_data = {
+                                'table': table_display,
+                                'items': items_json,
+                                'staff': staff_name,
+                                'time': now.strftime('%I:%M %p')
+                            }
+                            emit_order_update(order_id, order_update_data, branch_id)
+                        except Exception as e:
+                            logger.error(f"Failed to emit WebSocket update: {e}")
+                    
+                    logger.info(f"Order {order_id} created successfully by {staff_name}")
+                    return jsonify(response)
+                    
+            except Exception as e:
+                error_str = str(e).lower()
+                # Retry on deadlock or timeout
+                if 'deadlock' in error_str or 'timeout' in error_str or 'conflict' in error_str:
+                    retry_count += 1
+                    logger.warning(f"Order creation conflict (attempt {retry_count}/{max_retries}): {e}")
+                    if retry_count < max_retries:
+                        conn.rollback()
+                        time.sleep(retry_delay)
+                        retry_delay *= 2  # Exponential backoff
+                        continue
+                raise e
+        
+        # If we get here, all retries failed
+        conn.rollback()
+        return jsonify({'success': False, 'error': 'System busy. Please try again.'}), 503
             
     except Exception as e:
         logger.error(f"Error creating order: {e}")
+        import traceback
+        traceback.print_exc()
+        if conn:
+            try:
+                conn.rollback()
+            except:
+                pass
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
-            conn.autocommit = True
+            try:
+                conn.autocommit = True
+            except:
+                pass
             release_db_connection(conn)
 
 # =============================================

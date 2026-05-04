@@ -1036,6 +1036,78 @@ async function autoSyncAllData() {
 }
 
 // =============================================
+// TAB PERSISTENCE FUNCTIONS
+// =============================================
+
+// Restore last active tab after page refresh
+function restoreLastActiveTab() {
+  const savedTab = sessionStorage.getItem("currentTab");
+  if (!savedTab) {
+    console.log("No saved tab found, using default");
+    return;
+  }
+
+  // Small delay to ensure DOM is ready and permissions are applied
+  setTimeout(() => {
+    // Check if the saved tab is still accessible
+    const navItem = Array.from(document.querySelectorAll(".nav-item")).find(
+      (item) => {
+        const onclick = item.getAttribute("onclick");
+        return onclick && onclick.includes(`'${savedTab}'`);
+      },
+    );
+
+    if (navItem && navItem.style.display !== "none") {
+      // Check permissions for the saved tab
+      let hasAccess = true;
+      const permissionMap = {
+        inventory: "inventory",
+        reports: "reports",
+        settings: "settings",
+        kitchen: "kitchen",
+        pos: "pos",
+      };
+
+      // Check role-based permissions
+      if (permissionMap[savedTab] && !hasPermission(permissionMap[savedTab])) {
+        hasAccess = false;
+        console.log(`Permission denied for tab: ${savedTab}`);
+      }
+
+      // Cooks cannot access overview tab
+      if (savedTab === "overview" && currentUser?.role === "cook") {
+        hasAccess = false;
+        console.log("Cooks cannot access overview tab");
+      }
+
+      if (hasAccess) {
+        switchTab(savedTab);
+        console.log(`✅ Restored last active tab: ${savedTab}`);
+      } else {
+        // Fallback to default tab based on role
+        const defaultTab =
+          currentUser?.role === "cook" ? "kitchen" : "overview";
+        switchTab(defaultTab);
+        console.log(`⚠️ Fallback to default tab: ${defaultTab}`);
+      }
+    } else {
+      // Nav item not found or hidden, use default
+      const defaultTab = currentUser?.role === "cook" ? "kitchen" : "overview";
+      switchTab(defaultTab);
+      console.log(`⚠️ Nav item not found, using default: ${defaultTab}`);
+    }
+  }, 150);
+}
+
+// Save current tab to sessionStorage
+function saveCurrentTab(tabName) {
+  if (tabName) {
+    sessionStorage.setItem("currentTab", tabName);
+    console.log(`💾 Saved current tab: ${tabName}`);
+  }
+}
+
+// =============================================
 // LANGUAGE SUPPORT (NEW)
 // =============================================
 let currentLanguage = "en";
@@ -3850,19 +3922,6 @@ function resetReportFilters() {
 }
 
 // =============================================
-// SECURITY & SESSION MANAGEMENT
-// =============================================
-let sessionTimeout = 30 * 60 * 1000;
-let sessionTimer = null;
-let lastActivity = Date.now();
-let failedLoginAttempts = 0;
-let maxLoginAttempts = 5;
-let lockoutUntil = null;
-let lockoutDuration = 15 * 60 * 1000;
-let auditLogs = [];
-const ENCRYPTION_KEY = "POS-System-v1";
-
-// =============================================
 // API BASE URL
 // =============================================
 const API_BASE = "";
@@ -3953,18 +4012,158 @@ async function migratePINs() {
 // SESSION MANAGEMENT
 // =============================================
 
-// Start session timer
-function startSessionTimer() {
-  if (sessionTimer) {
-    clearInterval(sessionTimer);
+let sessionTimerInterval = null;
+let sessionWarningShown = false;
+
+// Initialize session management after login
+// Initialize session management after login
+function initSessionManagement() {
+  console.log("🕐 Initializing session management...");
+
+  // Load saved settings
+  const savedTimeout = localStorage.getItem("sessionTimeout");
+  if (savedTimeout) {
+    sessionTimeout = parseInt(savedTimeout);
   }
 
-  updateSessionTimer();
-  sessionTimer = setInterval(updateSessionTimer, 1000);
+  // Reset last activity to NOW (not 0)
+  lastActivity = Date.now();
+  sessionWarningShown = false;
+
+  // Reset the indicator visual
+  const indicator = document.getElementById("session-indicator");
+  if (indicator) {
+    indicator.classList.remove("warning", "danger");
+    indicator.style.background = "#f8f9fa";
+    indicator.style.color = "#2c3e50";
+  }
+
+  // Start the session timer
+  startSessionTimer();
+
+  // Attach activity listeners
+  attachActivityListeners();
+
+  // Update timer display immediately
+  updateSessionTimerDisplay();
+
+  console.log(
+    `✅ Session management initialized with ${sessionTimeout / 60000} minute timeout`,
+  );
 }
 
-// Update session timer display
-function updateSessionTimer() {
+// Reset session activity timestamp
+function resetSessionActivity() {
+  lastActivity = Date.now();
+  sessionWarningShown = false;
+
+  // Update timer display immediately
+  updateSessionTimerDisplay();
+
+  // Remove warning classes
+  const indicator = document.getElementById("session-indicator");
+  if (indicator) {
+    indicator.classList.remove("warning", "danger");
+    // Reset to normal style
+    indicator.style.background = "#f8f9fa";
+    indicator.style.color = "#2c3e50";
+  }
+
+  console.log("🔄 Session activity reset");
+}
+
+// Attach event listeners for user activity
+function attachActivityListeners() {
+  // Use event delegation on document for all click events
+  // This ensures dynamically added elements also trigger reset
+  document.removeEventListener("click", handleActivity);
+  document.removeEventListener("keydown", handleActivity);
+  document.removeEventListener("mousemove", handleActivity);
+  document.removeEventListener("scroll", handleActivity);
+  document.removeEventListener("touchstart", handleActivity);
+  document.removeEventListener("touchmove", handleActivity);
+  document.removeEventListener("wheel", handleActivity);
+
+  document.addEventListener("click", handleActivity);
+  document.addEventListener("keydown", handleActivity);
+  document.addEventListener("mousemove", handleActivity);
+  document.addEventListener("scroll", handleActivity);
+  document.addEventListener("touchstart", handleActivity);
+  document.addEventListener("touchmove", handleActivity);
+  document.addEventListener("wheel", handleActivity);
+
+  console.log("✅ Activity listeners attached (event delegation)");
+}
+
+// Central activity handler
+function handleActivity() {
+  resetSessionActivity();
+}
+
+// Start the session timer
+function startSessionTimer() {
+  // Clear existing timer
+  if (sessionTimerInterval) {
+    clearInterval(sessionTimerInterval);
+    sessionTimerInterval = null;
+  }
+
+  // Start new timer that updates every second
+  sessionTimerInterval = setInterval(() => {
+    // Only run if user is logged in and dashboard is visible
+    const dashboard = document.getElementById("dashboard");
+    if (!currentUser || !dashboard || dashboard.style.display !== "block") {
+      return;
+    }
+
+    const now = Date.now();
+    const elapsed = now - lastActivity;
+    const remaining = Math.max(0, sessionTimeout - elapsed);
+
+    // Update timer display
+    updateSessionTimerDisplay();
+
+    // Check for warning (last 5 minutes)
+    if (remaining <= 300000 && remaining > 0 && !sessionWarningShown) {
+      sessionWarningShown = true;
+      const indicator = document.getElementById("session-indicator");
+      if (indicator) {
+        indicator.classList.add("warning");
+        indicator.style.background = "#fff3e0";
+        indicator.style.color = "#f57c00";
+      }
+      showNotification(
+        `Session will expire in ${Math.ceil(remaining / 60000)} minute(s) due to inactivity`,
+        "warning",
+      );
+    }
+
+    // Check for danger (last 1 minute)
+    if (remaining <= 60000 && remaining > 0) {
+      const indicator = document.getElementById("session-indicator");
+      if (indicator) {
+        indicator.classList.remove("warning");
+        indicator.classList.add("danger");
+        indicator.style.background = "#ffebee";
+        indicator.style.color = "#e74c3c";
+      }
+    }
+
+    // Auto logout if timeout reached
+    if (remaining <= 0 && currentUser) {
+      console.log("⏰ Session timeout reached - auto logout");
+      autoLogout();
+    }
+  }, 1000);
+
+  console.log("✅ Session timer started");
+}
+
+// Update the session timer display
+function updateSessionTimerDisplay() {
+  const timerDisplay = document.getElementById("session-timer");
+  if (!timerDisplay) return;
+
   const now = Date.now();
   const elapsed = now - lastActivity;
   const remaining = Math.max(0, sessionTimeout - elapsed);
@@ -3972,87 +4171,102 @@ function updateSessionTimer() {
   const minutes = Math.floor(remaining / 60000);
   const seconds = Math.floor((remaining % 60000) / 1000);
 
-  const timerDisplay = document.getElementById("session-timer");
-  const indicator = document.getElementById("session-indicator");
+  timerDisplay.textContent = `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
 
-  if (timerDisplay) {
-    timerDisplay.textContent = `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
-  }
-
-  // Update indicator color based on remaining time
-  if (indicator) {
-    indicator.classList.remove("warning", "danger");
-    if (remaining < 300000) {
-      // Less than 5 minutes
-      indicator.classList.add("danger");
-    } else if (remaining < 600000) {
-      // Less than 10 minutes
-      indicator.classList.add("warning");
+  // Add visual indicator when time is low
+  if (remaining <= 300000 && remaining > 0) {
+    timerDisplay.style.fontWeight = "bold";
+    if (remaining <= 60000) {
+      timerDisplay.style.color = "#e74c3c";
+    } else {
+      timerDisplay.style.color = "#f39c12";
     }
+  } else {
+    timerDisplay.style.fontWeight = "normal";
+    timerDisplay.style.color = "inherit";
   }
-
-  if (remaining <= 0) {
-    autoLogout();
-  }
-}
-
-// Reset session on user activity
-function resetSession() {
-  lastActivity = Date.now();
-  updateSessionTimer();
 }
 
 // Auto logout due to inactivity
-function autoLogout() {
-  addAuditLog(
-    currentUser?.name || "Unknown",
-    "TIMEOUT",
-    "Session expired due to inactivity",
-  );
-  showNotification(__("Session expired"), "warning");
-  logout();
-}
+async function autoLogout() {
+  console.log("🚪 Auto-logging out due to inactivity");
 
-// Check if user is locked out
-function isLockedOut() {
-  if (lockoutUntil && Date.now() < lockoutUntil) {
-    const remainingMinutes = Math.ceil((lockoutUntil - Date.now()) / 60000);
-    showNotification(
-      __("Account locked").replace("{minutes}", remainingMinutes),
-      "error",
-    );
-    return true;
+  // Clear session timer
+  if (sessionTimerInterval) {
+    clearInterval(sessionTimerInterval);
+    sessionTimerInterval = null;
   }
-  return false;
-}
 
-// Record failed login attempt
-function recordFailedAttempt() {
-  failedLoginAttempts++;
+  // Remove activity listeners
+  removeActivityListeners();
 
-  if (failedLoginAttempts >= maxLoginAttempts) {
-    lockoutUntil = Date.now() + lockoutDuration;
+  // Add audit log
+  if (currentUser) {
     addAuditLog(
-      "System",
-      "LOCKOUT",
-      `Account locked for ${lockoutDuration / 60000} minutes after ${failedLoginAttempts} failed attempts`,
+      currentUser.name,
+      "TIMEOUT",
+      "Session expired due to inactivity",
     );
-    showNotification(
-      __("Too many failed attempts").replace(
-        "{minutes}",
-        lockoutDuration / 60000,
-      ),
-      "error",
-    );
-    return true;
   }
-  return false;
+
+  showNotification(
+    "Session expired due to inactivity. Please login again.",
+    "warning",
+  );
+
+  // Perform logout
+  await logout();
 }
 
-// Reset failed attempts on successful login
-function resetFailedAttempts() {
-  failedLoginAttempts = 0;
-  lockoutUntil = null;
+// Remove activity listeners
+function removeActivityListeners() {
+  const events = [
+    "mousedown",
+    "keydown",
+    "click",
+    "scroll",
+    "mousemove",
+    "touchstart",
+    "touchmove",
+    "wheel",
+  ];
+
+  events.forEach((event) => {
+    document.removeEventListener(event, resetSessionActivity);
+  });
+
+  const mainContent = document.querySelector(".main-content");
+  if (mainContent) {
+    events.forEach((event) => {
+      mainContent.removeEventListener(event, resetSessionActivity);
+    });
+  }
+
+  console.log("✅ Activity listeners removed");
+}
+
+// Get current session remaining time (in seconds)
+function getSessionRemainingTime() {
+  const elapsed = Date.now() - lastActivity;
+  return Math.max(0, Math.floor((sessionTimeout - elapsed) / 1000));
+}
+
+// Extend session manually (if user wants more time)
+function extendSession() {
+  lastActivity = Date.now();
+  sessionWarningShown = false;
+
+  // Reset indicator visual
+  const indicator = document.getElementById("session-indicator");
+  if (indicator) {
+    indicator.classList.remove("warning", "danger");
+    indicator.style.background = "#f8f9fa";
+    indicator.style.color = "#2c3e50";
+  }
+
+  updateSessionTimerDisplay();
+  showNotification("Session extended!", "success");
+  console.log("🔋 Session manually extended");
 }
 
 // =============================================
@@ -4185,6 +4399,7 @@ function openSecuritySettings() {
     return;
   }
 
+  // Load current settings
   document.getElementById("session-timeout").value = sessionTimeout / 60000;
   document.getElementById("max-login-attempts").value = maxLoginAttempts;
   document.getElementById("lockout-duration").value = lockoutDuration / 60000;
@@ -4206,12 +4421,12 @@ function saveSecuritySettings() {
     parseInt(document.getElementById("lockout-duration").value) * 60000;
 
   if (newTimeout < 60000) {
-    showNotification(__("Timeout minimum error"), "error");
+    showNotification("Session timeout must be at least 1 minute", "error");
     return;
   }
 
   if (newMaxAttempts < 3 || newMaxAttempts > 10) {
-    showNotification(__("Max attempts range error"), "error");
+    showNotification("Max attempts must be between 3 and 10", "error");
     return;
   }
 
@@ -4224,9 +4439,18 @@ function saveSecuritySettings() {
   localStorage.setItem("maxLoginAttempts", maxLoginAttempts);
   localStorage.setItem("lockoutDuration", lockoutDuration);
 
+  // Restart session timer with new timeout
+  if (currentUser) {
+    resetSessionActivity();
+    if (sessionTimerInterval) {
+      clearInterval(sessionTimerInterval);
+      startSessionTimer();
+    }
+  }
+
   addAuditLog(currentUser.name, "UPDATE", "Updated security settings");
   closeSecuritySettingsModal();
-  showNotification(__("Security settings saved"), "success");
+  showNotification("Security settings saved", "success");
 }
 
 // =============================================
@@ -4604,17 +4828,32 @@ function saveCurrencySettings() {
 // =============================================
 // CHART INITIALIZATION
 // =============================================
-
 function initializeCharts() {
   console.log("Initializing charts...");
+
+  // Only initialize if we're on the overview tab or if charts will be visible
+  // Use a flag to prevent multiple initializations
+  if (window.chartsInitialized) {
+    console.log("Charts already initialized");
+    return;
+  }
+
+  // Check if we're on overview tab
+  const isOverviewActive = document
+    .getElementById("overview-tab")
+    ?.classList.contains("active");
 
   // Initialize hourly chart
   const hourlyCtx = document.getElementById("hourlyChart")?.getContext("2d");
   if (hourlyCtx) {
-    if (hourlyChart) {
-      hourlyChart.destroy();
+    // Only destroy if the chart exists and has a destroy method
+    if (
+      window.hourlyChart &&
+      typeof window.hourlyChart.destroy === "function"
+    ) {
+      window.hourlyChart.destroy();
     }
-    hourlyChart = new Chart(hourlyCtx, {
+    window.hourlyChart = new Chart(hourlyCtx, {
       type: "line",
       data: {
         labels: [
@@ -4636,7 +4875,7 @@ function initializeCharts() {
         datasets: [
           {
             label: "Sales",
-            data: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            data: new Array(14).fill(0),
             borderColor: "#3498db",
             backgroundColor: "rgba(52, 152, 219, 0.1)",
             tension: 0.4,
@@ -4684,10 +4923,14 @@ function initializeCharts() {
     .getElementById("categoryChart")
     ?.getContext("2d");
   if (categoryCtx) {
-    if (categoryChart) {
-      categoryChart.destroy();
+    // Only destroy if the chart exists and has a destroy method
+    if (
+      window.categoryChart &&
+      typeof window.categoryChart.destroy === "function"
+    ) {
+      window.categoryChart.destroy();
     }
-    categoryChart = new Chart(categoryCtx, {
+    window.categoryChart = new Chart(categoryCtx, {
       type: "doughnut",
       data: {
         labels: ["Mains", "Drinks", "Appetizers", "Sides", "Desserts"],
@@ -4739,7 +4982,41 @@ function initializeCharts() {
   } else {
     console.log("⚠️ Category chart canvas not found");
   }
+
+  window.chartsInitialized = true;
+
+  // If we're on overview tab, update charts immediately
+  if (isOverviewActive) {
+    setTimeout(() => {
+      updateCharts();
+    }, 100);
+  }
 }
+
+// Override updateCharts to re-initialize if needed
+const originalUpdateCharts = window.updateCharts;
+window.updateCharts = function () {
+  // Check if on overview tab
+  const isOverviewActive = document
+    .getElementById("overview-tab")
+    ?.classList.contains("active");
+  if (!isOverviewActive) {
+    console.log("Not on overview tab, skipping chart update");
+    return;
+  }
+
+  // Re-initialize charts if they were destroyed or don't exist
+  if (!window.hourlyChart || !window.categoryChart) {
+    window.chartsInitialized = false;
+    initializeCharts();
+    return;
+  }
+
+  // Call original update function
+  if (originalUpdateCharts && typeof originalUpdateCharts === "function") {
+    originalUpdateCharts();
+  }
+};
 
 // =============================================
 // INITIALIZATION
@@ -4982,11 +5259,39 @@ async function completeSetup() {
   const adminName = document.getElementById("admin-full-name").value.trim();
   const adminPin = document.getElementById("admin-pin").value;
   const adminEmail = document.getElementById("admin-email").value;
+  const adminConfirmPin = document.getElementById("admin-confirm-pin").value;
+
+  // Validate admin name
+  if (!adminName) {
+    showNotification(__("Please enter admin name"), "error");
+    return;
+  }
+
+  // Validate PIN
+  if (!adminPin || adminPin.length < 6 || adminPin.length > 8) {
+    showNotification(__("Please enter a 6-8 digit PIN"), "error");
+    return;
+  }
+
+  // Check if PINs match
+  if (adminPin !== adminConfirmPin) {
+    showNotification(__("PINs do not match"), "error");
+    return;
+  }
+
+  // Validate email if provided
+  if (adminEmail) {
+    const emailValidation = Validators.validateEmail(adminEmail);
+    if (!emailValidation.valid) {
+      showNotification(emailValidation.message, "error");
+      return;
+    }
+  }
 
   const adminUser = {
     name: adminName,
     pin: adminPin,
-    email: adminEmail,
+    email: adminEmail || "",
     role: "admin",
     permissions: {
       pos: true,
@@ -4998,8 +5303,18 @@ async function completeSetup() {
     },
   };
 
+  const restaurantName = document
+    .getElementById("restaurant-name")
+    .value.trim();
+
+  // Validate restaurant name
+  if (!restaurantName) {
+    showNotification(__("Please enter restaurant name"), "error");
+    return;
+  }
+
   const restaurantInfo = {
-    name: document.getElementById("restaurant-name").value.trim(),
+    name: restaurantName,
     address: document.getElementById("restaurant-address").value.trim(),
     city: document.getElementById("restaurant-city").value.trim(),
     state: document.getElementById("restaurant-state").value.trim(),
@@ -5009,12 +5324,30 @@ async function completeSetup() {
     logo: null,
   };
 
+  // Validate tax rate
+  if (
+    isNaN(restaurantInfo.taxRate) ||
+    restaurantInfo.taxRate < 0 ||
+    restaurantInfo.taxRate > 100
+  ) {
+    showNotification(__("Please enter a valid tax rate (0-100)"), "error");
+    return;
+  }
+
+  // Show loading state on the complete button
+  const completeBtn = document.getElementById("complete-setup-btn");
+  const originalText = completeBtn.innerHTML;
+  completeBtn.innerHTML =
+    '<i class="fas fa-spinner fa-spin"></i> Setting up...';
+  completeBtn.disabled = true;
+
   try {
     const response = await fetch(`${API_BASE}/api/setup/init`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
+      credentials: "include",
       body: JSON.stringify({
         admin: adminUser,
         restaurant: restaurantInfo,
@@ -5025,19 +5358,407 @@ async function completeSetup() {
     const data = await response.json();
 
     if (data.success) {
+      // Save to localStorage as backup
+      const initialUsers = [
+        {
+          id: 1,
+          name: adminName,
+          pin: await hashPIN(adminPin),
+          email: adminEmail,
+          role: "admin",
+          permissions: adminUser.permissions,
+          createdAt: new Date().toISOString(),
+        },
+      ];
+      localStorage.setItem("users", JSON.stringify(initialUsers));
+
+      const initialRestaurantInfo = {
+        ...restaurantInfo,
+        tax_rate: restaurantInfo.taxRate,
+        receiptFooter: "Thank you for dining with us! Please come again.",
+      };
+      localStorage.setItem(
+        "restaurantInfo",
+        JSON.stringify(initialRestaurantInfo),
+      );
+
+      // Store branch info
+      if (data.branch) {
+        localStorage.setItem("branches", JSON.stringify([data.branch]));
+        localStorage.setItem("currentBranch", JSON.stringify(data.branch));
+        localStorage.setItem("lastSelectedBranch", data.branch.id);
+      }
+
+      // Hide startup screen, show login screen
       document.getElementById("startup-screen").style.display = "none";
       document.getElementById("login-screen").style.display = "flex";
       document.getElementById("login-restaurant-name").textContent =
         restaurantInfo.name;
 
-      showNotification(__("Setup Complete"), "success");
+      // Update login screen logo if any
+      if (restaurantInfo.logo) {
+        const loginLogo = document.querySelector(".login-logo");
+        if (loginLogo) {
+          loginLogo.innerHTML = `<img src="${restaurantInfo.logo}" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">`;
+        }
+      }
+
+      showNotification(__("Setup Complete! Please login."), "success");
+
+      // Clear any previous PIN input
+      clearPin();
+
+      // Focus the PIN input area
+      setTimeout(() => {
+        const loginScreen = document.getElementById("login-screen");
+        if (loginScreen) {
+          loginScreen.focus();
+        }
+      }, 500);
     } else {
-      showNotification(__("Setup Failed") + ": " + data.error, "error");
+      showNotification(
+        __("Setup Failed") + ": " + (data.error || "Unknown error"),
+        "error",
+      );
     }
   } catch (error) {
     console.error("Setup failed:", error);
-    // ... rest of fallback code
+
+    // =============================================
+    // OFFLINE FALLBACK - Save to localStorage only
+    // =============================================
+
+    console.log("⚠️ API unavailable - saving setup to localStorage only");
+
+    // Create default branch
+    const defaultBranch = {
+      id: 1,
+      name: restaurantInfo.name || "Main Branch",
+      code: "MAIN-001",
+      address: restaurantInfo.address || "",
+      phone: restaurantInfo.phone || "",
+      email: adminEmail || "",
+      manager: adminName,
+      is_default: true,
+      is_current: true,
+      created_at: new Date().toISOString(),
+    };
+
+    // Hash the PIN for storage
+    const hashedPin = await hashPIN(adminPin);
+
+    // Create admin user
+    const adminUserLocal = {
+      id: 1,
+      name: adminName,
+      pin: hashedPin,
+      email: adminEmail || "",
+      role: "admin",
+      permissions: adminUser.permissions,
+      branch_id: defaultBranch.id,
+      branchPermissions: {
+        viewAllBranches: true,
+        canSwitchBranch: true,
+        canManageBranches: true,
+        assignedBranches: [defaultBranch.id.toString()],
+      },
+      created_at: new Date().toISOString(),
+    };
+
+    // Save to localStorage
+    localStorage.setItem("users", JSON.stringify([adminUserLocal]));
+    localStorage.setItem("branches", JSON.stringify([defaultBranch]));
+    localStorage.setItem("currentBranch", JSON.stringify(defaultBranch));
+    localStorage.setItem("lastSelectedBranch", defaultBranch.id);
+
+    const restaurantInfoLocal = {
+      ...restaurantInfo,
+      tax_rate: restaurantInfo.taxRate,
+      receiptFooter: "Thank you for dining with us! Please come again.",
+    };
+    localStorage.setItem("restaurantInfo", JSON.stringify(restaurantInfoLocal));
+
+    // Create empty arrays for other data
+    localStorage.setItem("menuItems", JSON.stringify([]));
+    localStorage.setItem("inventoryItems", JSON.stringify([]));
+    localStorage.setItem("customers", JSON.stringify([]));
+    localStorage.setItem("kitchenOrders", JSON.stringify([]));
+    localStorage.setItem("dailySales", JSON.stringify([]));
+
+    // Add sample data if minimal or demo option was selected
+    if (setupOption === "minimal") {
+      const minimalMenu = [
+        {
+          id: Date.now() + 1,
+          name: "Nyama Choma",
+          price: 800,
+          category: "Mains",
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 2,
+          name: "Ugali",
+          price: 150,
+          category: "Sides",
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 3,
+          name: "Soda",
+          price: 80,
+          category: "Drinks",
+          branch_id: defaultBranch.id,
+        },
+      ];
+      localStorage.setItem("menuItems", JSON.stringify(minimalMenu));
+
+      const minimalInventory = [
+        {
+          id: Date.now() + 4,
+          name: "Beef",
+          stock: 20,
+          unit: "kg",
+          reorder: 5,
+          cost: 500,
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 5,
+          name: "Maize Flour",
+          stock: 30,
+          unit: "kg",
+          reorder: 10,
+          cost: 120,
+          branch_id: defaultBranch.id,
+        },
+      ];
+      localStorage.setItem("inventoryItems", JSON.stringify(minimalInventory));
+    } else if (setupOption === "demo") {
+      const demoMenu = [
+        {
+          id: Date.now() + 1,
+          name: "Nyama Choma",
+          price: 800,
+          category: "Mains",
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 2,
+          name: "Ugali",
+          price: 150,
+          category: "Sides",
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 3,
+          name: "Sukuma Wiki",
+          price: 120,
+          category: "Sides",
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 4,
+          name: "Kachumbari",
+          price: 100,
+          category: "Appetizers",
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 5,
+          name: "Soda",
+          price: 80,
+          category: "Drinks",
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 6,
+          name: "Chapati",
+          price: 50,
+          category: "Sides",
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 7,
+          name: "Beef Stew",
+          price: 450,
+          category: "Mains",
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 8,
+          name: "French Fries",
+          price: 180,
+          category: "Sides",
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 9,
+          name: "Chicken Wings",
+          price: 350,
+          category: "Appetizers",
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 10,
+          name: "Ice Cream",
+          price: 120,
+          category: "Desserts",
+          branch_id: defaultBranch.id,
+        },
+      ];
+      localStorage.setItem("menuItems", JSON.stringify(demoMenu));
+
+      const demoInventory = [
+        {
+          id: Date.now() + 11,
+          name: "Beef",
+          stock: 50,
+          unit: "kg",
+          reorder: 10,
+          cost: 500,
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 12,
+          name: "Maize Flour",
+          stock: 100,
+          unit: "kg",
+          reorder: 20,
+          cost: 120,
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 13,
+          name: "Sukuma Wiki",
+          stock: 30,
+          unit: "bunch",
+          reorder: 5,
+          cost: 50,
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 14,
+          name: "Tomatoes",
+          stock: 20,
+          unit: "kg",
+          reorder: 5,
+          cost: 80,
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 15,
+          name: "Onions",
+          stock: 15,
+          unit: "kg",
+          reorder: 5,
+          cost: 60,
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 16,
+          name: "Cooking Oil",
+          stock: 40,
+          unit: "liter",
+          reorder: 10,
+          cost: 250,
+          branch_id: defaultBranch.id,
+        },
+        {
+          id: Date.now() + 17,
+          name: "Chicken",
+          stock: 30,
+          unit: "kg",
+          reorder: 8,
+          cost: 400,
+          branch_id: defaultBranch.id,
+        },
+      ];
+      localStorage.setItem("inventoryItems", JSON.stringify(demoInventory));
+    }
+
+    // Show success message
+    document.getElementById("startup-screen").style.display = "none";
+    document.getElementById("login-screen").style.display = "flex";
+    document.getElementById("login-restaurant-name").textContent =
+      restaurantInfo.name;
+
+    showNotification(
+      __("Setup Complete (Offline Mode)! Please login."),
+      "success",
+    );
+
+    // Clear PIN and focus
+    clearPin();
+    setTimeout(() => {
+      const loginScreen = document.getElementById("login-screen");
+      if (loginScreen) {
+        loginScreen.focus();
+      }
+    }, 500);
+  } finally {
+    // Restore button state
+    completeBtn.innerHTML = originalText;
+    completeBtn.disabled = false;
   }
+}
+
+// =============================================
+// SECURITY & SESSION MANAGEMENT
+// =============================================
+let sessionTimeout = 30 * 60 * 1000;
+let sessionTimer = null;
+let lastActivity = Date.now();
+let failedLoginAttempts = 0;
+let maxLoginAttempts = 5;
+let lockoutUntil = null;
+let lockoutDuration = 15 * 60 * 1000;
+let auditLogs = [];
+const ENCRYPTION_KEY = "POS-System-v1";
+
+// Add these functions BEFORE the login function
+function isLockedOut() {
+  if (lockoutUntil && Date.now() < lockoutUntil) {
+    const remainingMinutes = Math.ceil((lockoutUntil - Date.now()) / 60000);
+    showNotification(
+      `Account locked. Please try again in ${remainingMinutes} minute(s).`,
+      "error",
+    );
+    return true;
+  }
+  return false;
+}
+
+function recordFailedAttempt() {
+  failedLoginAttempts++;
+
+  const remainingAttempts = maxLoginAttempts - failedLoginAttempts;
+
+  if (remainingAttempts > 0) {
+    showNotification(
+      `Invalid PIN. ${remainingAttempts} attempt(s) remaining before lockout.`,
+      "warning",
+    );
+  }
+
+  if (failedLoginAttempts >= maxLoginAttempts) {
+    lockoutUntil = Date.now() + lockoutDuration;
+    addAuditLog(
+      "System",
+      "LOCKOUT",
+      `Account locked for ${lockoutDuration / 60000} minutes after ${failedLoginAttempts} failed attempts`,
+    );
+    showNotification(
+      `Too many failed attempts. Account locked for ${lockoutDuration / 60000} minutes.`,
+      "error",
+    );
+    return true;
+  }
+  return false;
+}
+
+function resetFailedAttempts() {
+  failedLoginAttempts = 0;
+  lockoutUntil = null;
 }
 
 // =============================================
@@ -5141,7 +5862,7 @@ function updateSidebarLogo(info) {
   }
 }
 
-// LOGIN FUNCTION - UPDATED
+// LOGIN FUNCTION
 async function login() {
   if (isLockedOut()) {
     clearPin();
@@ -5171,55 +5892,73 @@ async function login() {
       // Reset failed attempts on successful login
       resetFailedAttempts();
 
+      // Update UI with user info
       document.getElementById("staff-name").textContent = currentUser.name;
       document.getElementById("staff-role").textContent = currentUser.role;
       document.getElementById("current-staff-name").textContent =
         currentUser.name;
 
+      // Apply permissions based on user role
       applyPermissions();
+
+      // Load restaurant info for the dashboard
       await loadRestaurantInfo();
 
-      // INITIALIZE BRANCHES AFTER LOGIN
+      // Initialize branches after login
       await initBranches();
 
+      // Show dashboard, hide login screen
       document.getElementById("login-screen").style.display = "none";
       document.getElementById("dashboard").style.display = "block";
 
-      // Start session timer
-      startSessionTimer();
+      // Restore the last active tab before logout/refresh
+      restoreLastActiveTab();
 
-      // Add activity listeners
-      setupActivityListeners();
+      // Start session management
+      initSessionManagement();
 
+      // Load all dashboard data
       await loadAllData();
 
+      // Clear PIN input
       clearPin();
+
+      // Log audit trail
       addAuditLog(currentUser.name, "LOGIN", "Successful login");
+
+      // Show welcome notification
       showNotification(
         __("Welcome") + ", " + currentUser.name + "!",
         "success",
       );
+
+      console.log(
+        `✅ User ${currentUser.name} logged in successfully at ${new Date().toLocaleString()}`,
+      );
     } else {
-      // Show the actual error from server
+      // Handle failed login
       console.error("Login failed:", data);
       showNotification(data.error || "Invalid PIN", "error");
       clearPin();
+
+      // Record failed attempt for lockout
+      recordFailedAttempt();
     }
   } catch (error) {
-    console.error("Login failed:", error);
+    console.error("Login error - trying offline mode:", error);
 
-    // Local storage fallback with hashed PIN verification
-    const users = JSON.parse(localStorage.getItem("users") || "[]");
+    // Load users from localStorage
+    let users = JSON.parse(localStorage.getItem("users") || "[]");
 
-    // Migrate PINs if needed
+    // Migrate PINs if needed (from plain text to hashed)
     await migratePINs();
 
     // Reload users after potential migration
-    const updatedUsers = JSON.parse(localStorage.getItem("users") || "[]");
+    users = JSON.parse(localStorage.getItem("users") || "[]");
 
     // Find user by verifying hashed PIN
     let foundUser = null;
-    for (let user of updatedUsers) {
+    for (let user of users) {
       if (await verifyPIN(currentPin, user.pin)) {
         foundUser = user;
         break;
@@ -5227,47 +5966,77 @@ async function login() {
     }
 
     if (foundUser) {
+      // Reset failed attempts on successful offline login
       resetFailedAttempts();
+
       currentUser = foundUser;
 
+      // Update UI with user info
       document.getElementById("staff-name").textContent = foundUser.name;
       document.getElementById("staff-role").textContent = foundUser.role;
       document.getElementById("current-staff-name").textContent =
         foundUser.name;
 
+      // Apply permissions
       applyPermissions();
+
+      // Load restaurant info from cache
       await loadRestaurantInfo();
 
-      // INITIALIZE BRANCHES AFTER LOGIN (OFFLINE MODE)
+      // Initialize branches from localStorage
       await initBranches();
 
+      // Show dashboard
       document.getElementById("login-screen").style.display = "none";
       document.getElementById("dashboard").style.display = "block";
 
-      // Start session timer
-      startSessionTimer();
+      // Restore last active tab
+      restoreLastActiveTab();
 
-      // Add activity listeners
-      setupActivityListeners();
+      // Start session management
+      initSessionManagement();
 
+      // Load data from localStorage
       loadAllData();
 
+      // Clear PIN
       clearPin();
+
+      // Log audit (offline mode)
       addAuditLog(currentUser.name, "LOGIN", "Successful login (offline mode)");
-      showNotification(__("Welcome") + ", " + foundUser.name + "!", "success");
+
+      // Show notification
+      showNotification(
+        __("Welcome") + ", " + foundUser.name + "! (Offline Mode)",
+        "success",
+      );
+
+      console.log(
+        `✅ User ${foundUser.name} logged in successfully (offline mode)`,
+      );
+    } else {
+      // No valid user found
+      showNotification("Invalid PIN. Please try again.", "error");
+      clearPin();
+
+      // Record failed attempt
+      recordFailedAttempt();
     }
   }
 }
 
 async function logout() {
-  if (currentUser) {
-    addAuditLog(currentUser.name, "LOGOUT", "User logged out");
+  // Clear session timer
+  if (sessionTimerInterval) {
+    clearInterval(sessionTimerInterval);
+    sessionTimerInterval = null;
   }
 
-  // Clear session timer
-  if (sessionTimer) {
-    clearInterval(sessionTimer);
-    sessionTimer = null;
+  // Remove activity listeners
+  removeActivityListeners();
+
+  if (currentUser) {
+    addAuditLog(currentUser.name, "LOGOUT", "User logged out");
   }
 
   try {
@@ -5282,6 +6051,7 @@ async function logout() {
   currentUser = null;
   cart = [];
   selectedCustomer = null;
+  sessionWarningShown = false;
 
   // Load restaurant info for login screen BEFORE showing it
   await loadLoginScreenRestaurantInfo();
@@ -5649,36 +6419,41 @@ function applyPermissions() {
 
   const perms = currentUser.permissions;
 
-  document.getElementById("nav-inventory").style.display = perms.inventory
-    ? "flex"
-    : "none";
-  document.getElementById("nav-reports").style.display = perms.reports
-    ? "flex"
-    : "none";
+  // Helper function to safely show/hide elements
+  const setElementVisibility = (elementId, shouldShow) => {
+    const element = document.getElementById(elementId);
+    if (element) {
+      element.style.display = shouldShow ? "flex" : "none";
+      element.style.visibility = shouldShow ? "visible" : "hidden";
+      // Also update aria-hidden for accessibility
+      element.setAttribute("aria-hidden", (!shouldShow).toString());
+    }
+  };
 
+  // Apply permissions to navigation items
+  setElementVisibility("nav-inventory", perms.inventory === true);
+  setElementVisibility("nav-reports", perms.reports === true);
+
+  // Settings tab - check both permissions and role
   const showSettings =
-    perms.settings || perms.manageUsers || currentUser.role === "admin";
-  document.getElementById("nav-settings").style.display = showSettings
-    ? "flex"
-    : "none";
+    perms.settings === true ||
+    perms.manageUsers === true ||
+    currentUser.role === "admin";
+  setElementVisibility("nav-settings", showSettings);
 
-  if (currentUser.role === "cook" || perms.kitchen) {
-    document.getElementById("nav-kitchen").style.display = "flex";
-  } else {
-    document.getElementById("nav-kitchen").style.display = "none";
-  }
+  // Kitchen tab - check role OR permission
+  const showKitchen = currentUser.role === "cook" || perms.kitchen === true;
+  setElementVisibility("nav-kitchen", showKitchen);
 
-  document.getElementById("nav-pos").style.display = perms.pos
-    ? "flex"
-    : "none";
+  // POS tab
+  setElementVisibility("nav-pos", perms.pos === true);
 
-  if (currentUser.role === "cook") {
-    document.getElementById("nav-overview").style.display = "none";
-  } else {
-    document.getElementById("nav-overview").style.display = "flex";
-  }
+  // Overview tab - hide for cooks only
+  const showOverview = currentUser.role !== "cook";
+  setElementVisibility("nav-overview", showOverview);
 
-  if (perms.inventory) {
+  // Apply inventory action buttons visibility
+  if (perms.inventory === true) {
     const inventoryActions = document.getElementById("inventory-actions");
     if (inventoryActions) inventoryActions.style.display = "flex";
 
@@ -5689,19 +6464,47 @@ function applyPermissions() {
       inventoryActionsHeader.style.display = "table-cell";
   }
 
-  if (perms.reports) {
+  // Apply reports controls visibility
+  if (perms.reports === true) {
     const reportControls = document.getElementById("report-controls");
     if (reportControls) reportControls.style.display = "flex";
   }
 
+  // Clear completed orders button visibility
   const clearBtn = document.getElementById("clear-completed-btn");
   if (clearBtn) {
-    if (perms.reports || perms.settings || currentUser.role === "admin") {
-      clearBtn.style.display = "inline-flex";
-    } else {
-      clearBtn.style.display = "none";
+    const canClear =
+      perms.reports === true ||
+      perms.settings === true ||
+      currentUser.role === "admin";
+    clearBtn.style.display = canClear ? "inline-flex" : "none";
+  }
+
+  // Ensure current active tab is still visible, if not switch to a visible one
+  const activeNavItem = document.querySelector(".nav-item.active");
+  if (activeNavItem && activeNavItem.style.display === "none") {
+    // Find first visible nav item
+    const firstVisibleNav = Array.from(
+      document.querySelectorAll(".nav-item"),
+    ).find((item) => item.style.display === "flex");
+    if (firstVisibleNav) {
+      const tabName = firstVisibleNav
+        .getAttribute("onclick")
+        ?.match(/'([^']+)'/)?.[1];
+      if (tabName) {
+        switchTab(tabName);
+      }
     }
   }
+
+  console.log("✅ Permissions applied:", {
+    showInventory: perms.inventory,
+    showReports: perms.reports,
+    showSettings: showSettings,
+    showKitchen: showKitchen,
+    showPOS: perms.pos,
+    showOverview: showOverview,
+  });
 }
 
 function hasPermission(permission) {
@@ -6778,6 +7581,29 @@ function addUserManagementStyles() {
   const style = document.createElement("style");
   style.id = styleId;
   style.textContent = `
+          body {
+            position: relative;
+        }
+    
+        /* Ensure modals stack properly */
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 10000;
+            display: none;
+            align-items: center;
+            justify-content: center;
+        }
+    
+        /* Ensure proper z-index stacking */
+        .modal-content {
+            position: relative;
+            z-index: 10001;
+        }
         .user-item {
             display: flex;
             justify-content: space-between;
@@ -7154,34 +7980,29 @@ function closeRestaurantSettingsModal() {
   document.getElementById("restaurant-settings-modal").style.display = "none";
 }
 
+// Save restaurant settings
 const originalSaveRestaurantSettings = window.saveRestaurantSettings;
 window.saveRestaurantSettings = async function () {
+  const receiptFooter = document.getElementById("settings-receipt-footer").value.trim() || "Thank you for dining with us! Please come again.";
+  const useBranchFooter = document.getElementById("settings-use-branch-footer")?.checked || false;
+  
   const info = {
     name: document.getElementById("settings-restaurant-name").value.trim(),
-    address: document
-      .getElementById("settings-restaurant-address")
-      .value.trim(),
+    address: document.getElementById("settings-restaurant-address").value.trim(),
     city: document.getElementById("settings-restaurant-city").value.trim(),
     state: document.getElementById("settings-restaurant-state").value.trim(),
     zip: document.getElementById("settings-restaurant-zip").value.trim(),
     phone: document.getElementById("settings-restaurant-phone").value.trim(),
-    email:
-      document.getElementById("settings-restaurant-email")?.value.trim() || "",
-    tax_rate: parseFloat(
-      document.getElementById("tax-rate-display")?.textContent || "16.0",
-    ),
-    receiptFooter:
-      document.getElementById("settings-receipt-footer")?.value.trim() ||
-      "Thank you for dining with us!",
+    email: document.getElementById("settings-restaurant-email")?.value.trim() || "",
+    tax_rate: parseFloat(document.getElementById("tax-rate-display")?.textContent || "16.0"),
+    receipt_footer: receiptFooter,
+    use_branch_specific_footer: useBranchFooter,
     logo: window.tempLogoData || null,
   };
 
-  const saveBtn = document.querySelector(
-    "#restaurant-settings-modal .btn-primary",
-  );
+  const saveBtn = document.querySelector("#restaurant-settings-modal .btn-primary");
   const originalText = saveBtn.innerHTML;
-  saveBtn.innerHTML =
-    '<i class="fas fa-spinner fa-spin"></i> Saving to database...';
+  saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving to database...';
   saveBtn.disabled = true;
 
   try {
@@ -7202,8 +8023,7 @@ window.saveRestaurantSettings = async function () {
       localStorage.setItem("restaurantInfo", JSON.stringify(info));
 
       // Update UI displays
-      document.getElementById("restaurant-name-display").textContent =
-        info.name;
+      document.getElementById("restaurant-name-display").textContent = info.name;
       document.getElementById("login-restaurant-name").textContent = info.name;
       updateLogoDisplay(info.logo);
 
@@ -8606,47 +9426,88 @@ async function refreshData() {
 // =============================================
 
 function switchTab(tabName, event) {
-  if (tabName === "inventory" && !hasPermission("inventory")) {
-    showNotification(__("Access Denied"), "error");
-    return;
+  saveCurrentTab(tabName);
+
+  // Permission checks for each tab
+  const permissionMap = {
+    inventory: "inventory",
+    reports: "reports",
+    settings: "settings",
+    kitchen: "kitchen",
+    pos: "pos",
+  };
+
+  // Special check for overview (cooks cannot access)
+  if (tabName === "overview" && currentUser?.role === "cook") {
+    showNotification(__("Access Denied - Cooks cannot view Overview"), "error");
+    return false;
   }
-  if (tabName === "reports" && !hasPermission("reports")) {
+
+  // Check permissions for other tabs
+  if (permissionMap[tabName] && !hasPermission(permissionMap[tabName])) {
     showNotification(__("Access Denied"), "error");
-    return;
+    return false;
   }
+
+  // Additional role-based check for settings
   if (
     tabName === "settings" &&
     !hasPermission("settings") &&
-    currentUser.role !== "admin"
+    currentUser?.role !== "admin"
   ) {
     showNotification(__("Access Denied"), "error");
-    return;
+    return false;
   }
+
+  // Additional role-based check for kitchen
   if (
     tabName === "kitchen" &&
     !hasPermission("kitchen") &&
-    currentUser.role !== "cook"
+    currentUser?.role !== "cook"
   ) {
     showNotification(__("Access Denied"), "error");
-    return;
-  }
-  if (tabName === "pos" && !hasPermission("pos")) {
-    showNotification(__("Access Denied"), "error");
-    return;
+    return false;
   }
 
+  // Update navigation active state
   document.querySelectorAll(".nav-item").forEach((item) => {
     item.classList.remove("active");
+    item.setAttribute("aria-current", "false");
   });
-  if (event) {
+
+  if (event && event.currentTarget) {
     event.currentTarget.classList.add("active");
+    event.currentTarget.setAttribute("aria-current", "page");
+  } else {
+    // Find and activate the nav item by tab name
+    const navItem = Array.from(document.querySelectorAll(".nav-item")).find(
+      (item) => {
+        const onclick = item.getAttribute("onclick");
+        return onclick && onclick.includes(`'${tabName}'`);
+      },
+    );
+    if (navItem) {
+      navItem.classList.add("active");
+      navItem.setAttribute("aria-current", "page");
+    }
   }
 
+  // Update content visibility
   document.querySelectorAll(".tab-content").forEach((tab) => {
     tab.classList.remove("active");
+    tab.setAttribute("aria-hidden", "true");
   });
-  document.getElementById(`${tabName}-tab`).classList.add("active");
 
+  const activeTab = document.getElementById(`${tabName}-tab`);
+  if (activeTab) {
+    activeTab.classList.add("active");
+    activeTab.setAttribute("aria-hidden", "false");
+  } else {
+    console.error(`Tab content not found: ${tabName}-tab`);
+    return false;
+  }
+
+  // Update page title
   const titles = {
     overview: __("overview"),
     pos: __("pointOfSale"),
@@ -8655,28 +9516,41 @@ function switchTab(tabName, event) {
     reports: __("reports"),
     settings: __("settings"),
   };
-  document.getElementById("page-title").textContent = titles[tabName];
 
-  if (tabName === "inventory") {
-    loadInventory();
+  const pageTitle = document.getElementById("page-title");
+  if (pageTitle) {
+    pageTitle.textContent = titles[tabName] || tabName;
   }
-  if (tabName === "reports") {
-    loadReports();
-    generateReport(); // Generate default report
-  }
-  if (tabName === "overview") {
-    setTimeout(async () => {
-      const salesData = await getSalesData();
-      updateDashboardMetrics();
-      updateCharts();
-      updateTopItems();
-      updateLowStockAlerts();
-      renderTablesOverview();
-    }, 100);
-  }
-  if (tabName === "kitchen") {
-    renderKitchenOrders();
-  }
+
+  // Load tab-specific data after switching (with small delay for DOM to settle)
+  setTimeout(() => {
+    if (tabName === "inventory") {
+      loadInventory();
+    } else if (tabName === "reports") {
+      loadReports();
+      generateReport();
+    } else if (tabName === "overview") {
+      // Refresh overview data
+      getSalesData().then(() => {
+        updateDashboardMetrics();
+        updateCharts();
+        updateTopItems();
+        updateLowStockAlerts();
+        renderTablesOverview();
+        renderTablesOverviewIfNeeded(); // FIX: Call this to ensure pending render happens
+      });
+    } else if (tabName === "kitchen") {
+      renderKitchenOrders();
+    } else if (tabName === "pos") {
+      // Refresh POS menu if needed
+      if (menuItems.length === 0) {
+        loadMenuItems();
+      }
+    }
+  }, 50);
+
+  console.log(`✅ Switched to tab: ${tabName}`);
+  return true;
 }
 
 // Auto-sync when tab becomes visible again
@@ -8942,10 +9816,10 @@ function getCustomerTier(points) {
 }
 
 function updateCartTotals() {
-  // Ensure all prices are numbers
+  // Ensure all prices are numbers with proper rounding
   const subtotalKES = cart.reduce((sum, item) => {
     const price = parseFloat(item.price) || 0;
-    return sum + price;
+    return roundToPrecision(sum + price, 2);
   }, 0);
 
   const taxRate = parseFloat(
@@ -8956,15 +9830,18 @@ function updateCartTotals() {
   let loyaltyDiscount = 0;
   const discountRate = calculateLoyaltyDiscount();
   if (discountRate > 0) {
-    loyaltyDiscount = subtotalKES * discountRate;
+    loyaltyDiscount = roundToPrecision(subtotalKES * discountRate, 2);
   }
 
-  const discountedSubtotalKES = subtotalKES - loyaltyDiscount;
-  const taxKES = discountedSubtotalKES * (taxRate / 100);
-  const totalKES = discountedSubtotalKES + taxKES;
+  const discountedSubtotalKES = roundToPrecision(
+    subtotalKES - loyaltyDiscount,
+    2,
+  );
+  const taxKES = roundToPrecision(discountedSubtotalKES * (taxRate / 100), 2);
+  const totalKES = roundToPrecision(discountedSubtotalKES + taxKES, 2);
 
   // Calculate points to earn
-  const pointsEarned = calculatePointsToEarn(subtotalKES);
+  const pointsEarned = Math.floor(subtotalKES / 100);
 
   // Update display with converted prices
   const cartSubtotal = document.getElementById("cart-subtotal");
@@ -9082,25 +9959,28 @@ function renderInventory(items) {
     let statusClass = "badge-success";
     let statusText = __("In Stock");
 
-    if (item.stock <= 0) {
+    // Use rounded stock for comparison
+    const stockValue = roundToPrecision(item.stock, 3);
+
+    if (stockValue <= 0) {
       statusClass = "badge-danger";
       statusText = __("Out Of Stock");
-    } else if (item.stock <= item.reorder) {
+    } else if (stockValue <= item.reorder) {
       statusClass = "badge-warning";
       statusText = __("Low Stock");
     }
 
     // Format stock display
-    let stockDisplay = item.stock;
+    let stockDisplay;
     if (
       item.unit === "kg" ||
       item.unit === "liter" ||
       item.unit === "g" ||
       item.unit === "ml"
     ) {
-      stockDisplay = parseFloat(item.stock).toFixed(1);
+      stockDisplay = roundToPrecision(stockValue, 2).toFixed(1);
     } else {
-      stockDisplay = Math.round(item.stock);
+      stockDisplay = Math.round(stockValue);
     }
 
     // Unit display mapping
@@ -9130,7 +10010,7 @@ function renderInventory(items) {
     );
 
     const warningIcon =
-      item.stock <= 0 && matchingMenuItem
+      stockValue <= 0 && matchingMenuItem
         ? '<span class="warning-icon" title="' +
           escapeHtml(__("Item on menu but out of stock")) +
           '"><i class="fas fa-exclamation-triangle"></i></span> '
@@ -9178,10 +10058,10 @@ function calculateTotalInventoryValue() {
   let total = 0;
   for (const item of inventoryItems) {
     const cost = parseFloat(item.cost) || 0;
-    const stock = parseFloat(item.stock) || 0;
-    total += cost * stock;
+    const stock = roundToPrecision(item.stock, 3);
+    total += roundToPrecision(cost * stock, 2);
   }
-  return total;
+  return roundToPrecision(total, 2);
 }
 
 function populateInventoryDropdown() {
@@ -9461,10 +10341,14 @@ function updateInventoryStats(totalValueKES = null, alertCount = null) {
   }
 
   if (alertCount === null && inventoryItems) {
-    const lowStock = inventoryItems.filter(
-      (item) => item.stock > 0 && item.stock <= item.reorder,
-    ).length;
-    const outOfStock = inventoryItems.filter((item) => item.stock <= 0).length;
+    const lowStock = inventoryItems.filter((item) => {
+      const stockValue = roundToPrecision(item.stock, 3);
+      return stockValue > 0 && stockValue <= item.reorder;
+    }).length;
+    const outOfStock = inventoryItems.filter((item) => {
+      const stockValue = roundToPrecision(item.stock, 3);
+      return stockValue <= 0;
+    }).length;
     alertCount = lowStock + outOfStock;
   }
 
@@ -12788,7 +13672,7 @@ function closePaymentModal() {
 // RECEIPT PRINTING FUNCTIONS
 // =============================================
 
-// Get restaurant info - FIXED to fetch from database properly
+// Get restaurant info
 async function getRestaurantInfo() {
   try {
     // Try to fetch from API first
@@ -12800,6 +13684,12 @@ async function getRestaurantInfo() {
       const info = await response.json();
       // Cache in localStorage for offline use
       localStorage.setItem("restaurantInfo", JSON.stringify(info));
+      
+      // Ensure receipt_footer has a default value
+      if (!info.receipt_footer) {
+        info.receipt_footer = "Thank you for dining with us! Please come again.";
+      }
+      
       return info;
     } else {
       throw new Error("API failed");
@@ -12810,7 +13700,11 @@ async function getRestaurantInfo() {
     const saved = localStorage.getItem("restaurantInfo");
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const info = JSON.parse(saved);
+        if (!info.receipt_footer) {
+          info.receipt_footer = "Thank you for dining with us! Please come again.";
+        }
+        return info;
       } catch (e) {
         console.error("Failed to parse saved restaurant info");
       }
@@ -12825,6 +13719,7 @@ async function getRestaurantInfo() {
       phone: "(555) 123-4567",
       tax_rate: 16.0,
       logo: null,
+      receipt_footer: "Thank you for dining with us! Please come again.",
     };
   }
 }
@@ -12907,25 +13802,21 @@ async function printReceipt(order) {
 
   let itemsHtml = "";
   itemMap.forEach((item) => {
-    itemsHtml += "<tr>";
-    itemsHtml +=
-      '<td style="text-align: left;">' + escapeHtml(item.name) + "<\/td>";
-    itemsHtml += '<td style="text-align: center;">' + item.quantity + "<\/td>";
-    itemsHtml +=
-      '<td style="text-align: right;">' +
-      formatPrice(item.price * item.quantity) +
-      "<\/td>";
-    itemsHtml += "<\/tr>";
+    itemsHtml += `<tr>
+      <td style="text-align: left;">${escapeHtml(item.name)}</td>
+      <td style="text-align: center;">${item.quantity}</td>
+      <td style="text-align: right;">${formatPrice(item.price * item.quantity)}</td>
+    </tr>`;
   });
 
   // Add customer info to receipt if available
   const customerHtml = order.customer
     ? `
-        <div style="margin-bottom: 10px; padding: 5px; background: #f1c40f; color: #2c3e50; border-radius: 3px;">
-            <p><strong>👤 ${__("Loyalty Customer")}:</strong> ${escapeHtml(order.customer.name)}</p>
-            ${order.customer.pointsEarned > 0 ? `<p><strong>⭐ ${__("Points Earned")}:</strong> +${order.customer.pointsEarned}</p>` : ""}
-            ${order.customer.pointsUsed > 0 ? `<p><strong>🎁 ${__("Points Redeemed")}:</strong> -${order.customer.pointsUsed} points</p>` : ""}
-        </div>
+    <div style="margin-bottom: 10px; padding: 5px; background: #f1c40f; color: #2c3e50; border-radius: 3px;">
+      <p><strong>👤 ${__("Loyalty Customer")}:</strong> ${escapeHtml(order.customer.name)}</p>
+      ${order.customer.pointsEarned > 0 ? `<p><strong>⭐ ${__("Points Earned")}:</strong> +${order.customer.pointsEarned}</p>` : ""}
+      ${order.customer.pointsUsed > 0 ? `<p><strong>🎁 ${__("Points Redeemed")}:</strong> -${order.customer.pointsUsed} points</p>` : ""}
+    </div>
     `
     : "";
 
@@ -12939,19 +13830,17 @@ async function printReceipt(order) {
     .filter((part) => part && part.trim() !== "")
     .join(", ");
 
-  // GET RECEIPT FOOTER FROM RESTAURANT INFO
-  const receiptFooter =
-    restaurant.receiptFooter ||
-    "Thank you for dining with us! Please come again.";
+  // USE RECEIPT FOOTER FROM RESTAURANT INFO (cached properly)
+  const receiptFooter = restaurant.receipt_footer || "Thank you for dining with us! Please come again.";
 
   // Build points redemption section for receipt
   const pointsRedemptionHtml =
     order.pointsUsed > 0 && order.pointsRedemption > 0
       ? `
-        <div style="display: flex; justify-content: space-between; color: #27ae60; margin-top: 5px;">
-            <span>🎁 Points Redeemed (${order.pointsUsed} pts):</span>
-            <span>-${formatPrice(order.pointsRedemption)}</span>
-        </div>
+    <div style="display: flex; justify-content: space-between; color: #27ae60; margin-top: 5px;">
+      <span>🎁 Points Redeemed (${order.pointsUsed} pts):</span>
+      <span>-${formatPrice(order.pointsRedemption)}</span>
+    </div>
     `
       : "";
 
@@ -12959,140 +13848,140 @@ async function printReceipt(order) {
   const pointsEarnedHtml =
     order.customer && order.customer.pointsEarned > 0
       ? `
-        <div style="display: flex; justify-content: space-between; color: #f39c12; margin-top: 5px; border-top: 1px dashed #dee2e6; padding-top: 8px;">
-            <span><i class="fas fa-star"></i> ${__("Points Earned")}:</span>
-            <span>+${order.customer.pointsEarned} pts</span>
-        </div>
+    <div style="display: flex; justify-content: space-between; color: #f39c12; margin-top: 5px; border-top: 1px dashed #dee2e6; padding-top: 8px;">
+      <span><i class="fas fa-star"></i> ${__("Points Earned")}:</span>
+      <span>+${order.customer.pointsEarned} pts</span>
+    </div>
     `
       : "";
 
   const receiptContent = `
-        <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
-            <div style="text-align: center; margin-bottom: 20px;">
-                <h2 style="margin: 0; font-size: 24px;">${escapeHtml(restaurant.name || "Restaurant")}</h2>
-                ${fullAddress ? `<p style="margin: 5px 0; font-size: 12px;">${escapeHtml(fullAddress)}</p>` : ""}
-                ${restaurant.phone ? `<p style="margin: 5px 0; font-size: 12px;">${__("tel")}: ${escapeHtml(restaurant.phone)}</p>` : ""}
-                ${restaurant.tax_rate ? `<p style="margin: 5px 0; font-size: 11px;">VAT: ${restaurant.tax_rate}%</p>` : ""}
-                <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
-            </div>
-            
-            <div style="margin-bottom: 15px;">
-                <p><strong>${__("Order Number")}:</strong> ${order.id}</p>
-                <p><strong>${escapeHtml(tableDisplay)}</strong></p>
-                <p><strong>${__("Server")}:</strong> ${escapeHtml(order.staff)}</p>
-                <p><strong>${__("Date")}:</strong> ${order.timestamp}</p>
-            </div>
-            
-            ${customerHtml}
-            
-            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
-            
-            <div style="margin-bottom: 15px;">
-                <table style="width: 100%; font-size: 14px;">
-                    <thead>
-                        <tr>
-                            <th style="text-align: left;">${__("item")}</th>
-                            <th style="text-align: center;">${__("qty")}</th>
-                            <th style="text-align: right;">${__("price")}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${itemsHtml}
-                    </tbody>
-                </table>
-            </div>
-            
-            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
-            
-            <div style="margin-bottom: 15px;">
-                <div style="display: flex; justify-content: space-between;">
-                    <span>${__("Subtotal")}:</span>
-                    <span>${formatPrice(order.subtotal)}</span>
-                </div>
-                ${
-                  order.discount > 0
-                    ? `
-                    <div style="display: flex; justify-content: space-between; color: #27ae60;">
-                        <span>🏆 ${__("Tier Discount")}:</span>
-                        <span>-${formatPrice(order.discount)}</span>
-                    </div>
-                `
-                    : ""
-                }
-                ${pointsRedemptionHtml}
-                <div style="display: flex; justify-content: space-between;">
-                    <span>${__("tax")} (${restaurant.tax_rate || 16}%):</span>
-                    <span>${formatPrice(order.tax)}</span>
-                </div>
-                ${
-                  order.tip > 0
-                    ? `
-                    <div style="display: flex; justify-content: space-between;">
-                        <span>${__("tip")}:</span>
-                        <span>${formatPrice(order.tip)}</span>
-                    </div>
-                `
-                    : ""
-                }
-                <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 18px; margin-top: 10px; border-top: 1px solid #000; padding-top: 10px;">
-                    <span>${__("Total")}:</span>
-                    <span>${formatPrice(order.total)}</span>
-                </div>
-                ${pointsEarnedHtml}
-            </div>
-            
-            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
-            
-            <div style="margin-bottom: 15px;">
-                <p><strong>${__("Payment Method")}:</strong> ${order.paymentMethod.toUpperCase()}</p>
-                ${
-                  order.tendered
-                    ? `
-                    <p><strong>${__("Amount Tendered")}:</strong> ${formatPrice(order.tendered)}</p>
-                    <p><strong>${__("Change Due")}:</strong> ${formatPrice(order.change)}</p>
-                `
-                    : ""
-                }
-            </div>
-            
-            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
-            
-            <div style="text-align: center; font-size: 12px;">
-                <p>${__("Thank You")}</p>
-                <p>${escapeHtml(receiptFooter)}</p>
-                ${order.pointsUsed > 0 ? `<p style="color: #f39c12; margin-top: 8px;">🎁 You saved ${formatPrice(order.pointsRedemption)} with loyalty points!</p>` : ""}
-                ${order.customer && order.customer.pointsEarned > 0 ? `<p style="color: #27ae60;">⭐ You earned ${order.customer.pointsEarned} loyalty points!</p>` : ""}
-                <div style="margin-top: 10px;">******************</div>
-            </div>
+    <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
+      <div style="text-align: center; margin-bottom: 20px;">
+        <h2 style="margin: 0; font-size: 24px;">${escapeHtml(restaurant.name || "Restaurant")}</h2>
+        ${fullAddress ? `<p style="margin: 5px 0; font-size: 12px;">${escapeHtml(fullAddress)}</p>` : ""}
+        ${restaurant.phone ? `<p style="margin: 5px 0; font-size: 12px;">${__("tel")}: ${escapeHtml(restaurant.phone)}</p>` : ""}
+        ${restaurant.tax_rate ? `<p style="margin: 5px 0; font-size: 11px;">VAT: ${restaurant.tax_rate}%</p>` : ""}
+        <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+      </div>
+      
+      <div style="margin-bottom: 15px;">
+        <p><strong>${__("Order Number")}:</strong> ${order.id}</p>
+        <p><strong>${escapeHtml(tableDisplay)}</strong></p>
+        <p><strong>${__("Server")}:</strong> ${escapeHtml(order.staff)}</p>
+        <p><strong>${__("Date")}:</strong> ${order.timestamp}</p>
+      </div>
+      
+      ${customerHtml}
+      
+      <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+      
+      <div style="margin-bottom: 15px;">
+        <table style="width: 100%; font-size: 14px;">
+          <thead>
+            <tr>
+              <th style="text-align: left;">${__("item")}</th>
+              <th style="text-align: center;">${__("qty")}</th>
+              <th style="text-align: right;">${__("price")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${itemsHtml}
+          </tbody>
+        </table>
+      </div>
+      
+      <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+      
+      <div style="margin-bottom: 15px;">
+        <div style="display: flex; justify-content: space-between;">
+          <span>${__("Subtotal")}:</span>
+          <span>${formatPrice(order.subtotal)}</span>
         </div>
-    `;
+        ${
+          order.discount > 0
+            ? `
+          <div style="display: flex; justify-content: space-between; color: #27ae60;">
+            <span>🏆 ${__("Tier Discount")}:</span>
+            <span>-${formatPrice(order.discount)}</span>
+          </div>
+        `
+            : ""
+        }
+        ${pointsRedemptionHtml}
+        <div style="display: flex; justify-content: space-between;">
+          <span>${__("tax")} (${restaurant.tax_rate || 16}%):</span>
+          <span>${formatPrice(order.tax)}</span>
+        </div>
+        ${
+          order.tip > 0
+            ? `
+          <div style="display: flex; justify-content: space-between;">
+            <span>${__("tip")}:</span>
+            <span>${formatPrice(order.tip)}</span>
+          </div>
+        `
+            : ""
+        }
+        <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 18px; margin-top: 10px; border-top: 1px solid #000; padding-top: 10px;">
+          <span>${__("Total")}:</span>
+          <span>${formatPrice(order.total)}</span>
+        </div>
+        ${pointsEarnedHtml}
+      </div>
+      
+      <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+      
+      <div style="margin-bottom: 15px;">
+        <p><strong>${__("Payment Method")}:</strong> ${order.paymentMethod.toUpperCase()}</p>
+        ${
+          order.tendered
+            ? `
+          <p><strong>${__("Amount Tendered")}:</strong> ${formatPrice(order.tendered)}</p>
+          <p><strong>${__("Change Due")}:</strong> ${formatPrice(order.change)}</p>
+        `
+            : ""
+        }
+      </div>
+      
+      <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+      
+      <div style="text-align: center; font-size: 12px;">
+        <p>${__("Thank You")}</p>
+        <p>${escapeHtml(receiptFooter)}</p>
+        ${order.pointsUsed > 0 ? `<p style="color: #f39c12; margin-top: 8px;">🎁 You saved ${formatPrice(order.pointsRedemption)} with loyalty points!</p>` : ""}
+        ${order.customer && order.customer.pointsEarned > 0 ? `<p style="color: #27ae60;">⭐ You earned ${order.customer.pointsEarned} loyalty points!</p>` : ""}
+        <div style="margin-top: 10px;">******************</div>
+      </div>
+    </div>
+  `;
 
   const printWindow = window.open("", "_blank", "width=400,height=600");
   if (printWindow) {
     printWindow.document.write(`
-            <html>
-                <head>
-                    <title>${__("Receipt")} - ${__("Order Number")} ${order.id}</title>
-                    <style>
-                        body { margin: 0; padding: 20px; font-family: 'Courier New', monospace; }
-                        @media print {
-                            body { margin: 0; padding: 0; }
-                        }
-                    </style>
-                </head>
-                <body>
-                    ${receiptContent}
-                    <script>
-                        window.onload = function() {
-                            setTimeout(function() {
-                                window.print();
-                                setTimeout(function() { window.close(); }, 500);
-                            }, 100);
-                        };
-                    <\/script>
-                </body>
-            </html>
-        `);
+      <html>
+        <head>
+          <title>${__("Receipt")} - ${__("Order Number")} ${order.id}</title>
+          <style>
+            body { margin: 0; padding: 20px; font-family: 'Courier New', monospace; }
+            @media print {
+              body { margin: 0; padding: 0; }
+            }
+          </style>
+        </head>
+        <body>
+          ${receiptContent}
+          <script>
+            window.onload = function() {
+              setTimeout(function() {
+                window.print();
+                setTimeout(function() { window.close(); }, 500);
+              }, 100);
+            };
+          <\/script>
+        </body>
+      </html>
+    `);
     printWindow.document.close();
   }
 }
@@ -14449,25 +15338,53 @@ async function reloadBranchData() {
   );
   showNotification(`Loading ${currentBranch?.name} branch data...`, "info");
 
-  try {
-    // Show loading indicators
-    document.getElementById("menu-grid").innerHTML =
-      '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Loading menu...</div>';
-    document.getElementById("inventory-body").innerHTML =
-      '<tr><td colspan="5" class="loading">Loading inventory...</td></td>';
+  // Store current tab before reload
+  const currentActiveTab = sessionStorage.getItem("currentTab") || "overview";
 
-    // CRITICAL: Reload tables and sections for the new branch FIRST
+  // Also check which nav item is active as fallback
+  let activeTabName = currentActiveTab;
+  const activeNavItem = document.querySelector(".nav-item.active");
+  if (activeNavItem) {
+    const onclickAttr = activeNavItem.getAttribute("onclick");
+    if (onclickAttr) {
+      const match = onclickAttr.match(/'([^']+)'/);
+      if (match && match[1]) {
+        activeTabName = match[1];
+      }
+    }
+  }
+
+  console.log(`Current active tab before reload: ${activeTabName}`);
+
+  // Don't switch tabs during reload - maintain current position
+
+  try {
+    // Show loading indicators on all potential content areas
+    const menuGrid = document.getElementById("menu-grid");
+    if (menuGrid)
+      menuGrid.innerHTML =
+        '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Loading menu...</div>';
+
+    const inventoryBody = document.getElementById("inventory-body");
+    if (inventoryBody)
+      inventoryBody.innerHTML =
+        '<tr><td colspan="5" class="loading">Loading inventory...</td></tr>';
+
+    const kitchenOrders = document.getElementById("kitchen-orders");
+    if (kitchenOrders)
+      kitchenOrders.innerHTML = '<div class="loading">Loading orders...</div>';
+
+    // Reload tables and sections for the new branch FIRST
     await loadSections();
     await loadTables();
 
-    // Reload all other data in parallel
+    // Reload all data in parallel
     await Promise.all([
       loadMenuItems(),
       loadInventory(),
       refreshCustomers(),
       loadSavedKitchenOrders(),
       updateDashboardMetrics(),
-      loadReports(),
     ]);
 
     // Update charts and UI
@@ -14475,10 +15392,67 @@ async function reloadBranchData() {
     updateLowStockAlerts();
     updateTopItems();
 
-    // Force refresh table overview if on overview tab
-    if (document.getElementById("overview-tab").classList.contains("active")) {
-      renderTablesOverview();
-    }
+    // Force refresh table overview
+    renderTablesOverview();
+
+    // CRITICAL: Restore the active tab after data reload
+    // Small delay to ensure DOM is ready
+    setTimeout(() => {
+      // Validate that the stored tab is still accessible (permissions may have changed)
+      let targetTab = activeTabName;
+
+      // Check if user still has permission for this tab
+      const permissionMap = {
+        inventory: "inventory",
+        reports: "reports",
+        settings: "settings",
+        kitchen: "kitchen",
+        pos: "pos",
+      };
+
+      if (
+        permissionMap[targetTab] &&
+        !hasPermission(permissionMap[targetTab])
+      ) {
+        // User lost permission, switch to overview or pos
+        targetTab = currentUser?.role === "cook" ? "kitchen" : "overview";
+        console.log(
+          `Permission lost for ${activeTabName}, switching to ${targetTab}`,
+        );
+      }
+
+      // Special case for overview and cooks
+      if (targetTab === "overview" && currentUser?.role === "cook") {
+        targetTab = "kitchen";
+      }
+
+      // Switch to the preserved tab (without event to avoid double-triggering)
+      const navItem = Array.from(document.querySelectorAll(".nav-item")).find(
+        (item) => {
+          const onclick = item.getAttribute("onclick");
+          return onclick && onclick.includes(`'${targetTab}'`);
+        },
+      );
+
+      if (navItem && navItem.style.display !== "none") {
+        switchTab(targetTab);
+        console.log(`✅ Restored tab: ${targetTab}`);
+      } else {
+        // Fallback to first available tab
+        const firstVisibleNav = Array.from(
+          document.querySelectorAll(".nav-item"),
+        ).find((item) => item.style.display === "flex");
+        if (firstVisibleNav) {
+          const fallbackTab = firstVisibleNav
+            .getAttribute("onclick")
+            ?.match(/'([^']+)'/)?.[1];
+          if (fallbackTab) {
+            switchTab(fallbackTab);
+            console.log(`⚠️ Fallback to tab: ${fallbackTab}`);
+          }
+        }
+      }
+    }, 200);
 
     // Refresh current cart (clear it since prices/menu might change)
     if (cart.length > 0) {
@@ -18021,11 +18995,54 @@ function updateActiveTablesCount() {
 // Render tables overview on dashboard
 function renderTablesOverview() {
   const container = document.getElementById("tables-overview-container");
-  if (!container) return;
+  if (!container) {
+    console.warn("Tables overview container not found");
+    return;
+  }
+
+  // Performance optimization: Only render if we're on overview tab
+  const isOverviewActive = document
+    .getElementById("overview-tab")
+    ?.classList.contains("active");
+  if (!isOverviewActive) {
+    console.log(
+      "Not on overview tab, skipping tables overview render to save resources",
+    );
+    // Store a flag that we need to render when tab becomes active
+    window.needsTablesRender = true;
+    // Clear any previous timeout
+    if (window._tablesRenderTimeout) {
+      clearTimeout(window._tablesRenderTimeout);
+    }
+    // FIX: Set a timeout to check again after 2 seconds in case tab switch didn't trigger
+    window._tablesRenderTimeout = setTimeout(() => {
+      if (window.needsTablesRender) {
+        console.log("Tables render still pending, checking tab status...");
+        const isOverviewActiveNow = document
+          .getElementById("overview-tab")
+          ?.classList.contains("active");
+        if (isOverviewActiveNow) {
+          renderTablesOverview();
+        }
+      }
+    }, 2000);
+    return;
+  }
+
+  // Clear the flag since we're rendering now
+  window.needsTablesRender = false;
+  if (window._tablesRenderTimeout) {
+    clearTimeout(window._tablesRenderTimeout);
+    window._tablesRenderTimeout = null;
+  }
 
   if (!restaurantTables || restaurantTables.length === 0) {
-    container.innerHTML =
-      '<div class="alert alert-info">No tables configured. Go to Settings > Table Management to add tables.</div>';
+    container.innerHTML = `
+      <div class="alert alert-info" style="text-align: center; padding: 20px;">
+        <i class="fas fa-chair" style="font-size: 32px; margin-bottom: 10px; display: block; opacity: 0.5;"></i>
+        <p>No tables configured. Go to Settings > Table Management to add tables.</p>
+      </div>
+    `;
     return;
   }
 
@@ -18036,43 +19053,136 @@ function renderTablesOverview() {
   restaurantTables.forEach((table) => {
     if (!sections[table.section_id]) {
       sections[table.section_id] = {
-        name: table.section_name,
+        name: table.section_name || "Unnamed Section",
         color: table.section_color || "#3498db",
         tables: [],
+        display_order: table.section_order || 0,
       };
     }
     sections[table.section_id].tables.push(table);
   });
 
-  // Render each section
-  for (const [sectionId, section] of Object.entries(sections)) {
-    html += `<div class="overview-section" style="margin-bottom: 20px;">`;
-    html += `<div class="overview-section-header" style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding-bottom: 5px; border-bottom: 2px solid ${section.color};">`;
-    html += `<span style="display: inline-block; width: 12px; height: 12px; background: ${section.color}; border-radius: 3px;"></span>`;
-    html += `<strong style="color: ${section.color};">${escapeHtml(section.name)}</strong>`;
-    html += `<span style="font-size: 12px; color: #7f8c8d;">(${section.tables.length} tables)</span>`;
-    html += `</div>`;
-    html += `<div class="tables-overview-grid-inner" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 12px;">`;
+  // Sort sections by display order
+  const sortedSections = Object.entries(sections).sort((a, b) => {
+    const orderA = a[1].display_order || 0;
+    const orderB = b[1].display_order || 0;
+    return orderA - orderB;
+  });
 
-    section.tables.forEach((table) => {
+  // Render each section
+  for (const [sectionId, section] of sortedSections) {
+    // Sort tables within section by display order, then table number
+    const sortedTables = [...section.tables].sort((a, b) => {
+      const orderA = a.display_order || 0;
+      const orderB = b.display_order || 0;
+      if (orderA !== orderB) return orderA - orderB;
+      return (a.table_number || 0) - (b.table_number || 0);
+    });
+
+    html += `
+      <div class="overview-section" style="margin-bottom: 20px;">
+        <div class="overview-section-header" style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding-bottom: 5px; border-bottom: 2px solid ${section.color};">
+          <span style="display: inline-block; width: 12px; height: 12px; background: ${section.color}; border-radius: 3px;"></span>
+          <strong style="color: ${section.color};">${escapeHtml(section.name)}</strong>
+          <span style="font-size: 12px; color: #7f8c8d;">(${sortedTables.length} tables)</span>
+        </div>
+        <div class="tables-overview-grid-inner" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 12px;">
+    `;
+
+    for (const table of sortedTables) {
+      // Determine status class and styling
       const statusClass = table.status;
       const statusText =
         table.status.charAt(0).toUpperCase() + table.status.slice(1);
 
-      html += `
-                <div class="table-card-small ${statusClass}" onclick="showTableDetails(${table.id})" style="cursor: pointer; background: ${statusClass === "occupied" ? "#ffebee" : statusClass === "reserved" ? "#fff3e0" : statusClass === "cleaning" ? "#e3f2fd" : "#e8f5e9"}; border: 2px solid ${section.color};">
-                    <div class="table-number-small" style="font-size: 20px; font-weight: bold;">${escapeHtml(table.table_number)}</div>
-                    <div class="table-capacity-small" style="font-size: 11px; color: #7f8c8d;"><i class="fas fa-users"></i> ${table.capacity}</div>
-                    <div class="table-status-small" style="font-size: 10px; margin-top: 5px; font-weight: 500;">${statusText}</div>
-                </div>
-            `;
-    });
+      // Set background color based on status
+      let bgColor = "#e8f5e9"; // default available
+      let borderColor = section.color;
 
-    html += `</div></div>`;
+      switch (table.status) {
+        case "occupied":
+          bgColor = "#ffebee";
+          borderColor = "#e74c3c";
+          break;
+        case "reserved":
+          bgColor = "#fff3e0";
+          borderColor = "#f39c12";
+          break;
+        case "cleaning":
+          bgColor = "#e3f2fd";
+          borderColor = "#3498db";
+          break;
+        default: // available
+          bgColor = "#e8f5e9";
+          borderColor = "#27ae60";
+          break;
+      }
+
+      // Status icon
+      let statusIcon = "";
+      switch (table.status) {
+        case "occupied":
+          statusIcon = "🔴";
+          break;
+        case "reserved":
+          statusIcon = "🟡";
+          break;
+        case "cleaning":
+          statusIcon = "🧹";
+          break;
+        default:
+          statusIcon = "🟢";
+          break;
+      }
+
+      html += `
+        <div class="table-card-small ${statusClass}" 
+             onclick="showTableDetails(${table.id})" 
+             style="cursor: pointer; background: ${bgColor}; border: 2px solid ${borderColor}; border-radius: 10px; padding: 12px 8px; text-align: center; transition: all 0.2s ease;">
+          <div class="table-number-small" style="font-size: 20px; font-weight: bold; color: #2c3e50;">${escapeHtml(table.table_number)}</div>
+          <div class="table-capacity-small" style="font-size: 11px; color: #7f8c8d; margin-top: 5px;">
+            <i class="fas fa-users"></i> ${table.capacity}
+          </div>
+          <div class="table-status-small" style="font-size: 10px; margin-top: 8px; font-weight: 500;">
+            ${statusIcon} ${statusText}
+          </div>
+        </div>
+      `;
+    }
+
+    html += `
+        </div>
+      </div>
+    `;
   }
 
   html += "</div>";
-  container.innerHTML = html;
+  container.innerHTML = safeHtml(html);
+
+  // Add hover effects and click handlers via event delegation
+  const tableCards = container.querySelectorAll(".table-card-small");
+  tableCards.forEach((card) => {
+    card.addEventListener("mouseenter", function () {
+      this.style.transform = "translateY(-3px)";
+      this.style.boxShadow = "0 5px 15px rgba(0,0,0,0.15)";
+    });
+    card.addEventListener("mouseleave", function () {
+      this.style.transform = "translateY(0)";
+      this.style.boxShadow = "none";
+    });
+  });
+
+  console.log(
+    `✅ Tables overview rendered: ${restaurantTables.length} tables in ${Object.keys(sections).length} sections`,
+  );
+}
+
+// Helper function to render tables only when needed
+function renderTablesOverviewIfNeeded() {
+  if (window.needsTablesRender) {
+    console.log("🔄 Rendering pending tables overview");
+    renderTablesOverview();
+  }
 }
 
 // Show table details modal
@@ -21362,3 +22472,38 @@ function getCustomerTier(points) {
   if (points >= 500) return "Silver";
   return "Bronze";
 }
+
+// =============================================
+// PRECISION HELPERS FOR INVENTORY CALCULATIONS
+// =============================================
+
+function roundToPrecision(value, decimals = 2) {
+  if (value === null || value === undefined) return 0;
+  let num = typeof value === "number" ? value : parseFloat(value);
+  if (isNaN(num)) return 0;
+  return Math.round(num * Math.pow(10, decimals)) / Math.pow(10, decimals);
+}
+
+function formatStock(stock, unit) {
+  let rounded = roundToPrecision(stock, 3);
+  // For display, show appropriate decimals based on unit
+  if (unit === "kg" || unit === "liter" || unit === "g" || unit === "ml") {
+    return rounded.toFixed(2);
+  }
+  return Math.round(rounded).toString();
+}
+
+function formatPriceWithPrecision(priceInKES) {
+  // Ensure price is a number with proper rounding
+  let numericPrice = parseFloat(priceInKES);
+  if (isNaN(numericPrice)) numericPrice = 0;
+
+  const convertedValue = numericPrice * exchangeRate;
+  return `${currencySymbol} ${convertedValue.toFixed(2)}`;
+}
+
+// Override the existing formatPrice to use precision
+const originalFormatPrice = window.formatPrice;
+window.formatPrice = function (priceInKES) {
+  return formatPriceWithPrecision(priceInKES);
+};
