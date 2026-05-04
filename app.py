@@ -18,6 +18,309 @@ from functools import wraps
 from decimal import Decimal
 
 # =============================================
+# ENHANCED PERMISSION SYSTEM
+# =============================================
+
+# Define permission categories with granular controls
+PERMISSION_CATEGORIES = {
+    "pos": {
+        "name": "Point of Sale",
+        "permissions": [
+            ("pos.view_menu", "View menu items"),
+            ("pos.add_to_cart", "Add items to cart"),
+            ("pos.process_payment", "Process payments"),
+            ("pos.void_transaction", "Void transactions"),
+            ("pos.apply_discount", "Apply discounts"),
+            ("pos.manage_customers", "Add/edit customers in POS"),
+            ("pos.view_orders", "View order history"),
+            ("pos.print_receipt", "Print receipts"),
+        ]
+    },
+    "kitchen": {
+        "name": "Kitchen Display",
+        "permissions": [
+            ("kitchen.view_orders", "View kitchen orders"),
+            ("kitchen.update_status", "Update order status"),
+            ("kitchen.print_tickets", "Print kitchen tickets"),
+            ("kitchen.add_notes", "Add order notes"),
+        ]
+    },
+    "inventory": {
+        "name": "Inventory Management",
+        "permissions": [
+            ("inventory.view", "View inventory"),
+            ("inventory.add", "Add inventory items"),
+            ("inventory.edit", "Edit inventory items"),
+            ("inventory.delete", "Delete inventory items"),
+            ("inventory.receive", "Receive stock"),
+            ("inventory.adjust", "Adjust stock levels"),
+            ("inventory.view_transactions", "View inventory transactions"),
+            ("inventory.export", "Export inventory data"),
+            ("inventory.set_reorder", "Set reorder levels"),
+        ]
+    },
+    "reports": {
+        "name": "Reports",
+        "permissions": [
+            ("reports.view_sales", "View sales reports"),
+            ("reports.view_inventory", "View inventory reports"),
+            ("reports.view_customers", "View customer reports"),
+            ("reports.view_staff", "View staff performance"),
+            ("reports.view_financial", "View financial reports"),
+            ("reports.export", "Export reports"),
+            ("reports.print", "Print reports"),
+            ("reports.view_clv", "View customer CLV analytics"),
+        ]
+    },
+    "settings": {
+        "name": "System Settings",
+        "permissions": [
+            ("settings.restaurant", "Edit restaurant info"),
+            ("settings.tax", "Configure tax rates"),
+            ("settings.currency", "Configure currency"),
+            ("settings.hardware", "Configure hardware"),
+            ("settings.language", "Change language settings"),
+            ("settings.security", "Edit security settings"),
+            ("settings.backup", "Backup/restore data"),
+        ]
+    },
+    "users": {
+        "name": "User Management",
+        "permissions": [
+            ("users.view", "View users"),
+            ("users.create", "Create users"),
+            ("users.edit", "Edit users"),
+            ("users.delete", "Delete users"),
+            ("users.reset_pin", "Reset user PINs"),
+            ("users.assign_permissions", "Assign granular permissions"),
+            ("users.manage_branch_access", "Manage branch access"),
+        ]
+    },
+    "menu": {
+        "name": "Menu Management",
+        "permissions": [
+            ("menu.view", "View menu items"),
+            ("menu.create", "Add menu items"),
+            ("menu.edit", "Edit menu items"),
+            ("menu.delete", "Delete menu items"),
+            ("menu.manage_recipes", "Manage recipe ingredients"),
+        ]
+    },
+    "customers": {
+        "name": "Customer Management",
+        "permissions": [
+            ("customers.view", "View customers"),
+            ("customers.create", "Add customers"),
+            ("customers.edit", "Edit customers"),
+            ("customers.delete", "Delete customers"),
+            ("customers.manage_points", "Adjust loyalty points"),
+            ("customers.view_clv", "View CLV analytics"),
+            ("customers.export", "Export customer data"),
+        ]
+    },
+    "branches": {
+        "name": "Branch Management",
+        "permissions": [
+            ("branches.view", "View branches"),
+            ("branches.create", "Create branches"),
+            ("branches.edit", "Edit branches"),
+            ("branches.delete", "Delete branches"),
+            ("branches.switch", "Switch between branches"),
+            ("branches.view_all", "View all branches data"),
+        ]
+    },
+    "tables": {
+        "name": "Table Management",
+        "permissions": [
+            ("tables.view", "View tables"),
+            ("tables.create", "Add tables"),
+            ("tables.edit", "Edit tables"),
+            ("tables.delete", "Delete tables"),
+            ("tables.manage_status", "Change table status"),
+        ]
+    }
+}
+
+# Role templates with granular permissions
+ROLE_TEMPLATES = {
+    "admin": {
+        "name": "Administrator",
+        "description": "Full system access",
+        "permissions": "all",  # Special case - all permissions
+    },
+    "manager": {
+        "name": "Manager",
+        "description": "Full operational access without system settings",
+        "permissions": [
+            "pos.view_menu", "pos.add_to_cart", "pos.process_payment", "pos.void_transaction",
+            "pos.apply_discount", "pos.manage_customers", "pos.view_orders", "pos.print_receipt",
+            "kitchen.view_orders", "kitchen.update_status", "kitchen.print_tickets", "kitchen.add_notes",
+            "inventory.view", "inventory.add", "inventory.edit", "inventory.receive",
+            "inventory.adjust", "inventory.view_transactions", "inventory.export", "inventory.set_reorder",
+            "reports.view_sales", "reports.view_inventory", "reports.view_customers",
+            "reports.view_staff", "reports.view_financial", "reports.export", "reports.print", "reports.view_clv",
+            "settings.restaurant", "settings.tax", "settings.currency",
+            "customers.view", "customers.create", "customers.edit", "customers.view_clv",
+            "branches.view", "branches.switch",
+            "tables.view", "tables.manage_status",
+        ]
+    },
+    "supervisor": {
+        "name": "Supervisor",
+        "description": "Oversee operations without inventory editing",
+        "permissions": [
+            "pos.view_menu", "pos.add_to_cart", "pos.process_payment", "pos.void_transaction",
+            "pos.apply_discount", "pos.manage_customers", "pos.view_orders", "pos.print_receipt",
+            "kitchen.view_orders", "kitchen.update_status", "kitchen.print_tickets",
+            "inventory.view", "inventory.view_transactions",
+            "reports.view_sales", "reports.view_customers", "reports.view_staff",
+            "customers.view", "customers.create", "customers.edit",
+            "tables.view", "tables.manage_status",
+        ]
+    },
+    "cashier": {
+        "name": "Cashier",
+        "description": "POS operations only",
+        "permissions": [
+            "pos.view_menu", "pos.add_to_cart", "pos.process_payment",
+            "pos.manage_customers", "pos.view_orders", "pos.print_receipt",
+            "customers.view", "customers.create",
+            "tables.view",
+        ]
+    },
+    "cashier_senior": {
+        "name": "Senior Cashier",
+        "description": "POS operations with void and discount ability",
+        "permissions": [
+            "pos.view_menu", "pos.add_to_cart", "pos.process_payment", "pos.void_transaction",
+            "pos.apply_discount", "pos.manage_customers", "pos.view_orders", "pos.print_receipt",
+            "customers.view", "customers.create", "customers.edit",
+            "tables.view", "tables.manage_status",
+        ]
+    },
+    "cook": {
+        "name": "Cook",
+        "description": "Kitchen display only",
+        "permissions": [
+            "kitchen.view_orders", "kitchen.update_status", "kitchen.print_tickets", "kitchen.add_notes",
+        ]
+    },
+    "chef": {
+        "name": "Chef",
+        "description": "Kitchen with inventory viewing",
+        "permissions": [
+            "kitchen.view_orders", "kitchen.update_status", "kitchen.print_tickets", "kitchen.add_notes",
+            "inventory.view",
+        ]
+    },
+    "stock_manager": {
+        "name": "Stock Manager",
+        "description": "Full inventory control",
+        "permissions": [
+            "inventory.view", "inventory.add", "inventory.edit", "inventory.delete",
+            "inventory.receive", "inventory.adjust", "inventory.view_transactions",
+            "inventory.export", "inventory.set_reorder",
+            "reports.view_inventory",
+        ]
+    },
+    "stock_assistant": {
+        "name": "Stock Assistant",
+        "description": "Basic inventory operations",
+        "permissions": [
+            "inventory.view", "inventory.receive", "inventory.view_transactions",
+        ]
+    },
+    "waiter": {
+        "name": "Waiter",
+        "description": "POS and table management",
+        "permissions": [
+            "pos.view_menu", "pos.add_to_cart", "pos.process_payment",
+            "pos.manage_customers", "pos.print_receipt",
+            "tables.view", "tables.manage_status",
+            "customers.view", "customers.create",
+        ]
+    },
+    "bartender": {
+        "name": "Bartender",
+        "description": "Drinks menu only",
+        "permissions": [
+            "pos.view_menu", "pos.add_to_cart", "pos.process_payment",
+        ]
+    },
+    "accountant": {
+        "name": "Accountant",
+        "description": "Financial reports only",
+        "permissions": [
+            "reports.view_sales", "reports.view_financial", "reports.export", "reports.print",
+            "customers.view_clv",
+        ]
+    },
+    "auditor": {
+        "name": "Auditor",
+        "description": "View-only access for auditing",
+        "permissions": [
+            "pos.view_orders",
+            "inventory.view", "inventory.view_transactions",
+            "reports.view_sales", "reports.view_inventory", "reports.view_customers",
+            "reports.view_staff", "reports.view_financial",
+            "customers.view",
+        ]
+    }
+}
+
+# =============================================
+# ENHANCED PERMISSION DECORATORS
+# =============================================
+
+def granular_permission_required(permission):
+    """Decorator to require specific granular permission"""
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if 'user_id' not in session:
+                return jsonify({'success': False, 'error': 'Not authenticated'}), 401
+            
+            # Get granular permissions from session
+            user_permissions = session.get('permissions_granular', {})
+            user_role = session.get('user_role')
+            
+            # Admin has all permissions
+            if user_role == 'admin':
+                return f(*args, **kwargs)
+            
+            # Check specific permission
+            if not user_permissions.get(permission, False):
+                logger.warning(f"Permission denied for {session.get('user_name')}: {permission}")
+                return jsonify({'success': False, 'error': f'Permission denied: {permission}'}), 403
+            
+            return f(*args, **kwargs)
+        return decorated_function
+    return decorator
+
+def any_granular_permission_required(*permissions):
+    """Decorator to require any of the listed granular permissions"""
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if 'user_id' not in session:
+                return jsonify({'success': False, 'error': 'Not authenticated'}), 401
+            
+            user_permissions = session.get('permissions_granular', {})
+            user_role = session.get('user_role')
+            
+            if user_role == 'admin':
+                return f(*args, **kwargs)
+            
+            for perm in permissions:
+                if user_permissions.get(perm, False):
+                    return f(*args, **kwargs)
+            
+            return jsonify({'success': False, 'error': 'Permission denied'}), 403
+        return decorated_function
+    return decorator
+
+
+# =============================================
 # IMPROVED VALIDATION FUNCTIONS
 # =============================================
 class Validator:
@@ -662,16 +965,14 @@ def emit_inventory_update(branch_id, inventory_data):
 @app.route('/api/auth/login', methods=['POST'])
 @rate_limit(limit=5, window=60)
 def login():
-    """Login with PIN - Improved with validation and rate limiting"""
+    """Login with granular permissions and legacy compatibility"""
     conn = None
     try:
         data = request.json
         pin = data.get('pin')
         
-        # Validate PIN format
         is_valid, error = Validator.validate_pin(pin)
         if not is_valid:
-            logger.warning(f"Invalid PIN format from {request.remote_addr}")
             return jsonify({'success': False, 'error': error}), 400
         
         pin_hash = hash_pin(pin)
@@ -682,76 +983,240 @@ def login():
         
         cur = conn.cursor()
         
-        # Get user with branch info - FIXED: Use last_branch_id for persistence
+        # Get user with granular permissions
         cur.execute("""
-            SELECT u.id, u.name, u.email, u.role, u.permissions, u.branch_id, u.last_branch_id, u.created_at,
+            SELECT u.id, u.name, u.email, u.role, u.permissions_granular, 
+                   u.role_template, u.branch_id, u.last_branch_id, u.created_at,
                    b.name as branch_name, b.code as branch_code
             FROM users u
             LEFT JOIN branches b ON COALESCE(u.last_branch_id, u.branch_id) = b.id
-            WHERE u.pin_hash = %s
+            WHERE u.pin_hash = %s AND u.is_active = TRUE
         """, (pin_hash,))
         
         user = cur.fetchone()
         cur.close()
         
         if user:
+            # Get granular permissions (ensure it's a dict)
+            granular_permissions = user['permissions_granular']
+            if granular_permissions is None:
+                granular_permissions = {}
+            
+            # Get user role from database
+            user_role = user['role']
+            
+            # Define legacy permissions based on role
+            if user_role == 'admin':
+                legacy_permissions = {
+                    'pos': True,
+                    'kitchen': True,
+                    'inventory': True,
+                    'reports': True,
+                    'settings': True,
+                    'manageUsers': True
+                }
+            elif user_role == 'manager':
+                legacy_permissions = {
+                    'pos': True,
+                    'kitchen': True,
+                    'inventory': True,
+                    'reports': True,
+                    'settings': False,
+                    'manageUsers': False
+                }
+            elif user_role == 'cook':
+                legacy_permissions = {
+                    'pos': False,
+                    'kitchen': True,
+                    'inventory': False,
+                    'reports': False,
+                    'settings': False,
+                    'manageUsers': False
+                }
+            else:  # staff and other roles
+                legacy_permissions = {
+                    'pos': True,
+                    'kitchen': False,
+                    'inventory': False,
+                    'reports': False,
+                    'settings': False,
+                    'manageUsers': False
+                }
+            
+            # Check POS permissions
+            has_pos = (
+                granular_permissions.get('pos.view_menu', False) or
+                granular_permissions.get('pos.add_to_cart', False) or
+                granular_permissions.get('pos.process_payment', False) or
+                user_role in ['admin', 'manager', 'cashier', 'cashier_senior', 'waiter', 'bartender']
+            )
+            
+            # Check Kitchen permissions
+            has_kitchen = (
+                granular_permissions.get('kitchen.view_orders', False) or
+                granular_permissions.get('kitchen.update_status', False) or
+                user_role in ['admin', 'manager', 'cook', 'chef']
+            )
+            
+            # Check Inventory permissions
+            has_inventory = (
+                granular_permissions.get('inventory.view', False) or
+                granular_permissions.get('inventory.add', False) or
+                granular_permissions.get('inventory.edit', False) or
+                granular_permissions.get('inventory.receive', False) or
+                user_role in ['admin', 'manager', 'stock_manager']
+            )
+            
+            # Check Reports permissions
+            has_reports = (
+                granular_permissions.get('reports.view_sales', False) or
+                granular_permissions.get('reports.view_inventory', False) or
+                user_role in ['admin', 'manager', 'accountant']
+            )
+            
+            # Check Settings permissions
+            has_settings = (
+                granular_permissions.get('settings.restaurant', False) or
+                granular_permissions.get('settings.tax', False) or
+                user_role == 'admin'
+            )
+            
+            # Check User Management permissions
+            has_manageUsers = (
+                granular_permissions.get('users.assign_permissions', False) or
+                granular_permissions.get('users.create', False) or
+                granular_permissions.get('users.edit', False) or
+                granular_permissions.get('users.delete', False) or
+                user_role == 'admin'
+            )
+            
+            # Apply granular overrides
+            legacy_permissions['pos'] = has_pos
+            legacy_permissions['kitchen'] = has_kitchen
+            legacy_permissions['inventory'] = has_inventory
+            legacy_permissions['reports'] = has_reports
+            legacy_permissions['settings'] = has_settings
+            legacy_permissions['manageUsers'] = has_manageUsers
+            
+            # Log for debugging
+            logger.info(f"🔐 Permissions for {user['name']} (role: {user_role}):")
+            logger.info(f"   POS: {legacy_permissions['pos']}")
+            logger.info(f"   Kitchen: {legacy_permissions['kitchen']}")
+            logger.info(f"   Inventory: {legacy_permissions['inventory']}")
+            logger.info(f"   Reports: {legacy_permissions['reports']}")
+            logger.info(f"   Settings: {legacy_permissions['settings']}")
+            logger.info(f"   ManageUsers: {legacy_permissions['manageUsers']}")
+            logger.info(f"   Granular keys: {list(granular_permissions.keys())}")
+            
+            # Set session variables
             session['user_id'] = user['id']
             session['user_name'] = user['name']
-            session['user_role'] = user['role']
-            session['permissions'] = user['permissions']
+            session['user_role'] = user_role
+            session['permissions_granular'] = granular_permissions
+            session['permissions'] = legacy_permissions  # IMPORTANT: This must be set!
+            session['role_template'] = user.get('role_template')
             
-            # SET BRANCH IN SESSION - Use last_branch_id if available, otherwise branch_id
+            # Set branch
             branch_id = user.get('last_branch_id') or user.get('branch_id')
-            
             if branch_id:
                 session['branch_id'] = branch_id
                 session['branch_name'] = user.get('branch_name', 'Main Branch')
-                logger.info(f"Restoring branch: {user.get('branch_name')} (ID: {branch_id})")
-            else:
-                # If no branch assigned, get the default branch
-                cur = conn.cursor()
-                cur.execute("SELECT id, name FROM branches WHERE is_default = TRUE LIMIT 1")
-                default_branch = cur.fetchone()
-                cur.close()
-                
-                if default_branch:
-                    session['branch_id'] = default_branch['id']
-                    session['branch_name'] = default_branch['name']
-                    
-                    # Update user with branch_id
-                    cur = conn.cursor()
-                    cur.execute("UPDATE users SET branch_id = %s, last_branch_id = %s WHERE id = %s", 
-                               (default_branch['id'], default_branch['id'], user['id']))
-                    conn.commit()
-                    cur.close()
             
             session.permanent = True
-            
-            logger.info(f"Successful login: {user['name']} (ID: {user['id']}), Branch: {session.get('branch_name')}")
             
             return jsonify({
                 'success': True,
                 'user': {
                     'id': user['id'],
                     'name': user['name'],
-                    'role': user['role'],
-                    'permissions': user['permissions']
+                    'role': user_role,
+                    'permissions': legacy_permissions,  # Legacy permissions for UI
+                    'permissions_granular': granular_permissions,
+                    'role_template': user.get('role_template')
                 },
                 'branch': {
                     'id': session.get('branch_id'),
-                    'name': session.get('branch_name')
+                    'name': session.get('branch_name'),
+                    'code': user.get('branch_code')
                 }
             })
         else:
-            logger.warning(f"Failed login attempt from {request.remote_addr}")
+            logger.warning(f"Failed login attempt")
             return jsonify({'success': False, 'error': 'Invalid PIN'}), 401
             
     except Exception as e:
         logger.error(f"Login error: {e}")
+        import traceback
+        traceback.print_exc()
         return jsonify({'success': False, 'error': 'Login failed. Please try again.'}), 500
     finally:
         if conn:
             release_db_connection(conn)
+            
+@app.route('/api/auth/permissions', methods=['GET'])
+@login_required
+def get_current_permissions():
+    """Get current user's granular permissions and legacy permissions"""
+    try:
+        user_permissions = session.get('permissions_granular', {})
+        user_role = session.get('user_role')
+        
+        # Create legacy permissions object for compatibility
+        pos_permission = (
+            user_permissions.get('pos.view_menu', False) or
+            user_permissions.get('pos.add_to_cart', False) or
+            user_permissions.get('pos.process_payment', False) or
+            user_role == 'admin'
+        )
+        
+        kitchen_permission = (
+            any(key.startswith('kitchen.') and value for key, value in user_permissions.items()) or
+            user_role in ['admin', 'cook', 'chef']
+        )
+        
+        inventory_permission = (
+            any(key.startswith('inventory.') and value for key, value in user_permissions.items()) or
+            user_role in ['admin', 'manager', 'stock_manager']
+        )
+        
+        reports_permission = (
+            any(key.startswith('reports.') and value for key, value in user_permissions.items()) or
+            user_role in ['admin', 'manager', 'accountant']
+        )
+        
+        settings_permission = (
+            any(key.startswith('settings.') and value for key, value in user_permissions.items()) or
+            user_role == 'admin'
+        )
+        
+        manage_users_permission = (
+            user_permissions.get('users.assign_permissions', False) or
+            user_permissions.get('users.create', False) or
+            user_permissions.get('users.edit', False) or
+            user_permissions.get('users.delete', False) or
+            user_role == 'admin'
+        )
+        
+        legacy_permissions = {
+            'pos': pos_permission,
+            'kitchen': kitchen_permission,
+            'inventory': inventory_permission,
+            'reports': reports_permission,
+            'settings': settings_permission,
+            'manageUsers': manage_users_permission
+        }
+        
+        return jsonify({
+            'success': True,
+            'permissions': user_permissions,
+            'legacy_permissions': legacy_permissions,
+            'role': user_role,
+            'role_template': session.get('role_template')
+        })
+        
+    except Exception as e:
+        logger.error(f"Error getting permissions: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500           
 
 @app.route('/api/auth/logout', methods=['POST'])
 def logout():
@@ -761,7 +1226,7 @@ def logout():
 
 @app.route('/api/auth/me', methods=['GET'])
 def get_current_user():
-    """Get current authenticated user"""
+    """Get current authenticated user with permissions"""
     if 'user_id' in session:
         return jsonify({
             'authenticated': True,
@@ -769,12 +1234,13 @@ def get_current_user():
                 'id': session['user_id'],
                 'name': session['user_name'],
                 'role': session['user_role'],
-                'permissions': session['permissions']
+                'permissions': session.get('permissions', {}),
+                'permissions_granular': session.get('permissions_granular', {})
             }
         })
     else:
         return jsonify({'authenticated': False}), 401
-
+    
 @app.route('/api/auth/change-pin', methods=['POST'])
 @login_required
 def change_pin():
@@ -1218,7 +1684,7 @@ def get_restaurant_info():
 
 @app.route('/api/restaurant/info', methods=['POST'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('settings.restaurant')
 def update_restaurant_info():
     """Update restaurant information for current branch with sanitization"""
     conn = None
@@ -1310,6 +1776,8 @@ def update_restaurant_info():
 # =============================================
 
 @app.route('/api/menu-items', methods=['GET'])
+@login_required
+@granular_permission_required('menu.view')
 def get_menu_items():
     """Get all menu items for current branch with recipe status"""
     conn = None
@@ -1375,7 +1843,7 @@ def get_menu_items():
 
 @app.route('/api/menu-items', methods=['POST'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('menu.create')
 def add_menu_item():
     """Add a new menu item - Improved with validation and sanitization"""
     validation_error = validate_json_request()
@@ -1447,7 +1915,7 @@ def add_menu_item():
 
 @app.route('/api/menu-items/<int:item_id>', methods=['DELETE'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('menu.delete')
 def delete_menu_item(item_id):
     """Delete a menu item from current branch"""
     conn = None
@@ -1514,11 +1982,13 @@ def delete_menu_item(item_id):
 
 @app.route('/api/inventory', methods=['GET'])
 @login_required
-def get_inventory():
-    """Get all inventory items for current branch with proper precision"""
+@granular_permission_required('inventory.view')
+def get_inventory_granular():
+    """Get inventory items - checks granular permissions"""
     conn = None
     try:
         logger.info("GET /api/inventory called")
+        
         conn = get_db_connection()
         if not conn:
             return jsonify({'success': False, 'error': 'Database connection failed', 'inventory': []}), 500
@@ -1545,12 +2015,11 @@ def get_inventory():
         items = cur.fetchall()
         cur.close()
         
-        # Convert Decimal to float with proper precision for JSON serialization
+        # Convert Decimal to float
         inventory_list = []
         for item in items:
             inventory_item = dict(item)
             if 'stock' in inventory_item and inventory_item['stock'] is not None:
-                # Round to 3 decimal places for consistency
                 inventory_item['stock'] = round(float(str(inventory_item['stock'])), 3)
             if 'cost' in inventory_item and inventory_item['cost'] is not None:
                 inventory_item['cost'] = round(float(str(inventory_item['cost'])), 2)
@@ -1572,9 +2041,9 @@ def get_inventory():
 
 @app.route('/api/inventory', methods=['POST'])
 @login_required
-@permission_required('inventory')
-def add_inventory_item():
-    """Add a new inventory item"""
+@granular_permission_required('inventory.add')
+def add_inventory_item_granular():
+    """Add inventory item - requires add permission"""
     conn = None
     try:
         data = request.json
@@ -1657,9 +2126,9 @@ def add_inventory_item():
 
 @app.route('/api/inventory/<int:item_id>/receive', methods=['POST'])
 @login_required
-@permission_required('inventory')
-def receive_inventory(item_id):
-    """Receive stock for an inventory item with row-level locking"""
+@granular_permission_required('inventory.receive')
+def receive_inventory_granular(item_id):
+    """Receive stock - requires receive permission"""
     conn = None
     try:
         data = request.json
@@ -1772,9 +2241,9 @@ def receive_inventory(item_id):
 
 @app.route('/api/inventory/<int:item_id>', methods=['DELETE'])
 @login_required
-@permission_required('inventory')
-def delete_inventory_item(item_id):
-    """Delete an inventory item - handles recipe references with branch isolation"""
+@granular_permission_required('inventory.delete')
+def delete_inventory_item_granular(item_id):
+    """Delete inventory item - requires delete permission"""
     conn = None
     try:
         logger.info(f"DELETE /api/inventory/{item_id} called")
@@ -1877,6 +2346,7 @@ def delete_inventory_item(item_id):
 
 @app.route('/api/orders', methods=['POST'])
 @login_required
+@granular_permission_required('pos.process_payment')
 def create_order():
     """Create a new order with recipe-based inventory deduction - CONCURRENCY SAFE"""
     conn = None
@@ -2352,12 +2822,46 @@ def create_order():
                 pass
             release_db_connection(conn)
 
+@app.route('/api/pos/apply-discount', methods=['POST'])
+@login_required
+@any_granular_permission_required('pos.apply_discount', 'pos.void_transaction')
+def apply_discount():
+    """Apply discount to a POS order"""
+    conn = None
+    try:
+        data = request.json
+        order_id = data.get('order_id')
+        discount_amount = data.get('discount_amount')
+
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+
+        cur = conn.cursor()
+        cur.execute("""
+            UPDATE pos_orders 
+            SET discount_amount = %s
+            WHERE id = %s
+        """, (discount_amount, order_id))
+        conn.commit()
+        cur.close()
+
+        return jsonify({'success': True})
+
+    except Exception as e:
+        logger.error(f"Error applying discount: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
 # =============================================
 # KITCHEN ORDERS API
 # =============================================
 
 @app.route('/api/kitchen-orders', methods=['GET'])
 @login_required
+@granular_permission_required('kitchen.view_orders')
 def get_kitchen_orders():
     """Get active kitchen orders for current branch"""
     conn = None
@@ -2409,6 +2913,7 @@ def get_kitchen_orders():
 
 @app.route('/api/kitchen-orders/<int:order_id>/status', methods=['PUT'])
 @login_required
+@granular_permission_required('kitchen.update_status')
 def update_order_status(order_id):
     """Update kitchen order status"""
     conn = None
@@ -2448,7 +2953,7 @@ def update_order_status(order_id):
 
 @app.route('/api/kitchen-orders/completed', methods=['DELETE'])
 @login_required
-@permission_required('reports')
+@granular_permission_required('reports.print')
 def clear_completed_orders():
     """Clear completed kitchen orders"""
     conn = None
@@ -2806,9 +3311,9 @@ def get_sales():
 
 @app.route('/api/users', methods=['GET'])
 @login_required
-@permission_required('manageUsers')
-def get_users():
-    """Get all users"""
+@granular_permission_required('users.view')
+def get_users_granular():
+    """Get all users - requires users.view permission"""
     conn = None
     try:
         conn = get_db_connection()
@@ -2816,11 +3321,24 @@ def get_users():
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
         cur = conn.cursor()
-        cur.execute("SELECT id, name, email, role, permissions, created_at FROM users ORDER BY id")
+        cur.execute("""
+            SELECT id, name, email, role, permissions_granular, role_template, 
+                   branch_id, created_at, updated_at 
+            FROM users 
+            ORDER BY id
+        """)
         users = cur.fetchall()
         cur.close()
         
-        return jsonify({'success': True, 'users': users})
+        # Convert JSONB to dict for each user
+        users_list = []
+        for user in users:
+            user_dict = dict(user)
+            if user_dict.get('permissions_granular'):
+                user_dict['permissions_granular'] = dict(user_dict['permissions_granular'])
+            users_list.append(user_dict)
+        
+        return jsonify({'success': True, 'users': users_list})
         
     except Exception as e:
         logger.error(f"Error getting users: {e}")
@@ -2829,22 +3347,107 @@ def get_users():
         if conn:
             release_db_connection(conn)
 
+@app.route('/api/users/<int:user_id>/permissions', methods=['PUT'])
+@login_required
+@granular_permission_required('users.assign_permissions')
+def update_user_permissions_granular(user_id):
+    """Update granular permissions for a user"""
+    conn = None
+    try:
+        data = request.json
+        permissions = data.get('permissions', {})
+        role_template = data.get('role_template')
+        
+        # Validate permissions belong to valid categories
+        for perm_key in permissions.keys():
+            category = perm_key.split('.')[0]
+            if category not in PERMISSION_CATEGORIES:
+                return jsonify({'success': False, 'error': f'Invalid permission category: {category}'}), 400
+        
+        # Don't allow editing your own permissions to prevent lockout
+        if user_id == session.get('user_id'):
+            return jsonify({'success': False, 'error': 'Cannot modify your own permissions'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        cur.execute("""
+            UPDATE users 
+            SET permissions_granular = %s::jsonb,
+                role_template = %s,
+                updated_at = CURRENT_TIMESTAMP,
+                permission_version = 2
+            WHERE id = %s
+        """, (json.dumps(permissions), role_template, user_id))
+        
+        conn.commit()
+        cur.close()
+        
+        logger.info(f"Updated permissions for user {user_id}")
+        return jsonify({'success': True})
+        
+    except Exception as e:
+        logger.error(f"Error updating user permissions: {e}")
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+@app.route('/api/users/<int:user_id>/permissions', methods=['GET'])
+@login_required
+@granular_permission_required('users.view')
+def get_user_permissions_granular(user_id):
+    """Get granular permissions for a specific user"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT permissions_granular, role_template, role, name
+            FROM users 
+            WHERE id = %s
+        """, (user_id,))
+        user = cur.fetchone()
+        cur.close()
+        
+        if not user:
+            return jsonify({'success': False, 'error': 'User not found'}), 404
+        
+        return jsonify({
+            'success': True,
+            'permissions': user['permissions_granular'] or {},
+            'role_template': user.get('role_template'),
+            'role': user['role'],
+            'name': user['name']
+        })
+        
+    except Exception as e:
+        logger.error(f"Error getting user permissions: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+            
 @app.route('/api/users', methods=['POST'])
 @login_required
-@permission_required('manageUsers')
-def create_user():
+@granular_permission_required('users.create')
+def create_user_granular():
+    """Create new user with granular permissions"""
     conn = None
     try:
         data = request.json
         
-        # Get current branch from session
-        current_branch_id = session.get('branch_id')
-        logger.info(f"Creating user with branch_id from session: {current_branch_id}")
-        
-        # Sanitize user inputs
         name = sanitize_string(data.get('name', ''))
         email = sanitize_string(data.get('email', ''))
         pin = data.get('pin')
+        role_template = data.get('role_template', 'staff')
         
         if not name:
             return jsonify({'success': False, 'error': 'Name is required'}), 400
@@ -2857,7 +3460,6 @@ def create_user():
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
         cur = conn.cursor()
-        
         pin_hash = hash_pin(pin)
         
         # Check if PIN already exists
@@ -2865,50 +3467,116 @@ def create_user():
         if cur.fetchone():
             return jsonify({'success': False, 'error': 'PIN already exists'}), 400
         
-        # Get branch_id from branch permissions
-        branch_permissions = data.get('branchPermissions', {})
-        assigned_branches = branch_permissions.get('assignedBranches', [])
-        view_all_branches = branch_permissions.get('viewAllBranches', False)
+        # Get default branch
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            cur.execute("SELECT id FROM branches WHERE is_default = TRUE LIMIT 1")
+            default_branch = cur.fetchone()
+            branch_id = default_branch['id'] if default_branch else None
         
-        # Determine which branch to assign
-        branch_id_to_assign = None
-        if assigned_branches and len(assigned_branches) > 0:
-            branch_id_to_assign = int(assigned_branches[0])
-        elif current_branch_id:
-            branch_id_to_assign = current_branch_id
+        # Get permissions based on role template
+        permissions = get_permissions_for_template(role_template)
         
-        logger.info(f"Assigning user to branch: {branch_id_to_assign}")
+        # Determine role based on template (map to existing UI roles)
+        role_mapping = {
+            'admin': 'admin',
+            'manager': 'manager', 
+            'supervisor': 'manager',
+            'cashier': 'staff',
+            'cashier_senior': 'staff',
+            'cook': 'cook',
+            'chef': 'cook',
+            'waiter': 'staff',
+            'bartender': 'staff',
+            'stock_manager': 'manager'
+        }
+        role = role_mapping.get(role_template, 'staff')
         
+        # Create the user
         cur.execute("""
-            INSERT INTO users (name, pin_hash, email, role, permissions, branch_id)
-            VALUES (%s, %s, %s, %s, %s::jsonb, %s)
+            INSERT INTO users (name, pin_hash, email, role, permissions_granular, role_template, branch_id, permission_version, is_active)
+            VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s, 2, TRUE)
             RETURNING id
-        """, (
-            name,
-            pin_hash,
-            email,
-            data.get('role', 'staff'),
-            json.dumps(data.get('permissions', {})),
-            branch_id_to_assign
-        ))
+        """, (name, pin_hash, email, role, json.dumps(permissions), role_template, branch_id))
         
         user_id = cur.fetchone()['id']
         conn.commit()
         cur.close()
         
-        logger.info(f"✅ User created: {name} (ID: {user_id})")
+        # Also create an entry in the local users array for the frontend cache
+        # This helps with offline mode
+        try:
+            local_users = []
+            if os.path.exists('users_cache.json'):
+                with open('users_cache.json', 'r') as f:
+                    local_users = json.load(f)
+            local_users.append({
+                'id': user_id,
+                'name': name,
+                'role': role,
+                'role_template': role_template,
+                'permissions_granular': permissions,
+                'branch_id': branch_id
+            })
+            with open('users_cache.json', 'w') as f:
+                json.dump(local_users, f)
+        except:
+            pass
+        
+        logger.info(f"✅ User created: {name} (ID: {user_id}, Template: {role_template}, Role: {role})")
         return jsonify({'success': True, 'id': user_id})
         
     except Exception as e:
         logger.error(f"Error creating user: {e}")
+        if conn:
+            conn.rollback()
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
             release_db_connection(conn)
 
+@app.route('/api/permissions/categories', methods=['GET'])
+@login_required
+@granular_permission_required('users.assign_permissions')
+def get_permission_categories():
+    """Get all permission categories for UI display"""
+    return jsonify({
+        'success': True,
+        'categories': PERMISSION_CATEGORIES,
+        'role_templates': ROLE_TEMPLATES
+    })
+
+def get_permissions_for_template(template_name):
+    """Get permissions dictionary for a role template"""
+    if template_name not in ROLE_TEMPLATES:
+        template_name = 'cashier'
+    
+    template = ROLE_TEMPLATES[template_name]
+    
+    if template['permissions'] == 'all':
+        # Return all permissions as True
+        permissions = {}
+        for category, category_data in PERMISSION_CATEGORIES.items():
+            for perm_key, _ in category_data['permissions']:
+                permissions[perm_key] = True
+        return permissions
+    
+    # Return only the permissions listed in the template
+    permissions = {}
+    for perm_key in template['permissions']:
+        permissions[perm_key] = True
+    
+    # Add false for all other permissions to ensure complete structure
+    for category, category_data in PERMISSION_CATEGORIES.items():
+        for perm_key, _ in category_data['permissions']:
+            if perm_key not in permissions:
+                permissions[perm_key] = False
+    
+    return permissions
+
 @app.route('/api/users/<int:user_id>', methods=['PUT'])
 @login_required
-@permission_required('manageUsers')
+@granular_permission_required('users.edit')
 def update_user(user_id):
     """Update a user with SQL injection protection"""
     conn = None
@@ -3019,7 +3687,7 @@ def update_user(user_id):
 
 @app.route('/api/users/<int:user_id>', methods=['DELETE'])
 @login_required
-@permission_required('manageUsers')
+@granular_permission_required('users.delete')
 def delete_user(user_id):
     """Delete a user"""
     conn = None
@@ -3048,7 +3716,7 @@ def delete_user(user_id):
 
 @app.route('/api/users/<int:user_id>/reset-pin', methods=['POST'])
 @login_required
-@permission_required('manageUsers')
+@granular_permission_required('users.reset_pin')
 def reset_user_pin(user_id):
     """Reset another user's PIN"""
     conn = None
@@ -3101,6 +3769,7 @@ def reset_user_pin(user_id):
 
 @app.route('/api/branches', methods=['GET'])
 @login_required
+@granular_permission_required('branches.view')
 def get_branches():
     """Get all branches"""
     conn = None
@@ -3132,7 +3801,7 @@ def get_branches():
 
 @app.route('/api/branches', methods=['POST'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('branches.create')
 def create_branch():
     """Create a new branch"""
     conn = None
@@ -3321,7 +3990,7 @@ def switch_branch(branch_id):
 
 @app.route('/api/branches/<int:branch_id>', methods=['PUT'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('branches.edit')
 def update_branch(branch_id):
     """Update a branch with SQL injection protection"""
     conn = None
@@ -3408,7 +4077,7 @@ def update_branch(branch_id):
 
 @app.route('/api/branches/<int:branch_id>', methods=['DELETE'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('branches.delete')
 def delete_branch(branch_id):
     """Delete a branch"""
     conn = None
@@ -3469,7 +4138,7 @@ def delete_branch(branch_id):
 
 @app.route('/api/branches/<int:branch_id>/set-default', methods=['POST'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('branches.edit')
 def set_default_branch(branch_id):
     """Set a branch as the default"""
     conn = None
@@ -3517,7 +4186,7 @@ def health_check():
 
 @app.route('/api/health/detailed', methods=['GET'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('settings.security')
 def detailed_health_check():
     """Detailed health check for system monitoring"""
     try:
@@ -3662,7 +4331,7 @@ def get_menu_item_ingredients(menu_item_id):
 
 @app.route('/api/menu-items/<int:menu_item_id>/ingredients', methods=['POST'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('menu.create')
 def add_menu_item_ingredient(menu_item_id):
     """Add an ingredient to a menu item"""
     conn = None
@@ -3716,7 +4385,7 @@ def add_menu_item_ingredient(menu_item_id):
 
 @app.route('/api/recipe-ingredients/<int:ingredient_id>', methods=['DELETE'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('menu.manage_recipes')
 def delete_recipe_ingredient(ingredient_id):
     """Remove an ingredient from a menu item"""
     conn = None
@@ -3893,7 +4562,7 @@ def get_table_sections():
 
 @app.route('/api/table-sections', methods=['POST'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('tables.create')
 def create_table_section():
     """Create a new table section"""
     conn = None
@@ -3949,7 +4618,7 @@ def create_table_section():
 
 @app.route('/api/table-sections/<int:section_id>', methods=['PUT'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('tables.edit')
 def update_table_section(section_id):
     """Update a table section"""
     conn = None
@@ -4011,7 +4680,7 @@ def update_table_section(section_id):
 
 @app.route('/api/table-sections/<int:section_id>', methods=['DELETE'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('tables.delete')
 def delete_table_section(section_id):
     """Delete a table section (cascades to tables)"""
     conn = None
@@ -4104,7 +4773,7 @@ def get_restaurant_tables():
 
 @app.route('/api/restaurant-tables', methods=['POST'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('tables.create')
 def create_restaurant_table():
     """Create a new restaurant table"""
     conn = None
@@ -4169,7 +4838,7 @@ def create_restaurant_table():
 
 @app.route('/api/restaurant-tables/<int:table_id>', methods=['PUT'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('tables.edit')
 def update_restaurant_table(table_id):
     """Update a restaurant table"""
     conn = None
@@ -4237,7 +4906,7 @@ def update_restaurant_table(table_id):
 
 @app.route('/api/restaurant-tables/<int:table_id>', methods=['DELETE'])
 @login_required
-@permission_required('settings')
+@granular_permission_required('tables.delete')
 def delete_restaurant_table(table_id):
     """Delete a restaurant table"""
     conn = None
@@ -4429,7 +5098,7 @@ def update_table_status():
 
 @app.route('/api/reports/inventory', methods=['GET'])
 @login_required
-@permission_required('reports')
+@granular_permission_required('reports.view_inventory')
 def get_inventory_report():
     """Get inventory report with stock levels, value, and movement"""
     conn = None
@@ -4511,7 +5180,7 @@ def get_inventory_report():
 
 @app.route('/api/reports/customers', methods=['GET'])
 @login_required
-@permission_required('reports')
+@granular_permission_required('reports.view_customers')
 def get_customer_report():
     """Get customer report with loyalty tiers and purchase history"""
     conn = None
@@ -4597,7 +5266,7 @@ def get_customer_report():
 
 @app.route('/api/reports/staff', methods=['GET'])
 @login_required
-@permission_required('reports')
+@granular_permission_required('reports.view_staff')
 def get_staff_report():
     """Get staff performance report"""
     conn = None
@@ -4679,7 +5348,7 @@ def get_staff_report():
 
 @app.route('/api/reports/financial', methods=['GET'])
 @login_required
-@permission_required('reports')
+@granular_permission_required('reports.view_financial')
 def get_financial_report():
     """Get financial summary with profit/loss"""
     conn = None
@@ -4778,7 +5447,7 @@ def get_financial_report():
 
 @app.route('/api/customers/analytics', methods=['GET'])
 @login_required
-@permission_required('reports')
+@granular_permission_required('reports.view_clv')
 def get_customer_analytics():
     """Get comprehensive customer analytics including CLV trends"""
     conn = None
@@ -5006,6 +5675,120 @@ def get_customer_clv_history(customer_id):
     finally:
         if conn:
             release_db_connection(conn)
+
+# =============================================
+# PERMISSION CHECKING FUNCTIONS
+# =============================================
+
+class PermissionManager:
+    """Centralized permission management system"""
+    
+    def __init__(self, user_permissions=None, user_role=None):
+        self.user_permissions = user_permissions or {}
+        self.user_role = user_role
+    
+    def has_permission(self, permission_string):
+        """
+        Check if user has a specific permission.
+        
+        Args:
+            permission_string: Dot notation permission (e.g., 'pos.process_payment')
+        """
+        if not self.user_permissions and self.user_role != 'admin':
+            return False
+        
+        # Admin has all permissions
+        if self.user_role == 'admin':
+            return True
+        
+        # Check if permission exists and is True
+        return self.user_permissions.get(permission_string, False)
+    
+    def has_any_permission(self, *permission_strings):
+        """Check if user has any of the listed permissions"""
+        for perm in permission_strings:
+            if self.has_permission(perm):
+                return True
+        return False
+    
+    def has_all_permissions(self, *permission_strings):
+        """Check if user has all listed permissions"""
+        for perm in permission_strings:
+            if not self.has_permission(perm):
+                return False
+        return True
+    
+    def get_permission_group(self, group_name):
+        """Get all permissions in a group"""
+        if group_name in PERMISSION_CATEGORIES:
+            return [p[0] for p in PERMISSION_CATEGORIES[group_name]["permissions"]]
+        return []
+    
+    def get_missing_permissions(self, required_permissions):
+        """Return list of missing permissions"""
+        missing = []
+        for perm in required_permissions:
+            if not self.has_permission(perm):
+                missing.append(perm)
+        return missing
+    
+    def filter_ui_elements(self, elements):
+        """
+        Filter UI elements based on permissions.
+        Each element should have a 'required_permission' attribute.
+        """
+        return [el for el in elements if self.has_permission(el.get('required_permission', ''))]
+
+# Decorator for permission checking in Flask routes
+def permission_required(permission):
+    """Decorator to require specific granular permission"""
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if 'user_id' not in session:
+                return jsonify({'success': False, 'error': 'Not authenticated'}), 401
+            
+            user_permissions = session.get('permissions_granular', {})
+            user_role = session.get('user_role')
+            
+            # Admin has all permissions
+            if user_role == 'admin':
+                return f(*args, **kwargs)
+            
+            # Check specific permission
+            if not user_permissions.get(permission, False):
+                logger.warning(f"Permission denied for {session.get('user_name')}: {permission}")
+                return jsonify({'success': False, 'error': f'Permission denied: {permission}'}), 403
+            
+            return f(*args, **kwargs)
+        return decorated_function
+    return decorator
+
+# Decorator for requiring any of multiple permissions
+def any_permission_required(*permissions):
+    """Decorator to require any of the listed permissions"""
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if 'user_id' not in session:
+                return jsonify({'success': False, 'error': 'Not authenticated'}), 401
+            
+            user_permissions = session.get('permissions_granular', {})
+            user_role = session.get('user_role')
+            
+            # Admin has all permissions
+            if user_role == 'admin':
+                return f(*args, **kwargs)
+            
+            # Check if user has any of the required permissions
+            for perm in permissions:
+                if user_permissions.get(perm, False):
+                    return f(*args, **kwargs)
+            
+            logger.warning(f"Permission denied for {session.get('user_name')}: none of {permissions}")
+            return jsonify({'success': False, 'error': 'Permission denied'}), 403
+        return decorated_function
+    return decorator
            
 # =============================================
 # CATCH-ALL ROUTE

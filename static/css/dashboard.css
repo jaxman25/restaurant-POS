@@ -6641,3 +6641,22 @@ input:focus, select:focus, textarea:focus, button:focus {
     50% { opacity: 0.7; background: #ffcdd2; }
     100% { opacity: 1; }
 }
+
+/* Ensure user management modal shows properly */
+#user-management-modal {
+    display: none;
+    position: fixed;
+    z-index: 10000;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0,0,0,0.5);
+    align-items: center;
+    justify-content: center;
+}
+
+#user-management-modal.modal-show,
+#user-management-modal[style*="display: flex"] {
+    display: flex !important;
+}

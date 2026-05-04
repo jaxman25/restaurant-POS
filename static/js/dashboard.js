@@ -5069,7 +5069,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       document.getElementById("startup-screen").style.display = "none";
       document.getElementById("login-screen").style.display = "flex";
       document.getElementById("dashboard").style.display = "none";
-      loadRestaurantInfo();
+      await loadLoginScreenRestaurantInfo();
     }
   } catch (error) {
     console.error("Failed to check setup status:", error);
@@ -5082,7 +5082,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       document.getElementById("startup-screen").style.display = "none";
       document.getElementById("login-screen").style.display = "flex";
       document.getElementById("dashboard").style.display = "none";
-      loadRestaurantInfo();
+      await loadLoginScreenRestaurantInfo();
     }
   }
 
@@ -5762,6 +5762,44 @@ function resetFailedAttempts() {
 }
 
 // =============================================
+// NOTIFICATION PERMISSIONS
+// =============================================
+
+// Request permission for desktop notifications
+function requestNotificationPermission() {
+  if (!("Notification" in window)) {
+    console.log("This browser does not support desktop notifications");
+    return;
+  }
+
+  if (Notification.permission === "granted") {
+    console.log("Notification permission already granted");
+    return;
+  }
+
+  if (Notification.permission !== "denied") {
+    Notification.requestPermission()
+      .then((permission) => {
+        if (permission === "granted") {
+          console.log("Notification permission granted");
+          // Test notification
+          new Notification("POS System Ready", {
+            body: "You will receive notifications for new orders",
+            icon: "/static/logo.png",
+          });
+        } else {
+          console.log("Notification permission denied");
+        }
+      })
+      .catch((error) => {
+        console.error("Error requesting notification permission:", error);
+      });
+  }
+}
+
+window.requestNotificationPermission = requestNotificationPermission;
+
+// =============================================
 // LOGIN FUNCTIONS
 // =============================================
 
@@ -5863,7 +5901,10 @@ function updateSidebarLogo(info) {
 }
 
 // LOGIN FUNCTION
+
 async function login() {
+  console.log("🔐 LOGIN FUNCTION STARTED");
+
   if (isLockedOut()) {
     clearPin();
     return;
@@ -5873,6 +5914,8 @@ async function login() {
     showNotification(__("Enter 6-8 Digit PIN"), "error");
     return;
   }
+
+  console.log("📤 Sending login request for PIN:", currentPin.length, "digits");
 
   try {
     const response = await fetch(`${API_BASE}/api/auth/login`, {
@@ -5884,9 +5927,19 @@ async function login() {
       body: JSON.stringify({ pin: currentPin }),
     });
 
+    console.log("📥 Login response status:", response.status);
+
     const data = await response.json();
+    console.log("📥 Login response data:", data);
 
     if (data.success) {
+      console.log("✅ Login successful for user:", data.user.name);
+      console.log("📊 User role:", data.user.role);
+      console.log(
+        "📊 Permissions object:",
+        JSON.stringify(data.user.permissions, null, 2),
+      );
+
       currentUser = data.user;
 
       // Reset failed attempts on successful login
@@ -5898,15 +5951,19 @@ async function login() {
       document.getElementById("current-staff-name").textContent =
         currentUser.name;
 
+      console.log("🔄 Calling applyPermissions...");
       // Apply permissions based on user role
       applyPermissions();
 
+      console.log("🔄 Loading restaurant info...");
       // Load restaurant info for the dashboard
       await loadRestaurantInfo();
 
+      console.log("🔄 Initializing branches...");
       // Initialize branches after login
       await initBranches();
 
+      console.log("🔄 Showing dashboard...");
       // Show dashboard, hide login screen
       document.getElementById("login-screen").style.display = "none";
       document.getElementById("dashboard").style.display = "block";
@@ -5917,6 +5974,7 @@ async function login() {
       // Start session management
       initSessionManagement();
 
+      console.log("🔄 Loading all data...");
       // Load all dashboard data
       await loadAllData();
 
@@ -5935,6 +5993,16 @@ async function login() {
       console.log(
         `✅ User ${currentUser.name} logged in successfully at ${new Date().toLocaleString()}`,
       );
+
+      setTimeout(() => {
+        if (currentUser) {
+          console.log("🔌 Initializing WebSocket connection after login...");
+          initWebSocket();
+          if (typeof requestNotificationPermission === "function") {
+            requestNotificationPermission();
+          }
+        }
+      }, 2000); // 2 second delay to ensure everything is stable
     } else {
       // Handle failed login
       console.error("Login failed:", data);
@@ -5947,85 +6015,150 @@ async function login() {
   } catch (error) {
     console.error("Login error - trying offline mode:", error);
 
-    // Load users from localStorage
-    let users = JSON.parse(localStorage.getItem("users") || "[]");
+    try {
+      // Try to login from localStorage
+      const users = JSON.parse(localStorage.getItem("users") || "[]");
+      let foundUser = null;
 
-    // Migrate PINs if needed (from plain text to hashed)
-    await migratePINs();
+      for (const user of users) {
+        let isValid = false;
 
-    // Reload users after potential migration
-    users = JSON.parse(localStorage.getItem("users") || "[]");
+        // Check if PIN is hashed or plain text
+        if (user.pin && user.pin.length === 64) {
+          // Hashed PIN
+          const currentHash = await hashPIN(currentPin);
+          isValid = currentHash === user.pin;
+        } else {
+          // Plain text PIN (legacy)
+          isValid = currentPin === user.pin;
+        }
 
-    // Find user by verifying hashed PIN
-    let foundUser = null;
-    for (let user of users) {
-      if (await verifyPIN(currentPin, user.pin)) {
-        foundUser = user;
-        break;
+        if (isValid) {
+          foundUser = user;
+          break;
+        }
       }
-    }
 
-    if (foundUser) {
-      // Reset failed attempts on successful offline login
-      resetFailedAttempts();
+      if (foundUser) {
+        console.log("✅ Offline login successful for user:", foundUser.name);
 
-      currentUser = foundUser;
+        currentUser = foundUser;
 
-      // Update UI with user info
-      document.getElementById("staff-name").textContent = foundUser.name;
-      document.getElementById("staff-role").textContent = foundUser.role;
-      document.getElementById("current-staff-name").textContent =
-        foundUser.name;
+        // Ensure permissions object exists
+        if (!currentUser.permissions) {
+          currentUser.permissions = {
+            pos:
+              currentUser.role === "staff" ||
+              currentUser.role === "cashier" ||
+              currentUser.role === "waiter",
+            kitchen: currentUser.role === "cook",
+            inventory:
+              currentUser.role === "manager" || currentUser.role === "admin",
+            reports:
+              currentUser.role === "manager" || currentUser.role === "admin",
+            settings: currentUser.role === "admin",
+            manageUsers: currentUser.role === "admin",
+          };
+        }
 
-      // Apply permissions
-      applyPermissions();
+        // Reset failed attempts
+        resetFailedAttempts();
 
-      // Load restaurant info from cache
-      await loadRestaurantInfo();
+        // Update UI
+        document.getElementById("staff-name").textContent = currentUser.name;
+        document.getElementById("staff-role").textContent = currentUser.role;
+        document.getElementById("current-staff-name").textContent =
+          currentUser.name;
 
-      // Initialize branches from localStorage
-      await initBranches();
+        // Apply permissions
+        applyPermissions();
 
-      // Show dashboard
-      document.getElementById("login-screen").style.display = "none";
-      document.getElementById("dashboard").style.display = "block";
+        // Load restaurant info from localStorage
+        const savedRestaurant = localStorage.getItem("restaurantInfo");
+        if (savedRestaurant) {
+          try {
+            const info = JSON.parse(savedRestaurant);
+            document.getElementById("login-restaurant-name").textContent =
+              info.name;
+            const dashboardNameDisplay = document.getElementById(
+              "restaurant-name-display",
+            );
+            if (dashboardNameDisplay) {
+              dashboardNameDisplay.textContent = info.name || "Restaurant POS";
+            }
+          } catch (e) {}
+        }
 
-      // Restore last active tab
-      restoreLastActiveTab();
+        // Load branches from localStorage
+        const savedBranches = localStorage.getItem("branches");
+        if (savedBranches) {
+          try {
+            branches = JSON.parse(savedBranches);
+            const savedCurrent = localStorage.getItem("currentBranch");
+            currentBranch = savedCurrent
+              ? JSON.parse(savedCurrent)
+              : branches[0] || null;
+            updateBranchSelector();
+          } catch (e) {}
+        }
 
-      // Start session management
-      initSessionManagement();
+        // Show dashboard
+        document.getElementById("login-screen").style.display = "none";
+        document.getElementById("dashboard").style.display = "block";
 
-      // Load data from localStorage
-      loadAllData();
+        // Restore last active tab
+        restoreLastActiveTab();
 
-      // Clear PIN
-      clearPin();
+        // Start session management
+        initSessionManagement();
 
-      // Log audit (offline mode)
-      addAuditLog(currentUser.name, "LOGIN", "Successful login (offline mode)");
+        // Load cached data
+        await loadAllData();
 
-      // Show notification
+        // Clear PIN
+        clearPin();
+
+        // Show notification
+        showNotification(
+          `Welcome ${currentUser.name}! (Offline Mode)`,
+          "success",
+        );
+
+        console.log(
+          `✅ User ${currentUser.name} logged in offline at ${new Date().toLocaleString()}`,
+        );
+
+        // Try to initialize WebSocket (will reconnect when online)
+        setTimeout(() => {
+          if (currentUser && navigator.onLine) {
+            console.log(
+              "🔌 Attempting WebSocket connection in offline mode...",
+            );
+            initWebSocket();
+          }
+        }, 3000);
+      } else {
+        showNotification("Invalid PIN (Offline Mode)", "error");
+        clearPin();
+        recordFailedAttempt();
+      }
+    } catch (offlineError) {
+      console.error("Offline login failed:", offlineError);
       showNotification(
-        __("Welcome") + ", " + foundUser.name + "! (Offline Mode)",
-        "success",
+        "Unable to login. Please check your connection.",
+        "error",
       );
-
-      console.log(
-        `✅ User ${foundUser.name} logged in successfully (offline mode)`,
-      );
-    } else {
-      // No valid user found
-      showNotification("Invalid PIN. Please try again.", "error");
       clearPin();
-
-      // Record failed attempt
-      recordFailedAttempt();
     }
   }
 }
 
 async function logout() {
+  console.log("🚪 Logging out...");
+
+  // Prevent further WebSocket activity
+  webSocketInitialized = false;
+
   // Clear session timer
   if (sessionTimerInterval) {
     clearInterval(sessionTimerInterval);
@@ -6034,6 +6167,9 @@ async function logout() {
 
   // Remove activity listeners
   removeActivityListeners();
+
+  // Disconnect WebSocket properly
+  disconnectWebSocket();
 
   if (currentUser) {
     addAuditLog(currentUser.name, "LOGOUT", "User logged out");
@@ -6067,15 +6203,65 @@ async function logout() {
 
 let socket = null;
 let socketConnected = false;
+let socketReconnectAttempts = 0;
+let socketReconnectTimer = null;
+let webSocketInitialized = false;
 
 function initWebSocket() {
-  if (socket && socket.connected) {
+  // Don't initialize if already initialized and connected
+  if (webSocketInitialized && socket && socket.connected) {
     console.log("WebSocket already connected");
     return;
   }
 
+  // Don't initialize if no current user
+  if (!currentUser) {
+    console.log("No current user, WebSocket initialization deferred");
+    return;
+  }
+
+  // Don't initialize if already trying to connect
+  if (socketReconnectTimer) {
+    console.log("WebSocket reconnection already pending");
+    return;
+  }
+
+  // Clean up any existing socket properly
+  if (socket) {
+    console.log("Cleaning up existing WebSocket connection...");
+    try {
+      // Remove all listeners first
+      socket.removeAllListeners();
+      // Disconnect without triggering reconnect
+      socket.disconnect();
+    } catch (e) {
+      console.error("Error cleaning up socket:", e);
+    }
+    socket = null;
+  }
+
+  socketConnected = false;
+  webSocketInitialized = false;
+
   try {
-    // Connect to Socket.IO server
+    console.log("🔌 Initializing WebSocket connection...");
+
+    // Check if socket.io is loaded
+    if (typeof io === "undefined") {
+      console.error(
+        "Socket.IO library not loaded. Make sure socket.io client is included.",
+      );
+      // Retry after 2 seconds
+      socketReconnectTimer = setTimeout(() => {
+        socketReconnectTimer = null;
+        if (currentUser && !socketConnected) {
+          console.log("Retrying WebSocket initialization...");
+          initWebSocket();
+        }
+      }, 2000);
+      return;
+    }
+
     socket = io({
       transports: ["websocket", "polling"],
       reconnection: true,
@@ -6083,49 +6269,103 @@ function initWebSocket() {
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
       timeout: 20000,
+      autoConnect: true,
     });
 
     // Connection events
     socket.on("connect", () => {
-      console.log("🔌 WebSocket connected:", socket.id);
+      console.log(`🔌 WebSocket connected: ${socket.id}`);
       socketConnected = true;
-      showNotification("Real-time connection established", "success");
+      webSocketInitialized = true;
+      socketReconnectAttempts = 0;
 
-      // Join appropriate rooms based on permissions
-      if (hasPermission("kitchen") || currentUser?.role === "cook") {
-        socket.emit("join_kitchen", {});
+      // Clear any pending reconnect timer
+      if (socketReconnectTimer) {
+        clearTimeout(socketReconnectTimer);
+        socketReconnectTimer = null;
       }
 
-      if (hasPermission("pos") || currentUser?.role === "staff") {
-        socket.emit("join_pos", {});
+      // Join appropriate rooms based on user permissions
+      if (currentUser) {
+        // Join kitchen room if user has kitchen permission or is cook
+        const hasKitchenAccess =
+          hasPermission("kitchen") || currentUser?.role === "cook";
+        if (hasKitchenAccess) {
+          socket.emit("join_kitchen", {});
+          console.log("📡 Joined kitchen room");
+        }
+
+        // Join POS room if user has POS permission or is staff/cashier/waiter
+        const hasPOSAccess =
+          hasPermission("pos") ||
+          currentUser?.role === "staff" ||
+          currentUser?.role === "cashier" ||
+          currentUser?.role === "waiter";
+        if (hasPOSAccess) {
+          socket.emit("join_pos", {});
+          console.log("📡 Joined POS room");
+        }
+      }
+
+      // Don't show success notification on every reconnect to avoid spam
+      if (socketReconnectAttempts === 0) {
+        showNotification("Real-time connection established", "success");
       }
     });
 
-    socket.on("disconnect", () => {
-      console.log("🔌 WebSocket disconnected");
+    socket.on("disconnect", (reason) => {
+      console.log(`🔌 WebSocket disconnected: ${reason}`);
       socketConnected = false;
-      showNotification(
-        "Real-time connection lost. Refresh for updates.",
-        "warning",
-      );
+
+      // Don't show notification for intentional disconnects or page navigation
+      if (
+        reason !== "io client disconnect" &&
+        reason !== "transport close" &&
+        currentUser &&
+        webSocketInitialized
+      ) {
+        console.log("Real-time connection lost. Will attempt to reconnect.");
+      }
+    });
+
+    socket.on("connect_error", (error) => {
+      console.error("WebSocket connection error:", error);
+      socketConnected = false;
+    });
+
+    socket.on("reconnect_attempt", (attemptNumber) => {
+      console.log(`🔄 WebSocket reconnect attempt ${attemptNumber}`);
+      socketReconnectAttempts = attemptNumber;
     });
 
     socket.on("reconnect", (attemptNumber) => {
       console.log(`🔄 WebSocket reconnected after ${attemptNumber} attempts`);
       socketConnected = true;
-      showNotification("Real-time connection restored", "success");
+      socketReconnectAttempts = 0;
 
       // Re-join rooms after reconnect
-      if (hasPermission("kitchen") || currentUser?.role === "cook") {
-        socket.emit("join_kitchen", {});
+      if (currentUser) {
+        const hasKitchenAccess =
+          hasPermission("kitchen") || currentUser?.role === "cook";
+        if (hasKitchenAccess) {
+          socket.emit("join_kitchen", {});
+        }
+        const hasPOSAccess =
+          hasPermission("pos") ||
+          currentUser?.role === "staff" ||
+          currentUser?.role === "cashier" ||
+          currentUser?.role === "waiter";
+        if (hasPOSAccess) {
+          socket.emit("join_pos", {});
+        }
       }
-      if (hasPermission("pos") || currentUser?.role === "staff") {
-        socket.emit("join_pos", {});
-      }
+
+      showNotification("Real-time connection restored", "success");
     });
 
-    socket.on("reconnect_error", (error) => {
-      console.error("WebSocket reconnect error:", error);
+    socket.on("reconnect_failed", () => {
+      console.error("WebSocket reconnection failed after maximum attempts");
+      socketConnected = false;
     });
 
     // Handle new orders in kitchen
@@ -6142,31 +6382,35 @@ function initWebSocket() {
         items: order.items,
       };
 
-      kitchenOrders.unshift(newOrder);
+      if (typeof kitchenOrders !== "undefined") {
+        kitchenOrders.unshift(newOrder);
 
-      // Update UI if kitchen tab is active
-      if (document.getElementById("kitchen-tab").classList.contains("active")) {
-        renderKitchenOrders();
+        // Update UI if kitchen tab is active
+        if (
+          document.getElementById("kitchen-tab")?.classList.contains("active")
+        ) {
+          renderKitchenOrders();
+        }
+
+        // Update kitchen badge
+        updateKitchenBadges();
+
+        // Play notification sound
+        playNewOrderSound();
+
+        // Show desktop notification if permitted
+        if (Notification.permission === "granted") {
+          new Notification("New Order!", {
+            body: `Order #${order.order_id} from ${order.table}`,
+            icon: "/static/logo.png",
+          });
+        }
+
+        showNotification(
+          `📢 New order #${order.order_id} from ${order.table}!`,
+          "info",
+        );
       }
-
-      // Update kitchen badge
-      updateKitchenBadges();
-
-      // Play notification sound
-      playNewOrderSound();
-
-      // Show desktop notification if permitted
-      if (Notification.permission === "granted") {
-        new Notification("New Order!", {
-          body: `Order #${order.order_id} from ${order.table}`,
-          icon: "/static/logo.png",
-        });
-      }
-
-      showNotification(
-        `📢 New order #${order.order_id} from ${order.table}!`,
-        "info",
-      );
     });
 
     // Handle inventory updates
@@ -6175,7 +6419,7 @@ function initWebSocket() {
 
       // Refresh inventory if inventory tab is open
       if (
-        document.getElementById("inventory-tab").classList.contains("active")
+        document.getElementById("inventory-tab")?.classList.contains("active")
       ) {
         loadInventory();
       }
@@ -6188,16 +6432,20 @@ function initWebSocket() {
     socket.on("order_status_changed", (data) => {
       console.log("🔄 Order status changed:", data);
 
-      // Update order in kitchen orders
-      const orderIndex = kitchenOrders.findIndex((o) => o.id === data.order_id);
-      if (orderIndex !== -1) {
-        kitchenOrders[orderIndex].status = data.status;
-        if (
-          document.getElementById("kitchen-tab").classList.contains("active")
-        ) {
-          renderKitchenOrders();
+      if (typeof kitchenOrders !== "undefined") {
+        // Update order in kitchen orders
+        const orderIndex = kitchenOrders.findIndex(
+          (o) => o.id === data.order_id,
+        );
+        if (orderIndex !== -1) {
+          kitchenOrders[orderIndex].status = data.status;
+          if (
+            document.getElementById("kitchen-tab")?.classList.contains("active")
+          ) {
+            renderKitchenOrders();
+          }
+          updateKitchenBadges();
         }
-        updateKitchenBadges();
       }
     });
 
@@ -6206,10 +6454,22 @@ function initWebSocket() {
       console.log("📋 Menu updated, refreshing...");
       loadMenuItems();
       if (
-        document.getElementById("menu-management-modal").style.display ===
+        document.getElementById("menu-management-modal")?.style.display ===
         "flex"
       ) {
         loadMenuItemsForDisplay();
+      }
+    });
+
+    // Handle table status changes
+    socket.on("table_status_changed", (data) => {
+      console.log("🪑 Table status changed:", data);
+      // Refresh tables if on overview or POS tab
+      if (
+        document.getElementById("overview-tab")?.classList.contains("active") ||
+        document.getElementById("pos-tab")?.classList.contains("active")
+      ) {
+        loadTables();
       }
     });
 
@@ -6220,68 +6480,33 @@ function initWebSocket() {
   } catch (error) {
     console.error("Failed to initialize WebSocket:", error);
     socketConnected = false;
-  }
-}
-
-function playNewOrderSound() {
-  try {
-    // Create a simple beep using Web Audio API
-    const audioContext = new (
-      window.AudioContext || window.webkitAudioContext
-    )();
-    const oscillator = audioContext.createOscillator();
-    const gain = audioContext.createGain();
-
-    oscillator.connect(gain);
-    gain.connect(audioContext.destination);
-
-    oscillator.frequency.value = 880;
-    gain.gain.value = 0.3;
-
-    oscillator.start();
-    gain.gain.exponentialRampToValueAtTime(
-      0.00001,
-      audioContext.currentTime + 0.5,
-    );
-    oscillator.stop(audioContext.currentTime + 0.5);
-  } catch (e) {
-    console.log("Audio not supported");
+    webSocketInitialized = false;
   }
 }
 
 function disconnectWebSocket() {
+  console.log("🔌 Disconnecting WebSocket...");
+  webSocketInitialized = false;
+
   if (socket) {
-    socket.disconnect();
+    // Remove all listeners to prevent memory leaks
+    try {
+      socket.removeAllListeners();
+      // Disconnect with a reason that won't trigger reconnect
+      socket.disconnect();
+    } catch (e) {
+      console.error("Error disconnecting socket:", e);
+    }
     socket = null;
-    socketConnected = false;
+  }
+
+  socketConnected = false;
+
+  if (socketReconnectTimer) {
+    clearTimeout(socketReconnectTimer);
+    socketReconnectTimer = null;
   }
 }
-
-// Request notification permission on page load
-function requestNotificationPermission() {
-  if ("Notification" in window && Notification.permission === "default") {
-    Notification.requestPermission();
-  }
-}
-
-// Override login to initialize WebSocket
-const enhancedLogin = login;
-window.login = async function () {
-  await enhancedLogin();
-  if (currentUser) {
-    setTimeout(() => {
-      initWebSocket();
-      requestNotificationPermission();
-    }, 1000);
-  }
-};
-
-// Override logout to disconnect WebSocket
-const enhancedLogout = logout;
-window.logout = function () {
-  disconnectWebSocket();
-  enhancedLogout();
-};
 
 // =============================================
 // KEYBOARD SUPPORT FOR PIN ENTRY
@@ -6415,9 +6640,31 @@ document.addEventListener("DOMContentLoaded", function () {
 // =============================================
 
 function applyPermissions() {
-  if (!currentUser) return;
+  console.log("🔐 applyPermissions CALLED");
+  console.log("🔐 currentUser:", currentUser);
+
+  if (!currentUser) {
+    console.warn("⚠️ applyPermissions: currentUser is null!");
+    return;
+  }
+
+  // Ensure permissions object exists
+  if (!currentUser.permissions) {
+    console.warn("⚠️ User permissions not defined, creating default");
+    currentUser.permissions = {
+      pos: false,
+      kitchen: false,
+      inventory: false,
+      reports: false,
+      settings: false,
+      manageUsers: false,
+    };
+  }
+
+  console.log("📊 Final permissions object:", currentUser.permissions);
 
   const perms = currentUser.permissions;
+  const userRole = currentUser.role;
 
   // Helper function to safely show/hide elements
   const setElementVisibility = (elementId, shouldShow) => {
@@ -6425,94 +6672,110 @@ function applyPermissions() {
     if (element) {
       element.style.display = shouldShow ? "flex" : "none";
       element.style.visibility = shouldShow ? "visible" : "hidden";
-      // Also update aria-hidden for accessibility
       element.setAttribute("aria-hidden", (!shouldShow).toString());
+      console.log(`   ${elementId}: ${shouldShow ? "SHOWN" : "HIDDEN"}`);
+    } else {
+      console.warn(`   ${elementId}: element not found`);
     }
   };
 
   // Apply permissions to navigation items
   setElementVisibility("nav-inventory", perms.inventory === true);
   setElementVisibility("nav-reports", perms.reports === true);
-
-  // Settings tab - check both permissions and role
-  const showSettings =
+  setElementVisibility(
+    "nav-settings",
     perms.settings === true ||
-    perms.manageUsers === true ||
-    currentUser.role === "admin";
-  setElementVisibility("nav-settings", showSettings);
+      perms.manageUsers === true ||
+      userRole === "admin",
+  );
 
-  // Kitchen tab - check role OR permission
-  const showKitchen = currentUser.role === "cook" || perms.kitchen === true;
+  // Kitchen tab - allow for cooks AND if kitchen permission is true
+  const showKitchen = userRole === "cook" || perms.kitchen === true;
   setElementVisibility("nav-kitchen", showKitchen);
 
-  // POS tab
-  setElementVisibility("nav-pos", perms.pos === true);
+  // POS tab - allow for cashier, waiter, bartender roles OR if pos permission is true
+  const showPOS =
+    perms.pos === true ||
+    userRole === "cashier" ||
+    userRole === "waiter" ||
+    userRole === "bartender";
+  setElementVisibility("nav-pos", showPOS);
 
   // Overview tab - hide for cooks only
-  const showOverview = currentUser.role !== "cook";
+  const showOverview = userRole !== "cook";
   setElementVisibility("nav-overview", showOverview);
 
-  // Apply inventory action buttons visibility
-  if (perms.inventory === true) {
-    const inventoryActions = document.getElementById("inventory-actions");
-    if (inventoryActions) inventoryActions.style.display = "flex";
-
-    const inventoryActionsHeader = document.getElementById(
-      "inventory-actions-header",
-    );
-    if (inventoryActionsHeader)
-      inventoryActionsHeader.style.display = "table-cell";
-  }
-
-  // Apply reports controls visibility
-  if (perms.reports === true) {
-    const reportControls = document.getElementById("report-controls");
-    if (reportControls) reportControls.style.display = "flex";
-  }
-
-  // Clear completed orders button visibility
-  const clearBtn = document.getElementById("clear-completed-btn");
-  if (clearBtn) {
-    const canClear =
-      perms.reports === true ||
-      perms.settings === true ||
-      currentUser.role === "admin";
-    clearBtn.style.display = canClear ? "inline-flex" : "none";
-  }
-
-  // Ensure current active tab is still visible, if not switch to a visible one
-  const activeNavItem = document.querySelector(".nav-item.active");
-  if (activeNavItem && activeNavItem.style.display === "none") {
-    // Find first visible nav item
-    const firstVisibleNav = Array.from(
-      document.querySelectorAll(".nav-item"),
-    ).find((item) => item.style.display === "flex");
-    if (firstVisibleNav) {
-      const tabName = firstVisibleNav
-        .getAttribute("onclick")
-        ?.match(/'([^']+)'/)?.[1];
-      if (tabName) {
-        switchTab(tabName);
-      }
-    }
-  }
-
+  // Log the final state
   console.log("✅ Permissions applied:", {
     showInventory: perms.inventory,
     showReports: perms.reports,
-    showSettings: showSettings,
+    showSettings:
+      perms.settings === true ||
+      perms.manageUsers === true ||
+      userRole === "admin",
     showKitchen: showKitchen,
-    showPOS: perms.pos,
+    showPOS: showPOS,
     showOverview: showOverview,
   });
 }
 
 function hasPermission(permission) {
-  if (!currentUser || !currentUser.permissions) return false;
+  console.log(`hasPermission called with: "${permission}"`);
 
-  if (currentUser.role === "admin") return true;
+  // First check: if user doesn't exist
+  if (!currentUser) {
+    console.warn(`hasPermission(${permission}) - No currentUser`);
+    return false;
+  }
 
-  return currentUser.permissions[permission] === true;
+  // Admin always has all permissions
+  if (currentUser.role === "admin") {
+    console.log(`hasPermission(${permission}) => true (admin role)`);
+    return true;
+  }
+
+  // Special role-based permissions
+  if (permission === "kitchen" && currentUser.role === "cook") {
+    console.log(
+      `hasPermission(${permission}) => true (cook role gives kitchen)`,
+    );
+    return true;
+  }
+
+  if (
+    permission === "pos" &&
+    (currentUser.role === "cashier" ||
+      currentUser.role === "waiter" ||
+      currentUser.role === "bartender")
+  ) {
+    console.log(
+      `hasPermission(${permission}) => true (${currentUser.role} role gives POS)`,
+    );
+    return true;
+  }
+
+  // CRITICAL FIX: Check the permissions object directly
+  // The backend sends: {pos: true, kitchen: true, inventory: true, reports: true, settings: false}
+  let hasPerm = false;
+
+  // Try direct permissions object (most common)
+  if (currentUser.permissions && currentUser.permissions[permission] === true) {
+    hasPerm = true;
+  }
+
+  // Also check permissions_granular for granular permissions
+  if (
+    !hasPerm &&
+    currentUser.permissions_granular &&
+    currentUser.permissions_granular[permission] === true
+  ) {
+    hasPerm = true;
+  }
+
+  console.log(
+    `hasPermission(${permission}) => ${hasPerm} (role: ${currentUser.role}, permissions.${permission}: ${currentUser.permissions?.[permission]})`,
+  );
+  return hasPerm;
 }
 
 // =============================================
@@ -7082,9 +7345,16 @@ function renderUsersList(users) {
           </div>
         </div>
         <div class="user-item-actions" data-user-id="${user.id}">
+          <!-- Edit Button -->
           <button class="btn-sm btn-primary edit-user-btn" data-user-id="${user.id}" title="Edit User">
             <i class="fas fa-edit"></i>
           </button>
+          
+          <!-- Granular permission button -->
+          <button class="btn-sm btn-info" onclick="editGranularPermissions(${user.id})" title="Granular Permissions">
+            <i class="fas fa-lock"></i>
+          </button>
+          
           ${
             !isCurrentUser
               ? `
@@ -7983,26 +8253,37 @@ function closeRestaurantSettingsModal() {
 // Save restaurant settings
 const originalSaveRestaurantSettings = window.saveRestaurantSettings;
 window.saveRestaurantSettings = async function () {
-  const receiptFooter = document.getElementById("settings-receipt-footer").value.trim() || "Thank you for dining with us! Please come again.";
-  const useBranchFooter = document.getElementById("settings-use-branch-footer")?.checked || false;
-  
+  const receiptFooter =
+    document.getElementById("settings-receipt-footer").value.trim() ||
+    "Thank you for dining with us! Please come again.";
+  const useBranchFooter =
+    document.getElementById("settings-use-branch-footer")?.checked || false;
+
   const info = {
     name: document.getElementById("settings-restaurant-name").value.trim(),
-    address: document.getElementById("settings-restaurant-address").value.trim(),
+    address: document
+      .getElementById("settings-restaurant-address")
+      .value.trim(),
     city: document.getElementById("settings-restaurant-city").value.trim(),
     state: document.getElementById("settings-restaurant-state").value.trim(),
     zip: document.getElementById("settings-restaurant-zip").value.trim(),
     phone: document.getElementById("settings-restaurant-phone").value.trim(),
-    email: document.getElementById("settings-restaurant-email")?.value.trim() || "",
-    tax_rate: parseFloat(document.getElementById("tax-rate-display")?.textContent || "16.0"),
+    email:
+      document.getElementById("settings-restaurant-email")?.value.trim() || "",
+    tax_rate: parseFloat(
+      document.getElementById("tax-rate-display")?.textContent || "16.0",
+    ),
     receipt_footer: receiptFooter,
     use_branch_specific_footer: useBranchFooter,
     logo: window.tempLogoData || null,
   };
 
-  const saveBtn = document.querySelector("#restaurant-settings-modal .btn-primary");
+  const saveBtn = document.querySelector(
+    "#restaurant-settings-modal .btn-primary",
+  );
   const originalText = saveBtn.innerHTML;
-  saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving to database...';
+  saveBtn.innerHTML =
+    '<i class="fas fa-spinner fa-spin"></i> Saving to database...';
   saveBtn.disabled = true;
 
   try {
@@ -8023,7 +8304,8 @@ window.saveRestaurantSettings = async function () {
       localStorage.setItem("restaurantInfo", JSON.stringify(info));
 
       // Update UI displays
-      document.getElementById("restaurant-name-display").textContent = info.name;
+      document.getElementById("restaurant-name-display").textContent =
+        info.name;
       document.getElementById("login-restaurant-name").textContent = info.name;
       updateLogoDisplay(info.logo);
 
@@ -9428,44 +9710,81 @@ async function refreshData() {
 function switchTab(tabName, event) {
   saveCurrentTab(tabName);
 
-  // Permission checks for each tab
-  const permissionMap = {
+  console.log(`🔄 switchTab called for: ${tabName}`);
+  console.log(`Current user role: ${currentUser?.role}`);
+  console.log(
+    `Current user permissions:`,
+    JSON.stringify(currentUser?.permissions, null, 2),
+  );
+
+  // Define which permission each tab requires
+  const tabPermissionMap = {
+    pos: "pos",
+    kitchen: "kitchen",
     inventory: "inventory",
     reports: "reports",
     settings: "settings",
-    kitchen: "kitchen",
-    pos: "pos",
   };
 
-  // Special check for overview (cooks cannot access)
-  if (tabName === "overview" && currentUser?.role === "cook") {
-    showNotification(__("Access Denied - Cooks cannot view Overview"), "error");
-    return false;
+  // CHECK PERMISSIONS
+  let hasAccess = true;
+
+  // Overview tab - special handling
+  if (tabName === "overview") {
+    if (currentUser?.role === "cook") {
+      hasAccess = false;
+      showNotification("Access Denied - Cooks cannot view Overview", "error");
+      return false;
+    }
+    hasAccess = true;
+  }
+  // Settings tab - special handling
+  else if (tabName === "settings") {
+    if (currentUser?.role === "admin") {
+      hasAccess = true;
+    } else if (currentUser?.permissions?.settings === true) {
+      hasAccess = true;
+    } else {
+      hasAccess = false;
+    }
+    console.log(`Settings access: ${hasAccess}`);
+  }
+  // All other tabs - check permissions
+  else if (tabPermissionMap[tabName]) {
+    const requiredPerm = tabPermissionMap[tabName];
+
+    // Check if user has the required permission
+    if (
+      currentUser?.permissions &&
+      currentUser.permissions[requiredPerm] === true
+    ) {
+      hasAccess = true;
+      console.log(`✅ User has ${requiredPerm} permission = true`);
+    }
+    // Special role overrides
+    else if (tabName === "kitchen" && currentUser?.role === "cook") {
+      hasAccess = true;
+      console.log(`✅ Cook role grants kitchen access`);
+    } else if (
+      tabName === "pos" &&
+      (currentUser?.role === "cashier" ||
+        currentUser?.role === "waiter" ||
+        currentUser?.role === "bartender")
+    ) {
+      hasAccess = true;
+      console.log(`✅ ${currentUser?.role} role grants POS access`);
+    } else {
+      hasAccess = false;
+      console.log(`❌ User does NOT have ${requiredPerm} permission`);
+    }
   }
 
-  // Check permissions for other tabs
-  if (permissionMap[tabName] && !hasPermission(permissionMap[tabName])) {
-    showNotification(__("Access Denied"), "error");
-    return false;
-  }
-
-  // Additional role-based check for settings
-  if (
-    tabName === "settings" &&
-    !hasPermission("settings") &&
-    currentUser?.role !== "admin"
-  ) {
-    showNotification(__("Access Denied"), "error");
-    return false;
-  }
-
-  // Additional role-based check for kitchen
-  if (
-    tabName === "kitchen" &&
-    !hasPermission("kitchen") &&
-    currentUser?.role !== "cook"
-  ) {
-    showNotification(__("Access Denied"), "error");
+  if (!hasAccess) {
+    console.warn(`Access denied for tab: ${tabName}`);
+    showNotification(
+      `Access Denied - You don't have permission to view ${tabName}`,
+      "error",
+    );
     return false;
   }
 
@@ -9502,6 +9821,7 @@ function switchTab(tabName, event) {
   if (activeTab) {
     activeTab.classList.add("active");
     activeTab.setAttribute("aria-hidden", "false");
+    console.log(`✅ Activated tab content: ${tabName}-tab`);
   } else {
     console.error(`Tab content not found: ${tabName}-tab`);
     return false;
@@ -9509,12 +9829,12 @@ function switchTab(tabName, event) {
 
   // Update page title
   const titles = {
-    overview: __("overview"),
-    pos: __("pointOfSale"),
-    kitchen: __("kitchenDisplay"),
-    inventory: __("inventory"),
-    reports: __("reports"),
-    settings: __("settings"),
+    overview: "Overview",
+    pos: "Point of Sale",
+    kitchen: "Kitchen Display",
+    inventory: "Inventory",
+    reports: "Reports",
+    settings: "Settings",
   };
 
   const pageTitle = document.getElementById("page-title");
@@ -9522,27 +9842,25 @@ function switchTab(tabName, event) {
     pageTitle.textContent = titles[tabName] || tabName;
   }
 
-  // Load tab-specific data after switching (with small delay for DOM to settle)
+  // Load tab-specific data after switching
   setTimeout(() => {
     if (tabName === "inventory") {
       loadInventory();
     } else if (tabName === "reports") {
-      loadReports();
-      generateReport();
+      if (typeof loadReports === "function") loadReports();
+      if (typeof generateReport === "function") generateReport();
     } else if (tabName === "overview") {
-      // Refresh overview data
       getSalesData().then(() => {
         updateDashboardMetrics();
         updateCharts();
         updateTopItems();
         updateLowStockAlerts();
-        renderTablesOverview();
-        renderTablesOverviewIfNeeded(); // FIX: Call this to ensure pending render happens
+        if (typeof renderTablesOverviewIfNeeded === "function")
+          renderTablesOverviewIfNeeded();
       });
     } else if (tabName === "kitchen") {
       renderKitchenOrders();
     } else if (tabName === "pos") {
-      // Refresh POS menu if needed
       if (menuItems.length === 0) {
         loadMenuItems();
       }
@@ -13684,12 +14002,13 @@ async function getRestaurantInfo() {
       const info = await response.json();
       // Cache in localStorage for offline use
       localStorage.setItem("restaurantInfo", JSON.stringify(info));
-      
+
       // Ensure receipt_footer has a default value
       if (!info.receipt_footer) {
-        info.receipt_footer = "Thank you for dining with us! Please come again.";
+        info.receipt_footer =
+          "Thank you for dining with us! Please come again.";
       }
-      
+
       return info;
     } else {
       throw new Error("API failed");
@@ -13702,7 +14021,8 @@ async function getRestaurantInfo() {
       try {
         const info = JSON.parse(saved);
         if (!info.receipt_footer) {
-          info.receipt_footer = "Thank you for dining with us! Please come again.";
+          info.receipt_footer =
+            "Thank you for dining with us! Please come again.";
         }
         return info;
       } catch (e) {
@@ -13831,7 +14151,9 @@ async function printReceipt(order) {
     .join(", ");
 
   // USE RECEIPT FOOTER FROM RESTAURANT INFO (cached properly)
-  const receiptFooter = restaurant.receipt_footer || "Thank you for dining with us! Please come again.";
+  const receiptFooter =
+    restaurant.receipt_footer ||
+    "Thank you for dining with us! Please come again.";
 
   // Build points redemption section for receipt
   const pointsRedemptionHtml =
@@ -18533,6 +18855,15 @@ async function deleteSection(sectionId) {
 
 // Load tables - ALWAYS use current branch
 async function loadTables() {
+  if (!currentUser || !currentUser.id || !currentBranch?.id) {
+    console.log(
+      "Skipping loadTables: user or branch not initialized yet",
+      currentUser,
+      currentBranch,
+    );
+    return;
+  }
+
   try {
     console.log("🔄 Loading tables for branch:", currentBranch?.id);
 
@@ -22507,3 +22838,858 @@ const originalFormatPrice = window.formatPrice;
 window.formatPrice = function (priceInKES) {
   return formatPriceWithPrecision(priceInKES);
 };
+
+// =============================================
+// ENHANCED PERMISSION SYSTEM
+// =============================================
+
+// Permission store for current user
+let currentUserPermissions = {};
+let currentUserRole = null;
+
+// Initialize permissions after login
+function initPermissions(user) {
+  currentUserRole = user.role;
+  currentUserPermissions = user.permissions_granular || {};
+
+  // Apply UI permissions
+  applyGranularPermissions();
+}
+
+// Check if user has a specific permission
+function hasPermission(permissionString) {
+  if (currentUserRole === "admin") return true;
+  return currentUserPermissions[permissionString] === true;
+}
+
+// Check if user has any of the listed permissions
+function hasAnyPermission(...permissions) {
+  if (currentUserRole === "admin") return true;
+  return permissions.some((perm) => currentUserPermissions[perm] === true);
+}
+
+// Check if user has all listed permissions
+function hasAllPermissions(...permissions) {
+  if (currentUserRole === "admin") return true;
+  return permissions.every((perm) => currentUserPermissions[perm] === true);
+}
+
+// Apply granular permissions to UI elements
+function applyGranularPermissions() {
+  // Hide/show elements based on permissions
+  const permissionElements = document.querySelectorAll("[data-permission]");
+
+  permissionElements.forEach((el) => {
+    const requiredPerm = el.getAttribute("data-permission");
+    const requiredAny = el.getAttribute("data-permission-any");
+    const requiredAll = el.getAttribute("data-permission-all");
+
+    let hasAccess = false;
+
+    if (requiredPerm) {
+      hasAccess = hasPermission(requiredPerm);
+    } else if (requiredAny) {
+      const perms = requiredAny.split(",");
+      hasAccess = hasAnyPermission(...perms);
+    } else if (requiredAll) {
+      const perms = requiredAll.split(",");
+      hasAccess = hasAllPermissions(...perms);
+    }
+
+    if (!hasAccess) {
+      el.style.display = "none";
+      el.setAttribute("aria-hidden", "true");
+    } else {
+      el.style.display = "";
+      el.setAttribute("aria-hidden", "false");
+    }
+  });
+
+  // Apply to buttons with permission attributes
+  const permissionButtons = document.querySelectorAll("[data-permission-btn]");
+  permissionButtons.forEach((btn) => {
+    const requiredPerm = btn.getAttribute("data-permission-btn");
+    if (!hasPermission(requiredPerm)) {
+      btn.disabled = true;
+      btn.title = "You don't have permission for this action";
+    }
+  });
+
+  console.log("✅ Granular permissions applied");
+}
+
+// Update POS UI based on permissions
+function updatePOSPermissions() {
+  // Discount button visibility
+  const discountBtn = document.querySelector("#apply-discount-btn");
+  if (discountBtn && !hasPermission("pos.apply_discount")) {
+    discountBtn.style.display = "none";
+  }
+
+  // Void transaction button
+  const voidBtn = document.querySelector("#void-transaction-btn");
+  if (voidBtn && !hasPermission("pos.void_transaction")) {
+    voidBtn.style.display = "none";
+  }
+
+  // Customer management in POS
+  const addCustomerBtn = document.querySelector("#add-customer-pos-btn");
+  if (addCustomerBtn && !hasPermission("customers.create")) {
+    addCustomerBtn.style.display = "none";
+  }
+
+  // Edit customer in POS
+  const editCustomerBtn = document.querySelector("#edit-customer-pos-btn");
+  if (editCustomerBtn && !hasPermission("customers.edit")) {
+    editCustomerBtn.style.display = "none";
+  }
+}
+
+// Update Kitchen UI based on permissions
+function updateKitchenPermissions() {
+  // Status update buttons
+  const startPreparingBtns = document.querySelectorAll(".start-preparing-btn");
+  if (!hasPermission("kitchen.update_status")) {
+    startPreparingBtns.forEach((btn) => (btn.disabled = true));
+  }
+
+  // Add notes button
+  const addNotesBtn = document.querySelector("#add-notes-btn");
+  if (addNotesBtn && !hasPermission("kitchen.add_notes")) {
+    addNotesBtn.style.display = "none";
+  }
+}
+
+// Update Inventory UI based on permissions
+function updateInventoryPermissions() {
+  // Add item button
+  const addItemBtn = document.querySelector("#add-item-btn");
+  if (addItemBtn && !hasPermission("inventory.add")) {
+    addItemBtn.style.display = "none";
+  }
+
+  // Edit buttons
+  const editBtns = document.querySelectorAll(".edit-inventory-btn");
+  if (!hasPermission("inventory.edit")) {
+    editBtns.forEach((btn) => (btn.style.display = "none"));
+  }
+
+  // Delete buttons
+  const deleteBtns = document.querySelectorAll(".delete-inventory-btn");
+  if (!hasPermission("inventory.delete")) {
+    deleteBtns.forEach((btn) => (btn.style.display = "none"));
+  }
+
+  // Receive stock button
+  const receiveBtn = document.querySelector("#receive-stock-btn");
+  if (receiveBtn && !hasPermission("inventory.receive")) {
+    receiveBtn.style.display = "none";
+  }
+
+  // Adjust stock button
+  const adjustBtn = document.querySelector("#adjust-stock-btn");
+  if (adjustBtn && !hasPermission("inventory.adjust")) {
+    adjustBtn.style.display = "none";
+  }
+}
+
+// Update Reports UI based on permissions
+function updateReportsPermissions() {
+  // Different report tabs
+  const salesReportTab = document.querySelector("#sales-report-tab");
+  if (salesReportTab && !hasPermission("reports.view_sales")) {
+    salesReportTab.style.display = "none";
+  }
+
+  const inventoryReportTab = document.querySelector("#inventory-report-tab");
+  if (inventoryReportTab && !hasPermission("reports.view_inventory")) {
+    inventoryReportTab.style.display = "none";
+  }
+
+  const customerReportTab = document.querySelector("#customer-report-tab");
+  if (customerReportTab && !hasPermission("reports.view_customers")) {
+    customerReportTab.style.display = "none";
+  }
+
+  const staffReportTab = document.querySelector("#staff-report-tab");
+  if (staffReportTab && !hasPermission("reports.view_staff")) {
+    staffReportTab.style.display = "none";
+  }
+
+  const financialReportTab = document.querySelector("#financial-report-tab");
+  if (financialReportTab && !hasPermission("reports.view_financial")) {
+    financialReportTab.style.display = "none";
+  }
+
+  // Export buttons
+  const exportBtns = document.querySelectorAll(".export-report-btn");
+  if (!hasPermission("reports.export")) {
+    exportBtns.forEach((btn) => (btn.style.display = "none"));
+  }
+}
+
+// Override login function to include granular permissions
+const originalLoginGranular = window.login;
+window.login = async function () {
+  await originalLoginGranular();
+
+  if (currentUser) {
+    // Load granular permissions
+    try {
+      const response = await fetch("/api/auth/permissions", {
+        credentials: "include",
+      });
+      const data = await response.json();
+      if (data.success) {
+        currentUser.permissions_granular = data.permissions;
+        currentUser.role_template = data.role_template;
+        initPermissions(currentUser);
+      }
+    } catch (error) {
+      console.error("Failed to load granular permissions:", error);
+    }
+  }
+};
+
+// =============================================
+// GRANULAR PERMISSIONS MANAGEMENT
+// =============================================
+
+// Global variable to store current editing user ID
+let currentEditingPermissionsUserId = null;
+
+// Open granular permissions modal
+async function editGranularPermissions(userId) {
+  // Check if user has permission to assign permissions
+  if (
+    !hasPermission("users.assign_permissions") &&
+    currentUser?.role !== "admin"
+  ) {
+    showNotification(
+      "You do not have permission to edit user permissions",
+      "error",
+    );
+    return;
+  }
+
+  // Store the user ID for later use
+  currentEditingPermissionsUserId = userId;
+
+  try {
+    // Show loading indicator
+    showNotification("Loading permissions...", "info");
+
+    // Fetch current permissions from API
+    const response = await fetch(`/api/users/${userId}/permissions`, {
+      credentials: "include",
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    if (!data.success) {
+      throw new Error(data.error || "Failed to load permissions");
+    }
+
+    // Get user info
+    const user = users.find((u) => u.id === userId);
+    if (!user) {
+      throw new Error("User not found");
+    }
+
+    // Open the permissions modal
+    openGranularPermissionsModal(user, data.permissions || {});
+  } catch (error) {
+    console.error("Error loading permissions:", error);
+    showNotification("Error loading permissions: " + error.message, "error");
+  }
+}
+
+// Open the granular permissions modal UI
+function openGranularPermissionsModal(user, currentPermissions) {
+  // Remove existing modal if present
+  const existingModal = document.getElementById("granular-permission-modal");
+  if (existingModal) {
+    existingModal.remove();
+  }
+
+  // Define permission categories with human-readable labels
+  const permissionCategories = {
+    pos: {
+      name: "Point of Sale",
+      icon: "fa-cash-register",
+      permissions: {
+        "pos.view_menu": "View menu items",
+        "pos.add_to_cart": "Add items to cart",
+        "pos.process_payment": "Process payments",
+        "pos.void_transaction": "Void transactions",
+        "pos.apply_discount": "Apply discounts",
+        "pos.manage_customers": "Manage customers in POS",
+        "pos.view_orders": "View order history",
+        "pos.print_receipt": "Print receipts",
+      },
+    },
+    kitchen: {
+      name: "Kitchen Display",
+      icon: "fa-kitchen-set",
+      permissions: {
+        "kitchen.view_orders": "View kitchen orders",
+        "kitchen.update_status": "Update order status",
+        "kitchen.print_tickets": "Print kitchen tickets",
+        "kitchen.add_notes": "Add order notes",
+      },
+    },
+    inventory: {
+      name: "Inventory Management",
+      icon: "fa-boxes",
+      permissions: {
+        "inventory.view": "View inventory",
+        "inventory.add": "Add inventory items",
+        "inventory.edit": "Edit inventory items",
+        "inventory.delete": "Delete inventory items",
+        "inventory.receive": "Receive stock",
+        "inventory.adjust": "Adjust stock levels",
+        "inventory.view_transactions": "View inventory transactions",
+        "inventory.export": "Export inventory data",
+        "inventory.set_reorder": "Set reorder levels",
+      },
+    },
+    reports: {
+      name: "Reports",
+      icon: "fa-chart-line",
+      permissions: {
+        "reports.view_sales": "View sales reports",
+        "reports.view_inventory": "View inventory reports",
+        "reports.view_customers": "View customer reports",
+        "reports.view_staff": "View staff performance",
+        "reports.view_financial": "View financial reports",
+        "reports.export": "Export reports",
+        "reports.print": "Print reports",
+        "reports.view_clv": "View CLV analytics",
+      },
+    },
+    settings: {
+      name: "System Settings",
+      icon: "fa-cog",
+      permissions: {
+        "settings.restaurant": "Edit restaurant info",
+        "settings.tax": "Configure tax rates",
+        "settings.currency": "Configure currency",
+        "settings.hardware": "Configure hardware",
+        "settings.language": "Change language settings",
+        "settings.security": "Edit security settings",
+        "settings.backup": "Backup/restore data",
+      },
+    },
+    users: {
+      name: "User Management",
+      icon: "fa-users",
+      permissions: {
+        "users.view": "View users",
+        "users.create": "Create users",
+        "users.edit": "Edit users",
+        "users.delete": "Delete users",
+        "users.reset_pin": "Reset user PINs",
+        "users.assign_permissions": "Assign granular permissions",
+        "users.manage_branch_access": "Manage branch access",
+      },
+    },
+    menu: {
+      name: "Menu Management",
+      icon: "fa-utensils",
+      permissions: {
+        "menu.view": "View menu items",
+        "menu.create": "Add menu items",
+        "menu.edit": "Edit menu items",
+        "menu.delete": "Delete menu items",
+        "menu.manage_recipes": "Manage recipe ingredients",
+      },
+    },
+    customers: {
+      name: "Customer Management",
+      icon: "fa-user-friends",
+      permissions: {
+        "customers.view": "View customers",
+        "customers.create": "Add customers",
+        "customers.edit": "Edit customers",
+        "customers.delete": "Delete customers",
+        "customers.manage_points": "Adjust loyalty points",
+        "customers.view_clv": "View CLV analytics",
+        "customers.export": "Export customer data",
+      },
+    },
+    branches: {
+      name: "Branch Management",
+      icon: "fa-code-branch",
+      permissions: {
+        "branches.view": "View branches",
+        "branches.create": "Create branches",
+        "branches.edit": "Edit branches",
+        "branches.delete": "Delete branches",
+        "branches.switch": "Switch between branches",
+        "branches.view_all": "View all branches data",
+      },
+    },
+    tables: {
+      name: "Table Management",
+      icon: "fa-chair",
+      permissions: {
+        "tables.view": "View tables",
+        "tables.create": "Add tables",
+        "tables.edit": "Edit tables",
+        "tables.delete": "Delete tables",
+        "tables.manage_status": "Change table status",
+      },
+    },
+  };
+
+  // Build the modal HTML
+  let modalHtml = `
+        <div id="granular-permission-modal" class="modal" style="display: flex;">
+            <div class="modal-content" style="max-width: 800px; max-height: 85vh; overflow-y: auto;">
+                <div class="modal-header modal-header-purple">
+                    <h3><i class="fas fa-lock"></i> Granular Permissions: ${escapeHtml(user.name)}</h3>
+                    <button class="close" onclick="closeGranularPermissionsModal()">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="role-presets" style="background: #f8f9fa; border-radius: 8px; padding: 15px; margin-bottom: 20px;">
+                        <h4 style="margin: 0 0 10px 0;"><i class="fas fa-bolt"></i> Quick Role Presets</h4>
+                        <p style="font-size: 12px; color: #7f8c8d; margin-bottom: 10px;">Click a preset to quickly assign all permissions for that role:</p>
+                        <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('admin')" style="background: #e74c3c; color: white;">Admin (Full Access)</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('manager')" style="background: #f39c12; color: white;">Manager</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('supervisor')" style="background: #9b59b6; color: white;">Supervisor</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('cashier')" style="background: #3498db; color: white;">Cashier</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('cashier_senior')" style="background: #2980b9; color: white;">Senior Cashier</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('cook')" style="background: #27ae60; color: white;">Cook</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('chef')" style="background: #1e8449; color: white;">Chef</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('waiter')" style="background: #e67e22; color: white;">Waiter</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('stock_manager')" style="background: #16a085; color: white;">Stock Manager</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('accountant')" style="background: #7f8c8d; color: white;">Accountant</button>
+                        </div>
+                    </div>
+                    
+                    <div style="margin-bottom: 15px;">
+                        <label style="display: flex; align-items: center; gap: 10px;">
+                            <input type="checkbox" id="select-all-permissions" onchange="toggleAllPermissions(this.checked)">
+                            <strong><i class="fas fa-check-double"></i> Select All Permissions</strong>
+                        </label>
+                    </div>
+                    
+                    <div class="permissions-grid" style="display: flex; flex-direction: column; gap: 15px;">
+    `;
+
+  // Generate permission sections
+  for (const [categoryKey, category] of Object.entries(permissionCategories)) {
+    modalHtml += `
+            <div class="permission-category" style="border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden;">
+                <div class="category-header" style="display: flex; align-items: center; padding: 12px 15px; background: #f8f9fa; cursor: pointer;" onclick="toggleCategorySection('${categoryKey}')">
+                    <i class="fas fa-chevron-right" style="transition: transform 0.2s; width: 20px;"></i>
+                    <i class="fas ${category.icon}" style="width: 30px; color: #3498db;"></i>
+                    <strong style="flex: 1;">${category.name}</strong>
+                    <label class="category-select-all" style="display: flex; align-items: center; gap: 5px; font-size: 12px;">
+                        <input type="checkbox" onchange="toggleCategoryPermissions('${categoryKey}', this.checked)">
+                        Select All
+                    </label>
+                </div>
+                <div class="category-perms" id="category-${categoryKey}" style="display: none; padding: 15px; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px;">
+        `;
+
+    for (const [permKey, permLabel] of Object.entries(category.permissions)) {
+      const isChecked =
+        currentPermissions && currentPermissions[permKey] === true;
+      modalHtml += `
+                <label class="permission-item" style="display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 4px; cursor: pointer; transition: background 0.2s;">
+                    <input type="checkbox" data-perm="${permKey}" ${isChecked ? "checked" : ""} style="width: 16px; height: 16px;">
+                    <span style="flex: 1; font-size: 13px;">${permLabel}</span>
+                    <code style="font-size: 10px; color: #95a5a6; background: #f1f3f5; padding: 2px 4px; border-radius: 3px;">${permKey}</code>
+                </label>
+            `;
+    }
+
+    modalHtml += `
+                </div>
+            </div>
+        `;
+  }
+
+  modalHtml += `
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="closeGranularPermissionsModal()">Cancel</button>
+                    <button class="btn btn-primary" onclick="saveGranularPermissions()">Save Permissions</button>
+                </div>
+            </div>
+        </div>
+    `;
+
+  // Add modal to DOM
+  document.body.insertAdjacentHTML("beforeend", modalHtml);
+
+  // Add hover effect to permission items
+  setTimeout(() => {
+    document.querySelectorAll(".permission-item").forEach((item) => {
+      item.addEventListener("mouseenter", () => {
+        item.style.backgroundColor = "#e8f4fd";
+      });
+      item.addEventListener("mouseleave", () => {
+        item.style.backgroundColor = "";
+      });
+    });
+  }, 100);
+}
+
+// Toggle category section visibility
+function toggleCategorySection(categoryKey) {
+  const permsDiv = document.getElementById(`category-${categoryKey}`);
+  const header = permsDiv.previousElementSibling;
+  const icon = header.querySelector(".fa-chevron-right");
+
+  if (permsDiv.style.display === "none") {
+    permsDiv.style.display = "grid";
+    icon.style.transform = "rotate(90deg)";
+  } else {
+    permsDiv.style.display = "none";
+    icon.style.transform = "rotate(0deg)";
+  }
+}
+
+// Toggle all permissions in a category
+function toggleCategoryPermissions(categoryKey, checked) {
+  const permsDiv = document.getElementById(`category-${categoryKey}`);
+  const checkboxes = permsDiv.querySelectorAll('input[type="checkbox"]');
+  checkboxes.forEach((cb) => (cb.checked = checked));
+}
+
+// Toggle all permissions across all categories
+function toggleAllPermissions(checked) {
+  const allCheckboxes = document.querySelectorAll(
+    '#granular-permission-modal input[type="checkbox"][data-perm]',
+  );
+  allCheckboxes.forEach((cb) => (cb.checked = checked));
+
+  // Also update category select-all checkboxes
+  document.querySelectorAll(".category-select-all input").forEach((cb) => {
+    cb.checked = checked;
+  });
+}
+
+// Apply role preset to permissions
+function applyRolePresetToPermissions(role) {
+  // Define preset permissions for each role
+  const rolePresets = {
+    // Admin: All permissions true
+    admin: "all",
+
+    // Manager: Full operational access
+    manager: {
+      "pos.view_menu": true,
+      "pos.add_to_cart": true,
+      "pos.process_payment": true,
+      "pos.void_transaction": true,
+      "pos.apply_discount": true,
+      "pos.manage_customers": true,
+      "pos.view_orders": true,
+      "pos.print_receipt": true,
+      "kitchen.view_orders": true,
+      "kitchen.update_status": true,
+      "kitchen.print_tickets": true,
+      "kitchen.add_notes": true,
+      "inventory.view": true,
+      "inventory.add": true,
+      "inventory.edit": true,
+      "inventory.receive": true,
+      "inventory.adjust": true,
+      "inventory.view_transactions": true,
+      "inventory.export": true,
+      "inventory.set_reorder": true,
+      "reports.view_sales": true,
+      "reports.view_inventory": true,
+      "reports.view_customers": true,
+      "reports.view_staff": true,
+      "reports.view_financial": true,
+      "reports.export": true,
+      "reports.print": true,
+      "reports.view_clv": true,
+      "settings.restaurant": true,
+      "settings.tax": true,
+      "settings.currency": true,
+      "settings.language": true,
+      "menu.view": true,
+      "menu.create": true,
+      "menu.edit": true,
+      "menu.manage_recipes": true,
+      "customers.view": true,
+      "customers.create": true,
+      "customers.edit": true,
+      "customers.manage_points": true,
+      "customers.view_clv": true,
+      "customers.export": true,
+      "branches.view": true,
+      "branches.switch": true,
+      "branches.view_all": true,
+      "tables.view": true,
+      "tables.manage_status": true,
+    },
+
+    // Supervisor: Oversee operations
+    supervisor: {
+      "pos.view_menu": true,
+      "pos.add_to_cart": true,
+      "pos.process_payment": true,
+      "pos.void_transaction": true,
+      "pos.apply_discount": true,
+      "pos.manage_customers": true,
+      "pos.view_orders": true,
+      "pos.print_receipt": true,
+      "kitchen.view_orders": true,
+      "kitchen.update_status": true,
+      "inventory.view": true,
+      "inventory.view_transactions": true,
+      "reports.view_sales": true,
+      "reports.view_customers": true,
+      "reports.view_staff": true,
+      "reports.print": true,
+      "menu.view": true,
+      "customers.view": true,
+      "customers.create": true,
+      "customers.edit": true,
+      "branches.view": true,
+      "branches.switch": true,
+      "tables.view": true,
+      "tables.manage_status": true,
+    },
+
+    // Cashier: POS only
+    cashier: {
+      "pos.view_menu": true,
+      "pos.add_to_cart": true,
+      "pos.process_payment": true,
+      "pos.manage_customers": true,
+      "pos.view_orders": true,
+      "pos.print_receipt": true,
+      "menu.view": true,
+      "customers.view": true,
+      "customers.create": true,
+      "tables.view": true,
+    },
+
+    // Senior Cashier: POS with void and discount
+    cashier_senior: {
+      "pos.view_menu": true,
+      "pos.add_to_cart": true,
+      "pos.process_payment": true,
+      "pos.void_transaction": true,
+      "pos.apply_discount": true,
+      "pos.manage_customers": true,
+      "pos.view_orders": true,
+      "pos.print_receipt": true,
+      "menu.view": true,
+      "customers.view": true,
+      "customers.create": true,
+      "customers.edit": true,
+      "tables.view": true,
+      "tables.manage_status": true,
+    },
+
+    // Cook: Kitchen only
+    cook: {
+      "kitchen.view_orders": true,
+      "kitchen.update_status": true,
+      "kitchen.print_tickets": true,
+    },
+
+    // Chef: Kitchen with inventory view
+    chef: {
+      "kitchen.view_orders": true,
+      "kitchen.update_status": true,
+      "kitchen.print_tickets": true,
+      "kitchen.add_notes": true,
+      "inventory.view": true,
+      "inventory.view_transactions": true,
+      "menu.view": true,
+      "menu.create": true,
+      "menu.edit": true,
+      "menu.manage_recipes": true,
+    },
+
+    // Waiter: POS and tables
+    waiter: {
+      "pos.view_menu": true,
+      "pos.add_to_cart": true,
+      "pos.process_payment": true,
+      "pos.manage_customers": true,
+      "pos.print_receipt": true,
+      "customers.view": true,
+      "customers.create": true,
+      "tables.view": true,
+      "tables.manage_status": true,
+    },
+
+    // Stock Manager: Full inventory control
+    stock_manager: {
+      "inventory.view": true,
+      "inventory.add": true,
+      "inventory.edit": true,
+      "inventory.receive": true,
+      "inventory.adjust": true,
+      "inventory.view_transactions": true,
+      "inventory.export": true,
+      "inventory.set_reorder": true,
+      "reports.view_inventory": true,
+      "menu.view": true,
+      "menu.manage_recipes": true,
+    },
+
+    // Accountant: Financial reports
+    accountant: {
+      "pos.view_orders": true,
+      "reports.view_sales": true,
+      "reports.view_customers": true,
+      "reports.view_financial": true,
+      "reports.export": true,
+      "reports.print": true,
+      "reports.view_clv": true,
+      "customers.view": true,
+      "customers.view_clv": true,
+      "customers.export": true,
+    },
+  };
+
+  const preset = rolePresets[role];
+  if (!preset) return;
+
+  if (preset === "all") {
+    // Check all permissions
+    const allCheckboxes = document.querySelectorAll(
+      '#granular-permission-modal input[type="checkbox"][data-perm]',
+    );
+    allCheckboxes.forEach((cb) => (cb.checked = true));
+    document
+      .querySelectorAll(".category-select-all input")
+      .forEach((cb) => (cb.checked = true));
+    document.getElementById("select-all-permissions").checked = true;
+  } else {
+    // Uncheck all first
+    const allCheckboxes = document.querySelectorAll(
+      '#granular-permission-modal input[type="checkbox"][data-perm]',
+    );
+    allCheckboxes.forEach((cb) => (cb.checked = false));
+
+    // Check preset permissions
+    for (const [permKey, value] of Object.entries(preset)) {
+      const checkbox = document.querySelector(
+        `#granular-permission-modal input[data-perm="${permKey}"]`,
+      );
+      if (checkbox && value) {
+        checkbox.checked = true;
+      }
+    }
+
+    // Update select-all checkboxes
+    const categories = [
+      "pos",
+      "kitchen",
+      "inventory",
+      "reports",
+      "settings",
+      "users",
+      "menu",
+      "customers",
+      "branches",
+      "tables",
+    ];
+    for (const category of categories) {
+      const permsDiv = document.getElementById(`category-${category}`);
+      if (permsDiv) {
+        const checkboxes = permsDiv.querySelectorAll('input[type="checkbox"]');
+        const allChecked = Array.from(checkboxes).every((cb) => cb.checked);
+        const selectAllCb = document
+          .querySelector(`#category-${category}`)
+          .parentElement.querySelector(".category-select-all input");
+        if (selectAllCb) selectAllCb.checked = allChecked;
+      }
+    }
+  }
+
+  showNotification(
+    `${role.charAt(0).toUpperCase() + role.slice(1).replace("_", " ")} preset applied`,
+    "success",
+  );
+}
+
+// Save granular permissions
+async function saveGranularPermissions() {
+  if (!currentEditingPermissionsUserId) {
+    showNotification("No user selected", "error");
+    return;
+  }
+
+  // Collect all permission checkboxes
+  const permissions = {};
+  const checkboxes = document.querySelectorAll(
+    '#granular-permission-modal input[type="checkbox"][data-perm]',
+  );
+
+  checkboxes.forEach((cb) => {
+    const permKey = cb.getAttribute("data-perm");
+    permissions[permKey] = cb.checked;
+  });
+
+  // Show loading on save button
+  const saveBtn = document.querySelector(
+    "#granular-permission-modal .btn-primary",
+  );
+  const originalText = saveBtn.innerHTML;
+  saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  saveBtn.disabled = true;
+
+  try {
+    const response = await fetch(
+      `/api/users/${currentEditingPermissionsUserId}/permissions`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ permissions }),
+      },
+    );
+
+    const data = await response.json();
+
+    if (data.success) {
+      closeGranularPermissionsModal();
+      showNotification("Permissions updated successfully!", "success");
+
+      // Reload users to refresh the list
+      await loadUsers();
+      if (
+        document.getElementById("user-management-modal").style.display ===
+        "flex"
+      ) {
+        renderUsersList(users);
+      }
+    } else {
+      showNotification(data.error || "Failed to update permissions", "error");
+    }
+  } catch (error) {
+    console.error("Error saving permissions:", error);
+    showNotification("Error saving permissions: " + error.message, "error");
+  } finally {
+    saveBtn.innerHTML = originalText;
+    saveBtn.disabled = false;
+  }
+}
+
+// Close granular permissions modal
+function closeGranularPermissionsModal() {
+  const modal = document.getElementById("granular-permission-modal");
+  if (modal) {
+    modal.remove();
+  }
+  currentEditingPermissionsUserId = null;
+}
