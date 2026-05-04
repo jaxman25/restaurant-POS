@@ -146,37 +146,39 @@ ROLE_TEMPLATES = {
     "admin": {
         "name": "Administrator",
         "description": "Full system access",
-        "permissions": "all",  # Special case - all permissions
+        "permissions": "all",
     },
     "manager": {
         "name": "Manager",
-        "description": "Full operational access without system settings",
+        "description": "Full operational access across POS, kitchen, inventory, reports, and branches",
         "permissions": [
             "pos.view_menu", "pos.add_to_cart", "pos.process_payment", "pos.void_transaction",
             "pos.apply_discount", "pos.manage_customers", "pos.view_orders", "pos.print_receipt",
             "kitchen.view_orders", "kitchen.update_status", "kitchen.print_tickets", "kitchen.add_notes",
-            "inventory.view", "inventory.add", "inventory.edit", "inventory.receive",
-            "inventory.adjust", "inventory.view_transactions", "inventory.export", "inventory.set_reorder",
-            "reports.view_sales", "reports.view_inventory", "reports.view_customers",
-            "reports.view_staff", "reports.view_financial", "reports.export", "reports.print", "reports.view_clv",
+            "inventory.view", "inventory.add", "inventory.edit", "inventory.delete",
+            "inventory.receive", "inventory.adjust", "inventory.view_transactions", "inventory.export", "inventory.set_reorder",
+            "reports.view_sales", "reports.view_inventory", "reports.view_customers", "reports.view_staff", "reports.view_financial",
+            "reports.export", "reports.print", "reports.view_clv",
             "settings.restaurant", "settings.tax", "settings.currency",
-            "customers.view", "customers.create", "customers.edit", "customers.view_clv",
-            "branches.view", "branches.switch",
-            "tables.view", "tables.manage_status",
-        ]
+            "customers.view", "customers.create", "customers.edit", "customers.delete", "customers.manage_points",
+            "customers.view_clv", "customers.export",
+            "branches.view", "branches.create", "branches.edit", "branches.delete", "branches.switch", "branches.view_all",
+            "tables.view", "tables.create", "tables.edit", "tables.delete", "tables.manage_status",
+        ],
     },
     "supervisor": {
         "name": "Supervisor",
-        "description": "Oversee operations without inventory editing",
+        "description": "Oversee operations with POS, kitchen, and reporting access",
         "permissions": [
             "pos.view_menu", "pos.add_to_cart", "pos.process_payment", "pos.void_transaction",
             "pos.apply_discount", "pos.manage_customers", "pos.view_orders", "pos.print_receipt",
-            "kitchen.view_orders", "kitchen.update_status", "kitchen.print_tickets",
+            "kitchen.view_orders", "kitchen.update_status", "kitchen.print_tickets", "kitchen.add_notes",
             "inventory.view", "inventory.view_transactions",
-            "reports.view_sales", "reports.view_customers", "reports.view_staff",
+            "reports.view_sales", "reports.view_customers", "reports.view_staff", "reports.view_clv",
             "customers.view", "customers.create", "customers.edit",
+            "branches.view", "branches.switch",
             "tables.view", "tables.manage_status",
-        ]
+        ],
     },
     "cashier": {
         "name": "Cashier",
@@ -186,7 +188,7 @@ ROLE_TEMPLATES = {
             "pos.manage_customers", "pos.view_orders", "pos.print_receipt",
             "customers.view", "customers.create",
             "tables.view",
-        ]
+        ],
     },
     "cashier_senior": {
         "name": "Senior Cashier",
@@ -196,64 +198,65 @@ ROLE_TEMPLATES = {
             "pos.apply_discount", "pos.manage_customers", "pos.view_orders", "pos.print_receipt",
             "customers.view", "customers.create", "customers.edit",
             "tables.view", "tables.manage_status",
-        ]
+        ],
     },
     "cook": {
         "name": "Cook",
         "description": "Kitchen display only",
         "permissions": [
             "kitchen.view_orders", "kitchen.update_status", "kitchen.print_tickets", "kitchen.add_notes",
-        ]
+        ],
     },
     "chef": {
         "name": "Chef",
-        "description": "Kitchen with inventory viewing",
+        "description": "Kitchen with inventory visibility",
         "permissions": [
             "kitchen.view_orders", "kitchen.update_status", "kitchen.print_tickets", "kitchen.add_notes",
-            "inventory.view",
-        ]
+            "inventory.view", "reports.view_inventory",
+        ],
     },
     "stock_manager": {
         "name": "Stock Manager",
-        "description": "Full inventory control",
+        "description": "Full inventory and stock control",
         "permissions": [
             "inventory.view", "inventory.add", "inventory.edit", "inventory.delete",
             "inventory.receive", "inventory.adjust", "inventory.view_transactions",
             "inventory.export", "inventory.set_reorder",
-            "reports.view_inventory",
-        ]
+            "reports.view_inventory", "reports.export",
+            "branches.view", "branches.switch",
+        ],
     },
     "stock_assistant": {
         "name": "Stock Assistant",
         "description": "Basic inventory operations",
         "permissions": [
             "inventory.view", "inventory.receive", "inventory.view_transactions",
-        ]
+        ],
     },
     "waiter": {
         "name": "Waiter",
         "description": "POS and table management",
         "permissions": [
-            "pos.view_menu", "pos.add_to_cart", "pos.process_payment",
+            "pos.view_menu", "pos.add_to_cart", "pos.process_payment", "pos.view_orders",
             "pos.manage_customers", "pos.print_receipt",
             "tables.view", "tables.manage_status",
             "customers.view", "customers.create",
-        ]
+        ],
     },
     "bartender": {
         "name": "Bartender",
-        "description": "Drinks menu only",
+        "description": "Drinks-focused POS operations",
         "permissions": [
-            "pos.view_menu", "pos.add_to_cart", "pos.process_payment",
-        ]
+            "pos.view_menu", "pos.add_to_cart", "pos.process_payment", "pos.print_receipt",
+        ],
     },
     "accountant": {
         "name": "Accountant",
-        "description": "Financial reports only",
+        "description": "Financial reporting and export",
         "permissions": [
-            "reports.view_sales", "reports.view_financial", "reports.export", "reports.print",
-            "customers.view_clv",
-        ]
+            "reports.view_sales", "reports.view_financial", "reports.view_inventory", "reports.export",
+            "reports.print", "reports.view_clv", "reports.view_customers",
+        ],
     },
     "auditor": {
         "name": "Auditor",
@@ -262,10 +265,11 @@ ROLE_TEMPLATES = {
             "pos.view_orders",
             "inventory.view", "inventory.view_transactions",
             "reports.view_sales", "reports.view_inventory", "reports.view_customers",
-            "reports.view_staff", "reports.view_financial",
+            "reports.view_staff", "reports.view_financial", "reports.view_clv",
             "customers.view",
-        ]
-    }
+            "branches.view",
+        ],
+    },
 }
 
 # =============================================
@@ -3001,6 +3005,7 @@ def clear_completed_orders():
 
 @app.route('/api/customers', methods=['GET'])
 @login_required
+@granular_permission_required('customers.view')
 def get_customers():
     """Get all customers for current branch"""
     conn = None
@@ -3031,6 +3036,7 @@ def get_customers():
 
 @app.route('/api/customers', methods=['POST'])
 @login_required
+@granular_permission_required('customers.create')
 def create_customer():
     """Create a new customer"""
     conn = None
@@ -3079,6 +3085,7 @@ def create_customer():
 
 @app.route('/api/customers/<int:customer_id>', methods=['PUT'])
 @login_required
+@granular_permission_required('customers.edit')
 def update_customer(customer_id):
     """Update a customer with SQL injection protection"""
     conn = None
@@ -3135,6 +3142,7 @@ def update_customer(customer_id):
 
 @app.route('/api/customers/<int:customer_id>', methods=['DELETE'])
 @login_required
+@granular_permission_required('customers.delete')
 def delete_customer(customer_id):
     """Delete a customer from current branch"""
     conn = None
@@ -3171,6 +3179,7 @@ def delete_customer(customer_id):
 
 @app.route('/api/customers/<int:customer_id>/redeem-points', methods=['POST'])
 @login_required
+@granular_permission_required('customers.edit')
 def redeem_customer_points(customer_id):
     """Redeem customer loyalty points for discount"""
     conn = None
@@ -3243,6 +3252,7 @@ def redeem_customer_points(customer_id):
 
 @app.route('/api/sales', methods=['GET'])
 @login_required
+@granular_permission_required('reports.view_sales')
 def get_sales():
     """Get sales data"""
     conn = None
@@ -4423,6 +4433,7 @@ def delete_recipe_ingredient(ingredient_id):
 
 @app.route('/api/inventory/available-for-recipe', methods=['GET'])
 @login_required
+@granular_permission_required('inventory.view')
 def get_available_inventory_for_recipe():
     """Get inventory items available to add as ingredients"""
     conn = None
@@ -4519,6 +4530,7 @@ def get_suggested_inventory_items():
 
 @app.route('/api/table-sections', methods=['GET'])
 @login_required
+@granular_permission_required('tables.view')
 def get_table_sections():
     """Get all table sections for current branch"""
     conn = None
@@ -4721,6 +4733,7 @@ def delete_table_section(section_id):
 
 @app.route('/api/restaurant-tables', methods=['GET'])
 @login_required
+@granular_permission_required('tables.view')
 def get_restaurant_tables():
     """Get all tables for current branch with section info"""
     conn = None
@@ -4947,6 +4960,7 @@ def delete_restaurant_table(table_id):
 
 @app.route('/api/restaurant-tables/status', methods=['PUT'])
 @login_required
+@granular_permission_required('tables.edit')
 def update_table_status():
     """Update table status (occupied, available, reserved, cleaning)"""
     conn = None
@@ -5614,6 +5628,7 @@ def predict_clv(monthly_trends, current_avg_clv):
 
 @app.route('/api/customers/<int:customer_id>/clv-history', methods=['GET'])
 @login_required
+@granular_permission_required('customers.view')
 def get_customer_clv_history(customer_id):
     """Get CLV history for a specific customer"""
     conn = None

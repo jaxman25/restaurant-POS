@@ -4913,6 +4913,7 @@ function initializeCharts() {
         },
       },
     });
+    hourlyChart = window.hourlyChart;
     console.log("✅ Hourly chart initialized");
   } else {
     console.log("⚠️ Hourly chart canvas not found");
@@ -4978,6 +4979,7 @@ function initializeCharts() {
         },
       },
     });
+    categoryChart = window.categoryChart;
     console.log("✅ Category chart initialized");
   } else {
     console.log("⚠️ Category chart canvas not found");
@@ -14528,28 +14530,30 @@ function saveInventoryTransaction(item, quantity, type, orderId) {
 // SALES DATA FUNCTIONS
 // =============================================
 
-async function getSalesData() {
+async function getSalesData(period = "all") {
   try {
-    // Try API first
-    const response = await fetch("/api/sales", {
+    const url = `/api/sales?period=${encodeURIComponent(period)}`;
+    const response = await fetch(url, {
       credentials: "include",
     });
 
     if (response.ok) {
       const data = await response.json();
       if (data.sales && data.sales.length > 0) {
-        // Convert and normalize sales data
         const normalizedSales = data.sales.map((sale) => {
           let saleDate = sale.date;
           let saleTimestamp = sale.timestamp;
           let saleHour = sale.hour;
+
+          // Debug: Log each sale's items
+          console.log("Sale items:", sale.items);
 
           // Parse the timestamp properly if it's a string
           if (saleTimestamp && typeof saleTimestamp === "string") {
             try {
               const timestamp = new Date(saleTimestamp);
               if (!saleDate) {
-                saleDate = timestamp.toLocaleDateString();
+                saleDate = timestamp.toISOString().split("T")[0];
               }
               if (!saleHour) {
                 saleHour = timestamp.getHours();
@@ -14559,7 +14563,6 @@ async function getSalesData() {
             }
           }
 
-          // Ensure items is always an array
           let items = sale.items;
           if (items && typeof items === "string") {
             try {
@@ -14584,6 +14587,7 @@ async function getSalesData() {
         });
         console.log(`Loaded ${normalizedSales.length} sales records from API`);
         console.log("Sample sale from API:", normalizedSales[0]);
+        console.log("Sample sale items from API:", normalizedSales[0]?.items);
         return normalizedSales;
       }
     }
@@ -14595,40 +14599,75 @@ async function getSalesData() {
   const localData = JSON.parse(localStorage.getItem("dailySales") || "[]");
   console.log(`Loaded ${localData.length} sales records from localStorage`);
 
-  const normalizedLocal = localData.map((sale) => {
-    let saleDate = sale.date;
-    let saleHour = sale.hour;
+let normalizedLocal = localData.map((sale) => {
+        let saleDate = sale.date;
+        let saleHour = sale.hour;
 
-    if (sale.timestamp && !saleDate) {
-      try {
-        const timestamp = new Date(sale.timestamp);
-        saleDate = timestamp.toLocaleDateString();
-        if (!saleHour) saleHour = timestamp.getHours();
-      } catch (e) {}
-    }
+        if (sale.timestamp && !saleDate) {
+          try {
+            const timestamp = new Date(sale.timestamp);
+            saleDate = timestamp.toISOString().split("T")[0];
+            if (!saleHour) saleHour = timestamp.getHours();
+          } catch (e) {}
+        }
 
-    let items = sale.items;
-    if (items && typeof items === "string") {
-      try {
-        items = JSON.parse(items);
-      } catch (e) {
-        items = [];
+        let items = sale.items;
+        if (items && typeof items === "string") {
+          try {
+            items = JSON.parse(items);
+          } catch (e) {
+            items = [];
+          }
+        }
+        if (!items) items = [];
+
+        return {
+          ...sale,
+          total: parseFloat(sale.total) || 0,
+          tip: parseFloat(sale.tip) || 0,
+          tendered: parseFloat(sale.tendered) || 0,
+          change: parseFloat(sale.change) || 0,
+          date: saleDate,
+          hour: saleHour,
+          timestamp: sale.timestamp || new Date().toISOString(),
+          items: items,
+        };
+      });
+
+      if (["today", "yesterday", "week", "month"].includes(period)) {
+        const now = new Date();
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        normalizedLocal = normalizedLocal.filter((sale) => {
+          const saleDate = sale.date
+            ? new Date(sale.date)
+            : new Date(sale.timestamp);
+          if (isNaN(saleDate.getTime())) return false;
+          const normalizedSaleDate = new Date(
+            saleDate.getFullYear(),
+            saleDate.getMonth(),
+            saleDate.getDate(),
+          );
+          if (period === "today") {
+            return normalizedSaleDate.getTime() === today.getTime();
+          }
+          if (period === "yesterday") {
+            const yesterday = new Date(today);
+            yesterday.setDate(today.getDate() - 1);
+            return normalizedSaleDate.getTime() === yesterday.getTime();
+          }
+          if (period === "week") {
+            const weekAgo = new Date(today);
+            weekAgo.setDate(today.getDate() - 7);
+            return normalizedSaleDate.getTime() >= weekAgo.getTime();
+          }
+          if (period === "month") {
+            const monthAgo = new Date(today);
+            monthAgo.setDate(today.getDate() - 30);
+            return normalizedSaleDate.getTime() >= monthAgo.getTime();
+          }
+          return true;
+        });
       }
-    }
-    if (!items) items = [];
-
-    return {
-      ...sale,
-      total: parseFloat(sale.total) || 0,
-      tip: parseFloat(sale.tip) || 0,
-      tendered: parseFloat(sale.tendered) || 0,
-      change: parseFloat(sale.change) || 0,
-      date: saleDate,
-      hour: saleHour,
-      timestamp: sale.timestamp || new Date().toISOString(),
-      items: items,
-    };
-  });
 
   console.log("Sample sale from localStorage:", normalizedLocal[0]);
   return normalizedLocal;
@@ -14719,11 +14758,12 @@ function updateHourlyChart() {
 
   const period = document.getElementById("hourly-period")?.value || "today";
 
-  getSalesData()
+  console.log("📊 Updating hourly chart for period:", period);
+
+  getSalesData(period)
     .then((salesData) => {
       if (!salesData || salesData.length === 0) {
         console.log("No sales data available for hourly chart");
-        // Show empty chart
         const emptyData = new Array(14).fill(0);
         hourlyChart.data.datasets[0].data = emptyData;
         hourlyChart.data.datasets[0].label = "No Sales Data";
@@ -14736,61 +14776,60 @@ function updateHourlyChart() {
       let chartLabel = "";
 
       if (period === "today") {
-        // Get today's date in multiple formats for comparison
-        const todayStr = now.toLocaleDateString();
-        const todayYear = now.getFullYear();
-        const todayMonth = now.getMonth() + 1;
-        const todayDay = now.getDate();
-        const todayFormatted = `${todayMonth}/${todayDay}/${todayYear}`;
+        // Get today's date in ISO format for reliable comparison
+        const todayStr = now.toISOString().split("T")[0];
 
-        console.log(`Filtering for today: ${todayStr} or ${todayFormatted}`);
+        console.log(`Filtering for today (ISO): ${todayStr}`);
 
         filteredSales = salesData.filter((sale) => {
-          // Try to get the date from various possible fields
           let saleDate = sale.date;
           if (!saleDate && sale.timestamp) {
             try {
               const timestamp = new Date(sale.timestamp);
-              saleDate = timestamp.toLocaleDateString();
+              saleDate = timestamp.toISOString().split("T")[0];
             } catch (e) {
               return false;
             }
+          } else if (saleDate) {
+            // Convert various date formats to ISO date string
+            try {
+              const date = new Date(saleDate);
+              if (!isNaN(date.getTime())) {
+                saleDate = date.toISOString().split("T")[0];
+              }
+            } catch (e) {}
           }
-
-          // Compare dates (handle different formats)
-          return (
-            saleDate === todayStr ||
-            saleDate === todayFormatted ||
-            (saleDate && saleDate.includes(todayFormatted))
-          );
+          return saleDate === todayStr;
         });
         chartLabel = "Today";
         console.log(`Found ${filteredSales.length} sales for today`);
       } else if (period === "yesterday") {
         const yesterday = new Date(now);
         yesterday.setDate(yesterday.getDate() - 1);
-        const yesterdayStr = yesterday.toLocaleDateString();
-        const yesterdayYear = yesterday.getFullYear();
-        const yesterdayMonth = yesterday.getMonth() + 1;
-        const yesterdayDay = yesterday.getDate();
-        const yesterdayFormatted = `${yesterdayMonth}/${yesterdayDay}/${yesterdayYear}`;
+        const yesterdayStr = yesterday.toISOString().split("T")[0];
 
         filteredSales = salesData.filter((sale) => {
           let saleDate = sale.date;
           if (!saleDate && sale.timestamp) {
             try {
               const timestamp = new Date(sale.timestamp);
-              saleDate = timestamp.toLocaleDateString();
+              saleDate = timestamp.toISOString().split("T")[0];
             } catch (e) {
               return false;
             }
+          } else if (saleDate) {
+            try {
+              const date = new Date(saleDate);
+              if (!isNaN(date.getTime())) {
+                saleDate = date.toISOString().split("T")[0];
+              }
+            } catch (e) {}
           }
-          return saleDate === yesterdayStr || saleDate === yesterdayFormatted;
+          return saleDate === yesterdayStr;
         });
         chartLabel = "Yesterday";
         console.log(`Found ${filteredSales.length} sales for yesterday`);
-      } else {
-        // For week view, filter by last 7 days
+      } else if (period === "week") {
         const weekAgo = new Date(now);
         weekAgo.setDate(weekAgo.getDate() - 7);
 
@@ -14805,6 +14844,9 @@ function updateHourlyChart() {
         });
         chartLabel = "This Week";
         console.log(`Found ${filteredSales.length} sales for this week`);
+      } else {
+        filteredSales = salesData;
+        chartLabel = "All Time";
       }
 
       // Create hourly data for 8 AM to 9 PM (14 hours)
@@ -14812,7 +14854,11 @@ function updateHourlyChart() {
       const hourValues = [];
       for (let hour = 8; hour <= 21; hour++) {
         let hourStr =
-          hour < 12 ? `${hour} AM` : hour === 12 ? `12 PM` : `${hour - 12} PM`;
+          hour < 12
+            ? `${hour}:00 AM`
+            : hour === 12
+              ? `12:00 PM`
+              : `${hour - 12}:00 PM`;
         hourLabels.push(hourStr);
         hourValues.push(0);
       }
@@ -14826,16 +14872,29 @@ function updateHourlyChart() {
           try {
             const date = new Date(sale.timestamp);
             saleHour = date.getHours();
+            console.log(
+              `Extracted hour ${saleHour} from timestamp: ${sale.timestamp}`,
+            );
           } catch (e) {
             console.warn("Could not parse timestamp:", sale.timestamp);
           }
+        }
+
+        // Also try from timestamp_string if available
+        if (!saleHour && sale.timestamp_string) {
+          try {
+            const date = new Date(sale.timestamp_string);
+            saleHour = date.getHours();
+          } catch (e) {}
         }
 
         // Only include hours between 8 AM and 9 PM
         if (saleHour >= 8 && saleHour <= 21) {
           const amount = parseFloat(sale.total) || 0;
           hourValues[saleHour - 8] += amount;
-          console.log(`Added ${formatPrice(amount)} to hour ${saleHour}`);
+          console.log(`Added ${formatPrice(amount)} to hour ${saleHour}:00`);
+        } else if (saleHour !== undefined) {
+          console.log(`Skipped hour ${saleHour} (outside 8AM-9PM range)`);
         }
       });
 
@@ -14857,7 +14916,6 @@ function updateHourlyChart() {
     })
     .catch((error) => {
       console.error("Error loading sales data for hourly chart:", error);
-      // Show error state
       hourlyChart.data.datasets[0].label = "Error Loading Data";
       hourlyChart.update();
     });
@@ -14938,7 +14996,9 @@ function updateCategoryChart() {
 
   const period = document.getElementById("category-period")?.value || "today";
 
-  getSalesData()
+  console.log("📊 Updating category chart for period:", period);
+
+  getSalesData(period)
     .then((salesData) => {
       if (!salesData || salesData.length === 0) {
         console.log("No sales data available for category chart");
@@ -14952,16 +15012,28 @@ function updateCategoryChart() {
       const categories = ["Mains", "Drinks", "Appetizers", "Sides", "Desserts"];
       const categoryRevenue = [0, 0, 0, 0, 0];
 
-      // Get menu items to map categories
-      const menuItemsList = JSON.parse(
-        localStorage.getItem("menuItems") || "[]",
-      );
+      // Get menu items to map categories - ensure we have fresh data
+      let menuItemsList = menuItems;
+      if (!menuItemsList || menuItemsList.length === 0) {
+        try {
+          menuItemsList = JSON.parse(localStorage.getItem("menuItems") || "[]");
+        } catch (e) {
+          menuItemsList = [];
+        }
+      }
+
       const itemCategoryMap = {};
       menuItemsList.forEach((item) => {
         if (item && item.name) {
-          itemCategoryMap[item.name.toLowerCase()] = item.category;
+          itemCategoryMap[item.name.toLowerCase().trim()] =
+            item.category || "Appetizers";
         }
       });
+
+      console.log(
+        "Category map built from menu items:",
+        Object.keys(itemCategoryMap).slice(0, 5),
+      );
 
       // Filter by period
       const now = new Date();
@@ -14969,25 +15041,28 @@ function updateCategoryChart() {
       let chartTitle = "";
 
       if (period === "today") {
-        const todayStr = now.toLocaleDateString();
-        const todayYear = now.getFullYear();
-        const todayMonth = now.getMonth() + 1;
-        const todayDay = now.getDate();
-        const todayFormatted = `${todayMonth}/${todayDay}/${todayYear}`;
+        const todayStr = now.toISOString().split("T")[0];
 
-        console.log(`Filtering category chart for today: ${todayStr}`);
+        console.log(`Filtering category chart for today (ISO): ${todayStr}`);
 
         filteredSales = salesData.filter((sale) => {
           let saleDate = sale.date;
           if (!saleDate && sale.timestamp) {
             try {
               const timestamp = new Date(sale.timestamp);
-              saleDate = timestamp.toLocaleDateString();
+              saleDate = timestamp.toISOString().split("T")[0];
             } catch (e) {
               return false;
             }
+          } else if (saleDate) {
+            try {
+              const date = new Date(saleDate);
+              if (!isNaN(date.getTime())) {
+                saleDate = date.toISOString().split("T")[0];
+              }
+            } catch (e) {}
           }
-          return saleDate === todayStr || saleDate === todayFormatted;
+          return saleDate === todayStr;
         });
         chartTitle = "Sales by Category - Today";
         console.log(
@@ -15021,6 +15096,7 @@ function updateCategoryChart() {
           "Sample filtered sale for category chart:",
           filteredSales[0],
         );
+        console.log("Sample sale items:", filteredSales[0].items);
       } else {
         console.log("No filtered sales for category chart");
         categoryChart.data.datasets[0].data = [0, 0, 0, 0, 0];
@@ -15031,73 +15107,99 @@ function updateCategoryChart() {
       }
 
       // Calculate revenue by category
-      filteredSales.forEach((sale) => {
+      let totalProcessed = 0;
+
+      filteredSales.forEach((sale, saleIndex) => {
         if (sale.items) {
           let items = sale.items;
           if (typeof items === "string") {
             try {
               items = JSON.parse(items);
             } catch (e) {
+              console.warn(`Failed to parse items for sale ${saleIndex}:`, e);
               return;
             }
           }
 
-          if (Array.isArray(items)) {
+          if (Array.isArray(items) && items.length > 0) {
+            console.log(
+              `Processing ${items.length} items from sale ${saleIndex}`,
+            );
+
             items.forEach((item) => {
-              const itemName = item.name?.toLowerCase() || "";
+              const itemName = (item.name || "").toLowerCase().trim();
               const price = parseFloat(item.price) || 0;
+
+              if (price === 0) {
+                console.warn(`Item ${item.name} has zero price, skipping`);
+                return;
+              }
+
+              totalProcessed += price;
 
               // Find category from menu items
               let category = itemCategoryMap[itemName];
 
               if (!category) {
-                // Auto-categorize based on name
+                // Auto-categorize based on name - expanded matching
+                const lowerName = itemName;
                 if (
-                  itemName.includes("beer") ||
-                  itemName.includes("soda") ||
-                  itemName.includes("juice") ||
-                  itemName.includes("chai") ||
-                  itemName.includes("water") ||
-                  itemName.includes("coke") ||
-                  itemName.includes("fanta") ||
-                  itemName.includes("sprite") ||
-                  itemName.includes("tea") ||
-                  itemName.includes("coffee")
+                  lowerName.includes("beer") ||
+                  lowerName.includes("soda") ||
+                  lowerName.includes("juice") ||
+                  lowerName.includes("chai") ||
+                  lowerName.includes("water") ||
+                  lowerName.includes("coke") ||
+                  lowerName.includes("fanta") ||
+                  lowerName.includes("sprite") ||
+                  lowerName.includes("tea") ||
+                  lowerName.includes("coffee") ||
+                  lowerName.includes("smoothie") ||
+                  lowerName.includes("milk")
                 ) {
                   category = "Drinks";
                 } else if (
-                  itemName.includes("choma") ||
-                  itemName.includes("biryani") ||
-                  itemName.includes("tilapia") ||
-                  itemName.includes("steak") ||
-                  itemName.includes("beef") ||
-                  itemName.includes("chicken") ||
-                  itemName.includes("kuku") ||
-                  itemName.includes("fish") ||
-                  itemName.includes("pilau")
+                  lowerName.includes("choma") ||
+                  lowerName.includes("biryani") ||
+                  lowerName.includes("tilapia") ||
+                  lowerName.includes("steak") ||
+                  lowerName.includes("beef") ||
+                  lowerName.includes("chicken") ||
+                  lowerName.includes("kuku") ||
+                  lowerName.includes("fish") ||
+                  lowerName.includes("pilau") ||
+                  lowerName.includes("curry") ||
+                  lowerName.includes("stew") ||
+                  lowerName.includes("roast")
                 ) {
                   category = "Mains";
                 } else if (
-                  itemName.includes("ugali") ||
-                  itemName.includes("sukuma") ||
-                  itemName.includes("kachumbari") ||
-                  itemName.includes("rice") ||
-                  itemName.includes("chapati") ||
-                  itemName.includes("mandazi") ||
-                  itemName.includes("fries") ||
-                  itemName.includes("chips")
+                  lowerName.includes("ugali") ||
+                  lowerName.includes("sukuma") ||
+                  lowerName.includes("kachumbari") ||
+                  lowerName.includes("rice") ||
+                  lowerName.includes("chapati") ||
+                  lowerName.includes("mandazi") ||
+                  lowerName.includes("fries") ||
+                  lowerName.includes("chips") ||
+                  lowerName.includes("mchicha") ||
+                  lowerName.includes("nyama") ||
+                  lowerName.includes("salad")
                 ) {
                   category = "Sides";
                 } else if (
-                  itemName.includes("samosa") ||
-                  itemName.includes("bhajia") ||
-                  itemName.includes("egg roll") ||
-                  itemName.includes("spring roll")
+                  lowerName.includes("samosa") ||
+                  lowerName.includes("bhajia") ||
+                  lowerName.includes("egg roll") ||
+                  lowerName.includes("spring roll") ||
+                  lowerName.includes("kebab")
                 ) {
                   category = "Appetizers";
                 } else {
-                  category = "Appetizers"; // Default
+                  // Default to Appetizers for unknown
+                  category = "Appetizers";
                 }
+                console.log(`Auto-categorized "${item.name}" as ${category}`);
               }
 
               const categoryIndex = categories.indexOf(category);
@@ -15110,7 +15212,7 @@ function updateCategoryChart() {
                 // Default to Appetizers (index 2)
                 categoryRevenue[2] += price;
                 console.log(
-                  `Added ${formatPrice(price)} to Appetizers (default)`,
+                  `Added ${formatPrice(price)} to Appetizers (default) for category: ${category}`,
                 );
               }
             });
@@ -15118,9 +15220,12 @@ function updateCategoryChart() {
         }
       });
 
-      // Log final category revenue
       console.log(
-        "Category Revenue:",
+        "Total processed revenue for category chart:",
+        formatPrice(totalProcessed),
+      );
+      console.log(
+        "Final Category Revenue:",
         categories
           .map((cat, i) => `${cat}: ${formatPrice(categoryRevenue[i])}`)
           .join(", "),
@@ -15135,7 +15240,10 @@ function updateCategoryChart() {
       categoryChart.options.plugins.title.text = finalTitle;
       categoryChart.update();
 
-      console.log("Category chart updated successfully");
+      console.log(
+        "Category chart updated successfully, total revenue:",
+        formatPrice(totalRevenue),
+      );
     })
     .catch((error) => {
       console.error("Error loading sales data for category chart:", error);
