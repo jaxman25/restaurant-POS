@@ -1389,6 +1389,10 @@ body {
     justify-content: center;
 }
 
+.modal {
+    z-index: 10000;
+}
+
 .modal .modal {
     z-index: 10001;
     background-color: rgba(0, 0, 0, 0.6);
@@ -1397,6 +1401,9 @@ body {
 .modal .modal .modal {
     z-index: 10002;
     background-color: rgba(0, 0, 0, 0.7);
+}
+.modal .modal .modal .modal {
+    z-index: 10003;
 }
 
 .modal:has(.modal) {
@@ -1431,6 +1438,14 @@ body {
     z-index: 10003;
 }
 
+.modal .modal-content {
+    pointer-events: auto;
+}
+
+.modal .modal-content * {
+    pointer-events: auto;
+}
+
 .modal-backdrop-click {
     position: fixed;
     top: 0;
@@ -1442,6 +1457,21 @@ body {
 
 .modal-content.large {
     max-width: 700px;
+}
+
+#customer-360-modal {
+    z-index: 10000;
+}
+
+#customer-note-modal,
+#customer-feedback-modal,
+#customer-preferences-modal,
+#customer-edit-modal {
+    z-index: 10001 !important;
+}
+
+body.modal-open {
+    overflow: hidden;
 }
 
 @keyframes modalSlideIn {
@@ -6900,4 +6930,225 @@ input:focus, select:focus, textarea:focus, button:focus {
 
 .selected-info i {
     color: #27ae60;
+}
+
+/* Customer Notes Panel - POS Integration */
+.customer-notes-panel {
+    background: white;
+    border-radius: 8px;
+    margin: 10px 0;
+    border: 1px solid #e0e0e0;
+    overflow: hidden;
+    animation: slideDown 0.3s ease;
+}
+
+.notes-header {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    padding: 10px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.notes-header-info i {
+    margin-right: 8px;
+}
+
+.notes-header-info span {
+    font-weight: 600;
+    font-size: 14px;
+}
+
+.notes-actions {
+    display: flex;
+    gap: 5px;
+}
+
+.notes-actions .btn-sm {
+    padding: 4px 8px;
+    font-size: 11px;
+}
+
+.customer-warnings {
+    background: #fff3e0;
+    border-left: 4px solid #f39c12;
+    padding: 10px;
+    margin: 0;
+}
+
+.customer-warnings .warning-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: #e67e22;
+    margin-bottom: 5px;
+}
+
+.customer-warnings .warning-item:last-child {
+    margin-bottom: 0;
+}
+
+.customer-warnings .warning-item i {
+    width: 16px;
+}
+
+.customer-preferences {
+    padding: 10px;
+    background: #f8f9fa;
+    border-bottom: 1px solid #e0e0e0;
+}
+
+.preference-item {
+    font-size: 12px;
+    margin-bottom: 5px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.preference-item i {
+    width: 16px;
+    color: #3498db;
+}
+
+.preference-item strong {
+    font-weight: 600;
+}
+
+.customer-quick-notes {
+    padding: 10px;
+    max-height: 150px;
+    overflow-y: auto;
+}
+
+.customer-quick-notes h5 {
+    margin: 0 0 8px 0;
+    font-size: 13px;
+    color: #2c3e50;
+}
+
+.recent-note-item {
+    padding: 8px;
+    border-left: 3px solid #3498db;
+    background: #f8f9fa;
+    margin-bottom: 6px;
+    border-radius: 4px;
+    font-size: 12px;
+}
+
+.recent-note-item .note-meta {
+    font-size: 10px;
+    color: #7f8c8d;
+    margin-bottom: 4px;
+    display: flex;
+    justify-content: space-between;
+}
+
+.recent-note-item .note-text {
+    color: #2c3e50;
+}
+
+.recent-note-item.allergy {
+    border-left-color: #e74c3c;
+    background: #ffebee;
+}
+
+.recent-note-item.special_occasion {
+    border-left-color: #f1c40f;
+    background: #fff8e1;
+}
+
+.quick-note-input {
+    padding: 10px;
+    border-top: 1px solid #e0e0e0;
+    background: #fafafa;
+}
+
+.quick-note-input .input-group {
+    display: flex;
+    gap: 8px;
+}
+
+.quick-note-input select {
+    padding: 6px 8px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    font-size: 12px;
+}
+
+.quick-note-input input {
+    padding: 6px 10px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    font-size: 12px;
+}
+
+.quick-note-input button {
+    padding: 6px 12px;
+}
+
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Enhanced Customer 360 Modal Styles */
+.customer-360-tab {
+    display: none;
+}
+
+.customer-360-tab.active {
+    display: block;
+}
+
+.tab-navigation {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 20px;
+    border-bottom: 2px solid #e0e0e0;
+    padding-bottom: 5px;
+}
+
+.tab-btn-360 {
+    padding: 10px 20px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    color: #7f8c8d;
+    transition: all 0.3s;
+}
+
+.tab-btn-360.active {
+    color: #3498db;
+    border-bottom: 2px solid #3498db;
+}
+
+.tab-btn-360:hover {
+    color: #2c3e50;
+}
+
+.tab-navigation,
+.tab-btn-360,
+.customer-360-tab,
+.customer-360-tab * {
+    pointer-events: auto;
+}
+
+/* CLV Card Improvements */
+.clv-stat-card {
+    transition: transform 0.3s ease;
+}
+
+.clv-stat-card:hover {
+    transform: translateY(-2px);
 }

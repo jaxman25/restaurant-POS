@@ -5692,6 +5692,231 @@ def get_customer_clv_history(customer_id):
             release_db_connection(conn)
 
 # =============================================
+# CUSTOMER 360° API ENDPOINTS
+# =============================================
+
+@app.route('/api/customers/<int:customer_id>/preferences', methods=['GET'])
+@login_required
+def get_customer_preferences(customer_id):
+    """Get customer preferences"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT * FROM customer_preferences 
+            WHERE customer_id = %s
+        """, (customer_id,))
+        
+        preferences = cur.fetchone()
+        cur.close()
+        
+        if not preferences:
+            return jsonify({'success': True, 'preferences': {}})
+        
+        return jsonify({'success': True, 'preferences': dict(preferences)})
+        
+    except Exception as e:
+        logger.error(f"Error getting customer preferences: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+@app.route('/api/customers/<int:customer_id>/notes', methods=['GET'])
+@login_required
+def get_customer_notes(customer_id):
+    """Get customer notes"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Try new table first
+        cur.execute("""
+            SELECT * FROM customer_visit_notes 
+            WHERE customer_id = %s 
+            ORDER BY visit_date DESC 
+            LIMIT 50
+        """, (customer_id,))
+        
+        notes = cur.fetchall()
+        
+        # Fallback to older table structure
+        if not notes:
+            cur.execute("""
+                SELECT * FROM customer_notes 
+                WHERE customer_id = %s 
+                ORDER BY created_at DESC 
+                LIMIT 50
+            """, (customer_id,))
+            notes = cur.fetchall()
+        
+        cur.close()
+        
+        return jsonify({'success': True, 'notes': notes})
+        
+    except Exception as e:
+        logger.error(f"Error getting customer notes: {e}")
+        return jsonify({'success': True, 'notes': []}), 200  # Return empty on error
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+@app.route('/api/customers/<int:customer_id>/notes', methods=['POST'])
+@login_required
+def add_customer_note(customer_id):
+    """Add a customer note"""
+    conn = None
+    try:
+        data = request.json
+        note_text = data.get('note')
+        category = data.get('category', 'general')
+        staff_name = data.get('staff_name', session.get('user_name', 'System'))
+        
+        if not note_text:
+            return jsonify({'success': False, 'error': 'Note text required'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        branch_id = session.get('branch_id')
+        
+        cur.execute("""
+            INSERT INTO customer_visit_notes (customer_id, staff_name, note, category, branch_id)
+            VALUES (%s, %s, %s, %s, %s)
+            RETURNING id
+        """, (customer_id, staff_name, note_text, category, branch_id))
+        
+        conn.commit()
+        cur.close()
+        
+        logger.info(f"Note added for customer {customer_id} by {staff_name}")
+        return jsonify({'success': True})
+        
+    except Exception as e:
+        logger.error(f"Error adding customer note: {e}")
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+@app.route('/api/customers/<int:customer_id>/feedback', methods=['GET'])
+@login_required
+def get_customer_feedback(customer_id):
+    """Get customer feedback"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT * FROM customer_feedback 
+            WHERE customer_id = %s 
+            ORDER BY created_at DESC 
+            LIMIT 30
+        """, (customer_id,))
+        
+        feedback = cur.fetchall()
+        cur.close()
+        
+        return jsonify({'success': True, 'feedback': feedback})
+        
+    except Exception as e:
+        logger.error(f"Error getting customer feedback: {e}")
+        return jsonify({'success': True, 'feedback': []}), 200
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+@app.route('/api/customers/<int:customer_id>/purchases', methods=['GET'])
+@login_required
+def get_customer_purchases(customer_id):
+    """Get customer purchase history"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        cur.execute("""
+            SELECT 
+                id,
+                date as purchase_date,
+                total as amount,
+                items,
+                payment_method,
+                staff,
+                timestamp
+            FROM daily_sales 
+            WHERE customer_id = %s 
+            ORDER BY timestamp DESC 
+            LIMIT 20
+        """, (customer_id,))
+        
+        purchases = cur.fetchall()
+        cur.close()
+        
+        return jsonify({'success': True, 'purchases': purchases})
+        
+    except Exception as e:
+        logger.error(f"Error getting customer purchases: {e}")
+        return jsonify({'success': True, 'purchases': []}), 200
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+@app.route('/api/customers/<int:customer_id>/clv-history', methods=['GET'])
+@login_required
+def get_customer_clv_history_api(customer_id):
+    """Get customer CLV history"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Get all purchases with running total
+        cur.execute("""
+            SELECT 
+                DATE(timestamp) as date,
+                total as amount,
+                SUM(total) OVER (ORDER BY timestamp) as running_clv
+            FROM daily_sales 
+            WHERE customer_id = %s 
+            ORDER BY timestamp ASC
+        """, (customer_id,))
+        
+        clv_history = cur.fetchall()
+        cur.close()
+        
+        return jsonify({'success': True, 'clv_history': clv_history})
+        
+    except Exception as e:
+        logger.error(f"Error getting CLV history: {e}")
+        return jsonify({'success': True, 'clv_history': []}), 200
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+# =============================================
 # PERMISSION CHECKING FUNCTIONS
 # =============================================
 

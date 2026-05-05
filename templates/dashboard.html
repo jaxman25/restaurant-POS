@@ -667,6 +667,55 @@
                                     <i class="fas fa-clock"></i> Manage Occupied Tables (<span id="occupied-count">0</span>)
                                 </button>
                             </div>
+                            <!-- Customer Notes & Quick Actions Panel -->
+                            <div id="customer-notes-panel" class="customer-notes-panel" style="display: none;">
+                                <div class="notes-header">
+                                    <div class="notes-header-info">
+                                        <i class="fas fa-sticky-note"></i>
+                                        <span>Customer Notes & Preferences</span>
+                                    </div>
+                                    <div class="notes-actions">
+                                        <button class="btn-sm btn-success" onclick="addQuickCustomerNote()" title="Add note">
+                                            <i class="fas fa-plus"></i>
+                                        </button>
+                                        <button class="btn-sm btn-info" onclick="openCustomer360FromPOS()" title="View Full Profile">
+                                            <i class="fas fa-chart-pie"></i>
+                                        </button>
+                                        <button class="btn-sm btn-secondary" onclick="toggleCustomerNotesPanel()">
+                                            <i class="fas fa-times"></i>
+                                        </button>
+                                    </div>
+                                </div>
+    
+                                <!-- Quick Allergies/Warnings -->
+                                <div id="customer-warnings" class="customer-warnings"></div>
+    
+                                <!-- Special Preferences -->
+                                <div id="customer-preferences" class="customer-preferences"></div>
+    
+                                <!-- Recent Notes -->
+                                <div id="customer-quick-notes" class="customer-quick-notes">
+                                    <h5><i class="fas fa-history"></i> Recent Notes</h5>
+                                    <div id="recent-notes-list"></div>
+                                </div>
+    
+                                <!-- Quick Add Note Input -->
+                                <div class="quick-note-input" style="margin-top: 10px;">
+                                    <div class="input-group" style="display: flex; gap: 5px;">
+                                        <select id="quick-note-category" class="form-control-sm" style="width: 100px;">
+                                            <option value="general">General</option>
+                                            <option value="allergy">Allergy</option>
+                                            <option value="preference">Preference</option>
+                                            <option value="complaint">Complaint</option>
+                                            <option value="special_occasion">Special Occasion</option>
+                                        </select>
+                                        <input type="text" id="quick-note-text" class="form-control-sm" placeholder="Add note..." style="flex: 1;">
+                                        <button class="btn-sm btn-primary" onclick="saveQuickCustomerNote()">
+                                            <i class="fas fa-save"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
                             
                             <div class="cart-items" id="cart-items" aria-label="Shopping cart items">
                                 <div class="empty-cart" data-i18n="noItems">No items in order</div>
@@ -2061,6 +2110,108 @@
             </div>
         </div>
     </div>
+
+    <!-- Customer 360° Profile Modal -->
+<div id="customer-360-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-360-title">
+    <div class="modal-content" style="max-width: 1200px; width: 95%; max-height: 90vh; overflow-y: auto;">
+        <div class="modal-header" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
+            <h3 id="customer-360-title">
+                <i class="fas fa-user-circle"></i> Customer 360° Profile
+            </h3>
+            <button class="close" onclick="closeCustomer360Modal()" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body" id="customer-360-content">
+            <div style="text-align: center; padding: 60px;">
+                <i class="fas fa-spinner fa-spin" style="font-size: 48px; color: #3498db;"></i>
+                <p style="margin-top: 20px;">Loading customer profile...</p>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeCustomer360Modal()">Close</button>
+            <button class="btn btn-primary" onclick="exportCustomer360Report()">
+                <i class="fas fa-download"></i> Export Report
+            </button>
+            <button class="btn btn-info" onclick="printCustomer360Report()">
+                <i class="fas fa-print"></i> Print
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Add Note Modal -->
+<div id="customer-note-modal" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-content" style="max-width: 500px;">
+        <div class="modal-header modal-header-blue">
+            <h3><i class="fas fa-sticky-note"></i> Add Staff Note</h3>
+            <button class="close" onclick="closeCustomerNoteModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="note-customer-id">
+            <div class="form-group">
+                <label>Note <span class="required">*</span></label>
+                <textarea id="customer-note-text" class="form-control" rows="4" placeholder="e.g., Prefers window table, allergic to nuts, celebrating birthday..."></textarea>
+            </div>
+            <div class="form-group">
+                <label>Category</label>
+                <select id="customer-note-category" class="form-control" title="Select a category for this note to help organize customer information">
+                    <option value="general">General</option>
+                    <option value="preference">Preference</option>
+                    <option value="allergy">Allergy/Dietary</option>
+                    <option value="compliment">Compliment</option>
+                    <option value="complaint">Complaint</option>
+                    <option value="special_occasion">Special Occasion</option>
+                </select>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeCustomerNoteModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="saveCustomerNote()">Save Note</button>
+        </div>
+    </div>
+</div>
+
+<!-- Feedback Modal -->
+<div id="customer-feedback-modal" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-content" style="max-width: 500px;">
+        <div class="modal-header modal-header-green">
+            <h3><i class="fas fa-star"></i> Customer Feedback</h3>
+            <button class="close" onclick="closeCustomerFeedbackModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="feedback-customer-id">
+            <input type="hidden" id="feedback-order-id">
+            <div class="form-group">
+                <label>Rating <span class="required">*</span></label>
+                <div class="rating-input" style="display: flex; gap: 5px; font-size: 24px;">
+                    <i class="far fa-star" data-rating="1" onclick="setRating(1)"></i>
+                    <i class="far fa-star" data-rating="2" onclick="setRating(2)"></i>
+                    <i class="far fa-star" data-rating="3" onclick="setRating(3)"></i>
+                    <i class="far fa-star" data-rating="4" onclick="setRating(4)"></i>
+                    <i class="far fa-star" data-rating="5" onclick="setRating(5)"></i>
+                </div>
+                <input type="hidden" id="feedback-rating" value="0">
+            </div>
+            <div class="form-group">
+                <label>Category</label>
+                <select id="feedback-category" class="form-control" title="Select the category that best describes your feedback to help us improve">
+                    <option value="overall">Overall Experience</option>
+                    <option value="food">Food Quality</option>
+                    <option value="service">Service</option>
+                    <option value="ambiance">Ambiance</option>
+                    <option value="value">Value for Money</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Comment</label>
+                <textarea id="feedback-comment" class="form-control" rows="3" placeholder="Share your experience..."></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeCustomerFeedbackModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="saveCustomerFeedback()">Submit Feedback</button>
+        </div>
+    </div>
+</div>
 
     <!-- Add Inventory Item Modal -->
     <div id="add-inventory-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="add-inventory-title">

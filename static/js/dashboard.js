@@ -11957,8 +11957,45 @@ async function updateOrderStatus(orderId, newStatus) {
 
 // Add to kitchen function
 const originalAddOrderToKitchen = window.addOrderToKitchen;
-window.addOrderToKitchen = function (order) {
-  // Ensure order has all necessary fields
+window.addOrderToKitchen = async function (order) {
+  // Get customer notes for the kitchen
+  let customerNotes = "";
+  let customerAllergies = "";
+
+  if (order.customer && order.customer.id) {
+    try {
+      const notesResp = await fetch(
+        `/api/customers/${order.customer.id}/notes`,
+        {
+          credentials: "include",
+        },
+      );
+      const notesData = await notesResp.json();
+
+      if (notesData.success && notesData.notes) {
+        const allergyNotes = notesData.notes.filter(
+          (n) => n.category === "allergy",
+        );
+        if (allergyNotes.length > 0) {
+          customerAllergies = allergyNotes.map((n) => n.note).join(", ");
+          customerNotes = `⚠️ ALLERGY WARNING: ${customerAllergies}`;
+        }
+
+        const preferenceNotes = notesData.notes.filter(
+          (n) => n.category === "preference",
+        );
+        if (preferenceNotes.length > 0) {
+          customerNotes +=
+            (customerNotes ? " | " : "") +
+            `❤️ Preferences: ${preferenceNotes.map((n) => n.note).join(", ")}`;
+        }
+      }
+    } catch (error) {
+      console.error("Error fetching customer notes for kitchen:", error);
+    }
+  }
+
+  // Add notes to enhanced order object
   const enhancedOrder = {
     id: order.id,
     table_number:
@@ -11973,13 +12010,13 @@ window.addOrderToKitchen = function (order) {
     }),
     status: "new",
     created_by: order.staff,
-    items: order.items.map((item) => ({
-      name: item.name,
-      quantity: 1,
-    })),
+    items: order.items.map((item) => ({ name: item.name, quantity: 1 })),
     notes: order.notes || "",
+    customer_notes: customerNotes,
+    customer_allergies: customerAllergies,
   };
 
+  // Store for kitchen display
   kitchenOrders.unshift(enhancedOrder);
   renderKitchenOrders();
   saveKitchenOrders();
@@ -11989,14 +12026,10 @@ window.addOrderToKitchen = function (order) {
     hardwareSettings.printer.autoPrintKitchen &&
     hardwareSettings.printer.type !== "none"
   ) {
-    setTimeout(() => printKitchenTicket(order), 500);
+    setTimeout(() => printKitchenTicketWithNotes(order, customerNotes), 500);
   }
 
-  addAuditLog(
-    currentUser.name,
-    "CREATE",
-    "Sent order " + order.id + " to kitchen",
-  );
+  addAuditLog(currentUser.name, "CREATE", `Sent order ${order.id} to kitchen`);
   showNotification("Order Sent To Kitchen", "success");
 };
 
@@ -14351,76 +14384,77 @@ document.addEventListener("DOMContentLoaded", function () {
 });
 
 // Print kitchen ticket
-async function printKitchenTicket(order) {
+async function printKitchenTicketWithNotes(order, customerNotes) {
   const restaurant = await getRestaurantInfo();
 
-  let tableDisplay = order.table;
-  if (order.table === "takeout") {
-    tableDisplay = __("takeout").toUpperCase();
-  } else if (order.table === "delivery") {
-    tableDisplay = __("delivery").toUpperCase();
-  } else {
-    tableDisplay = __("table") + " " + order.table;
-  }
+  let tableDisplay =
+    order.table === "takeout"
+      ? "TAKEOUT"
+      : order.table === "delivery"
+        ? "DELIVERY"
+        : `Table ${order.table}`;
 
+  // Group items
   const itemMap = new Map();
-
-  if (order.items && order.items.length > 0) {
-    order.items.forEach((item) => {
-      const quantity = item.quantity || 1;
-      const name = item.name;
-
-      if (itemMap.has(name)) {
-        const existing = itemMap.get(name);
-        existing.quantity += quantity;
-      } else {
-        itemMap.set(name, {
-          name: name,
-          quantity: quantity,
-        });
-      }
-    });
-  }
+  order.items.forEach((item) => {
+    const name = item.name;
+    const quantity = 1;
+    if (itemMap.has(name)) {
+      itemMap.get(name).quantity += quantity;
+    } else {
+      itemMap.set(name, { name, quantity });
+    }
+  });
 
   let itemsHtml = "";
   itemMap.forEach((item) => {
-    itemsHtml += '<div style="font-size: 16px; margin-bottom: 8px;">';
-    itemsHtml +=
-      "<strong>" + item.quantity + "x " + escapeHtml(item.name) + "</strong>";
-    itemsHtml += "</div>";
+    itemsHtml += `<div style="font-size: 16px; margin-bottom: 8px;">
+                        <strong>${item.quantity}x ${escapeHtml(item.name)}</strong>
+                      </div>`;
   });
 
   const now = new Date();
   const timeStr = now.toLocaleTimeString();
   const dateStr = now.toLocaleDateString();
 
+  // Add customer warnings to ticket
+  const warningsHtml = customerNotes
+    ? `
+        <div style="background: #ffebee; padding: 8px; margin: 10px 0; border-left: 4px solid #e74c3c; border-radius: 4px;">
+            <strong style="color: #e74c3c;"><i class="fas fa-exclamation-triangle"></i> ${customerNotes}</strong>
+        </div>
+    `
+    : "";
+
   const ticketContent = `
         <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
             <div style="text-align: center; margin-bottom: 20px;">
-                <h2 style="margin: 0; font-size: 20px;">👨‍🍳 ${__("Kitchen Ticket")}</h2>
+                <h2 style="margin: 0; font-size: 20px;">👨‍🍳 KITCHEN TICKET</h2>
                 <h3 style="margin: 5px 0; font-size: 16px;">${escapeHtml(restaurant.name || "Restaurant")}</h3>
                 <div style="border-top: 2px solid #000; margin: 10px 0;"></div>
             </div>
             
             <div style="margin-bottom: 15px;">
-                <p><strong>${__("Order Number")}:</strong> ${order.id}</p>
+                <p><strong>Order #:</strong> ${order.id}</p>
                 <p><strong>${escapeHtml(tableDisplay)}</strong></p>
-                <p><strong>${__("Date")}:</strong> ${dateStr}</p>
-                <p><strong>${__("Time")}:</strong> ${timeStr}</p>
-                <p><strong>${__("Server")}:</strong> ${escapeHtml(order.staff || __("unknown"))}</p>
+                <p><strong>Date:</strong> ${dateStr}</p>
+                <p><strong>Time:</strong> ${timeStr}</p>
+                <p><strong>Server:</strong> ${escapeHtml(order.staff || "unknown")}</p>
             </div>
+            
+            ${warningsHtml}
             
             <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
             
             <div style="margin-bottom: 15px;">
-                <h3 style="margin: 0 0 10px 0; font-size: 14px;">${__("Items to Prepare")}:</h3>
+                <h3 style="margin: 0 0 10px 0; font-size: 14px;">ITEMS TO PREPARE:</h3>
                 ${itemsHtml}
             </div>
             
             <div style="border-top: 2px solid #000; margin: 10px 0;"></div>
             
             <div style="text-align: center; font-size: 12px;">
-                <p>🔥 ${__("Fire Up")} 🔥</p>
+                <p>🔥 FIRE UP 🔥</p>
                 <p style="margin-top: 10px;">${escapeHtml(restaurant.name)}</p>
             </div>
         </div>
@@ -14431,7 +14465,7 @@ async function printKitchenTicket(order) {
     printWindow.document.write(`
             <html>
                 <head>
-                    <title>${__("Kitchen Ticket")} - ${__("Order Number")} ${order.id}</title>
+                    <title>Kitchen Ticket - Order #${order.id}</title>
                     <style>
                         body { margin: 0; padding: 20px; font-family: 'Courier New', monospace; }
                         @media print {
@@ -14453,8 +14487,6 @@ async function printKitchenTicket(order) {
             </html>
         `);
     printWindow.document.close();
-  } else {
-    showNotification(__("Allow Popups"), "warning");
   }
 }
 
@@ -22335,8 +22367,18 @@ function exportCustomerData() {
 // Override editCustomer to include CLV view button
 const originalEditCustomer = window.editCustomer;
 window.editCustomer = function (customerId) {
+  // Close customer 360 modal first? Or just layer it
+  const editModal = document.getElementById("edit-user-modal");
+  if (editModal) {
+    // Set higher z-index
+    editModal.style.zIndex = "10001";
+    editModal.style.display = "flex";
+  }
+
   // Call original edit function
-  if (originalEditCustomer) originalEditCustomer(customerId);
+  if (originalEditCustomer) {
+    originalEditCustomer(customerId);
+  }
 };
 
 // Initialize CLV analytics when customer management modal opens
@@ -24266,5 +24308,1914 @@ function confirmTableSelection() {
       }
       paymentModal.style.display = "flex";
     }
+  }
+}
+
+// =============================================
+// CUSTOMER 360° PROFILE FUNCTIONS
+// =============================================
+
+// Global storage for customer 360 data
+let currentCustomer360Data = null;
+
+// Open Customer 360° Profile
+async function openCustomer360(customerId) {
+  console.log("🔍 Opening Customer 360° profile for ID:", customerId);
+
+  const customer = customers.find((c) => c.id === customerId);
+  if (!customer) {
+    showNotification("Customer not found", "error");
+    return;
+  }
+
+  document.body.classList.add("modal-open");
+
+  const modal = document.getElementById("customer-360-modal");
+  const content = document.getElementById("customer-360-content");
+
+  if (!modal || !content) {
+    console.error("Customer 360 modal elements not found");
+    showNotification("Error loading customer profile", "error");
+    return;
+  }
+
+  // IMPORTANT: Set z-index and display BEFORE loading content
+  modal.style.zIndex = "10000";
+  modal.style.display = "flex";
+
+  // Prevent modal from closing when clicking inside content
+  const modalContent = modal.querySelector(".modal-content");
+  if (modalContent) {
+    modalContent.addEventListener("click", function (e) {
+      e.stopPropagation();
+    });
+  }
+
+  content.innerHTML = `
+        <div style="text-align: center; padding: 60px;">
+            <i class="fas fa-spinner fa-spin" style="font-size: 48px; color: #3498db;"></i>
+            <p style="margin-top: 20px;">Loading customer profile...</p>
+        </div>
+    `;
+
+  try {
+    const [
+      preferences,
+      communications,
+      feedback,
+      notes,
+      churnRisk,
+      clvHistory,
+      purchases,
+      segmentInfo,
+    ] = await Promise.all([
+      fetchCustomerPreferences(customerId),
+      fetchCustomerCommunications(customerId),
+      fetchCustomerFeedback(customerId),
+      fetchCustomerNotes(customerId),
+      fetchCustomerChurnRisk(customerId),
+      fetchCustomerCLVHistory(customerId),
+      fetchCustomerPurchaseHistory(customerId),
+      fetchCustomerSegmentInfo(customerId),
+    ]);
+
+    currentCustomer360Data = {
+      customer,
+      preferences,
+      communications,
+      feedback,
+      notes,
+      churnRisk,
+      clvHistory,
+      purchases,
+      segmentInfo,
+    };
+
+    renderEnhancedCustomer360Profile(currentCustomer360Data);
+  } catch (error) {
+    console.error("Error loading customer 360 data:", error);
+    content.innerHTML = `
+            <div style="text-align: center; padding: 60px;">
+                <i class="fas fa-exclamation-triangle" style="font-size: 48px; color: #e74c3c;"></i>
+                <p style="margin-top: 20px;">Error loading customer profile. Please try again.</p>
+                <button class="btn btn-primary" onclick="openCustomer360(${customerId})">Retry</button>
+            </div>
+        `;
+  }
+}
+
+// Close Customer 360 Modal
+function closeCustomer360Modal() {
+  const modal = document.getElementById("customer-360-modal");
+  if (modal) {
+    modal.style.display = "none";
+  }
+  currentCustomer360Data = null;
+  // Remove body class to restore scrolling
+  document.body.classList.remove("modal-open");
+}
+
+// Fetch customer purchase history
+async function fetchCustomerPurchaseHistory(customerId) {
+  try {
+    const response = await fetch(`/api/customers/${customerId}/purchases`, {
+      credentials: "include",
+    });
+    const data = await response.json();
+    return data.success ? data.purchases : [];
+  } catch (error) {
+    console.error("Error fetching purchases:", error);
+    return [];
+  }
+}
+
+// Fetch customer preferences
+async function fetchCustomerPreferences(customerId) {
+  try {
+    const response = await fetch(`/api/customers/${customerId}/preferences`, {
+      credentials: "include",
+    });
+    const data = await response.json();
+    return data.success ? data.preferences : {};
+  } catch (error) {
+    console.error("Error fetching preferences:", error);
+    return {};
+  }
+}
+
+// Fetch customer CLV history
+async function fetchCustomerCLVHistory(customerId) {
+  try {
+    const response = await fetch(`/api/customers/${customerId}/clv-history`, {
+      credentials: "include",
+    });
+    const data = await response.json();
+    return data.success ? data.clv_history : [];
+  } catch (error) {
+    console.error("Error fetching CLV history:", error);
+    return [];
+  }
+}
+
+// Fetch customer segment info
+async function fetchCustomerSegmentInfo(customerId) {
+  try {
+    const response = await fetch(`/api/customers/${customerId}/segment`, {
+      credentials: "include",
+    });
+    const data = await response.json();
+    return data.success ? data.segment : null;
+  } catch (error) {
+    console.error("Error fetching segment info:", error);
+    return null;
+  }
+}
+
+// Fetch customer communications
+async function fetchCustomerCommunications(customerId) {
+  try {
+    const response = await fetch(
+      `/api/customers/${customerId}/communications`,
+      {
+        credentials: "include",
+      },
+    );
+    const data = await response.json();
+    return data.success ? data.communications : [];
+  } catch (error) {
+    console.error("Error fetching communications:", error);
+    return [];
+  }
+}
+
+// Fetch customer feedback
+async function fetchCustomerFeedback(customerId) {
+  try {
+    // Try to get from API first
+    const response = await fetch(`/api/customers/${customerId}/feedback`, {
+      credentials: "include",
+    });
+    const data = await response.json();
+    if (data.success && data.feedback) {
+      return data.feedback;
+    }
+  } catch (error) {
+    console.error("Error fetching feedback:", error);
+  }
+
+  // Fallback to local
+  const saved = localStorage.getItem(`customer_feedback_${customerId}`);
+  return saved ? JSON.parse(saved) : [];
+}
+
+// Fetch customer notes
+async function fetchCustomerNotes(customerId) {
+  try {
+    const response = await fetch(`/api/customers/${customerId}/notes`, {
+      credentials: "include",
+    });
+    const data = await response.json();
+    return data.success ? data.notes : [];
+  } catch (error) {
+    console.error("Error fetching notes:", error);
+    const saved = localStorage.getItem(`customer_notes_${customerId}`);
+    return saved ? JSON.parse(saved) : [];
+  }
+}
+
+// Fetch customer churn risk
+async function fetchCustomerChurnRisk(customerId) {
+  try {
+    const response = await fetch(`/api/customers/${customerId}/churn-risk`, {
+      credentials: "include",
+    });
+    const data = await response.json();
+    if (data.success) {
+      return data.churn_risk;
+    }
+  } catch (error) {
+    console.error("Error fetching churn risk:", error);
+  }
+
+  // Calculate locally
+  return calculateChurnRisk(customerId);
+}
+
+// Calculate churn risk locally
+function calculateChurnRisk(customerId) {
+  const customer = customers.find((c) => c.id === customerId);
+  if (!customer) return null;
+
+  const salesData = JSON.parse(localStorage.getItem("dailySales") || "[]");
+  const customerSales = salesData.filter(
+    (sale) =>
+      sale.customer_name === customer.name ||
+      sale.customer?.name === customer.name,
+  );
+
+  if (customerSales.length === 0) {
+    return {
+      risk_score: 0,
+      risk_level: "low",
+      days_since_last_visit: null,
+      avg_visit_frequency: 0,
+      recommendations: "New customer - encourage first return visit",
+    };
+  }
+
+  // Sort by date
+  customerSales.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+  const lastVisit = new Date(customerSales[0].timestamp);
+  const today = new Date();
+  const daysSinceLastVisit = Math.floor(
+    (today - lastVisit) / (1000 * 60 * 60 * 24),
+  );
+
+  // Calculate average frequency
+  if (customerSales.length >= 2) {
+    const oldest = new Date(customerSales[customerSales.length - 1].timestamp);
+    const totalDays = Math.floor((today - oldest) / (1000 * 60 * 60 * 24));
+    const avgFrequency = totalDays / customerSales.length;
+
+    let riskScore = 0;
+    let riskLevel = "low";
+    let recommendations = "";
+
+    if (daysSinceLastVisit > avgFrequency * 2) {
+      riskScore = Math.min(
+        100,
+        Math.floor((daysSinceLastVisit / avgFrequency) * 30),
+      );
+      if (riskScore > 70) {
+        riskLevel = "high";
+        recommendations = "Send re-engagement offer with discount";
+      } else if (riskScore > 40) {
+        riskLevel = "medium";
+        recommendations = "Send personalized email with new menu items";
+      } else {
+        riskLevel = "low";
+        recommendations = "Continue regular engagement";
+      }
+    } else {
+      riskScore = Math.max(0, 30 - Math.floor(daysSinceLastVisit / 7) * 5);
+      recommendations = "Customer is active - maintain good service";
+    }
+
+    return {
+      risk_score: riskScore,
+      risk_level: riskLevel,
+      days_since_last_visit: daysSinceLastVisit,
+      avg_visit_frequency: Math.round(avgFrequency),
+      recommendations: recommendations,
+    };
+  }
+
+  return {
+    risk_score:
+      daysSinceLastVisit > 60 ? 50 : daysSinceLastVisit > 30 ? 30 : 10,
+    risk_level:
+      daysSinceLastVisit > 60
+        ? "medium"
+        : daysSinceLastVisit > 30
+          ? "low"
+          : "low",
+    days_since_last_visit: daysSinceLastVisit,
+    avg_visit_frequency: 0,
+    recommendations:
+      daysSinceLastVisit > 30
+        ? "Send welcome back offer"
+        : "Regular customer - keep engaged",
+  };
+}
+
+// Render Customer 360° Profile
+function renderCustomer360Profile(data) {
+  const {
+    customer,
+    preferences,
+    communications,
+    feedback,
+    notes,
+    churnRisk,
+    purchaseHistory,
+  } = data;
+
+  const content = document.getElementById("customer-360-content");
+  if (!content) return;
+
+  const tier = getCustomerTier(customer.loyaltyPoints || 0);
+  const tierClass =
+    tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
+  const avgOrderValue =
+    customer.visitCount > 0 ? customer.totalSpent / customer.visitCount : 0;
+
+  // Calculate satisfaction score from feedback
+  const satisfactionScore =
+    feedback.length > 0
+      ? (
+          feedback.reduce((sum, f) => sum + (f.rating || 0), 0) /
+          feedback.length
+        ).toFixed(1)
+      : "No ratings";
+
+  // Get risk color
+  const riskColor =
+    churnRisk?.risk_level === "high"
+      ? "#e74c3c"
+      : churnRisk?.risk_level === "medium"
+        ? "#f39c12"
+        : "#27ae60";
+
+  content.innerHTML = `
+        <div class="customer-360-container">
+            <!-- Header Section -->
+            <div class="customer-360-header" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 25px; border-radius: 12px; margin-bottom: 20px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px;">
+                    <div style="display: flex; align-items: center; gap: 20px;">
+                        <div class="customer-avatar" style="width: 80px; height: 80px; background: rgba(255,255,255,0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center;">
+                            <i class="fas fa-user" style="font-size: 40px;"></i>
+                        </div>
+                        <div>
+                            <h2 style="margin: 0 0 5px 0;">${escapeHtml(customer.name)}</h2>
+                            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                                <span class="tier-badge ${tierClass}" style="padding: 4px 12px;">${tier} Tier</span>
+                                <span><i class="fas fa-phone"></i> ${escapeHtml(customer.phone || "N/A")}</span>
+                                <span><i class="fas fa-envelope"></i> ${escapeHtml(customer.email || "N/A")}</span>
+                                <span><i class="fas fa-calendar"></i> Member since: ${new Date(customer.createdAt || customer.created_at).toLocaleDateString()}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 10px;">
+                        <button class="btn btn-sm btn-light" onclick="showAddCustomerNote(${customer.id})" style="background: white; color: #667eea;">
+                            <i class="fas fa-sticky-note"></i> Add Note
+                        </button>
+                        <button class="btn btn-sm btn-light" onclick="showCustomerFeedbackModal(${customer.id})" style="background: white; color: #667eea;">
+                            <i class="fas fa-star"></i> Add Feedback
+                        </button>
+                        <button class="btn btn-sm btn-light" onclick="openCustomerEditModal(${customer.id})" style="background: white; color: #667eea;">
+                          <i class="fas fa-edit"></i> Edit Profile
+                        </button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Stats Grid -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px;">
+                <div class="stat-card" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
+                    <div class="stat-value" style="font-size: 28px;">${formatPrice(customer.totalSpent || 0)}</div>
+                    <div class="stat-label">Lifetime Value</div>
+                </div>
+                <div class="stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">
+                    <div class="stat-value" style="font-size: 28px;">${customer.visitCount || 0}</div>
+                    <div class="stat-label">Total Visits</div>
+                </div>
+                <div class="stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">
+                    <div class="stat-value" style="font-size: 28px;">${formatPrice(avgOrderValue)}</div>
+                    <div class="stat-label">Avg Order Value</div>
+                </div>
+                <div class="stat-card" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);">
+                    <div class="stat-value" style="font-size: 28px;">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
+                    <div class="stat-label">Loyalty Points</div>
+                </div>
+                <div class="stat-card" style="background: ${riskColor}80;">
+                    <div class="stat-value" style="font-size: 24px;">${churnRisk?.risk_level || "Unknown"}</div>
+                    <div class="stat-label">Churn Risk</div>
+                    ${churnRisk?.days_since_last_visit ? `<small>Last visit: ${churnRisk.days_since_last_visit} days ago</small>` : ""}
+                </div>
+                <div class="stat-card" style="background: linear-gradient(135deg, #f39c12 0%, #e67e22 100%);">
+                    <div class="stat-value" style="font-size: 28px;">${feedback.length}</div>
+                    <div class="stat-label">Reviews</div>
+                    <small>Satisfaction: ${satisfactionScore}/5 ⭐</small>
+                </div>
+            </div>
+            
+            <!-- Three Column Layout -->
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;">
+                <!-- Column 1: Preferences & Notes -->
+                <div style="background: white; border-radius: 12px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
+                    <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+                        <i class="fas fa-user-cog"></i> Preferences
+                    </h4>
+                    <div class="preferences-section" style="display: flex; flex-direction: column; gap: 10px; font-size: 13px;">
+                        <p><strong><i class="fas fa-utensils"></i> Favorite Items:</strong> ${preferences?.favorite_items?.length ? preferences.favorite_items.map((i) => `<span class="badge-info">${escapeHtml(i)}</span>`).join(" ") : "Not specified"}</p>
+                        <p><strong><i class="fas fa-tag"></i> Favorite Category:</strong> ${preferences?.favorite_category || "Not specified"}</p>
+                        <p><strong><i class="fas fa-wheelchair"></i> Dietary Restrictions:</strong> ${preferences?.dietary_restrictions || "None"}</p>
+                        <p><strong><i class="fas fa-chair"></i> Seating Preference:</strong> ${preferences?.seating_preference || "Not specified"}</p>
+                        <p><strong><i class="fas fa-credit-card"></i> Preferred Payment:</strong> ${preferences?.preferred_payment_method || "Not specified"}</p>
+                        <p><strong><i class="fas fa-envelope"></i> Newsletter Opt-in:</strong> ${preferences?.newsletter_opt_in ? "Yes ✅" : "No ❌"}</p>
+                        <p><strong><i class="fas fa-comment-dots"></i> Special Notes:</strong> ${preferences?.special_notes || "None"}</p>
+                    </div>
+                    
+                    ${
+                      notes && notes.length > 0
+                        ? `
+                    <div style="margin-top: 20px;">
+                        <h4 style="margin: 0 0 10px 0; color: #2c3e50;">
+                            <i class="fas fa-sticky-note"></i> Staff Notes (${notes.length})
+                        </h4>
+                        <div style="max-height: 200px; overflow-y: auto;">
+                            ${notes
+                              .map(
+                                (n) => `
+                                <div style="background: #f8f9fa; padding: 10px; margin-bottom: 8px; border-radius: 8px; border-left: 3px solid #3498db;">
+                                    <div style="font-size: 12px; color: #7f8c8d;">
+                                        <i class="fas fa-user"></i> ${escapeHtml(n.staff_name)} • ${new Date(n.visit_date).toLocaleDateString()}
+                                        <span class="badge-secondary" style="font-size: 10px;">${escapeHtml(n.category || "general")}</span>
+                                    </div>
+                                    <p style="margin: 5px 0 0 0; font-size: 13px;">${escapeHtml(n.note)}</p>
+                                </div>
+                            `,
+                              )
+                              .join("")}
+                        </div>
+                    </div>
+                    `
+                        : '<p style="margin-top: 15px; color: #95a5a6;"><i class="fas fa-info-circle"></i> No staff notes yet</p>'
+                    }
+                </div>
+                
+                <!-- Column 2: Purchase History & Preferences -->
+                <div style="background: white; border-radius: 12px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
+                    <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+                        <i class="fas fa-history"></i> Recent Purchases
+                    </h4>
+                    <div style="max-height: 300px; overflow-y: auto;">
+                        ${
+                          purchaseHistory && purchaseHistory.length > 0
+                            ? `
+                            <table style="width: 100%; font-size: 12px;">
+                                <thead>
+                                    <tr style="background: #f8f9fa;">
+                                        <th style="padding: 8px; text-align: left;">Date</th>
+                                        <th style="padding: 8px; text-align: right;">Amount</th>
+                                        <th style="padding: 8px; text-align: right;">Running CLV</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${purchaseHistory
+                                      .map(
+                                        (p) => `
+                                        <tr>
+                                            <td style="padding: 6px 8px;">${new Date(p.date).toLocaleDateString()}</td>
+                                            <td style="padding: 6px 8px; text-align: right;">${formatPrice(p.amount)}</td>
+                                            <td style="padding: 6px 8px; text-align: right; font-weight: bold;">${formatPrice(p.running_clv)}</td>
+                                        </tr>
+                                    `,
+                                      )
+                                      .join("")}
+                                </tbody>
+                            </table>
+                        `
+                            : '<p style="color: #95a5a6;">No purchase history</p>'
+                        }
+                    </div>
+                    
+                    ${
+                      churnRisk
+                        ? `
+                    <div style="margin-top: 15px; padding: 10px; background: ${riskColor}10; border-radius: 8px; border-left: 3px solid ${riskColor};">
+                        <h5 style="margin: 0 0 5px 0;"><i class="fas fa-chart-line"></i> Churn Risk Analysis</h5>
+                        <p style="font-size: 12px; margin: 0;"><strong>Risk Score:</strong> ${churnRisk.risk_score || 0}%</p>
+                        <p style="font-size: 12px; margin: 5px 0;"><strong>Recommendation:</strong> ${churnRisk.recommendations || "Monitor customer activity"}</p>
+                    </div>
+                    `
+                        : ""
+                    }
+                </div>
+                
+                <!-- Column 3: Feedback & Communications -->
+                <div style="background: white; border-radius: 12px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
+                    <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+                        <i class="fas fa-star"></i> Customer Feedback
+                    </h4>
+                    <div style="max-height: 200px; overflow-y: auto;">
+                        ${
+                          feedback && feedback.length > 0
+                            ? feedback
+                                .map(
+                                  (f) => `
+                            <div style="background: #f8f9fa; padding: 10px; margin-bottom: 8px; border-radius: 8px;">
+                                <div style="display: flex; justify-content: space-between;">
+                                    <span style="color: #f39c12;">${"★".repeat(f.rating)}${"☆".repeat(5 - f.rating)}</span>
+                                    <span style="font-size: 11px; color: #95a5a6;">${new Date(f.created_at).toLocaleDateString()}</span>
+                                </div>
+                                <p style="margin: 5px 0 0 0; font-size: 12px;">${escapeHtml(f.comment || "No comment")}</p>
+                                <small style="color: #7f8c8d;">Category: ${escapeHtml(f.category || "overall")}</small>
+                            </div>
+                        `,
+                                )
+                                .join("")
+                            : '<p style="color: #95a5a6;">No feedback yet</p>'
+                        }
+                    </div>
+                    
+                    <h4 style="margin: 20px 0 10px 0; color: #2c3e50;">
+                        <i class="fas fa-bell"></i> Recent Communications
+                    </h4>
+                    <div style="max-height: 150px; overflow-y: auto;">
+                        ${
+                          communications && communications.length > 0
+                            ? communications
+                                .slice(0, 5)
+                                .map(
+                                  (c) => `
+                            <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px; border-bottom: 1px solid #eee;">
+                                <div>
+                                    <i class="fas ${c.type === "email" ? "fa-envelope" : c.type === "sms" ? "fa-sms" : "fa-bell"}"></i>
+                                    <span style="font-size: 12px;">${escapeHtml(c.subject || c.type)}</span>
+                                </div>
+                                <div>
+                                    <span class="badge-${c.status === "opened" ? "success" : "secondary"}" style="font-size: 10px;">${c.status}</span>
+                                    <span style="font-size: 11px; margin-left: 8px;">${new Date(c.sent_at).toLocaleDateString()}</span>
+                                </div>
+                            </div>
+                        `,
+                                )
+                                .join("")
+                            : '<p style="color: #95a5a6;">No communication history</p>'
+                        }
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Churn Risk Chart -->
+            <div style="margin-top: 20px; background: white; border-radius: 12px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
+                <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+                    <i class="fas fa-chart-line"></i> Customer Lifetime Value (CLV) Progression
+                </h4>
+                <div style="height: 250px;">
+                    <canvas id="customer-360-clv-chart"></canvas>
+                </div>
+            </div>
+        </div>
+    `;
+
+  // Render CLV progression chart
+  if (purchaseHistory && purchaseHistory.length > 0) {
+    renderCustomer360CLVChart(purchaseHistory);
+  }
+
+  // Add styles for the modal
+  addCustomer360Styles();
+}
+
+// Render CLV chart for 360 profile
+function renderEnhancedCustomer360Profile(data) {
+  const {
+    customer,
+    preferences,
+    communications,
+    feedback,
+    notes,
+    churnRisk,
+    clvHistory,
+    purchases,
+    segmentInfo,
+  } = data;
+
+  const content = document.getElementById("customer-360-content");
+  if (!content) return;
+
+  const tier = getCustomerTier(customer.loyaltyPoints || 0);
+  const tierClass =
+    tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
+  const avgOrderValue =
+    customer.visitCount > 0 ? customer.totalSpent / customer.visitCount : 0;
+
+  // Calculate satisfaction score
+  const satisfactionScore =
+    feedback.length > 0
+      ? (
+          feedback.reduce((sum, f) => sum + (f.rating || 0), 0) /
+          feedback.length
+        ).toFixed(1)
+      : "No ratings";
+
+  const riskColor =
+    churnRisk?.risk_level === "high"
+      ? "#e74c3c"
+      : churnRisk?.risk_level === "medium"
+        ? "#f39c12"
+        : "#27ae60";
+
+  content.innerHTML = `
+        <div class="customer-360-container" onclick="event.stopPropagation()">
+            <!-- Header -->
+            <div class="customer-360-header" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 25px; border-radius: 12px; margin-bottom: 20px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px;">
+                    <div style="display: flex; align-items: center; gap: 20px;">
+                        <div class="customer-avatar" style="width: 80px; height: 80px; background: rgba(255,255,255,0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center;">
+                            <i class="fas fa-user" style="font-size: 40px;"></i>
+                        </div>
+                        <div>
+                            <h2 style="margin: 0 0 5px 0;">${escapeHtml(customer.name)}</h2>
+                            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                                <span class="tier-badge ${tierClass}" style="padding: 4px 12px;">${tier} Tier</span>
+                                <span><i class="fas fa-phone"></i> ${escapeHtml(customer.phone || "N/A")}</span>
+                                <span><i class="fas fa-envelope"></i> ${escapeHtml(customer.email || "N/A")}</span>
+                                <span><i class="fas fa-calendar"></i> Member since: ${new Date(customer.createdAt || customer.created_at).toLocaleDateString()}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 10px;">
+                        <button class="btn btn-sm btn-light" onclick="showAddCustomerNote(${customer.id}); event.stopPropagation();" style="background: white; color: #667eea;">
+                            <i class="fas fa-sticky-note"></i> Add Note
+                        </button>
+                        <button class="btn btn-sm btn-light" onclick="showCustomerFeedbackModal(${customer.id}); event.stopPropagation();" style="background: white; color: #667eea;">
+                            <i class="fas fa-star"></i> Add Feedback
+                        </button>
+                        <button class="btn btn-sm btn-light" onclick="openCustomerEditModal(${customer.id}); event.stopPropagation();" style="background: white; color: #667eea;">
+                            <i class="fas fa-edit"></i> Edit Profile
+                        </button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Tab Navigation - with stopPropagation -->
+            <div class="tab-navigation" onclick="event.stopPropagation()">
+                <button class="tab-btn-360 active" data-tab="overview" onclick="switch360Tab('overview', event)"><i class="fas fa-chart-pie"></i> Overview</button>
+                <button class="tab-btn-360" data-tab="purchases" onclick="switch360Tab('purchases', event)"><i class="fas fa-shopping-cart"></i> Purchase History</button>
+                <button class="tab-btn-360" data-tab="preferences" onclick="switch360Tab('preferences', event)"><i class="fas fa-heart"></i> Preferences</button>
+                <button class="tab-btn-360" data-tab="feedback" onclick="switch360Tab('feedback', event)"><i class="fas fa-star"></i> Feedback</button>
+                <button class="tab-btn-360" data-tab="notes" onclick="switch360Tab('notes', event)"><i class="fas fa-clipboard-list"></i> Staff Notes</button>
+                <button class="tab-btn-360" data-tab="analytics" onclick="switch360Tab('analytics', event)"><i class="fas fa-chart-line"></i> CLV Analytics</button>
+            </div>
+            
+            <!-- Tab: Overview -->
+            <div id="tab-overview" class="customer-360-tab active" onclick="event.stopPropagation()">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px;">
+                    <div class="clv-stat-card" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+                        <div style="font-size: 12px; opacity: 0.9;">Lifetime Value</div>
+                        <div style="font-size: 28px; font-weight: bold;">${formatPrice(customer.totalSpent || 0)}</div>
+                    </div>
+                    <div class="clv-stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+                        <div style="font-size: 12px; opacity: 0.9;">Total Visits</div>
+                        <div style="font-size: 28px; font-weight: bold;">${customer.visitCount || 0}</div>
+                    </div>
+                    <div class="clv-stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+                        <div style="font-size: 12px; opacity: 0.9;">Avg Order Value</div>
+                        <div style="font-size: 28px; font-weight: bold;">${formatPrice(avgOrderValue)}</div>
+                    </div>
+                    <div class="clv-stat-card" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+                        <div style="font-size: 12px; opacity: 0.9;">Loyalty Points</div>
+                        <div style="font-size: 28px; font-weight: bold;">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
+                    </div>
+                </div>
+                
+                <!-- Customer Info -->
+                <div style="background: #f8f9fa; border-radius: 12px; padding: 15px; margin-bottom: 20px;">
+                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-info-circle"></i> Customer Information</h4>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px;">
+                        <div><strong><i class="fas fa-phone"></i> Phone:</strong> ${escapeHtml(customer.phone || "Not provided")}</div>
+                        <div><strong><i class="fas fa-envelope"></i> Email:</strong> ${escapeHtml(customer.email || "Not provided")}</div>
+                        <div><strong><i class="fas fa-birthday-cake"></i> Birthday:</strong> ${customer.birthday ? new Date(customer.birthday).toLocaleDateString() : "Not provided"}</div>
+                        <div><strong><i class="fas fa-calendar-alt"></i> Member Since:</strong> ${new Date(customer.createdAt || customer.created_at).toLocaleDateString()}</div>
+                        <div><strong><i class="fas fa-tag"></i> Customer ID:</strong> #${customer.id}</div>
+                        <div><strong><i class="fas fa-chart-line"></i> Customer Tier:</strong> ${tier}</div>
+                    </div>
+                </div>
+                
+                <!-- Churn Risk -->
+                <div style="background: ${riskColor}15; border-radius: 12px; padding: 15px; border-left: 4px solid ${riskColor}; margin-bottom: 20px;">
+                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-chart-line"></i> Churn Risk Analysis</h4>
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
+                        <div>
+                            <strong>Risk Level:</strong> <span style="color: ${riskColor};">${churnRisk?.risk_level || "Low"}</span>
+                            <span style="margin-left: 15px;"><strong>Score:</strong> ${churnRisk?.risk_score || 0}%</span>
+                            ${churnRisk?.days_since_last_visit ? `<span style="margin-left: 15px;"><strong>Last visit:</strong> ${churnRisk.days_since_last_visit} days ago</span>` : ""}
+                        </div>
+                        <div style="margin-top: 10px; font-size: 13px;">
+                            💡 ${churnRisk?.recommendations || "Customer is active - maintain good service"}
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Tab: Purchase History -->
+            <div id="tab-purchases" class="customer-360-tab" onclick="event.stopPropagation()">
+                <div style="overflow-x: auto; max-height: 400px;">
+                    <table class="data-table" style="width: 100%; border-collapse: collapse;">
+                        <thead>
+                            <tr style="background: #f8f9fa;">
+                                <th style="padding: 10px; text-align: left;">Date</th>
+                                <th style="padding: 10px; text-align: right;">Amount</th>
+                                <th style="padding: 10px; text-align: center;">Items</th>
+                                <th style="padding: 10px; text-align: center;">Payment</th>
+                                <th style="padding: 10px; text-align: right;">Running CLV</th>
+                            </tr>
+                        </thead>
+                        <tbody id="purchase-history-table">
+                            ${renderPurchaseHistoryTable(purchases, clvHistory)}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            
+            <!-- Tab: Preferences -->
+            <div id="tab-preferences" class="customer-360-tab" onclick="event.stopPropagation()">
+                <div style="background: white; border-radius: 12px; padding: 20px;">
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px;">
+                        <div>
+                            <h4 style="margin: 0 0 10px 0;"><i class="fas fa-heart"></i> Favorite Items</h4>
+                            <div id="fav-items-list">
+                                ${
+                                  preferences.favorite_items &&
+                                  preferences.favorite_items.length
+                                    ? preferences.favorite_items
+                                        .map(
+                                          (i) =>
+                                            `<span class="badge-info" style="display: inline-block; background: #e3f2fd; color: #1976d2; padding: 4px 10px; border-radius: 12px; margin: 2px;">${escapeHtml(i)}</span>`,
+                                        )
+                                        .join(" ")
+                                    : '<p style="color: #95a5a6;">No favorite items recorded</p>'
+                                }
+                            </div>
+                        </div>
+                        <div>
+                            <h4 style="margin: 0 0 10px 0;"><i class="fas fa-tag"></i> Favorite Category</h4>
+                            <p>${preferences.favorite_category || '<span style="color: #95a5a6;">Not specified</span>'}</p>
+                        </div>
+                        <div>
+                            <h4 style="margin: 0 0 10px 0;"><i class="fas fa-wheelchair"></i> Dietary Restrictions</h4>
+                            <p>${preferences.dietary_restrictions || '<span style="color: #95a5a6;">None</span>'}</p>
+                        </div>
+                        <div>
+                            <h4 style="margin: 0 0 10px 0;"><i class="fas fa-chair"></i> Seating Preference</h4>
+                            <p>${preferences.seating_preference || '<span style="color: #95a5a6;">Not specified</span>'}</p>
+                        </div>
+                        <div>
+                            <h4 style="margin: 0 0 10px 0;"><i class="fas fa-credit-card"></i> Preferred Payment</h4>
+                            <p>${preferences.preferred_payment_method || '<span style="color: #95a5a6;">Not specified</span>'}</p>
+                        </div>
+                        <div>
+                            <h4 style="margin: 0 0 10px 0;"><i class="fas fa-envelope"></i> Newsletter Opt-in</h4>
+                            <p>${preferences.newsletter_opt_in ? "✅ Yes" : "❌ No"}</p>
+                        </div>
+                    </div>
+                    <div style="margin-top: 20px;">
+                        <h4 style="margin: 0 0 10px 0;"><i class="fas fa-comment-dots"></i> Special Notes</h4>
+                        <p>${preferences.special_notes || '<span style="color: #95a5a6;">No special notes</span>'}</p>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Tab: Feedback -->
+            <div id="tab-feedback" class="customer-360-tab" onclick="event.stopPropagation()">
+                <div style="max-height: 400px; overflow-y: auto;">
+                    ${renderFeedbackList(feedback)}
+                </div>
+            </div>
+            
+            <!-- Tab: Staff Notes -->
+            <div id="tab-notes" class="customer-360-tab" onclick="event.stopPropagation()">
+                <div style="margin-bottom: 15px;">
+                    <button class="btn btn-primary btn-sm" onclick="showAddCustomerNote(${customer.id}); event.stopPropagation();">
+                        <i class="fas fa-plus"></i> Add Note
+                    </button>
+                </div>
+                <div style="max-height: 400px; overflow-y: auto;">
+                    ${renderStaffNotesList(notes)}
+                </div>
+            </div>
+            
+            <!-- Tab: CLV Analytics -->
+            <div id="tab-analytics" class="customer-360-tab" onclick="event.stopPropagation()">
+                <div style="height: 300px; margin-bottom: 20px;">
+                    <canvas id="clv-progression-chart-360"></canvas>
+                </div>
+                <div class="clv-insights" style="background: #e8f5e9; border-radius: 12px; padding: 15px;">
+                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-lightbulb"></i> CLV Insights</h4>
+                    <ul style="margin: 0; padding-left: 20px;">
+                        <li><strong>Total lifetime value:</strong> ${formatPrice(customer.totalSpent || 0)}</li>
+                        <li><strong>Average order value:</strong> ${formatPrice(avgOrderValue)}</li>
+                        <li>${
+                          (customer.loyaltyPoints || 0) >= 1000
+                            ? "🏆 Gold tier customer - 10% discount on all orders"
+                            : (customer.loyaltyPoints || 0) >= 500
+                              ? "🥈 Silver tier - 5% discount on all orders"
+                              : "🥉 Bronze tier - Keep spending to unlock discounts!"
+                        }</li>
+                        <li>${calculateNextTierMessage(customer.loyaltyPoints || 0)}</li>
+                        <li>⭐ Customer satisfaction: ${satisfactionScore}/5 stars</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    `;
+
+  // Render CLV chart if data exists
+  if (clvHistory && clvHistory.length > 0) {
+    setTimeout(() => {
+      renderCustomer360CLVChartEnhanced(clvHistory);
+    }, 200);
+  }
+}
+
+function calculateNextTierMessage(points) {
+  if (points < 500) {
+    const needed = 500 - points;
+    const spendNeeded = needed * 100;
+    return `🎯 ${needed} more points to reach Silver tier (5% discount) - Spend about ${formatPrice(spendNeeded)} more!`;
+  } else if (points < 1000) {
+    const needed = 1000 - points;
+    const spendNeeded = needed * 100;
+    return `🎯 ${needed} more points to reach Gold tier (10% discount) - Spend about ${formatPrice(spendNeeded)} more!`;
+  }
+  return "🏆 You've reached the highest tier! Enjoy 10% off on all orders.";
+}
+
+function renderPurchaseHistoryTable(purchases, clvHistory) {
+  if (!purchases || purchases.length === 0) {
+    return '<tr><td colspan="5" style="text-align: center; padding: 40px; color: #95a5a6;">No purchase history available</td></tr>';
+  }
+
+  // Create a map of purchase dates to CLV values
+  const clvMap = {};
+  if (clvHistory && clvHistory.length > 0) {
+    clvHistory.forEach((item) => {
+      const date = new Date(item.date).toLocaleDateString();
+      clvMap[date] = item.clv;
+    });
+  }
+
+  let html = "";
+  purchases.forEach((p) => {
+    const purchaseDate = new Date(
+      p.purchase_date || p.date,
+    ).toLocaleDateString();
+    const runningClv = clvMap[purchaseDate] || p.running_clv || 0;
+    html += `
+            <tr>
+                <td style="padding: 10px;">${purchaseDate}</td>
+                <td style="padding: 10px; text-align: right; font-weight: bold;">${formatPrice(p.amount)}</td>
+                <td style="padding: 10px; text-align: center;">${p.item_count || p.items?.length || "N/A"}</td>
+                <td style="padding: 10px; text-align: center;">${p.payment_method || "Cash"}</td>
+                <td style="padding: 10px; text-align: right; color: #27ae60;">${formatPrice(runningClv)}</td>
+            </tr>
+        `;
+  });
+  return html;
+}
+
+function renderFeedbackList(feedback) {
+  if (!feedback || feedback.length === 0) {
+    return '<div style="text-align: center; padding: 40px; color: #95a5a6;">No feedback recorded</div>';
+  }
+
+  let html = "";
+  feedback.forEach((f) => {
+    const stars = "★".repeat(f.rating) + "☆".repeat(5 - f.rating);
+    html += `
+            <div class="feedback-item" style="background: #f8f9fa; padding: 12px; margin-bottom: 10px; border-radius: 8px; border-left: 4px solid ${f.rating >= 4 ? "#27ae60" : f.rating <= 2 ? "#e74c3c" : "#f39c12"};">
+                <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                    <span style="color: #f39c12; font-size: 14px;">${stars}</span>
+                    <span style="font-size: 11px; color: #7f8c8d;">${new Date(f.created_at).toLocaleDateString()}</span>
+                </div>
+                <p style="margin: 5px 0; font-size: 13px;">${escapeHtml(f.comment || "No comment")}</p>
+                <small style="color: #95a5a6;">Category: ${escapeHtml(f.category || "general")}</small>
+                ${f.response ? `<div style="margin-top: 8px; padding: 8px; background: #e8f5e9; border-radius: 6px;"><strong>Response:</strong> ${escapeHtml(f.response)}</div>` : ""}
+            </div>
+        `;
+  });
+  return html;
+}
+
+function renderStaffNotesList(notes) {
+  if (!notes || notes.length === 0) {
+    return '<div style="text-align: center; padding: 40px; color: #95a5a6;">No staff notes yet. Click "Add Note" to create one.</div>';
+  }
+
+  let html = "";
+  notes.forEach((note) => {
+    const categoryIcon =
+      note.category === "allergy"
+        ? "⚠️"
+        : note.category === "special_occasion"
+          ? "🎂"
+          : note.category === "preference"
+            ? "❤️"
+            : note.category === "complaint"
+              ? "💬"
+              : "📝";
+
+    const categoryClass =
+      note.category === "allergy"
+        ? "allergy"
+        : note.category === "special_occasion"
+          ? "special_occasion"
+          : "";
+
+    html += `
+            <div class="note-item" style="background: #f8f9fa; padding: 12px; margin-bottom: 10px; border-radius: 8px; border-left: 3px solid ${note.category === "allergy" ? "#e74c3c" : note.category === "special_occasion" ? "#f1c40f" : "#3498db"};">
+                <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                    <span><i class="fas fa-user"></i> ${escapeHtml(note.staff_name || "Staff")}</span>
+                    <span style="font-size: 11px; color: #7f8c8d;">${new Date(note.visit_date || note.created_at).toLocaleDateString()}</span>
+                </div>
+                <div style="margin-top: 8px; font-size: 13px;">
+                    ${categoryIcon} ${escapeHtml(note.note)}
+                </div>
+                ${note.category ? `<small style="color: #95a5a6; margin-top: 5px; display: block;">Category: ${escapeHtml(note.category)}</small>` : ""}
+            </div>
+        `;
+  });
+  return html;
+}
+
+function renderCustomer360CLVChartEnhanced(clvHistory) {
+  const canvas = document.getElementById("clv-progression-chart-360");
+  if (!canvas) return;
+
+  const ctx = canvas.getContext("2d");
+
+  if (window.clvChart360) {
+    window.clvChart360.destroy();
+  }
+
+  const labels = clvHistory.map((h) => new Date(h.date).toLocaleDateString());
+  const data = clvHistory.map((h) => h.clv);
+
+  window.clvChart360 = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: "Customer Lifetime Value (KSh)",
+          data: data,
+          borderColor: "#3498db",
+          backgroundColor: "rgba(52, 152, 219, 0.1)",
+          borderWidth: 3,
+          tension: 0.4,
+          fill: true,
+          pointBackgroundColor: "#3498db",
+          pointBorderColor: "#fff",
+          pointBorderWidth: 2,
+          pointRadius: 5,
+          pointHoverRadius: 7,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        tooltip: {
+          callbacks: {
+            label: (context) => `CLV: ${formatPrice(context.raw)}`,
+          },
+        },
+        legend: {
+          position: "top",
+        },
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          title: {
+            display: true,
+            text: "Customer Lifetime Value (KSh)",
+          },
+          ticks: {
+            callback: (v) => formatPrice(v),
+          },
+        },
+        x: {
+          title: {
+            display: true,
+            text: "Purchase Date",
+          },
+        },
+      },
+    },
+  });
+}
+
+function switch360Tab(tabName, event) {
+  // Prevent event bubbling to parent modal
+  if (event) {
+    event.stopPropagation();
+    event.preventDefault();
+  }
+
+  console.log("Switching to tab:", tabName);
+
+  // Update tab buttons
+  document.querySelectorAll(".tab-btn-360").forEach((btn) => {
+    btn.classList.remove("active");
+  });
+
+  const activeBtn = document.querySelector(
+    `.tab-btn-360[data-tab="${tabName}"]`,
+  );
+  if (activeBtn) {
+    activeBtn.classList.add("active");
+  }
+
+  // Update tab content
+  document.querySelectorAll(".customer-360-tab").forEach((tab) => {
+    tab.classList.remove("active");
+  });
+
+  const activeTab = document.getElementById(`tab-${tabName}`);
+  if (activeTab) {
+    activeTab.classList.add("active");
+  }
+}
+
+// Show add customer note modal
+function showAddCustomerNote(customerId) {
+  // First, ensure any open modals are properly layered
+  const noteModal = document.getElementById("customer-note-modal");
+  if (noteModal) {
+    // Set higher z-index for this modal
+    noteModal.style.zIndex = "10001";
+    noteModal.style.display = "flex";
+  }
+
+  document.getElementById("note-customer-id").value = customerId;
+  document.getElementById("customer-note-text").value = "";
+  document.getElementById("customer-note-category").value = "general";
+}
+
+function closeCustomerNoteModal() {
+  const modal = document.getElementById("customer-note-modal");
+  if (modal) {
+    modal.style.display = "none";
+  }
+}
+
+// Save customer note
+async function saveCustomerNote() {
+  const customerId = document.getElementById("note-customer-id").value;
+  const note = document.getElementById("customer-note-text").value.trim();
+  const category = document.getElementById("customer-note-category").value;
+
+  if (!note) {
+    showNotification("Please enter a note", "error");
+    return;
+  }
+
+  const staffName = currentUser?.name || "System";
+  const newNote = {
+    id: Date.now(),
+    customer_id: parseInt(customerId),
+    staff_name: staffName,
+    note: note,
+    category: category,
+    visit_date: new Date().toISOString(),
+  };
+
+  // Save to localStorage
+  const existingNotes = JSON.parse(
+    localStorage.getItem(`customer_notes_${customerId}`) || "[]",
+  );
+  existingNotes.unshift(newNote);
+  localStorage.setItem(
+    `customer_notes_${customerId}`,
+    JSON.stringify(existingNotes),
+  );
+
+  closeCustomerNoteModal();
+  showNotification("Note added successfully", "success");
+
+  // Refresh the 360 modal if open
+  if (
+    currentCustomer360Data &&
+    currentCustomer360Data.customer.id === parseInt(customerId)
+  ) {
+    await openCustomer360(parseInt(customerId));
+  }
+}
+
+// Show customer feedback modal
+function showCustomerFeedbackModal(customerId) {
+  // First, ensure any open modals are properly layered
+  const feedbackModal = document.getElementById("customer-feedback-modal");
+  if (feedbackModal) {
+    // Set higher z-index for this modal
+    feedbackModal.style.zIndex = "10001";
+    feedbackModal.style.display = "flex";
+  }
+
+  document.getElementById("feedback-customer-id").value = customerId;
+  document.getElementById("feedback-order-id").value = "";
+  document.getElementById("feedback-rating").value = "0";
+  document.getElementById("feedback-comment").value = "";
+  document.getElementById("feedback-category").value = "overall";
+
+  // Reset star ratings
+  const stars = document.querySelectorAll(
+    "#customer-feedback-modal .rating-input i",
+  );
+  if (stars) {
+    stars.forEach((star) => {
+      star.className = "far fa-star";
+      star.style.color = "#bdc3c7";
+    });
+  }
+}
+
+function closeCustomerFeedbackModal() {
+  const modal = document.getElementById("customer-feedback-modal");
+  if (modal) {
+    modal.style.display = "none";
+  }
+}
+
+// Set rating for feedback
+function setRating(rating) {
+  document.getElementById("feedback-rating").value = rating;
+
+  document
+    .querySelectorAll("#customer-feedback-modal .rating-input i")
+    .forEach((star, index) => {
+      if (index < rating) {
+        star.className = "fas fa-star";
+        star.style.color = "#f1c40f";
+      } else {
+        star.className = "far fa-star";
+        star.style.color = "#bdc3c7";
+      }
+    });
+}
+
+// Save customer feedback
+async function saveCustomerFeedback() {
+  const customerId = document.getElementById("feedback-customer-id").value;
+  const rating = parseInt(document.getElementById("feedback-rating").value);
+  const comment = document.getElementById("feedback-comment").value.trim();
+  const category = document.getElementById("feedback-category").value;
+  const orderId = document.getElementById("feedback-order-id").value;
+
+  if (rating === 0) {
+    showNotification("Please select a rating", "error");
+    return;
+  }
+
+  const newFeedback = {
+    id: Date.now(),
+    customer_id: parseInt(customerId),
+    order_id: orderId || null,
+    rating: rating,
+    comment: comment,
+    category: category,
+    created_at: new Date().toISOString(),
+  };
+
+  // Save to localStorage
+  const existingFeedback = JSON.parse(
+    localStorage.getItem(`customer_feedback_${customerId}`) || "[]",
+  );
+  existingFeedback.unshift(newFeedback);
+  localStorage.setItem(
+    `customer_feedback_${customerId}`,
+    JSON.stringify(existingFeedback),
+  );
+
+  closeCustomerFeedbackModal();
+  showNotification("Thank you for your feedback!", "success");
+
+  // Refresh the 360 modal if open
+  if (
+    currentCustomer360Data &&
+    currentCustomer360Data.customer.id === parseInt(customerId)
+  ) {
+    await openCustomer360(parseInt(customerId));
+  }
+}
+
+// Export Customer 360 report
+function exportCustomer360Report() {
+  if (!currentCustomer360Data) return;
+
+  const { customer, preferences, feedback, notes, churnRisk, purchaseHistory } =
+    currentCustomer360Data;
+
+  const report = {
+    exportDate: new Date().toISOString(),
+    customer: {
+      id: customer.id,
+      name: customer.name,
+      phone: customer.phone,
+      email: customer.email,
+      totalSpent: customer.totalSpent,
+      loyaltyPoints: customer.loyaltyPoints,
+      visitCount: customer.visitCount,
+      memberSince: customer.createdAt || customer.created_at,
+    },
+    preferences: preferences,
+    feedback: feedback,
+    staffNotes: notes,
+    churnRisk: churnRisk,
+    purchaseHistory: purchaseHistory,
+    summary: {
+      avgOrderValue:
+        customer.visitCount > 0 ? customer.totalSpent / customer.visitCount : 0,
+      tier: getCustomerTier(customer.loyaltyPoints || 0),
+      satisfactionScore:
+        feedback.length > 0
+          ? (
+              feedback.reduce((sum, f) => sum + (f.rating || 0), 0) /
+              feedback.length
+            ).toFixed(1)
+          : "No ratings",
+    },
+  };
+
+  const blob = new Blob([JSON.stringify(report, null, 2)], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `customer-360-${customer.name.replace(/\s/g, "_")}-${new Date().toISOString().split("T")[0]}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+
+  showNotification("Customer 360 report exported", "success");
+}
+
+// Print Customer 360 report
+function printCustomer360Report() {
+  const content = document.getElementById("customer-360-content");
+  if (!content) return;
+
+  const printWindow = window.open("", "_blank", "width=1000,height=800");
+  if (!printWindow) {
+    showNotification("Please allow pop-ups for this site", "warning");
+    return;
+  }
+
+  printWindow.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Customer 360° Report</title>
+            <style>
+                body { font-family: Arial, sans-serif; margin: 40px; }
+                h1 { color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 10px; }
+                .header { text-align: center; margin-bottom: 30px; }
+                .section { margin-bottom: 30px; page-break-inside: avoid; }
+                .section h2 { background: #f8f9fa; padding: 10px; border-left: 4px solid #3498db; }
+                table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+                th, td { padding: 8px; border: 1px solid #ddd; text-align: left; }
+                th { background: #34495e; color: white; }
+                .footer { margin-top: 40px; text-align: center; color: #7f8c8d; font-size: 12px; }
+                @media print {
+                    body { margin: 20px; }
+                    button { display: none; }
+                }
+            </style>
+        </head>
+        <body>
+            <div class="header">
+                <h1>Customer 360° Profile Report</h1>
+                <p>Generated on: ${new Date().toLocaleString()}</p>
+            </div>
+            <div class="section">
+                ${content.innerHTML}
+            </div>
+            <div class="footer">
+                <p>${document.getElementById("restaurant-name-display")?.textContent || "Restaurant POS"}</p>
+                <p>Customer 360° Profile - Complete Customer View</p>
+            </div>
+        </body>
+        </html>
+    `);
+  printWindow.document.close();
+  printWindow.print();
+}
+
+// Add CSS for customer 360
+function addCustomer360Styles() {
+  if (document.getElementById("customer-360-styles")) return;
+
+  const style = document.createElement("style");
+  style.id = "customer-360-styles";
+  style.textContent = `
+        .customer-360-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .customer-360-container .stat-card {
+            background: white;
+            border-radius: 12px;
+            padding: 15px;
+            text-align: center;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        }
+        .customer-360-container .badge-info {
+            background: #e3f2fd;
+            color: #1976d2;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 11px;
+            display: inline-block;
+            margin: 2px;
+        }
+        .customer-360-container .badge-secondary {
+            background: #ecf0f1;
+            color: #7f8c8d;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 11px;
+        }
+        .customer-360-container .badge-success {
+            background: #e8f5e9;
+            color: #27ae60;
+        }
+        .rating-input i {
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .rating-input i:hover {
+            transform: scale(1.2);
+        }
+    `;
+  document.head.appendChild(style);
+}
+
+// Update the customer management table to include 360° button
+function updateCustomersTableWith360() {
+  // Override the renderCustomersTable function to add 360 button
+  const originalRender = window.renderCustomersTable;
+  window.renderCustomersTable = function () {
+    originalRender();
+
+    // Add 360 button to each row
+    setTimeout(() => {
+      const rows = document.querySelectorAll("#customers-table-body tr");
+      rows.forEach((row) => {
+        const actionsCell = row.querySelector(".action-buttons");
+        if (actionsCell && !actionsCell.querySelector(".customer-360-btn")) {
+          const customerLink = row.querySelector(
+            "td:first-child .customer-name",
+          );
+          if (customerLink) {
+            // Try to extract customer ID from onclick or data attribute
+            const editBtn = actionsCell.querySelector(".btn-primary");
+            if (editBtn) {
+              const onclickAttr = editBtn.getAttribute("onclick");
+              const match = onclickAttr?.match(/editCustomer\((\d+)\)/);
+              if (match) {
+                const customerId = match[1];
+                const btn360 = document.createElement("button");
+                btn360.className = "btn-sm btn-info customer-360-btn";
+                btn360.setAttribute("data-customer-id", customerId);
+                btn360.setAttribute(
+                  "onclick",
+                  `openCustomer360(${customerId})`,
+                );
+                btn360.innerHTML = '<i class="fas fa-chart-pie"></i> 360°';
+                btn360.title = "View Complete Customer Profile";
+                actionsCell.insertBefore(btn360, editBtn.nextSibling);
+              }
+            }
+          }
+        }
+      });
+    }, 100);
+  };
+}
+
+// Call this after DOM loads
+document.addEventListener("DOMContentLoaded", function () {
+  setTimeout(updateCustomersTableWith360, 1000);
+});
+
+// =============================================
+// MODAL STACKING MANAGEMENT
+// =============================================
+
+// Track open modals
+let openModals = [];
+
+function openModalWithStack(modalId) {
+  const modal = document.getElementById(modalId);
+  if (!modal) return;
+
+  // Calculate new z-index based on stack depth
+  const newZIndex = 10000 + openModals.length;
+  modal.style.zIndex = newZIndex;
+  modal.style.display = "flex";
+
+  // Add to stack
+  openModals.push(modalId);
+
+  // Prevent body scroll
+  document.body.style.overflow = "hidden";
+
+  console.log(`📂 Modal opened: ${modalId} (z-index: ${newZIndex})`);
+}
+
+function closeModalWithStack(modalId) {
+  const modal = document.getElementById(modalId);
+  if (modal) {
+    modal.style.display = "none";
+  }
+
+  // Remove from stack
+  const index = openModals.indexOf(modalId);
+  if (index !== -1) {
+    openModals.splice(index, 1);
+  }
+
+  // Restore body scroll if no modals left
+  if (openModals.length === 0) {
+    document.body.style.overflow = "";
+  }
+
+  console.log(`📂 Modal closed: ${modalId}`);
+}
+
+// Override all modal open functions to use stacking
+function initModalStacking() {
+  // Override generic modal open functions
+  const modalTriggers = document.querySelectorAll(
+    "[onclick*='Modal'], [data-modal-open]",
+  );
+
+  // Add escape key handler for stacked modals
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && openModals.length > 0) {
+      const topModal = openModals[openModals.length - 1];
+      const modalElement = document.getElementById(topModal);
+      if (modalElement) {
+        modalElement.style.display = "none";
+        openModals.pop();
+      }
+      if (openModals.length === 0) {
+        document.body.style.overflow = "";
+      }
+    }
+  });
+
+  // Handle clicks outside modal content
+  document.addEventListener("click", function (event) {
+    if (event.target.classList.contains("modal") && openModals.length > 0) {
+      const topModalId = openModals[openModals.length - 1];
+      if (event.target.id === topModalId) {
+        closeModalWithStack(topModalId);
+      }
+    }
+  });
+}
+
+// Call init on DOM load
+document.addEventListener("DOMContentLoaded", function () {
+  initModalStacking();
+});
+
+function openCustomerEditModal(customerId) {
+  // Find the customer
+  const customer = customers.find((c) => c.id === customerId);
+  if (!customer) {
+    showNotification("Customer not found", "error");
+    return;
+  }
+
+  // Populate the edit form
+  document.getElementById("customer-id").value = customer.id;
+  document.getElementById("customer-name").value = customer.name || "";
+  document.getElementById("customer-phone").value = customer.phone || "";
+  document.getElementById("customer-email").value = customer.email || "";
+  document.getElementById("customer-birthday").value = customer.birthday || "";
+  document.getElementById("customer-points").value =
+    customer.loyaltyPoints || 0;
+  document.getElementById("loyalty-points-group").style.display = "block";
+  document.getElementById("customer-modal-title").textContent = "Edit Customer";
+
+  // Get the customer modal
+  const modal = document.getElementById("customer-modal");
+  if (modal) {
+    // Set higher z-index to appear on top of 360 modal
+    modal.style.zIndex = "10001";
+    modal.style.display = "flex";
+
+    // Add a class to identify this modal came from 360 view
+    modal.setAttribute("data-from-360", "true");
+  }
+
+  // Prevent any user modal from opening
+  const userModal = document.getElementById("user-management-modal");
+  const editUserModal = document.getElementById("edit-user-modal");
+  if (userModal && userModal.style.display === "flex") {
+    userModal.style.display = "none";
+  }
+  if (editUserModal && editUserModal.style.display === "flex") {
+    editUserModal.style.display = "none";
+  }
+}
+
+// Also update the closeCustomerModal function to handle returning to 360
+const originalCloseCustomerModal = window.closeCustomerModal;
+window.closeCustomerModal = function () {
+  const modal = document.getElementById("customer-modal");
+  const from360 = modal?.getAttribute("data-from-360") === "true";
+
+  if (modal) {
+    modal.style.display = "none";
+    modal.removeAttribute("data-from-360");
+  }
+
+  // If this came from 360 modal, keep the 360 modal open
+  // Don't call any other close functions
+
+  // Clear form
+  document.getElementById("customer-id").value = "";
+  document.getElementById("customer-name").value = "";
+  document.getElementById("customer-phone").value = "";
+  document.getElementById("customer-email").value = "";
+  document.getElementById("customer-birthday").value = "";
+  document.getElementById("customer-points").value = "0";
+  document.getElementById("loyalty-points-group").style.display = "none";
+};
+
+// =============================================
+// CUSTOMER NOTES PANEL - POS INTEGRATION
+// =============================================
+
+// Toggle customer notes panel when customer is selected
+function toggleCustomerNotesPanel() {
+  const panel = document.getElementById("customer-notes-panel");
+  if (panel) {
+    if (panel.style.display === "none" || panel.style.display === "") {
+      panel.style.display = "block";
+    } else {
+      panel.style.display = "none";
+    }
+  }
+}
+
+function showNotesPanel() {
+  const panel = document.getElementById("customer-notes-panel");
+  if (panel) panel.style.display = "block";
+}
+
+function hideNotesPanel() {
+  const panel = document.getElementById("customer-notes-panel");
+  if (panel) panel.style.display = "none";
+}
+
+// Load customer notes and preferences when customer is selected
+async function loadCustomerNotesAndPreferences(customerId) {
+  try {
+    // Fetch customer preferences
+    const prefResponse = await fetch(
+      `/api/customers/${customerId}/preferences`,
+      {
+        credentials: "include",
+      },
+    );
+    const prefData = await prefResponse.json();
+
+    // Fetch recent notes
+    const notesResponse = await fetch(`/api/customers/${customerId}/notes`, {
+      credentials: "include",
+    });
+    const notesData = await notesResponse.json();
+
+    // Fetch feedback/warnings
+    const feedbackResponse = await fetch(
+      `/api/customers/${customerId}/feedback`,
+      {
+        credentials: "include",
+      },
+    );
+    const feedbackData = await feedbackResponse.json();
+
+    renderCustomerNotesPanel(
+      customerId,
+      prefData.preferences || {},
+      notesData.notes || [],
+      feedbackData.feedback || [],
+    );
+  } catch (error) {
+    console.error("Error loading customer notes:", error);
+    // Try localStorage fallback
+    loadLocalCustomerNotes(customerId);
+  }
+}
+
+// Load from localStorage fallback
+function loadLocalCustomerNotes(customerId) {
+  const preferences = JSON.parse(
+    localStorage.getItem(`customer_preferences_${customerId}`) || "{}",
+  );
+  const notes = JSON.parse(
+    localStorage.getItem(`customer_notes_${customerId}`) || "[]",
+  );
+  const feedback = JSON.parse(
+    localStorage.getItem(`customer_feedback_${customerId}`) || "[]",
+  );
+
+  renderCustomerNotesPanel(customerId, preferences, notes, feedback);
+}
+
+// Render the customer notes panel
+function renderCustomerNotesPanel(customerId, preferences, notes, feedback) {
+  const warningsContainer = document.getElementById("customer-warnings");
+  const preferencesContainer = document.getElementById("customer-preferences");
+  const notesList = document.getElementById("recent-notes-list");
+
+  // Show panel
+  const panel = document.getElementById("customer-notes-panel");
+  if (panel) panel.style.display = "block";
+
+  // Render Warnings (Allergies, Dietary Restrictions)
+  let warningsHtml = "";
+  if (preferences.dietary_restrictions) {
+    warningsHtml += `
+            <div class="warning-item">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span><strong>Dietary:</strong> ${escapeHtml(preferences.dietary_restrictions)}</span>
+            </div>
+        `;
+  }
+
+  // Check feedback for negative patterns
+  const negativeFeedback = feedback.filter((f) => f.rating <= 2);
+  if (negativeFeedback.length > 0) {
+    warningsHtml += `
+            <div class="warning-item">
+                <i class="fas fa-frown"></i>
+                <span><strong>Recent complaints:</strong> ${negativeFeedback.length} low ratings</span>
+            </div>
+        `;
+  }
+
+  // Check for allergies
+  if (preferences.allergies) {
+    warningsHtml += `
+            <div class="warning-item">
+                <i class="fas fa-allergies"></i>
+                <span><strong>Allergies:</strong> ${escapeHtml(preferences.allergies)}</span>
+            </div>
+        `;
+  }
+
+  warningsContainer.innerHTML =
+    warningsHtml ||
+    '<div class="warning-item" style="opacity: 0.6;"><i class="fas fa-check-circle"></i> No active warnings</div>';
+
+  // Render Preferences
+  let preferencesHtml = "";
+
+  if (preferences.favorite_items && preferences.favorite_items.length > 0) {
+    preferencesHtml += `
+            <div class="preference-item">
+                <i class="fas fa-heart"></i>
+                <span><strong>Favorites:</strong> ${preferences.favorite_items.slice(0, 3).map(escapeHtml).join(", ")}</span>
+            </div>
+        `;
+  }
+
+  if (preferences.favorite_category) {
+    preferencesHtml += `
+            <div class="preference-item">
+                <i class="fas fa-utensils"></i>
+                <span><strong>Loves:</strong> ${escapeHtml(preferences.favorite_category)}</span>
+            </div>
+        `;
+  }
+
+  if (preferences.seating_preference) {
+    preferencesHtml += `
+            <div class="preference-item">
+                <i class="fas fa-chair"></i>
+                <span><strong>Seating:</strong> ${escapeHtml(preferences.seating_preference)}</span>
+            </div>
+        `;
+  }
+
+  if (preferences.special_notes) {
+    preferencesHtml += `
+            <div class="preference-item">
+                <i class="fas fa-comment-dots"></i>
+                <span><strong>Special:</strong> ${escapeHtml(preferences.special_notes)}</span>
+            </div>
+        `;
+  }
+
+  preferencesContainer.innerHTML =
+    preferencesHtml ||
+    '<div class="preference-item" style="opacity: 0.6;"><i class="fas fa-info-circle"></i> No special preferences</div>';
+
+  // Render Recent Notes
+  let notesHtml = "";
+  const recentNotes = notes.slice(0, 5);
+
+  if (recentNotes.length === 0) {
+    notesHtml =
+      '<div style="text-align: center; padding: 15px; color: #95a5a6;">No notes yet. Add a note above.</div>';
+  } else {
+    recentNotes.forEach((note) => {
+      const categoryClass =
+        note.category === "allergy"
+          ? "allergy"
+          : note.category === "special_occasion"
+            ? "special_occasion"
+            : "";
+
+      const categoryIcon =
+        note.category === "allergy"
+          ? "⚠️"
+          : note.category === "special_occasion"
+            ? "🎂"
+            : note.category === "preference"
+              ? "❤️"
+              : note.category === "complaint"
+                ? "💬"
+                : "📝";
+
+      notesHtml += `
+                <div class="recent-note-item ${categoryClass}">
+                    <div class="note-meta">
+                        <span><i class="fas fa-user"></i> ${escapeHtml(note.staff_name || "Staff")}</span>
+                        <span>${new Date(note.visit_date || note.created_at).toLocaleDateString()}</span>
+                    </div>
+                    <div class="note-text">
+                        ${categoryIcon} ${escapeHtml(note.note)}
+                    </div>
+                </div>
+            `;
+    });
+  }
+
+  notesList.innerHTML = notesHtml;
+}
+
+// Save quick note from POS panel
+async function saveQuickCustomerNote() {
+  if (!selectedCustomer) {
+    showNotification("No customer selected", "warning");
+    return;
+  }
+
+  const noteText = document.getElementById("quick-note-text").value.trim();
+  const category = document.getElementById("quick-note-category").value;
+
+  if (!noteText) {
+    showNotification("Please enter a note", "error");
+    return;
+  }
+
+  const staffName = currentUser?.name || "System";
+
+  try {
+    const response = await fetch(
+      `/api/customers/${selectedCustomer.id}/notes`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          note: noteText,
+          category: category,
+          staff_name: staffName,
+        }),
+      },
+    );
+
+    const data = await response.json();
+
+    if (data.success) {
+      // Clear input
+      document.getElementById("quick-note-text").value = "";
+
+      // Reload notes
+      await loadCustomerNotesAndPreferences(selectedCustomer.id);
+
+      showNotification("Note added successfully", "success");
+    } else {
+      throw new Error(data.error);
+    }
+  } catch (error) {
+    console.error("Error saving note:", error);
+
+    // Fallback to localStorage
+    const existingNotes = JSON.parse(
+      localStorage.getItem(`customer_notes_${selectedCustomer.id}`) || "[]",
+    );
+    const newNote = {
+      id: Date.now(),
+      customer_id: selectedCustomer.id,
+      staff_name: staffName,
+      note: noteText,
+      category: category,
+      visit_date: new Date().toISOString(),
+      created_at: new Date().toISOString(),
+    };
+    existingNotes.unshift(newNote);
+    localStorage.setItem(
+      `customer_notes_${selectedCustomer.id}`,
+      JSON.stringify(existingNotes),
+    );
+
+    document.getElementById("quick-note-text").value = "";
+    loadLocalCustomerNotes(selectedCustomer.id);
+    showNotification("Note saved locally", "warning");
+  }
+}
+
+// Quick add note (called from panel)
+function addQuickCustomerNote() {
+  document.getElementById("quick-note-text").focus();
+}
+
+// Open customer 360 from POS
+function openCustomer360FromPOS() {
+  if (selectedCustomer) {
+    openCustomer360(selectedCustomer.id);
+  } else {
+    showNotification("No customer selected", "warning");
+  }
+}
+
+// Update selectCustomer to load notes
+const enhancedSelectCustomer = window.selectCustomer;
+window.selectCustomer = function (customerId) {
+  enhancedSelectCustomer(customerId);
+
+  if (selectedCustomer) {
+    // Load notes and preferences asynchronously
+    setTimeout(() => {
+      loadCustomerNotesAndPreferences(selectedCustomer.id);
+    }, 100);
+  }
+};
+
+// Update removeCustomer to hide notes panel
+const originalRemoveCustomer = window.removeCustomer;
+window.removeCustomer = function () {
+  originalRemoveCustomer();
+
+  // Hide notes panel
+  const panel = document.getElementById("customer-notes-panel");
+  if (panel) panel.style.display = "none";
+};
+
+// Display loyalty tier info in cart
+function updateLoyaltyTierDisplay() {
+  if (!selectedCustomer) return;
+
+  const points = selectedCustomer.loyaltyPoints || 0;
+  const tier = getCustomerTier(points);
+  const discount = calculateLoyaltyDiscount() * 100;
+
+  const tierDisplayHtml = `
+        <div class="loyalty-tier-badge" style="display: flex; align-items: center; gap: 8px; padding: 5px 10px; background: #f8f9fa; border-radius: 20px; margin-top: 5px;">
+            <span class="tier-badge ${tier.toLowerCase()}">${tier}</span>
+            <span style="font-size: 12px;">${discount}% off this order</span>
+            <span style="font-size: 11px; color: #7f8c8d;">(${points} pts)</span>
+        </div>
+    `;
+
+  const existingBadge = document.querySelector(".loyalty-tier-badge");
+  if (existingBadge) existingBadge.remove();
+
+  const customerSection = document.querySelector(".customer-section");
+  if (customerSection) {
+    customerSection.insertAdjacentHTML("beforeend", tierDisplayHtml);
   }
 }

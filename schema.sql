@@ -282,6 +282,102 @@ CREATE TABLE table_occupancy_history (
 ALTER TABLE restaurant_info ADD COLUMN IF NOT EXISTS receipt_footer TEXT DEFAULT 'Thank you for dining with us! Please come again.';
 
 -- =============================================
+-- CUSTOMER 360° PROFILE TABLES
+-- =============================================
+
+-- Customer preferences table
+CREATE TABLE IF NOT EXISTS customer_preferences (
+    id SERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    favorite_items TEXT[] DEFAULT '{}',
+    favorite_category VARCHAR(50),
+    dietary_restrictions TEXT,
+    seating_preference VARCHAR(100),
+    table_preference VARCHAR(50),
+    newsletter_opt_in BOOLEAN DEFAULT FALSE,
+    sms_opt_in BOOLEAN DEFAULT FALSE,
+    special_notes TEXT,
+    preferred_payment_method VARCHAR(50),
+    language VARCHAR(10) DEFAULT 'en',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(customer_id)
+);
+
+-- Customer communication log
+CREATE TABLE IF NOT EXISTS customer_communications (
+    id SERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    type VARCHAR(50) NOT NULL,
+    subject VARCHAR(255),
+    content TEXT,
+    status VARCHAR(50) DEFAULT 'sent',
+    sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    opened_at TIMESTAMP,
+    clicked_at TIMESTAMP,
+    branch_id INTEGER REFERENCES branches(id)
+);
+
+-- Customer feedback/reviews
+CREATE TABLE IF NOT EXISTS customer_feedback (
+    id SERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    order_id BIGINT,
+    rating INTEGER CHECK (rating >= 1 AND rating <= 5),
+    comment TEXT,
+    category VARCHAR(50),
+    response TEXT,
+    responded_by VARCHAR(255),
+    responded_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    branch_id INTEGER REFERENCES branches(id)
+);
+
+-- Customer visit notes (staff observations)
+CREATE TABLE IF NOT EXISTS customer_visit_notes (
+    id SERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    staff_name VARCHAR(255) NOT NULL,
+    note TEXT NOT NULL,
+    visit_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    branch_id INTEGER REFERENCES branches(id)
+);
+
+-- Customer segment assignment
+CREATE TABLE IF NOT EXISTS customer_segments (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+    criteria JSONB,
+    color VARCHAR(20) DEFAULT '#3498db',
+    branch_id INTEGER REFERENCES branches(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Customer segment mapping
+CREATE TABLE IF NOT EXISTS customer_segment_members (
+    customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    segment_id INTEGER NOT NULL REFERENCES customer_segments(id) ON DELETE CASCADE,
+    assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    assigned_by VARCHAR(255),
+    PRIMARY KEY (customer_id, segment_id)
+);
+
+-- Customer churn prediction scores
+CREATE TABLE IF NOT EXISTS customer_churn_risk (
+    id SERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    risk_score DECIMAL(5,2) DEFAULT 0,
+    risk_level VARCHAR(20),
+    days_since_last_visit INTEGER,
+    avg_visit_frequency DECIMAL(5,2),
+    predicted_churn_date DATE,
+    last_assessment TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    recommendations TEXT,
+    UNIQUE(customer_id)
+);
+
+-- =============================================
 -- INDEXES
 -- =============================================
 CREATE INDEX idx_users_pin_hash ON users(pin_hash);
@@ -330,6 +426,15 @@ CREATE INDEX idx_restaurant_tables_section ON restaurant_tables(section_id);
 CREATE INDEX idx_restaurant_tables_branch ON restaurant_tables(branch_id);
 CREATE INDEX idx_restaurant_tables_status ON restaurant_tables(status);
 CREATE INDEX idx_table_occupancy_history_table ON table_occupancy_history(table_id);
+
+CREATE INDEX idx_customer_preferences_customer ON customer_preferences(customer_id);
+CREATE INDEX idx_customer_communications_customer ON customer_communications(customer_id);
+CREATE INDEX idx_customer_communications_sent_at ON customer_communications(sent_at);
+CREATE INDEX idx_customer_feedback_customer ON customer_feedback(customer_id);
+CREATE INDEX idx_customer_feedback_rating ON customer_feedback(rating);
+CREATE INDEX idx_customer_notes_customer ON customer_visit_notes(customer_id);
+CREATE INDEX idx_customer_segments_branch ON customer_segments(branch_id);
+CREATE INDEX idx_customer_churn_risk_score ON customer_churn_risk(risk_score);
 
 -- =============================================
 -- TRIGGERS
