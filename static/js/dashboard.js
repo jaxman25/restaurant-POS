@@ -4656,8 +4656,22 @@ function updateCurrencyPreview() {
 // Format price with current currency (converts from KES stored value)
 function formatPrice(priceInKES) {
   // Ensure price is a number
-  let numericPrice = parseFloat(priceInKES);
+  let numericPrice;
+
+  if (typeof priceInKES === "string") {
+    // Try to extract number from string (e.g., "KSh 638.00")
+    const numericMatch = priceInKES.match(/[\d.]+/);
+    numericPrice = numericMatch ? parseFloat(numericMatch[0]) : 0;
+  } else {
+    numericPrice = parseFloat(priceInKES);
+  }
+
   if (isNaN(numericPrice)) numericPrice = 0;
+
+  // If exchange rate is 1 (default KES), just format
+  if (exchangeRate === 1.0 || exchangeRate === undefined) {
+    return `${currencySymbol} ${numericPrice.toFixed(2)}`;
+  }
 
   const convertedValue = numericPrice * exchangeRate;
   return `${currencySymbol} ${convertedValue.toFixed(2)}`;
@@ -7477,7 +7491,6 @@ async function editUser(userId) {
       switchBranch.checked = true;
       manageBranches.checked = user.role === "admin";
 
-      // Select all branches
       if (branchSelect) {
         const options = Array.from(branchSelect.options);
         options.forEach((opt) => (opt.selected = true));
@@ -7487,7 +7500,6 @@ async function editUser(userId) {
       switchBranch.checked = false;
       manageBranches.checked = false;
 
-      // Select current branch by default
       if (branchSelect && currentBranch) {
         const options = Array.from(branchSelect.options);
         options.forEach((opt) => {
@@ -7499,8 +7511,8 @@ async function editUser(userId) {
 
   updateSelectedBranchesDisplay("edit");
 
-  // Close user management modal and open edit modal
-  closeUserManagementModal();
+  // IMPORTANT: Don't close the parent modal, just open the edit modal on top
+  // The edit modal will be layered above the user management modal
   document.getElementById("edit-user-modal").style.display = "flex";
 }
 
@@ -12478,32 +12490,7 @@ function editCustomer(customerId) {
   document.getElementById("loyalty-points-group").style.display = "block";
   document.getElementById("customer-modal-title").textContent = "Edit Customer";
 
-  // Close the management modal if open
-  const managementModal = document.getElementById("customer-management-modal");
-  if (managementModal && managementModal.style.display === "flex") {
-    managementModal.style.display = "none";
-  }
-
-  // Show the edit modal
-  const modal = document.getElementById("customer-modal");
-  if (modal) {
-    modal.style.display = "flex";
-  }
-
-  // COMPLETELY REMOVE any CLV button from the edit modal
-  const clvButton = document.getElementById("view-clv-btn");
-  if (clvButton) {
-    clvButton.remove();
-  }
-
-  // Also remove any CLV button that might have been added to the footer
-  const modalFooter = document.querySelector("#customer-modal .modal-footer");
-  if (modalFooter) {
-    const footerClvBtn = modalFooter.querySelector(".btn-info");
-    if (footerClvBtn && footerClvBtn.innerHTML.includes("CLV")) {
-      footerClvBtn.remove();
-    }
-  }
+  document.getElementById("customer-modal").style.display = "flex";
 }
 
 // Close customer modal
@@ -14599,75 +14586,75 @@ async function getSalesData(period = "all") {
   const localData = JSON.parse(localStorage.getItem("dailySales") || "[]");
   console.log(`Loaded ${localData.length} sales records from localStorage`);
 
-let normalizedLocal = localData.map((sale) => {
-        let saleDate = sale.date;
-        let saleHour = sale.hour;
+  let normalizedLocal = localData.map((sale) => {
+    let saleDate = sale.date;
+    let saleHour = sale.hour;
 
-        if (sale.timestamp && !saleDate) {
-          try {
-            const timestamp = new Date(sale.timestamp);
-            saleDate = timestamp.toISOString().split("T")[0];
-            if (!saleHour) saleHour = timestamp.getHours();
-          } catch (e) {}
-        }
+    if (sale.timestamp && !saleDate) {
+      try {
+        const timestamp = new Date(sale.timestamp);
+        saleDate = timestamp.toISOString().split("T")[0];
+        if (!saleHour) saleHour = timestamp.getHours();
+      } catch (e) {}
+    }
 
-        let items = sale.items;
-        if (items && typeof items === "string") {
-          try {
-            items = JSON.parse(items);
-          } catch (e) {
-            items = [];
-          }
-        }
-        if (!items) items = [];
-
-        return {
-          ...sale,
-          total: parseFloat(sale.total) || 0,
-          tip: parseFloat(sale.tip) || 0,
-          tendered: parseFloat(sale.tendered) || 0,
-          change: parseFloat(sale.change) || 0,
-          date: saleDate,
-          hour: saleHour,
-          timestamp: sale.timestamp || new Date().toISOString(),
-          items: items,
-        };
-      });
-
-      if (["today", "yesterday", "week", "month"].includes(period)) {
-        const now = new Date();
-        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        normalizedLocal = normalizedLocal.filter((sale) => {
-          const saleDate = sale.date
-            ? new Date(sale.date)
-            : new Date(sale.timestamp);
-          if (isNaN(saleDate.getTime())) return false;
-          const normalizedSaleDate = new Date(
-            saleDate.getFullYear(),
-            saleDate.getMonth(),
-            saleDate.getDate(),
-          );
-          if (period === "today") {
-            return normalizedSaleDate.getTime() === today.getTime();
-          }
-          if (period === "yesterday") {
-            const yesterday = new Date(today);
-            yesterday.setDate(today.getDate() - 1);
-            return normalizedSaleDate.getTime() === yesterday.getTime();
-          }
-          if (period === "week") {
-            const weekAgo = new Date(today);
-            weekAgo.setDate(today.getDate() - 7);
-            return normalizedSaleDate.getTime() >= weekAgo.getTime();
-          }
-          if (period === "month") {
-            const monthAgo = new Date(today);
-            monthAgo.setDate(today.getDate() - 30);
-            return normalizedSaleDate.getTime() >= monthAgo.getTime();
-          }
-          return true;
-        });
+    let items = sale.items;
+    if (items && typeof items === "string") {
+      try {
+        items = JSON.parse(items);
+      } catch (e) {
+        items = [];
       }
+    }
+    if (!items) items = [];
+
+    return {
+      ...sale,
+      total: parseFloat(sale.total) || 0,
+      tip: parseFloat(sale.tip) || 0,
+      tendered: parseFloat(sale.tendered) || 0,
+      change: parseFloat(sale.change) || 0,
+      date: saleDate,
+      hour: saleHour,
+      timestamp: sale.timestamp || new Date().toISOString(),
+      items: items,
+    };
+  });
+
+  if (["today", "yesterday", "week", "month"].includes(period)) {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    normalizedLocal = normalizedLocal.filter((sale) => {
+      const saleDate = sale.date
+        ? new Date(sale.date)
+        : new Date(sale.timestamp);
+      if (isNaN(saleDate.getTime())) return false;
+      const normalizedSaleDate = new Date(
+        saleDate.getFullYear(),
+        saleDate.getMonth(),
+        saleDate.getDate(),
+      );
+      if (period === "today") {
+        return normalizedSaleDate.getTime() === today.getTime();
+      }
+      if (period === "yesterday") {
+        const yesterday = new Date(today);
+        yesterday.setDate(today.getDate() - 1);
+        return normalizedSaleDate.getTime() === yesterday.getTime();
+      }
+      if (period === "week") {
+        const weekAgo = new Date(today);
+        weekAgo.setDate(today.getDate() - 7);
+        return normalizedSaleDate.getTime() >= weekAgo.getTime();
+      }
+      if (period === "month") {
+        const monthAgo = new Date(today);
+        monthAgo.setDate(today.getDate() - 30);
+        return normalizedSaleDate.getTime() >= monthAgo.getTime();
+      }
+      return true;
+    });
+  }
 
   console.log("Sample sale from localStorage:", normalizedLocal[0]);
   return normalizedLocal;
@@ -15344,66 +15331,6 @@ function saveBranchesToLocal() {
     localStorage.setItem("currentBranch", JSON.stringify(currentBranch));
   }
   console.log("✅ Branches saved to localStorage");
-}
-
-// Edit branch function
-function editBranch(branchId) {
-  // Check permission
-  if (!hasPermission("settings") && currentUser?.role !== "admin") {
-    showNotification("Access denied", "error");
-    return;
-  }
-
-  const branch = branches.find((b) => b.id === branchId);
-  if (!branch) {
-    showNotification("Branch not found", "error");
-    return;
-  }
-
-  // Get form elements
-  const idField = document.getElementById("edit-branch-id");
-  const nameField = document.getElementById("edit-branch-name");
-  const codeField = document.getElementById("edit-branch-code");
-  const addressField = document.getElementById("edit-branch-address");
-  const phoneField = document.getElementById("edit-branch-phone");
-  const emailField = document.getElementById("edit-branch-email");
-  const managerField = document.getElementById("edit-branch-manager");
-  const defaultField = document.getElementById("edit-branch-is-default");
-
-  // Verify all elements exist
-  if (
-    !idField ||
-    !nameField ||
-    !codeField ||
-    !addressField ||
-    !phoneField ||
-    !emailField ||
-    !managerField ||
-    !defaultField
-  ) {
-    console.error("Edit branch modal elements not found");
-    showNotification("Edit form not ready. Please refresh the page.", "error");
-    return;
-  }
-
-  // Populate form with existing data
-  idField.value = branch.id;
-  nameField.value = branch.name || "";
-  codeField.value = branch.code || "";
-  addressField.value = branch.address || "";
-  phoneField.value = branch.phone || "";
-  emailField.value = branch.email || "";
-  managerField.value = branch.manager || "";
-  defaultField.checked = branch.is_default || false;
-
-  // Show modal
-  const modal = document.getElementById("edit-branch-modal");
-  if (modal) {
-    modal.style.display = "flex";
-  } else {
-    console.error("Edit branch modal not found");
-    showNotification("Edit modal not found. Please refresh the page.", "error");
-  }
 }
 
 async function saveEditBranch() {
@@ -16509,7 +16436,7 @@ function editBranch(branchId) {
 
   console.log("📝 Branch data:", branch);
 
-  // Check if modal elements exist
+  // Get form elements
   const idField = document.getElementById("edit-branch-id");
   const nameField = document.getElementById("edit-branch-name");
   const codeField = document.getElementById("edit-branch-code");
@@ -16545,14 +16472,8 @@ function editBranch(branchId) {
   managerField.value = branch.manager || "";
   defaultField.checked = branch.is_default || false;
 
-  // Show modal
-  const modal = document.getElementById("edit-branch-modal");
-  if (modal) {
-    modal.style.display = "flex";
-  } else {
-    console.error("❌ Edit branch modal not found in DOM");
-    showNotification("Edit modal not found. Please refresh the page.", "error");
-  }
+  // IMPORTANT: Don't close the view branches modal, just open edit modal on top
+  document.getElementById("edit-branch-modal").style.display = "flex";
 }
 
 // Close edit branch modal
@@ -16561,7 +16482,6 @@ function closeEditBranchModal() {
   if (modal) {
     modal.style.display = "none";
   }
-
   // Clear form fields
   const idField = document.getElementById("edit-branch-id");
   const nameField = document.getElementById("edit-branch-name");
@@ -18879,6 +18799,8 @@ function editSection(sectionId) {
   document.getElementById("section-order").value = section.display_order || 0;
   document.getElementById("section-modal-title").innerHTML =
     '<i class="fas fa-edit"></i> Edit Section';
+
+  // IMPORTANT: Don't close the parent modal, just open section modal on top
   document.getElementById("section-modal").style.display = "flex";
 }
 
@@ -19095,6 +19017,8 @@ function editTable(tableId) {
     table.display_order || 0;
   document.getElementById("table-modal-title").innerHTML =
     '<i class="fas fa-edit"></i> Edit Table';
+
+  // IMPORTANT: Don't close the parent modal, just open table modal on top
   document.getElementById("table-item-modal").style.display = "flex";
 }
 
@@ -19399,17 +19323,36 @@ async function freeTable(tableId) {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ table_id: tableId, status: "available" }),
+      body: JSON.stringify({
+        table_id: parseInt(tableId),
+        status: "available",
+      }),
     });
 
     const data = await response.json();
     if (data.success) {
+      // Update local array
+      const tableIndex = restaurantTables.findIndex((t) => t.id == tableId);
+      if (tableIndex !== -1) {
+        restaurantTables[tableIndex].status = "available";
+        restaurantTables[tableIndex].occupied_at = null;
+        restaurantTables[tableIndex].occupied_by = null;
+        restaurantTables[tableIndex].current_order_id = null;
+      }
+
       loadTables();
       updateActiveTablesCount();
+      renderTablesOverview();
       showNotification("Table marked as available", "success");
+    } else {
+      showNotification(data.error || "Failed to free table", "error");
     }
   } catch (error) {
     console.error("Error freeing table:", error);
+    showNotification(
+      "Error freeing table: " + (error.message || "Unknown error"),
+      "error",
+    );
   }
 }
 
@@ -19711,23 +19654,18 @@ document.addEventListener("DOMContentLoaded", function () {
 // Override processPayment to mark table as occupied
 const originalProcessPayment = window.processPayment;
 window.processPayment = function () {
-  const tableSelect = document.getElementById("table-select");
-  const selectedTableId = tableSelect.value;
-
-  if (selectedTableId && selectedTableId !== "") {
-    const selectedOption = tableSelect.options[tableSelect.selectedIndex];
-    const tableStatus = selectedOption?.getAttribute("data-status");
-
-    if (tableStatus === "occupied") {
-      showNotification(
-        "This table is already occupied. Please select a different table.",
-        "error",
-      );
-      return;
-    }
+  if (!currentUser) {
+    showNotification("Please Login", "error");
+    return;
   }
 
-  originalProcessPayment();
+  if (cart.length === 0) {
+    showNotification("Cart is empty. Please add items first.", "error");
+    return;
+  }
+
+  // Open table selection modal instead of going directly to payment
+  openTableSelectionModal();
 };
 
 // Override completePayment to mark table as occupied
@@ -19945,7 +19883,7 @@ function closeOccupiedTablesModal() {
 }
 
 // Free a single table (from the modal)
-async function freeSingleTable(tableId, tableNumber) {
+window.freeSingleTable = async function (tableId, tableNumber) {
   if (
     !confirm(
       `Free Table ${tableNumber}? This will mark it as available for new customers.`,
@@ -19970,13 +19908,12 @@ async function freeSingleTable(tableId, tableNumber) {
   }
 
   try {
-    // FIXED: Don't use parseInt on the URL, send as number in body
     const response = await fetch("/api/restaurant-tables/status", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
       body: JSON.stringify({
-        table_id: Number(tableId), // Convert to number properly
+        table_id: Number(tableId),
         status: "available",
       }),
     });
@@ -20029,7 +19966,7 @@ async function freeSingleTable(tableId, tableNumber) {
       targetButton.disabled = false;
     }
   }
-}
+};
 
 // Free all occupied tables at once
 async function freeAllOccupiedTables() {
@@ -22465,6 +22402,7 @@ async function showCustomerCLVDetails(customerId) {
 // Render CLV Modal with Local Data (No API Required)
 function renderCustomerCLVModalLocal(customer) {
   console.log("📊 Rendering CLV modal for:", customer.name);
+  console.log("📊 Customer raw data:", customer);
 
   const contentDiv = document.getElementById("customer-clv-content");
   if (!contentDiv) return;
@@ -22472,8 +22410,22 @@ function renderCustomerCLVModalLocal(customer) {
   const tier = getCustomerTier(customer.loyaltyPoints || 0);
   const tierClass =
     tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
+
+  // Ensure totalSpent is a proper number (not formatted with currency symbol)
+  let totalSpent = customer.totalSpent;
+  if (typeof totalSpent === "string") {
+    // Remove currency symbols and commas
+    const numericMatch = totalSpent.match(/[\d.]+/);
+    if (numericMatch) {
+      totalSpent = parseFloat(numericMatch[0]);
+    } else {
+      totalSpent = 0;
+    }
+  }
+  totalSpent = parseFloat(totalSpent) || 0;
+
   const avgOrderValue =
-    customer.visitCount > 0 ? customer.totalSpent / customer.visitCount : 0;
+    customer.visitCount > 0 ? totalSpent / customer.visitCount : 0;
   const pointsToNextTier =
     tier === "Gold"
       ? 0
@@ -22482,8 +22434,17 @@ function renderCustomerCLVModalLocal(customer) {
         : 500 - (customer.loyaltyPoints || 0);
   const amountToNextTier = pointsToNextTier * 100;
 
-  // Get purchase history from sales data
-  const purchaseHistory = getCustomerPurchaseHistory(customer.name);
+  // Get purchase history from sales data - pass both name and ID
+  const purchaseHistory = getCustomerPurchaseHistory(
+    customer.name,
+    customer.id,
+  );
+
+  console.log(`💰 Total spent for ${customer.name}: KSh ${totalSpent}`);
+  console.log(`📊 Purchase history entries: ${purchaseHistory.length}`);
+  console.log(
+    `📊 Running CLV: ${purchaseHistory.map((p) => p.running_clv).join(", ")}`,
+  );
 
   // Calculate CLV progression
   const clvProgression = calculateCLVProgression(purchaseHistory);
@@ -22513,7 +22474,7 @@ function renderCustomerCLVModalLocal(customer) {
                 <div style="font-size: 12px; opacity: 0.9; margin-bottom: 8px;">
                     <i class="fas fa-chart-line"></i> Customer Lifetime Value
                 </div>
-                <div style="font-size: 28px; font-weight: bold;">${formatPrice(customer.totalSpent || 0)}</div>
+                <div style="font-size: 28px; font-weight: bold;">${formatPrice(totalSpent)}</div>
                 <div style="font-size: 11px; margin-top: 5px;">total lifetime spend</div>
             </div>
             
@@ -22556,6 +22517,9 @@ function renderCustomerCLVModalLocal(customer) {
         </div>
         
         <!-- CLV Progression Chart -->
+        ${
+          clvProgression && clvProgression.length > 0
+            ? `
         <div style="background: white; border-radius: 12px; padding: 20px; margin-bottom: 25px; border: 1px solid #e9ecef;">
             <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
                 <i class="fas fa-chart-line"></i> CLV Progression Over Time
@@ -22564,6 +22528,9 @@ function renderCustomerCLVModalLocal(customer) {
                 <canvas id="clv-progression-chart"></canvas>
             </div>
         </div>
+        `
+            : ""
+        }
         
         <!-- Purchase History -->
         <div style="background: white; border-radius: 12px; padding: 20px; margin-bottom: 25px; border: 1px solid #e9ecef;">
@@ -22598,35 +22565,86 @@ function renderCustomerCLVModalLocal(customer) {
     `;
 
   // Render the chart after DOM is updated
-  setTimeout(() => {
-    renderCLVProgressionChart(clvProgression);
-  }, 200);
+  if (clvProgression && clvProgression.length > 0) {
+    setTimeout(() => {
+      renderCLVProgressionChart(clvProgression);
+    }, 200);
+  }
 }
 
 // Get customer purchase history from sales data
-function getCustomerPurchaseHistory(customerName) {
+function getCustomerPurchaseHistory(customerName, customerId) {
   const salesData = JSON.parse(localStorage.getItem("dailySales") || "[]");
 
-  const customerSales = salesData
-    .filter(
-      (sale) =>
-        sale.customer?.name === customerName ||
-        sale.customer_name === customerName,
-    )
-    .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+  console.log("🔍 Searching for purchase history:", {
+    customerName,
+    customerId,
+  });
+  console.log("📊 Total sales records:", salesData.length);
+
+  // Log sample to debug
+  if (salesData.length > 0) {
+    console.log("📋 Sample sale record:", salesData[0]);
+  }
+
+  // Filter by BOTH name and ID to be safe
+  const customerSales = salesData.filter((sale) => {
+    // Check by customer_name
+    if (sale.customer_name && sale.customer_name === customerName) {
+      return true;
+    }
+    // Check by customer object name
+    if (sale.customer && sale.customer.name === customerName) {
+      return true;
+    }
+    // Check by customer_id
+    if (sale.customer_id && sale.customer_id === customerId) {
+      return true;
+    }
+    // Check by customer object id
+    if (sale.customer && sale.customer.id === customerId) {
+      return true;
+    }
+    return false;
+  });
+
+  console.log(`✅ Found ${customerSales.length} purchases for ${customerName}`);
+
+  // Sort by date
+  customerSales.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
 
   let runningTotal = 0;
   const history = [];
 
   customerSales.forEach((sale) => {
-    const amount = sale.total || 0;
+    // Get amount - ensure it's a number, not a formatted string
+    let amount = sale.total;
+
+    // If amount is a string (e.g., "KSh 638.00"), parse it
+    if (typeof amount === "string") {
+      // Remove currency symbols and commas
+      const numericMatch = amount.match(/[\d.]+/);
+      if (numericMatch) {
+        amount = parseFloat(numericMatch[0]);
+      } else {
+        amount = 0;
+      }
+    }
+
+    // Convert to number
+    amount = parseFloat(amount) || 0;
     runningTotal += amount;
+
     history.push({
       date: sale.timestamp || sale.date,
       amount: amount,
       running_clv: runningTotal,
     });
   });
+
+  console.log(
+    `CLV progression: ${history.map((h) => h.running_clv).join(" → ")}`,
+  );
 
   return history;
 }
@@ -22815,19 +22833,36 @@ function renderPurchaseHistoryRows(purchaseHistory) {
     return `
             <tr>
                 <td colspan="3" style="text-align: center; padding: 30px; color: #95a5a6;">
-                    No purchase history available
-                </tr>
+                    <span>No purchase history available</span>
+                </td>
             </tr>
         `;
   }
 
   let html = "";
   purchaseHistory.forEach((purchase) => {
+    // Ensure amount is a number
+    let amount = purchase.amount;
+    if (typeof amount === "string") {
+      const numericMatch = amount.match(/[\d.]+/);
+      amount = numericMatch ? parseFloat(numericMatch[0]) : 0;
+    }
+    amount = parseFloat(amount) || 0;
+
+    let runningClv = purchase.running_clv;
+    if (typeof runningClv === "string") {
+      const numericMatch = runningClv.match(/[\d.]+/);
+      runningClv = numericMatch ? parseFloat(numericMatch[0]) : 0;
+    }
+    runningClv = parseFloat(runningClv) || 0;
+
+    const date = purchase.date ? new Date(purchase.date) : new Date();
+
     html += `
             <tr>
-                <td style="padding: 8px 10px;">${new Date(purchase.date).toLocaleDateString()}</td>
-                <td style="padding: 8px 10px; text-align: right;">${formatPrice(purchase.amount)}</td>
-                <td style="padding: 8px 10px; text-align: right; font-weight: bold;">${formatPrice(purchase.running_clv)}</td>
+                <td style="padding: 8px 10px;">${date.toLocaleDateString()} ${date.toLocaleTimeString()}</td>
+                <td style="padding: 8px 10px; text-align: right;">${formatPrice(amount)}</td>
+                <td style="padding: 8px 10px; text-align: right; font-weight: bold;">${formatPrice(runningClv)}</td>
             </tr>
         `;
   });
@@ -23800,4 +23835,436 @@ function closeGranularPermissionsModal() {
     modal.remove();
   }
   currentEditingPermissionsUserId = null;
+}
+
+// =============================================
+// MODAL CLOSURE ON OUTSIDE CLICK
+// =============================================
+// Close modals when clicking outside
+document.addEventListener("click", function (event) {
+  if (event.target.classList.contains("modal")) {
+    // Only close this specific modal, not all modals
+    event.target.style.display = "none";
+  }
+});
+
+// Escape key closes only the topmost modal
+document.addEventListener("keydown", function (event) {
+  if (event.key === "Escape") {
+    // Find all open modals and close only the topmost (last one opened)
+    const openModals = Array.from(document.querySelectorAll(".modal")).filter(
+      (modal) => modal.style.display === "flex",
+    );
+    if (openModals.length > 0) {
+      // Close the topmost modal (last in the array)
+      openModals[openModals.length - 1].style.display = "none";
+    }
+  }
+});
+
+// =============================================
+// TABLE SELECTION MODAL FUNCTIONS
+// =============================================
+
+let selectedOrderType = null;
+let selectedSectionId = null;
+let selectedTableId = null;
+let selectedTableNumber = null;
+
+// Open table selection modal (called from Process Payment button)
+function openTableSelectionModal() {
+  if (cart.length === 0) {
+    showNotification("Cart is empty. Please add items first.", "error");
+    return;
+  }
+
+  // Reset selections
+  selectedOrderType = null;
+  selectedSectionId = null;
+  selectedTableId = null;
+  selectedTableNumber = null;
+
+  // Reset UI
+  document
+    .querySelectorAll(".order-type-btn")
+    .forEach((btn) => btn.classList.remove("active"));
+  document.getElementById("dinein-section").style.display = "none";
+  document.getElementById("selected-order-info").style.display = "none";
+  document.getElementById("confirm-selection-btn").disabled = true;
+
+  // Update order preview
+  updateOrderPreviewInModal();
+
+  // Load sections for dine-in
+  loadSectionsForSelection();
+
+  // Show modal
+  document.getElementById("table-selection-modal").style.display = "flex";
+}
+
+// Close table selection modal
+function closeTableSelectionModal() {
+  document.getElementById("table-selection-modal").style.display = "none";
+}
+
+// Select order type (Dine In, Takeout, Delivery)
+function selectOrderType(type) {
+  selectedOrderType = type;
+
+  // Update UI
+  document
+    .querySelectorAll(".order-type-btn")
+    .forEach((btn) => btn.classList.remove("active"));
+  document
+    .getElementById(`order-type-${type === "dine-in" ? "dinein" : type}`)
+    .classList.add("active");
+
+  // Show/hide dine-in section
+  const dineinSection = document.getElementById("dinein-section");
+  if (type === "dine-in") {
+    dineinSection.style.display = "block";
+    // Reset table selection
+    selectedSectionId = null;
+    selectedTableId = null;
+    selectedTableNumber = null;
+    document.getElementById("tables-selection-grid").innerHTML =
+      '<div class="loading">Select a section first</div>';
+    // Enable confirm button only if table is selected
+    document.getElementById("confirm-selection-btn").disabled = true;
+  } else {
+    dineinSection.style.display = "none";
+    // For takeout/delivery, we can proceed directly
+    document.getElementById("confirm-selection-btn").disabled = false;
+    // Update selected info
+    updateSelectedInfoDisplay();
+  }
+
+  // Update selected info display
+  if (type !== "dine-in") {
+    updateSelectedInfoDisplay();
+  }
+}
+
+// Load sections for table selection
+async function loadSectionsForSelection() {
+  try {
+    const response = await fetch("/api/table-sections", {
+      credentials: "include",
+    });
+    const data = await response.json();
+
+    const sectionSelect = document.getElementById("table-selection-section");
+
+    if (data.success && data.sections && data.sections.length > 0) {
+      let options = '<option value="">-- Select Section --</option>';
+      data.sections.forEach((section) => {
+        options += `<option value="${section.id}" data-color="${section.color}">${escapeHtml(section.name)}</option>`;
+      });
+      sectionSelect.innerHTML = options;
+      sectionSelect.disabled = false;
+    } else {
+      sectionSelect.innerHTML =
+        '<option value="">No sections available. Please add sections in Settings.</option>';
+      sectionSelect.disabled = true;
+    }
+  } catch (error) {
+    console.error("Error loading sections:", error);
+    const sectionSelect = document.getElementById("table-selection-section");
+    sectionSelect.innerHTML =
+      '<option value="">Error loading sections</option>';
+    sectionSelect.disabled = true;
+  }
+}
+
+// Load tables for selected section
+async function loadTablesForSelection() {
+  const sectionId = document.getElementById("table-selection-section").value;
+
+  if (!sectionId) {
+    document.getElementById("tables-selection-grid").innerHTML =
+      '<div class="loading">Select a section first</div>';
+    selectedSectionId = null;
+    return;
+  }
+
+  selectedSectionId = parseInt(sectionId);
+
+  try {
+    const response = await fetch("/api/restaurant-tables", {
+      credentials: "include",
+    });
+    const data = await response.json();
+
+    const tablesGrid = document.getElementById("tables-selection-grid");
+
+    if (data.success && data.tables) {
+      const sectionTables = data.tables.filter(
+        (t) => t.section_id == sectionId && t.is_active !== false,
+      );
+
+      if (sectionTables.length === 0) {
+        tablesGrid.innerHTML =
+          '<div class="loading">No tables in this section. Please add tables in Settings.</div>';
+        return;
+      }
+
+      let html = "";
+      sectionTables.forEach((table) => {
+        const isOccupied = table.status === "occupied";
+        const isReserved = table.status === "reserved";
+        const isCleaning = table.status === "cleaning";
+        const isAvailable = table.status === "available";
+
+        let statusClass = "";
+        let statusText = "";
+        let disabledAttr = "";
+
+        if (isOccupied) {
+          statusClass = "table-occupied";
+          statusText = "🔴 Occupied";
+          disabledAttr = "disabled";
+        } else if (isReserved) {
+          statusClass = "table-reserved";
+          statusText = "🟡 Reserved";
+        } else if (isCleaning) {
+          statusClass = "table-cleaning";
+          statusText = "🧹 Cleaning";
+        } else {
+          statusClass = "table-available";
+          statusText = "🟢 Available";
+        }
+
+        const isSelected = selectedTableId === table.id;
+        const selectedClass = isSelected ? "selected" : "";
+
+        html += `
+                    <div class="table-select-option ${statusClass} ${selectedClass}" 
+                         data-table-id="${table.id}" 
+                         data-table-number="${table.table_number}"
+                         data-status="${table.status}"
+                         onclick="${isOccupied ? "" : `selectTableForOrder(${table.id}, '${table.table_number}')`}">
+                        <div class="table-number-display">${escapeHtml(table.table_number)}</div>
+                        <div class="table-capacity-display"><i class="fas fa-users"></i> ${table.capacity}</div>
+                        <div class="table-status-display">${statusText}</div>
+                    </div>
+                `;
+      });
+
+      tablesGrid.innerHTML = html;
+
+      // Highlight selected table if any
+      if (selectedTableId) {
+        const selectedDiv = tablesGrid.querySelector(
+          `[data-table-id="${selectedTableId}"]`,
+        );
+        if (selectedDiv) {
+          selectedDiv.classList.add("selected");
+        }
+      }
+    } else {
+      tablesGrid.innerHTML = '<div class="loading">No tables available</div>';
+    }
+  } catch (error) {
+    console.error("Error loading tables:", error);
+    document.getElementById("tables-selection-grid").innerHTML =
+      '<div class="loading">Error loading tables</div>';
+  }
+}
+
+// Select a table for the order
+function selectTableForOrder(tableId, tableNumber) {
+  // Check if table is occupied
+  const tableDiv = document.querySelector(
+    `.table-select-option[data-table-id="${tableId}"]`,
+  );
+  const status = tableDiv ? tableDiv.getAttribute("data-status") : null;
+
+  if (status === "occupied") {
+    showNotification(
+      "This table is currently occupied. Please select another table.",
+      "warning",
+    );
+    return;
+  }
+
+  selectedTableId = parseInt(tableId);
+  selectedTableNumber = tableNumber;
+
+  // Update UI - remove selected class from all, add to selected
+  document.querySelectorAll(".table-select-option").forEach((opt) => {
+    opt.classList.remove("selected");
+  });
+  if (tableDiv) {
+    tableDiv.classList.add("selected");
+  }
+
+  // Enable confirm button
+  document.getElementById("confirm-selection-btn").disabled = false;
+
+  // Update selected info display
+  updateSelectedInfoDisplay();
+}
+
+// Update the selected info display
+function updateSelectedInfoDisplay() {
+  const selectedInfo = document.getElementById("selected-order-info");
+  const infoText = document.getElementById("selected-info-text");
+
+  if (selectedOrderType === "dine-in" && selectedTableId) {
+    infoText.innerHTML = `<i class="fas fa-chair"></i> Dine In - Table ${escapeHtml(selectedTableNumber)}`;
+    selectedInfo.style.display = "flex";
+  } else if (selectedOrderType === "takeout") {
+    infoText.innerHTML = `<i class="fas fa-bag-shopping"></i> Takeout`;
+    selectedInfo.style.display = "flex";
+  } else if (selectedOrderType === "delivery") {
+    infoText.innerHTML = `<i class="fas fa-truck"></i> Delivery`;
+    selectedInfo.style.display = "flex";
+  } else {
+    selectedInfo.style.display = "none";
+  }
+}
+
+// Reset table selection (to change selection)
+function resetTableSelection() {
+  // Reset selections
+  selectedOrderType = null;
+  selectedSectionId = null;
+  selectedTableId = null;
+  selectedTableNumber = null;
+
+  // Reset UI
+  document
+    .querySelectorAll(".order-type-btn")
+    .forEach((btn) => btn.classList.remove("active"));
+  document.getElementById("dinein-section").style.display = "none";
+  document.getElementById("selected-order-info").style.display = "none";
+  document.getElementById("confirm-selection-btn").disabled = true;
+
+  // Reset section select
+  const sectionSelect = document.getElementById("table-selection-section");
+  if (sectionSelect) sectionSelect.value = "";
+
+  // Reset tables grid
+  document.getElementById("tables-selection-grid").innerHTML =
+    '<div class="loading">Select a section first</div>';
+}
+
+// Update order preview in the modal
+function updateOrderPreviewInModal() {
+  // Calculate totals
+  const subtotalKES = cart.reduce((sum, item) => {
+    const price = parseFloat(item.price) || 0;
+    return sum + price;
+  }, 0);
+
+  const taxRate = parseFloat(
+    document.getElementById("tax-rate-display")?.textContent || "16.0",
+  );
+  const discountRate = calculateLoyaltyDiscount();
+  const loyaltyDiscountKES = subtotalKES * discountRate;
+  const afterDiscount = subtotalKES - loyaltyDiscountKES;
+  const taxKES = afterDiscount * (taxRate / 100);
+  const totalKES = afterDiscount + taxKES;
+
+  // Group items for display
+  const itemMap = new Map();
+  cart.forEach((item) => {
+    const key = item.name;
+    const price = parseFloat(item.price) || 0;
+
+    if (itemMap.has(key)) {
+      const existing = itemMap.get(key);
+      existing.quantity += 1;
+    } else {
+      itemMap.set(key, { name: item.name, price: price, quantity: 1 });
+    }
+  });
+
+  let itemsHtml = "";
+  itemMap.forEach((item) => {
+    itemsHtml += `
+            <div style="display: flex; justify-content: space-between; font-size: 12px; padding: 4px 0;">
+                <span>${escapeHtml(item.name)} ${item.quantity > 1 ? `(x${item.quantity})` : ""}</span>
+                <span>${formatPrice(item.price * item.quantity)}</span>
+            </div>
+        `;
+  });
+
+  document.getElementById("preview-items").innerHTML =
+    itemsHtml || '<div style="color: #95a5a6;">No items</div>';
+  document.getElementById("preview-subtotal").textContent =
+    formatPrice(subtotalKES);
+  document.getElementById("preview-tax-rate").textContent = taxRate;
+  document.getElementById("preview-tax").textContent = formatPrice(taxKES);
+  document.getElementById("preview-total").textContent = formatPrice(totalKES);
+
+  // Show/hide discount row
+  const discountRow = document.getElementById("preview-discount-row");
+  if (loyaltyDiscountKES > 0) {
+    discountRow.style.display = "flex";
+    document.getElementById("preview-discount").textContent =
+      "-" + formatPrice(loyaltyDiscountKES);
+  } else {
+    discountRow.style.display = "none";
+  }
+}
+
+// Confirm selection and proceed to payment
+function confirmTableSelection() {
+  if (selectedOrderType === "dine-in" && !selectedTableId) {
+    showNotification("Please select a table", "warning");
+    return;
+  }
+
+  if (!selectedOrderType) {
+    showNotification("Please select Dine In, Takeout, or Delivery", "warning");
+    return;
+  }
+
+  // Set the table select dropdown values (for backward compatibility)
+  const tableSelect = document.getElementById("table-select");
+  const sectionSelect = document.getElementById("table-section-select");
+
+  if (selectedOrderType === "dine-in" && selectedTableId) {
+    // Find the table in restaurantTables to get its info
+    const table = restaurantTables.find((t) => t.id === selectedTableId);
+    if (table) {
+      // Set section select
+      if (sectionSelect) {
+        sectionSelect.value = table.section_id;
+        // Trigger section change to load tables
+        if (typeof loadTablesBySection === "function") {
+          loadTablesBySection();
+        }
+      }
+      // Set table select
+      if (tableSelect) {
+        tableSelect.value = selectedTableId;
+        if (typeof onTableSelect === "function") {
+          onTableSelect();
+        }
+      }
+    }
+  } else if (selectedOrderType === "takeout") {
+    if (tableSelect) tableSelect.value = "takeout";
+  } else if (selectedOrderType === "delivery") {
+    if (tableSelect) tableSelect.value = "delivery";
+  }
+
+  // Close table selection modal
+  closeTableSelectionModal();
+
+  // Open payment modal
+  if (typeof processPayment === "function") {
+    processPayment();
+  } else {
+    // Fallback: show payment modal directly
+    const paymentModal = document.getElementById("payment-modal");
+    if (paymentModal) {
+      if (typeof updatePaymentModal === "function") {
+        updatePaymentModal();
+      }
+      paymentModal.style.display = "flex";
+    }
+  }
 }

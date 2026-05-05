@@ -649,27 +649,23 @@
                             <div class="customer-section-divider">
                                 <span data-i18n="orderDetails">ORDER DETAILS</span>
                             </div>
-                            
-                            <!-- Table Selection Section in POS -->
-                            <div class="table-selection-section">
-                                <label for="table-section-select" style="margin-bottom: 5px; display: block;">Section</label>
-                                <select id="table-section-select" class="form-control" style="margin-bottom: 10px;" onchange="loadTablesBySection()">
+
+                            <!-- Table Selection Section (Simplified - Selection now happens in modal) -->
+                            <div class="table-selection-section" style="display: none;">
+                                <!-- Hidden selects for backward compatibility -->
+                                <select id="table-section-select" style="display: none;">
                                     <option value="">-- Select Section --</option>
                                 </select>
-    
-                                <label for="table-select" style="margin-bottom: 5px; display: block;">Table</label>
-                                <select id="table-select" class="table-select" onchange="onTableSelect()">
+                                <select id="table-select" style="display: none;">
                                     <option value="">-- Select Table --</option>
                                 </select>
+                            </div>
 
-                                <button id="manage-occupied-tables-btn" class="btn btn-warning btn-sm" onclick="showOccupiedTablesModal()" style="margin-bottom: 15px; width: 100%;">
+                            <!-- Occupied Tables Button (moved to a more visible location) -->
+                            <div style="margin-bottom: 10px;">
+                                <button id="manage-occupied-tables-btn" class="btn btn-warning btn-sm" onclick="showOccupiedTablesModal()" style="width: 100%;">
                                     <i class="fas fa-clock"></i> Manage Occupied Tables (<span id="occupied-count">0</span>)
                                 </button>
-    
-                                <!-- Table status indicator -->
-                                <div id="table-status-indicator" style="margin-top: 10px; padding: 8px; border-radius: 6px; display: none;">
-                                    <i class="fas fa-info-circle"></i> <span id="table-status-text"></span>
-                                </div>
                             </div>
                             
                             <div class="cart-items" id="cart-items" aria-label="Shopping cart items">
@@ -2756,6 +2752,89 @@
                 <button class="btn btn-secondary" onclick="closeOccupiedTablesModal()">Close</button>
                 <button class="btn btn-danger" onclick="freeAllOccupiedTables()" id="free-all-btn" style="display: none;">
                     <i class="fas fa-check-double"></i> Free All Tables
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Table Selection Modal -->
+    <div id="table-selection-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="table-selection-title">
+        <div class="modal-content table-selection-modal">
+            <div class="modal-header modal-header-blue">
+                <h3 id="table-selection-title"><i class="fas fa-chair"></i> Select Dining Option</h3>
+                <button class="close" onclick="closeTableSelectionModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <!-- Order Type Selection -->
+                <div class="order-type-buttons">
+                    <button class="order-type-btn dine-in" onclick="selectOrderType('dine-in')" id="order-type-dinein">
+                        <i class="fas fa-chair"></i>
+                        <span>Dine In</span>
+                    </button>
+                    <button class="order-type-btn takeout" onclick="selectOrderType('takeout')" id="order-type-takeout">
+                        <i class="fas fa-bag-shopping"></i>
+                        <span>Takeout</span>
+                    </button>
+                    <button class="order-type-btn delivery" onclick="selectOrderType('delivery')" id="order-type-delivery">
+                        <i class="fas fa-truck"></i>
+                        <span>Delivery</span>
+                    </button>
+                </div>
+
+                <!-- Dine In Section (hidden by default) -->
+                <div id="dinein-section" style="display: none;">
+                    <div class="form-group" style="margin: 15px 0 10px 0;">
+                        <label for="table-selection-section"><i class="fas fa-layer-group"></i> Select Section</label>
+                        <select id="table-selection-section" class="section-select" onchange="loadTablesForSelection()">
+                            <option value="">-- Select Section --</option>
+                        </select>
+                    </div>
+
+                    <div id="tables-grid-container" style="margin-top: 15px;">
+                        <label><i class="fas fa-table"></i> Select Table</label>
+                        <div id="tables-selection-grid" class="table-select-grid">
+                            <div class="loading">Select a section first</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Order Summary Preview -->
+                <div class="order-summary-preview" id="order-summary-preview">
+                    <h4 style="margin: 0 0 10px 0; font-size: 14px;">Order Summary</h4>
+                    <div id="preview-items" style="max-height: 150px; overflow-y: auto;">
+                        <!-- Items will be loaded here -->
+                    </div>
+                    <div class="summary-row">
+                        <span>Subtotal:</span>
+                        <span id="preview-subtotal">KSh 0.00</span>
+                    </div>
+                    <div class="summary-row" id="preview-discount-row" style="display: none; color: #27ae60;">
+                        <span>Loyalty Discount:</span>
+                        <span id="preview-discount">-KSh 0.00</span>
+                    </div>
+                    <div class="summary-row">
+                        <span>Tax (<span id="preview-tax-rate">16.0</span>%):</span>
+                        <span id="preview-tax">KSh 0.00</span>
+                    </div>
+                    <div class="summary-row total">
+                        <span>Total:</span>
+                        <span id="preview-total">KSh 0.00</span>
+                    </div>
+                </div>
+
+                <!-- Selected Info -->
+                <div id="selected-order-info" class="selected-info" style="display: none;">
+                    <div>
+                        <i class="fas fa-check-circle"></i>
+                        <span id="selected-info-text">Selected: Dine In - Table 1</span>
+                    </div>
+                    <button class="btn-sm btn-secondary" onclick="resetTableSelection()">Change</button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeTableSelectionModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="confirmTableSelection()" id="confirm-selection-btn" disabled>
+                    <i class="fas fa-credit-card"></i> Proceed to Payment
                 </button>
             </div>
         </div>
