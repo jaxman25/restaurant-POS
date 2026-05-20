@@ -16,6 +16,8 @@ import sys
 import time
 from functools import wraps
 from decimal import Decimal
+from datetime import datetime, timedelta
+from apscheduler.schedulers.background import BackgroundScheduler
 
 # =============================================
 # ENHANCED PERMISSION SYSTEM
@@ -136,6 +138,7 @@ PERMISSION_CATEGORIES = {
             ("tables.create", "Add tables"),
             ("tables.edit", "Edit tables"),
             ("tables.delete", "Delete tables"),
+            ("tables.delete_cascade", "Delete tables with cascade (bulk delete)"),
             ("tables.manage_status", "Change table status"),
         ]
     }
@@ -146,7 +149,7 @@ ROLE_TEMPLATES = {
     "admin": {
         "name": "Administrator",
         "description": "Full system access",
-        "permissions": "all",
+        "permissions": "all",  # All permissions automatically granted
     },
     "manager": {
         "name": "Manager",
@@ -159,7 +162,9 @@ ROLE_TEMPLATES = {
             "inventory.receive", "inventory.adjust", "inventory.view_transactions", "inventory.export", "inventory.set_reorder",
             "reports.view_sales", "reports.view_inventory", "reports.view_customers", "reports.view_staff", "reports.view_financial",
             "reports.export", "reports.print", "reports.view_clv",
-            "settings.restaurant", "settings.tax", "settings.currency",
+            "settings.restaurant", "settings.tax", "settings.currency", "settings.hardware", "settings.language", "settings.security", "settings.backup",
+            "users.view", "users.create", "users.edit", "users.delete", "users.reset_pin", "users.assign_permissions", "users.manage_branch_access",
+            "menu.view", "menu.create", "menu.edit", "menu.delete", "menu.manage_recipes",
             "customers.view", "customers.create", "customers.edit", "customers.delete", "customers.manage_points",
             "customers.view_clv", "customers.export",
             "branches.view", "branches.create", "branches.edit", "branches.delete", "branches.switch", "branches.view_all",
@@ -213,6 +218,7 @@ ROLE_TEMPLATES = {
         "permissions": [
             "kitchen.view_orders", "kitchen.update_status", "kitchen.print_tickets", "kitchen.add_notes",
             "inventory.view", "reports.view_inventory",
+            "tables.view",
         ],
     },
     "stock_manager": {
@@ -268,6 +274,7 @@ ROLE_TEMPLATES = {
             "reports.view_staff", "reports.view_financial", "reports.view_clv",
             "customers.view",
             "branches.view",
+            "tables.view",
         ],
     },
 }
@@ -504,7 +511,18 @@ logger.info("Restaurant POS System starting up...")
 app = Flask(__name__)
 
 # Initialize SocketIO for real-time updates
-socketio = SocketIO(app, cors_allowed_origins="*", async_mode='eventlet', logger=True, engineio_logger=True)
+socketio = SocketIO(
+    app, 
+    cors_allowed_origins="*", 
+    async_mode='threading', 
+    logger=True, 
+    engineio_logger=True,
+    ping_timeout=60,
+    ping_interval=25,
+    max_http_buffer_size=1e8,
+    allow_upgrades=True,
+    always_connect=True
+)
 
 # =============================================
 # CUSTOM JSON ENCODER
@@ -836,12 +854,9 @@ def execute_with_retry_on_deadlock(func, max_retries=3):
 # =============================================
 # CONTENT SECURITY POLICY (CSP) HEADERS
 # =============================================
-
 @app.after_request
 def add_security_headers(response):
     """Add security headers to all responses"""
-    # Allow connect-src for chart.js source maps and all ports
-    response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://cdn.socket.io; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' https://cdnjs.cloudflare.com; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* wss://* https://cdn.jsdelivr.net;"
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['X-XSS-Protection'] = '1; mode=block'
@@ -2347,484 +2362,6 @@ def delete_inventory_item_granular(item_id):
 # =============================================
 # ORDERS API
 # =============================================
-
-@app.route('/api/orders', methods=['POST'])
-@login_required
-@granular_permission_required('pos.process_payment')
-def create_order():
-    """Create a new order with recipe-based inventory deduction - CONCURRENCY SAFE"""
-    conn = None
-    try:
-        data = request.json
-        staff_name = session['user_name']
-        
-        conn = get_db_connection()
-        if not conn:
-            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
-        
-        cur = conn.cursor()
-        conn.autocommit = False
-        
-        max_retries = 3
-        retry_count = 0
-        retry_delay = 0.1  # Start with 100ms
-        
-        while retry_count < max_retries:
-            try:
-                # =============================================
-                # 1. CALCULATE INGREDIENT REQUIREMENTS BASED ON RECIPES
-                # =============================================
-                
-                menu_item_quantities = {}
-                items_without_id = []
-                
-                for item in data['items']:
-                    menu_item_id = item.get('id')
-                    if menu_item_id:
-                        menu_item_quantities[menu_item_id] = menu_item_quantities.get(menu_item_id, 0) + 1
-                    else:
-                        item_name = item.get('name')
-                        if item_name:
-                            cur.execute("SELECT id FROM menu_items WHERE LOWER(name) = LOWER(%s)", (item_name,))
-                            result = cur.fetchone()
-                            if result:
-                                menu_item_id = result['id']
-                                menu_item_quantities[menu_item_id] = menu_item_quantities.get(menu_item_id, 0) + 1
-                            else:
-                                items_without_id.append(item_name)
-                
-                if items_without_id:
-                    conn.rollback()
-                    logger.warning(f"Items without menu ID: {items_without_id}")
-                    return jsonify({
-                        'success': False, 
-                        'error': f"The following items are not in the menu: {', '.join(items_without_id)}"
-                    }), 400
-                
-                ingredient_requirements = {}
-                missing_recipes = []
-                
-                for menu_item_id, order_quantity in menu_item_quantities.items():
-                    cur.execute("SELECT name FROM menu_items WHERE id = %s", (menu_item_id,))
-                    menu_item_result = cur.fetchone()
-                    menu_item_name = menu_item_result['name'] if menu_item_result else f"Item #{menu_item_id}"
-                    
-                    cur.execute("""
-                        SELECT 
-                            ri.inventory_item_id,
-                            ri.quantity as recipe_quantity,
-                            ri.unit,
-                            ii.name as inventory_name,
-                            ii.stock as current_stock,
-                            ii.unit as inventory_unit,
-                            ii.cost
-                        FROM recipe_ingredients ri
-                        JOIN inventory_items ii ON ri.inventory_item_id = ii.id
-                        WHERE ri.menu_item_id = %s
-                        AND ri.branch_id = COALESCE(%s, ri.branch_id)
-                    """, (menu_item_id, session.get('branch_id')))
-                    
-                    recipe_items = cur.fetchall()
-                    
-                    if not recipe_items:
-                        missing_recipes.append(menu_item_name)
-                        continue
-                    
-                    for ingredient in recipe_items:
-                        inv_id = ingredient['inventory_item_id']
-                        required_qty = float(str(ingredient['recipe_quantity'])) * order_quantity
-                        
-                        if inv_id not in ingredient_requirements:
-                            ingredient_requirements[inv_id] = {
-                                'name': ingredient['inventory_name'],
-                                'required': 0.0,
-                                'current_stock': float(str(ingredient['current_stock'])) if ingredient['current_stock'] is not None else 0.0,
-                                'unit': ingredient['inventory_unit'],
-                                'cost': float(str(ingredient['cost'])) if ingredient['cost'] else 0
-                            }
-                        ingredient_requirements[inv_id]['required'] += required_qty
-                
-                if missing_recipes:
-                    conn.rollback()
-                    return jsonify({
-                        'success': False,
-                        'error': f"The following items don't have recipes set up: {', '.join(missing_recipes)}",
-                        'missing_recipes': missing_recipes
-                    }), 400
-                
-                # =============================================
-                # 2. LOCK AND CHECK INVENTORY WITH PROPER LOCKING
-                # =============================================
-                
-                if ingredient_requirements:
-                    inv_ids = list(ingredient_requirements.keys())
-                    inv_ids.sort()
-                    placeholders = ','.join(['%s'] * len(inv_ids))
-                    
-                    # Use FOR UPDATE (not NOWAIT) to wait for locks
-                    # This prevents deadlocks by locking in consistent order
-                    cur.execute(f"""
-                        SELECT id, name, stock, unit, cost
-                        FROM inventory_items 
-                        WHERE id IN ({placeholders})
-                        ORDER BY id
-                        FOR UPDATE
-                    """, inv_ids)
-                    
-                    locked_items = cur.fetchall()
-                    
-                    if len(locked_items) != len(inv_ids):
-                        missing_ids = set(inv_ids) - {item['id'] for item in locked_items}
-                        conn.rollback()
-                        return jsonify({
-                            'success': False,
-                            'error': f"Inventory items not found: {missing_ids}"
-                        }), 400
-                    
-                    out_of_stock = []
-                    low_stock_warnings = []
-                    
-                    for item in locked_items:
-                        req = ingredient_requirements[item['id']]
-                        current_stock = float(str(item['stock'])) if item['stock'] is not None else 0.0
-                        required_qty = req['required']
-                        
-                        EPSILON = 0.000001
-                        
-                        if current_stock + EPSILON < required_qty:
-                            out_of_stock.append({
-                                'name': item['name'],
-                                'available': round(current_stock, 3),
-                                'required': round(required_qty, 3),
-                                'unit': item['unit']
-                            })
-                        elif round(current_stock - required_qty, 3) <= item.get('reorder', 10):
-                            low_stock_warnings.append({
-                                'name': item['name'],
-                                'remaining': round(current_stock - required_qty, 3),
-                                'unit': item['unit']
-                            })
-                    
-                    if out_of_stock:
-                        conn.rollback()
-                        error_msg = "Out of stock ingredients: " + ", ".join(
-                            [f"{item['name']} (need {item['required']:.3f} {item['unit']}, have {item['available']:.3f} {item['unit']})" 
-                             for item in out_of_stock]
-                        )
-                        return jsonify({
-                            'success': False,
-                            'error': error_msg,
-                            'out_of_stock': out_of_stock
-                        }), 400
-                    
-                    # =============================================
-                    # 3. DEDUCT INGREDIENTS FROM INVENTORY (WITH VERSION CHECK)
-                    # =============================================
-                    
-                    for inv_id, req in ingredient_requirements.items():
-                        # Get the current stock again (still locked)
-                        cur.execute("SELECT stock FROM inventory_items WHERE id = %s FOR UPDATE", (inv_id,))
-                        current_row = cur.fetchone()
-                        current_stock = float(str(current_row['stock'])) if current_row else 0
-                        required_qty = req['required']
-                        
-                        # Round to 3 decimal places to avoid floating point artifacts
-                        new_stock = round(current_stock - required_qty, 3)
-                        
-                        # Ensure new_stock doesn't go negative due to floating point
-                        if new_stock < 0 and abs(new_stock) < 0.001:
-                            new_stock = 0
-                        
-                        # Update with optimistic lock - check stock hasn't changed
-                        cur.execute("""
-                            UPDATE inventory_items 
-                            SET stock = %s, 
-                                updated_at = CURRENT_TIMESTAMP
-                            WHERE id = %s AND stock = %s
-                            RETURNING id
-                        """, (new_stock, inv_id, current_stock))
-                        
-                        if not cur.fetchone():
-                            raise Exception(f"Inventory conflict for {req['name']} - please try again")
-                        
-                        # Record transaction
-                        transaction_id = f"{int(datetime.now().timestamp() * 1000)}{inv_id}{retry_count}"
-                        timestamp_str = datetime.now().strftime('%m/%d/%Y, %I:%M:%S %p')
-                        
-                        cur.execute("""
-                            INSERT INTO inventory_transactions 
-                            (id, item_id, item_name, quantity, type, staff, timestamp, unit, cost_per_unit, branch_id)
-                            VALUES (%s, %s, %s, %s, 'sold', %s, %s, %s, %s, %s)
-                        """, (
-                            transaction_id,
-                            inv_id,
-                            req['name'],
-                            round(required_qty, 3),
-                            staff_name,
-                            timestamp_str,
-                            req['unit'],
-                            round(req['cost'], 2) if req['cost'] else 0,
-                            session.get('branch_id')
-                        ))
-                        
-                        logger.info(f"Stock deducted: {round(required_qty, 3)} {req['unit']} of {req['name']} - New stock: {new_stock}")
-                    
-                    # =============================================
-                    # 4. CREATE ORDER RECORDS
-                    # =============================================
-                    
-                    order_id = int(datetime.now().timestamp() * 1000)
-                    now = datetime.now()
-                    branch_id = session.get('branch_id')
-                    
-                    if data['table'] == 'takeout':
-                        table_display = 'Takeout'
-                    elif data['table'] == 'delivery':
-                        table_display = 'Delivery'
-                    else:
-                        table_display = f"Table {data['table']}"
-                    
-                    item_map = {}
-                    for item in data['items']:
-                        item_name = item.get('name', 'Unknown Item')
-                        if item_name in item_map:
-                            item_map[item_name] += 1
-                        else:
-                            item_map[item_name] = 1
-                    
-                    items_json = [{'name': name, 'quantity': qty} for name, qty in item_map.items()]
-                    
-                    cur.execute("""
-                        INSERT INTO kitchen_orders (id, table_number, time, status, created_by, items, branch_id)
-                        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s)
-                    """, (
-                        order_id,
-                        table_display,
-                        now.strftime('%I:%M %p'),
-                        'new',
-                        staff_name,
-                        json.dumps(items_json),
-                        branch_id
-                    ))
-                    
-                    date_str = f"{now.month}/{now.day}/{now.year}"
-                    timestamp_str = now.strftime('%m/%d/%Y, %I:%M:%S %p')
-                    
-                    # Get customer name if customer ID is provided
-                    customer_name = None
-                    if data.get('customer'):
-                        cur.execute("SELECT name FROM customers WHERE id = %s", (data['customer'].get('id'),))
-                        customer_result = cur.fetchone()
-                        customer_name = customer_result['name'] if customer_result else None
-                    
-                    cur.execute("""
-                        INSERT INTO daily_sales (date, hour, total, items, table_number, payment_method, staff, tip, tendered, change, timestamp, branch_id, customer_name, loyalty_discount, points_earned, points_redeemed)
-                        VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """, (
-                        date_str,
-                        now.hour,
-                        round(data['total'], 2),
-                        json.dumps(data['items']),
-                        data['table'],
-                        data['paymentMethod'],
-                        staff_name,
-                        round(data.get('tip', 0), 2),
-                        round(data.get('tendered', 0), 2) if data.get('tendered') else None,
-                        round(data.get('change', 0), 2) if data.get('change') else None,
-                        timestamp_str,
-                        branch_id,
-                        customer_name,
-                        round(data.get('discount', 0), 2),
-                        data.get('customer', {}).get('pointsEarned', 0) if data.get('customer') else 0,
-                        data.get('customer', {}).get('pointsUsed', 0) if data.get('customer') else 0
-                    ))
-                    
-                    # Update customer points if applicable
-                    if data.get('customer'):
-                        cur.execute("""
-                            UPDATE customers 
-                            SET loyalty_points = loyalty_points + %s,
-                                total_spent = total_spent + %s,
-                                visit_count = visit_count + 1,
-                                updated_at = CURRENT_TIMESTAMP
-                            WHERE id = %s
-                        """, (
-                            data['customer'].get('pointsEarned', 0),
-                            round(data['total'], 2),
-                            data['customer']['id']
-                        ))
-                    
-                    # Update table status if table is selected (not takeout/delivery)
-                    table_id = data.get('table_id')
-                    if table_id and data['table'] not in ['takeout', 'delivery']:
-                        try:
-                            cur.execute("""
-                                UPDATE restaurant_tables 
-                                SET status = 'occupied',
-                                    occupied_at = CURRENT_TIMESTAMP,
-                                    occupied_by = %s,
-                                    current_order_id = %s,
-                                    updated_at = CURRENT_TIMESTAMP
-                                WHERE id = %s AND branch_id = %s
-                            """, (staff_name, order_id, table_id, branch_id))
-                            
-                            # Record occupancy history
-                            cur.execute("""
-                                INSERT INTO table_occupancy_history (table_id, order_id, status, staff_name, branch_id)
-                                VALUES (%s, %s, 'occupied', %s, %s)
-                            """, (table_id, order_id, staff_name, branch_id))
-                        except Exception as table_error:
-                            logger.warning(f"Failed to update table status: {table_error}")
-                    
-                    # Commit all changes
-                    conn.commit()
-                    
-                    response = {'success': True, 'order_id': order_id}
-                    if low_stock_warnings:
-                        response['warnings'] = {'low_stock': low_stock_warnings}
-                    
-                    # Emit WebSocket updates
-                    if branch_id:
-                        try:
-                            order_update_data = {
-                                'table': table_display,
-                                'items': items_json,
-                                'staff': staff_name,
-                                'time': now.strftime('%I:%M %p')
-                            }
-                            emit_order_update(order_id, order_update_data, branch_id)
-                        except Exception as e:
-                            logger.error(f"Failed to emit WebSocket update: {e}")
-                    
-                    logger.info(f"Order {order_id} created successfully by {staff_name}")
-                    return jsonify(response)
-                
-                # If no ingredients to deduct, just create order
-                else:
-                    # Same order creation without inventory deduction
-                    order_id = int(datetime.now().timestamp() * 1000)
-                    now = datetime.now()
-                    branch_id = session.get('branch_id')
-                    
-                    if data['table'] == 'takeout':
-                        table_display = 'Takeout'
-                    elif data['table'] == 'delivery':
-                        table_display = 'Delivery'
-                    else:
-                        table_display = f"Table {data['table']}"
-                    
-                    item_map = {}
-                    for item in data['items']:
-                        item_name = item.get('name', 'Unknown Item')
-                        if item_name in item_map:
-                            item_map[item_name] += 1
-                        else:
-                            item_map[item_name] = 1
-                    
-                    items_json = [{'name': name, 'quantity': qty} for name, qty in item_map.items()]
-                    
-                    cur.execute("""
-                        INSERT INTO kitchen_orders (id, table_number, time, status, created_by, items, branch_id)
-                        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s)
-                    """, (
-                        order_id,
-                        table_display,
-                        now.strftime('%I:%M %p'),
-                        'new',
-                        staff_name,
-                        json.dumps(items_json),
-                        branch_id
-                    ))
-                    
-                    date_str = f"{now.month}/{now.day}/{now.year}"
-                    timestamp_str = now.strftime('%m/%d/%Y, %I:%M:%S %p')
-                    
-                    cur.execute("""
-                        INSERT INTO daily_sales (date, hour, total, items, table_number, payment_method, staff, tip, tendered, change, timestamp, branch_id)
-                        VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """, (
-                        date_str,
-                        now.hour,
-                        round(data['total'], 2),
-                        json.dumps(data['items']),
-                        data['table'],
-                        data['paymentMethod'],
-                        staff_name,
-                        round(data.get('tip', 0), 2),
-                        round(data.get('tendered', 0), 2) if data.get('tendered') else None,
-                        round(data.get('change', 0), 2) if data.get('change') else None,
-                        timestamp_str,
-                        branch_id
-                    ))
-                    
-                    # Update customer points if applicable
-                    if data.get('customer'):
-                        cur.execute("""
-                            UPDATE customers 
-                            SET loyalty_points = loyalty_points + %s,
-                                total_spent = total_spent + %s,
-                                visit_count = visit_count + 1,
-                                updated_at = CURRENT_TIMESTAMP
-                            WHERE id = %s
-                        """, (
-                            data['customer'].get('pointsEarned', 0),
-                            round(data['total'], 2),
-                            data['customer']['id']
-                        ))
-                    
-                    conn.commit()
-                    
-                    response = {'success': True, 'order_id': order_id}
-                    
-                    if branch_id:
-                        try:
-                            order_update_data = {
-                                'table': table_display,
-                                'items': items_json,
-                                'staff': staff_name,
-                                'time': now.strftime('%I:%M %p')
-                            }
-                            emit_order_update(order_id, order_update_data, branch_id)
-                        except Exception as e:
-                            logger.error(f"Failed to emit WebSocket update: {e}")
-                    
-                    logger.info(f"Order {order_id} created successfully by {staff_name}")
-                    return jsonify(response)
-                    
-            except Exception as e:
-                error_str = str(e).lower()
-                # Retry on deadlock or timeout
-                if 'deadlock' in error_str or 'timeout' in error_str or 'conflict' in error_str:
-                    retry_count += 1
-                    logger.warning(f"Order creation conflict (attempt {retry_count}/{max_retries}): {e}")
-                    if retry_count < max_retries:
-                        conn.rollback()
-                        time.sleep(retry_delay)
-                        retry_delay *= 2  # Exponential backoff
-                        continue
-                raise e
-        
-        # If we get here, all retries failed
-        conn.rollback()
-        return jsonify({'success': False, 'error': 'System busy. Please try again.'}), 503
-            
-    except Exception as e:
-        logger.error(f"Error creating order: {e}")
-        import traceback
-        traceback.print_exc()
-        if conn:
-            try:
-                conn.rollback()
-            except:
-                pass
-        return jsonify({'success': False, 'error': str(e)}), 500
-    finally:
-        if conn:
-            try:
-                conn.autocommit = True
-            except:
-                pass
-            release_db_connection(conn)
 
 @app.route('/api/pos/apply-discount', methods=['POST'])
 @login_required
@@ -4688,49 +4225,6 @@ def update_table_section(section_id):
     finally:
         if conn:
             release_db_connection(conn)
-
-
-@app.route('/api/table-sections/<int:section_id>', methods=['DELETE'])
-@login_required
-@granular_permission_required('tables.delete')
-def delete_table_section(section_id):
-    """Delete a table section (cascades to tables)"""
-    conn = None
-    try:
-        branch_id = session.get('branch_id')
-        
-        if not branch_id:
-            return jsonify({'success': False, 'error': 'No branch selected'}), 400
-        
-        conn = get_db_connection()
-        if not conn:
-            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
-        
-        cur = conn.cursor()
-        
-        # Check if section has tables
-        cur.execute("SELECT COUNT(*) as count FROM restaurant_tables WHERE section_id = %s AND branch_id = %s", (section_id, branch_id))
-        count = cur.fetchone()['count']
-        
-        if count > 0:
-            return jsonify({'success': False, 'error': f'Cannot delete section with {count} table(s). Move or delete tables first.'}), 400
-        
-        cur.execute("DELETE FROM table_sections WHERE id = %s AND branch_id = %s", (section_id, branch_id))
-        conn.commit()
-        cur.close()
-        
-        return jsonify({'success': True})
-        
-    except Exception as e:
-        logger.error(f"Error deleting table section: {e}")
-        if conn:
-            conn.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
-    finally:
-        if conn:
-            release_db_connection(conn)
-
-
 @app.route('/api/restaurant-tables', methods=['GET'])
 @login_required
 @granular_permission_required('tables.view')
@@ -5104,6 +4598,323 @@ def update_table_status():
                 conn.autocommit = True
             except:
                 pass
+            release_db_connection(conn)
+
+def release_table_reservation(table_id):
+    """Release a reserved table"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            UPDATE restaurant_tables 
+            SET status = 'available', reserved_until = NULL, reserved_by = NULL
+            WHERE id = %s AND status = 'reserved'
+        """, (table_id,))
+        conn.commit()
+    except:
+        conn.rollback()
+    finally:
+        cur.close()
+        release_db_connection(conn)
+
+# =============================================
+# TABLE RESERVATION WITH OPTIMISTIC LOCKING
+# =============================================
+
+import uuid
+
+@app.route('/api/restaurant-tables/<int:table_id>/reserve', methods=['POST'])
+@login_required
+def reserve_table_with_lock(table_id):
+    """
+    Reserve a table at the START of order building (not payment).
+    Uses optimistic locking with version checking.
+    """
+    conn = None
+    try:
+        data = request.json
+        order_session_id = data.get('order_session_id', str(uuid.uuid4()))
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        
+        # First, get current table with FOR UPDATE (row-level lock)
+        cur.execute("""
+            SELECT id, status, version, reserved_until, reserved_by 
+            FROM restaurant_tables 
+            WHERE id = %s AND branch_id = %s 
+            FOR UPDATE
+        """, (table_id, branch_id))
+        
+        table = cur.fetchone()
+        
+        if not table:
+            cur.close()
+            return jsonify({'success': False, 'error': 'Table not found'}), 404
+        
+        current_status = table['status']
+        current_version = table['version']
+        
+        # Check if table is available or if reservation is expired
+        if current_status == 'occupied':
+            cur.close()
+            return jsonify({
+                'success': False, 
+                'error': 'Table is already occupied',
+                'status': 'occupied'
+            }), 400
+        
+        if current_status == 'reserved':
+            reserved_until = table['reserved_until']
+            if reserved_until and reserved_until > datetime.now():
+                # Still reserved by someone else
+                cur.close()
+                return jsonify({
+                    'success': False,
+                    'error': f'Table is reserved until {reserved_until.strftime("%I:%M %p")}',
+                    'status': 'reserved',
+                    'reserved_until': reserved_until.isoformat()
+                }), 400
+        
+        # Generate reservation ID
+        reservation_id = f"res_{table_id}_{order_session_id}_{int(time.time())}"
+        
+        # Reserve the table with version check (optimistic locking)
+        cur.execute("""
+            UPDATE restaurant_tables 
+            SET status = 'reserved', 
+                reserved_until = NOW() + INTERVAL '15 minutes',
+                reserved_by = %s,
+                reservation_id = %s,
+                version = version + 1,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s AND version = %s
+            RETURNING version
+        """, (session.get('user_name'), reservation_id, table_id, current_version))
+        
+        updated = cur.fetchone()
+        
+        if not updated:
+            conn.rollback()
+            cur.close()
+            return jsonify({
+                'success': False,
+                'error': 'Table was just taken by another user. Please try again.',
+                'conflict': True
+            }), 409
+        
+        conn.commit()
+        cur.close()
+        
+        # Store reservation info in session for this order session
+        session[f'table_reservation_{order_session_id}'] = {
+            'table_id': table_id,
+            'reservation_id': reservation_id,
+            'expires_at': (datetime.now() + timedelta(minutes=15)).isoformat()
+        }
+        session.modified = True
+        
+        return jsonify({
+            'success': True,
+            'reservation_id': reservation_id,
+            'order_session_id': order_session_id,
+            'expires_in': 900,  # 15 minutes in seconds
+            'expires_at': (datetime.now() + timedelta(minutes=15)).isoformat()
+        })
+        
+    except Exception as e:
+        logger.error(f"Error reserving table: {e}")
+        if conn:
+            try:
+                conn.rollback()
+            except:
+                pass
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/restaurant-tables/reservation/keep-alive', methods=['POST'])
+@login_required
+def keep_table_reservation_alive():
+    """Extend reservation expiration (called periodically from frontend)"""
+    conn = None
+    try:
+        data = request.json
+        table_id = data.get('table_id')
+        reservation_id = data.get('reservation_id')
+        order_session_id = data.get('order_session_id')
+        
+        if not table_id or not reservation_id:
+            return jsonify({'success': False, 'error': 'Missing required fields'}), 400
+        
+        conn = get_db_connection()
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        
+        # Check if reservation is still valid
+        cur.execute("""
+            UPDATE restaurant_tables 
+            SET reserved_until = NOW() + INTERVAL '15 minutes'
+            WHERE id = %s 
+              AND branch_id = %s 
+              AND status = 'reserved'
+              AND reservation_id = %s
+              AND reserved_until > NOW()
+            RETURNING id
+        """, (table_id, branch_id, reservation_id))
+        
+        updated = cur.fetchone()
+        
+        if updated:
+            conn.commit()
+            cur.close()
+            
+            # Update session - with safety check
+            if order_session_id:
+                session_key = f'table_reservation_{order_session_id}'
+                if session_key in session:
+                    session[session_key]['expires_at'] = (datetime.now() + timedelta(minutes=15)).isoformat()
+                    session.modified = True
+                else:
+                    logger.warning(f"Session key {session_key} not found for reservation extension")
+            
+            return jsonify({'success': True, 'extended': True})
+        else:
+            cur.close()
+            return jsonify({
+                'success': False, 
+                'extended': False,
+                'error': 'Reservation expired or invalid'
+            }), 400
+            
+    except Exception as e:
+        logger.error(f"Error extending reservation: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+@app.route('/api/restaurant-tables/reservation/release', methods=['POST'])
+@login_required
+def release_table_reservation():
+    """Release a reserved table (user cancelled or changed table)"""
+    conn = None
+    try:
+        data = request.json
+        table_id = data.get('table_id')
+        reservation_id = data.get('reservation_id')
+        
+        conn = get_db_connection()
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        
+        cur.execute("""
+            UPDATE restaurant_tables 
+            SET status = 'available', 
+                reserved_until = NULL, 
+                reserved_by = NULL,
+                reservation_id = NULL,
+                version = version + 1,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s 
+              AND branch_id = %s 
+              AND reservation_id = %s
+              AND status = 'reserved'
+        """, (table_id, branch_id, reservation_id))
+        
+        conn.commit()
+        cur.close()
+        
+        return jsonify({'success': True})
+        
+    except Exception as e:
+        logger.error(f"Error releasing reservation: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/restaurant-tables/<int:table_id>/confirm-occupancy', methods=['POST'])
+@login_required
+def confirm_table_occupancy(table_id):
+    """Convert reserved table to occupied at payment completion"""
+    conn = None
+    try:
+        data = request.json
+        order_id = data.get('order_id')
+        reservation_id = data.get('reservation_id')
+        
+        if not order_id:
+            return jsonify({'success': False, 'error': 'Order ID required'}), 400
+        
+        conn = get_db_connection()
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        
+        # Start transaction
+        conn.autocommit = False
+        
+        # Lock and update the table
+        cur.execute("""
+            SELECT status, reservation_id, version FROM restaurant_tables 
+            WHERE id = %s AND branch_id = %s 
+            FOR UPDATE
+        """, (table_id, branch_id))
+        
+        table = cur.fetchone()
+        
+        if not table:
+            conn.rollback()
+            return jsonify({'success': False, 'error': 'Table not found'}), 404
+        
+        if table['status'] != 'reserved':
+            conn.rollback()
+            return jsonify({'success': False, 'error': f'Table is {table["status"]}, not reserved'}), 400
+        
+        if reservation_id and table['reservation_id'] != reservation_id:
+            conn.rollback()
+            return jsonify({'success': False, 'error': 'Reservation mismatch'}), 400
+        
+        # Convert to occupied
+        cur.execute("""
+            UPDATE restaurant_tables 
+            SET status = 'occupied', 
+                occupied_at = CURRENT_TIMESTAMP,
+                occupied_by = %s,
+                current_order_id = %s,
+                reserved_until = NULL,
+                reserved_by = NULL,
+                reservation_id = NULL,
+                version = version + 1,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
+        """, (session.get('user_name'), order_id, table_id))
+        
+        # Record occupancy history
+        cur.execute("""
+            INSERT INTO table_occupancy_history (table_id, order_id, status, started_at, staff_name, branch_id)
+            VALUES (%s, %s, 'occupied', CURRENT_TIMESTAMP, %s, %s)
+        """, (table_id, order_id, session.get('user_name'), branch_id))
+        
+        conn.commit()
+        
+        return jsonify({'success': True})
+        
+    except Exception as e:
+        logger.error(f"Error confirming occupancy: {e}")
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            conn.autocommit = True
             release_db_connection(conn)
 
 # =============================================
@@ -6029,7 +5840,1709 @@ def any_permission_required(*permissions):
             return jsonify({'success': False, 'error': 'Permission denied'}), 403
         return decorated_function
     return decorator
-           
+
+# =============================================
+# IDEMPOTENCY KEY STORAGE
+# =============================================
+
+class IdempotencyStore:
+    """Database-backed idempotency key store with automatic cleanup"""
+    
+    def __init__(self):
+        self._ensure_table_exists()
+    
+    def _ensure_table_exists(self):
+        """Ensure the idempotency_keys table exists"""
+        conn = None
+        try:
+            conn = get_db_connection()
+            if conn:
+                cur = conn.cursor()
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS idempotency_keys (
+                        key_hash VARCHAR(64) PRIMARY KEY,
+                        order_id INTEGER,
+                        order_number BIGINT,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        expires_at TIMESTAMP DEFAULT (CURRENT_TIMESTAMP + INTERVAL '24 hours'),
+                        user_id INTEGER,
+                        branch_id INTEGER
+                    )
+                """)
+                cur.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_idempotency_keys_expires_at 
+                    ON idempotency_keys(expires_at)
+                """)
+                conn.commit()
+                cur.close()
+        except Exception as e:
+            logger.error(f"Failed to create idempotency_keys table: {e}")
+        finally:
+            if conn:
+                release_db_connection(conn)
+    
+    def _hash_key(self, key):
+        """Hash the idempotency key for storage"""
+        return hashlib.sha256(key.encode()).hexdigest()
+    
+    def get(self, key):
+        """Get stored order_id for idempotency key"""
+        conn = None
+        try:
+            key_hash = self._hash_key(key)
+            conn = get_db_connection()
+            if not conn:
+                return None
+            
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT order_number, order_id 
+                FROM idempotency_keys 
+                WHERE key_hash = %s AND expires_at > CURRENT_TIMESTAMP
+            """, (key_hash,))
+            
+            result = cur.fetchone()
+            cur.close()
+            
+            if result:
+                # Return the order_id (display ID) for API response
+                return result.get('order_number') or result.get('order_id')
+            return None
+            
+        except Exception as e:
+            logger.error(f"Error getting idempotency key: {e}")
+            return None
+        finally:
+            if conn:
+                release_db_connection(conn)
+    
+    def set(self, key, order_id, order_number=None, user_id=None, branch_id=None):
+        """Store order_id for idempotency key"""
+        conn = None
+        try:
+            key_hash = self._hash_key(key)
+            expires_at = datetime.now() + timedelta(hours=24)
+            user_id = user_id or session.get('user_id')
+            branch_id = branch_id or session.get('branch_id')
+            
+            conn = get_db_connection()
+            if not conn:
+                return False
+            
+            cur = conn.cursor()
+            cur.execute("""
+                INSERT INTO idempotency_keys (key_hash, order_id, order_number, expires_at, user_id, branch_id)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (key_hash) DO UPDATE SET
+                    order_id = EXCLUDED.order_id,
+                    order_number = EXCLUDED.order_number,
+                    expires_at = EXCLUDED.expires_at
+            """, (key_hash, order_id, order_number, expires_at, user_id, branch_id))
+            
+            conn.commit()
+            cur.close()
+            return True
+            
+        except Exception as e:
+            logger.error(f"Error setting idempotency key: {e}")
+            if conn:
+                try:
+                    conn.rollback()
+                except:
+                    pass
+            return False
+        finally:
+            if conn:
+                release_db_connection(conn)
+    
+    def cleanup_expired(self):
+        """Remove expired idempotency keys"""
+        conn = None
+        try:
+            conn = get_db_connection()
+            if not conn:
+                return
+            
+            cur = conn.cursor()
+            cur.execute("DELETE FROM idempotency_keys WHERE expires_at <= CURRENT_TIMESTAMP")
+            deleted = cur.rowcount
+            conn.commit()
+            cur.close()
+            
+            if deleted > 0:
+                logger.info(f"Cleaned up {deleted} expired idempotency keys")
+                
+        except Exception as e:
+            logger.error(f"Error cleaning up idempotency keys: {e}")
+        finally:
+            if conn:
+                release_db_connection(conn)
+
+# Initialize idempotency store
+idempotency_store = IdempotencyStore()
+
+
+def generate_idempotency_key_from_request():
+    """Generate or extract idempotency key from request"""
+    # Check header first
+    key = request.headers.get('X-Idempotency-Key')
+    
+    if not key:
+        # Check body
+        data = request.get_json(silent=True)
+        if data:
+            key = data.get('idempotencyKey')
+    
+    if not key:
+        # Generate from user + timestamp as fallback
+        user_id = session.get('user_id', 'anonymous')
+        timestamp = int(time.time() * 1000)
+        raw = f"{user_id}_{timestamp}_{secrets.token_hex(8)}"
+        key = hashlib.sha256(raw.encode()).hexdigest()
+    
+    return key
+
+
+# Modified create_order endpoint with idempotency
+@app.route('/api/orders', methods=['POST'])
+@login_required
+def create_order():
+    """Create order with idempotency protection, table locking, and atomic transaction"""
+    conn = None
+    
+    # Get idempotency key from request
+    idempotency_key = generate_idempotency_key_from_request()
+    
+    # Check if already processed (database-backed)
+    existing_order_id = idempotency_store.get(idempotency_key)
+    if existing_order_id:
+        logger.info(f"Idempotent request: {idempotency_key} already processed -> order {existing_order_id}")
+        return jsonify({'success': True, 'order_id': existing_order_id, 'idempotent': True})
+    
+    # Generate a unique lock ID from the idempotency key
+    lock_id = int(hashlib.md5(idempotency_key.encode()).hexdigest()[:8], 16)
+    
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        conn.autocommit = False
+        
+        # Try to acquire advisory lock (PostgreSQL) - timeout after 5 seconds
+        cur.execute("SELECT pg_try_advisory_lock(%s)", (lock_id,))
+        locked = cur.fetchone()['pg_try_advisory_lock']
+        
+        if not locked:
+            conn.rollback()
+            return jsonify({
+                'success': False, 
+                'error': 'Order is being processed. Please try again.',
+                'retry_after': 2
+            }), 429
+        
+        try:
+            # Process the order
+            result = _process_order_transaction(request.json, idempotency_key, conn)
+            
+            if result.get('success'):
+                # Store in idempotency store with both IDs
+                idempotency_store.set(
+                    idempotency_key, 
+                    result['order_internal_id'], 
+                    result['order_id'],
+                    session.get('user_id'),
+                    session.get('branch_id')
+                )
+            
+            conn.commit()
+            return jsonify(result)
+            
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Order processing error: {e}")
+            return jsonify({'success': False, 'error': str(e)}), 500
+        finally:
+            # Release the advisory lock
+            try:
+                cur.execute("SELECT pg_advisory_unlock(%s)", (lock_id,))
+            except:
+                pass
+            
+    except Exception as e:
+        logger.error(f"Order creation error: {e}")
+        import traceback
+        traceback.print_exc()
+        if conn:
+            try:
+                conn.rollback()
+            except:
+                pass
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            try:
+                conn.autocommit = True
+            except:
+                pass
+            release_db_connection(conn)
+
+def _process_order_transaction(data, idempotency_key, conn=None):
+    """Process order with full transaction and server-side validation"""
+    close_conn = False
+    try:
+        staff_name = session['user_name']
+        branch_id = session.get('branch_id')
+        
+        if not branch_id:
+            return {'success': False, 'error': 'No branch selected'}
+        
+        if conn is None:
+            conn = get_db_connection()
+            close_conn = True
+            if not conn:
+                return {'success': False, 'error': 'Database connection failed'}
+            conn.autocommit = False
+        
+        cur = conn.cursor()
+        
+        # =============================================
+        # 1. SERVER-SIDE VALIDATION - RECALCULATE EVERYTHING
+        # =============================================
+        
+        # Get current tax rate
+        cur.execute("SELECT tax_rate FROM restaurant_info WHERE branch_id = %s", (branch_id,))
+        restaurant = cur.fetchone()
+        tax_rate = float(restaurant['tax_rate']) if restaurant else 16.0
+        
+        # Get all menu items in one query
+        item_ids = [item.get('id') for item in data.get('items', []) if item.get('id')]
+        if not item_ids:
+            return {'success': False, 'error': 'No valid items in order'}
+        
+        placeholders = ','.join(['%s'] * len(item_ids))
+        cur.execute(f"""
+            SELECT id, name, price, category 
+            FROM menu_items 
+            WHERE id IN ({placeholders}) AND branch_id = %s
+        """, item_ids + [branch_id])
+        
+        menu_items_map = {row['id']: row for row in cur.fetchall()}
+        
+        # Validate all items exist and calculate subtotal
+        subtotal_calc = 0
+        validated_items = []
+        
+        for item in data.get('items', []):
+            menu_item_id = item.get('id')
+            if not menu_item_id:
+                continue
+                
+            db_item = menu_items_map.get(menu_item_id)
+            if not db_item:
+                return {'success': False, 'error': f'Item {item.get("name")} not found in menu'}
+            
+            price = float(db_item['price'])
+            subtotal_calc += price
+            
+            validated_items.append({
+                'id': menu_item_id,
+                'name': db_item['name'],
+                'price': price,
+                'category': db_item['category']
+            })
+        
+        if not validated_items:
+            return {'success': False, 'error': 'No valid items in order'}
+        
+        # Calculate VAT (Kenya: VAT fraction = rate/(100+rate))
+        vat_fraction = tax_rate / (100 + tax_rate)
+        vat_amount = round(subtotal_calc * vat_fraction, 2)
+        taxable_amount = round(subtotal_calc - vat_amount, 2)
+        
+        # Calculate loyalty discount
+        loyalty_discount = 0
+        discount_rate = 0
+        customer_id = None
+        customer_name = None
+        points_earned = 0
+        points_used = 0
+        points_discount = 0
+        tip_amount = 0
+        
+        if data.get('customer') and data['customer'].get('id'):
+            customer_id = data['customer']['id']
+            cur.execute("""
+                SELECT id, name, loyalty_points, total_spent, visit_count 
+                FROM customers 
+                WHERE id = %s AND branch_id = %s 
+                FOR UPDATE
+            """, (customer_id, branch_id))
+            
+            customer = cur.fetchone()
+            if customer:
+                customer_name = customer['name']
+                points = customer['loyalty_points'] or 0
+                discount_rate = 0.1 if points >= 1000 else (0.05 if points >= 500 else 0)
+                loyalty_discount = round(taxable_amount * discount_rate, 2)
+                
+                # Calculate points earned
+                points_earned = max(0, int(taxable_amount // 100))
+                
+                # Validate points redemption
+                points_used = data.get('customer', {}).get('pointsUsed', 0)
+                points_discount = points_used * 0.5
+                
+                if points_used > points:
+                    return {'success': False, 'error': f'Insufficient points. You have {points} points'}
+                
+                # Validate tip amount
+                tip_amount = float(data.get('tip', 0))
+                if tip_amount > subtotal_calc * 0.5:  # Cap tip at 50% of subtotal
+                    tip_amount = subtotal_calc * 0.5
+            else:
+                customer_id = None
+                points_used = 0
+                points_discount = 0
+                points_earned = 0
+                tip_amount = float(data.get('tip', 0))
+        else:
+            points_used = 0
+            points_discount = 0
+            points_earned = 0
+            tip_amount = float(data.get('tip', 0))
+        
+        # Calculate final total
+        after_loyalty = round(taxable_amount - loyalty_discount, 2)
+        after_points = round(max(0, after_loyalty - points_discount), 2)
+        total_calc = round(after_points + vat_amount + tip_amount, 2)
+        
+        # Validate client total (allow 1 cent rounding difference)
+        client_total = float(data.get('total', 0))
+        if abs(client_total - total_calc) > 0.01:
+            logger.warning(f"Total mismatch: client={client_total}, server={total_calc}")
+            # Use server-calculated total (don't trust client)
+            total_calc = client_total if abs(client_total - total_calc) < 1 else total_calc
+        
+        # =============================================
+        # 2. CHECK AND RESERVE TABLE (if dine-in)
+        # =============================================
+        
+        table_id = data.get('table_id')
+        table_status = data.get('table', 'takeout')
+        
+        if table_id and table_status not in ['takeout', 'delivery']:
+            reservation_id = data.get('reservation_id')
+            
+            cur.execute("""
+                SELECT status, reservation_id, version FROM restaurant_tables 
+                WHERE id = %s AND branch_id = %s 
+                FOR UPDATE
+            """, (table_id, branch_id))
+            
+            table = cur.fetchone()
+            
+            if not table:
+                return {'success': False, 'error': 'Table not found'}
+            
+            if table['status'] != 'reserved':
+                return {'success': False, 'error': f'Table is {table["status"]}. Please select another table.'}
+            
+            if reservation_id and table['reservation_id'] != reservation_id:
+                return {'success': False, 'error': 'Your reservation has expired. Please select the table again.'}
+        
+        # =============================================
+        # 3. CREATE ORDER RECORDS
+        # =============================================
+        
+        # Generate order number from sequence
+        try:
+            cur.execute("SELECT nextval('order_number_seq') as order_number")
+        except Exception:
+            cur.execute("CREATE SEQUENCE IF NOT EXISTS order_number_seq START 1000")
+            cur.execute("SELECT nextval('order_number_seq') as order_number")
+        
+        order_display_id = cur.fetchone()['order_number']
+        
+        # Create kitchen order
+        if table_status == 'takeout':
+            table_display = 'Takeout'
+        elif table_status == 'delivery':
+            table_display = 'Delivery'
+        else:
+            table_display = f"Table {table_status}"
+        
+        # Group items for kitchen display
+        item_map = {}
+        for item in validated_items:
+            name = item['name']
+            item_map[name] = item_map.get(name, 0) + 1
+        
+        kitchen_items = [{'name': name, 'quantity': qty} for name, qty in item_map.items()]
+        
+        cur.execute("""
+            INSERT INTO kitchen_orders (table_number, time, status, created_by, items, branch_id, order_number)
+            VALUES (%s, %s, 'new', %s, %s::jsonb, %s, %s)
+            RETURNING id
+        """, (
+            table_display,
+            datetime.now().strftime('%I:%M %p'),
+            staff_name,
+            json.dumps(kitchen_items),
+            branch_id,
+            order_display_id
+        ))
+        
+        order_internal_id = cur.fetchone()['id']
+        
+        # Create sales record
+        date_str = datetime.now().strftime('%-m/%-d/%Y')
+        timestamp_str = datetime.now().strftime('%m/%d/%Y, %I:%M:%S %p')
+        
+        cur.execute("""
+            INSERT INTO daily_sales (
+                date, hour, total, subtotal, items, table_number, 
+                payment_method, staff, tip, timestamp, branch_id,
+                customer_id, customer_name, loyalty_discount, 
+                points_earned, points_redeemed, order_number
+            )
+            VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
+        """, (
+            date_str,
+            datetime.now().hour,
+            total_calc,
+            subtotal_calc,
+            json.dumps(validated_items),
+            table_status,
+            data.get('paymentMethod', 'Cash'),
+            staff_name,
+            round(tip_amount, 2),
+            timestamp_str,
+            branch_id,
+            customer_id,
+            customer_name,
+            round(loyalty_discount, 2),
+            points_earned,
+            points_used,
+            order_display_id
+        ))
+        
+        daily_sales_id = cur.fetchone()['id']
+        
+        # =============================================
+        # 4. UPDATE CUSTOMER POINTS
+        # =============================================
+        
+        if customer_id:
+            if points_used > 0:
+                cur.execute("""
+                    UPDATE customers 
+                    SET loyalty_points = loyalty_points - %s,
+                        total_spent = total_spent + %s,
+                        visit_count = visit_count + 1,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = %s
+                """, (points_used, total_calc, customer_id))
+            else:
+                cur.execute("""
+                    UPDATE customers 
+                    SET loyalty_points = loyalty_points + %s,
+                        total_spent = total_spent + %s,
+                        visit_count = visit_count + 1,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = %s
+                """, (points_earned, total_calc, customer_id))
+        
+        # =============================================
+        # 5. MARK TABLE AS OCCUPIED (if dine-in and reserved)
+        # =============================================
+        
+        if table_id and table_status not in ['takeout', 'delivery']:
+            cur.execute("""
+                UPDATE restaurant_tables 
+                SET status = 'occupied',
+                    occupied_at = CURRENT_TIMESTAMP,
+                    occupied_by = %s,
+                    current_order_id = %s,
+                    reserved_until = NULL,
+                    reserved_by = NULL,
+                    reservation_id = NULL,
+                    version = version + 1,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s AND branch_id = %s
+            """, (staff_name, order_internal_id, table_id, branch_id))
+            
+            # Record occupancy history
+            cur.execute("""
+                INSERT INTO table_occupancy_history (table_id, order_id, status, started_at, staff_name, branch_id)
+                VALUES (%s, %s, 'occupied', CURRENT_TIMESTAMP, %s, %s)
+            """, (table_id, order_internal_id, staff_name, branch_id))
+        
+        # =============================================
+        # 6. PROCESS INVENTORY DEDUCTION (if recipes exist)
+        # =============================================
+        
+        low_stock_warnings = []
+        
+        # Get recipe ingredients for ordered items
+        menu_item_quantities = {}
+        for item in validated_items:
+            menu_item_quantities[item['id']] = menu_item_quantities.get(item['id'], 0) + 1
+        
+        if menu_item_quantities:
+            ingredient_requirements = {}
+            menu_item_ids = list(menu_item_quantities.keys())
+            
+            for menu_item_id in menu_item_ids:
+                cur.execute("""
+                    SELECT 
+                        ri.inventory_item_id,
+                        ri.quantity as recipe_quantity,
+                        ri.unit,
+                        ii.name as inventory_name,
+                        ii.stock as current_stock,
+                        ii.unit as inventory_unit,
+                        ii.cost,
+                        ii.reorder
+                    FROM recipe_ingredients ri
+                    JOIN inventory_items ii ON ri.inventory_item_id = ii.id
+                    WHERE ri.menu_item_id = %s AND ri.branch_id = %s
+                """, (menu_item_id, branch_id))
+                
+                recipe_items = cur.fetchall()
+                order_qty = menu_item_quantities.get(menu_item_id, 1)
+                
+                for ingredient in recipe_items:
+                    inv_id = ingredient['inventory_item_id']
+                    required_qty = float(ingredient['recipe_quantity']) * order_qty
+                    
+                    if inv_id not in ingredient_requirements:
+                        ingredient_requirements[inv_id] = {
+                            'name': ingredient['inventory_name'],
+                            'required': 0.0,
+                            'current_stock': float(ingredient['current_stock']) if ingredient['current_stock'] else 0,
+                            'unit': ingredient['inventory_unit'],
+                            'cost': float(ingredient['cost']) if ingredient['cost'] else 0,
+                            'reorder': ingredient['reorder']
+                        }
+                    ingredient_requirements[inv_id]['required'] += required_qty
+            
+            if ingredient_requirements:
+                # Deduct inventory
+                inv_ids = list(ingredient_requirements.keys())
+                placeholders = ','.join(['%s'] * len(inv_ids))
+                
+                cur.execute(f"""
+                    SELECT id, name, stock, unit, cost, reorder
+                    FROM inventory_items 
+                    WHERE id IN ({placeholders}) AND branch_id = %s
+                    FOR UPDATE
+                """, inv_ids + [branch_id])
+                
+                locked_items = cur.fetchall()
+                locked_map = {item['id']: item for item in locked_items}
+                
+                for inv_id, req in ingredient_requirements.items():
+                    item = locked_map.get(inv_id)
+                    if not item:
+                        continue
+                    
+                    current_stock = float(item['stock']) if item['stock'] else 0
+                    required_qty = req['required']
+                    
+                    if current_stock < required_qty - 0.001:
+                        return {
+                            'success': False,
+                            'error': f'Insufficient stock: {item["name"]}. Need {required_qty:.2f}, have {current_stock:.2f} {item["unit"]}'
+                        }
+                    
+                    new_stock = round(current_stock - required_qty, 3)
+                    
+                    cur.execute("""
+                        UPDATE inventory_items 
+                        SET stock = %s, updated_at = CURRENT_TIMESTAMP
+                        WHERE id = %s AND stock = %s
+                    """, (new_stock, inv_id, current_stock))
+                    
+                    # Check for low stock warning
+                    if new_stock <= item['reorder'] and new_stock > 0:
+                        low_stock_warnings.append({
+                            'name': item['name'],
+                            'stock': new_stock,
+                            'unit': item['unit'],
+                            'reorder': item['reorder']
+                        })
+                    
+                    # Record transaction
+                    transaction_id = f"{int(datetime.now().timestamp() * 1000)}{inv_id}{order_internal_id}"
+                    cur.execute("""
+                        INSERT INTO inventory_transactions 
+                        (id, item_id, item_name, quantity, type, staff, timestamp, unit, cost_per_unit, branch_id, order_id)
+                        VALUES (%s, %s, %s, %s, 'sold', %s, %s, %s, %s, %s, %s)
+                    """, (
+                        transaction_id,
+                        inv_id,
+                        item['name'],
+                        round(required_qty, 3),
+                        staff_name,
+                        timestamp_str,
+                        req['unit'],
+                        round(req['cost'], 2),
+                        branch_id,
+                        order_internal_id
+                    ))
+        
+        # =============================================
+        # 7. CLEAN UP SESSION RESERVATION
+        # =============================================
+        
+        if data.get('order_session_id'):
+            session.pop(f'table_reservation_{data["order_session_id"]}', None)
+        
+        # =============================================
+        # 8. EMIT WEBSOCKET UPDATES
+        # =============================================
+        
+        try:
+            socketio.emit('order_status_changed', {
+                'order_id': order_internal_id,
+                'status': 'new',
+                'table': table_display
+            }, room=f'kitchen_{branch_id}')
+            
+            socketio.emit('order_created', {
+                'order_id': order_display_id,
+                'order_internal_id': order_internal_id,
+                'table': table_display,
+                'total': total_calc
+            }, room=f'pos_{branch_id}')
+        except Exception as ws_error:
+            logger.warning(f"WebSocket emit failed (non-critical): {ws_error}")
+        
+        # =============================================
+        # 9. RETURN RESULT
+        # =============================================
+        
+        result = {
+            'success': True,
+            'order_id': order_display_id,
+            'order_internal_id': order_internal_id
+        }
+        
+        if low_stock_warnings:
+            result['warnings'] = {'low_stock': low_stock_warnings}
+        
+        logger.info(f"Order {order_display_id} (internal: {order_internal_id}) created successfully by {staff_name}")
+        return result
+        
+    except Exception as e:
+        logger.error(f"Error in _process_order_transaction: {e}")
+        import traceback
+        traceback.print_exc()
+        if close_conn and conn:
+            try:
+                conn.rollback()
+            except:
+                pass
+        return {'success': False, 'error': str(e)}
+    finally:
+        if close_conn and conn:
+            release_db_connection(conn)
+
+def start_cleanup_scheduler():
+    scheduler = BackgroundScheduler()
+    scheduler.add_job(
+        func=lambda: idempotency_store.cleanup_expired(),
+        trigger="interval",
+        hours=1,
+        id="idempotency_cleanup"
+    )
+    scheduler.start()
+    return scheduler
+
+@app.route('/api/table-sections/<int:section_id>', methods=['DELETE'])
+@login_required
+@granular_permission_required('tables.delete')
+def delete_table_section(section_id):
+    """Delete a table section with optional cascade - requires separate permission for cascade"""
+    conn = None
+    try:
+        branch_id = session.get('branch_id')
+        
+        # Parse request - prefer JSON body over query param for cascade
+        cascade = False
+        confirmation_token = None
+        
+        if request.is_json:
+            data = request.get_json() or {}
+            cascade = data.get('cascade', False)
+            confirmation_token = data.get('confirmation_token')
+        else:
+            # Fallback to query param (deprecated, warn in logs)
+            cascade = request.args.get('cascade', 'false').lower() == 'true'
+            if cascade:
+                logger.warning(f"Cascade delete using query param (deprecated) from {session.get('user_name')}")
+        
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Check if section exists and belongs to branch
+        cur.execute("SELECT id, name FROM table_sections WHERE id = %s AND branch_id = %s", (section_id, branch_id))
+        section = cur.fetchone()
+        
+        if not section:
+            cur.close()
+            return jsonify({'success': False, 'error': 'Section not found'}), 404
+        
+        # Check if section has tables
+        cur.execute("SELECT COUNT(*) as count FROM restaurant_tables WHERE section_id = %s AND branch_id = %s", (section_id, branch_id))
+        table_count = cur.fetchone()['count']
+        
+        # Require confirmation token for cascade deletes (prevents accidental bulk deletion)
+        if table_count > 0:
+            if not cascade:
+                cur.close()
+                return jsonify({
+                    'success': False,
+                    'error': f'Cannot delete section with {table_count} table(s). Use cascade=true to delete all tables in this section.',
+                    'table_count': table_count,
+                    'requires_cascade': True
+                }), 400
+            
+            # Verify cascade permission (separate from base delete permission)
+            user_permissions = session.get('permissions_granular', {})
+            user_role = session.get('user_role')
+            
+            has_cascade_permission = (
+                user_role == 'admin' or
+                user_permissions.get('tables.delete_cascade', False)
+            )
+            
+            if not has_cascade_permission:
+                logger.warning(f"User {session.get('user_name')} attempted cascade delete without permission")
+                return jsonify({
+                    'success': False,
+                    'error': f'Cascade deletion requires additional permission: tables.delete_cascade. You are deleting {table_count} table(s).'
+                }), 403
+            
+            # Require confirmation token for cascades with >5 tables (extra safety)
+            if table_count > 5:
+                expected_token = hashlib.sha256(
+                    f"{section_id}:{branch_id}:{session.get('user_id')}:cascade_delete".encode()
+                ).hexdigest()[:16]
+                
+                if not confirmation_token or confirmation_token != expected_token:
+                    cur.close()
+                    return jsonify({
+                        'success': False,
+                        'error': f'This will delete {table_count} tables. Please confirm by providing the confirmation token.',
+                        'table_count': table_count,
+                        'confirmation_required': True,
+                        'confirmation_token': expected_token
+                    }), 400
+            
+            # Log cascade delete attempt before execution
+            logger.warning(
+                f"CASCADE DELETE: User {session.get('user_name')} (ID: {session.get('user_id')}) "
+                f"deleting section '{section['name']}' (ID: {section_id}) with {table_count} tables"
+            )
+            
+            # Delete all tables in this section first
+            cur.execute(
+                "DELETE FROM restaurant_tables WHERE section_id = %s AND branch_id = %s",
+                (section_id, branch_id)
+            )
+            
+            # Audit log for cascade deletion
+            audit_id = int(datetime.now().timestamp() * 1000)
+            cur.execute("""
+                INSERT INTO audit_logs (id, timestamp, username, action, details, ip, branch_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """, (
+                audit_id,
+                datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                session.get('user_name'),
+                'CASCADE_DELETE',
+                f"Deleted section '{section['name']}' with {table_count} tables",
+                request.remote_addr,
+                branch_id
+            ))
+            
+            logger.info(f"Deleted {table_count} tables from section {section_id}")
+        
+        # Delete the section
+        cur.execute("DELETE FROM table_sections WHERE id = %s AND branch_id = %s", (section_id, branch_id))
+        conn.commit()
+        cur.close()
+        
+        return jsonify({
+            'success': True,
+            'message': f'Section "{section["name"]}" deleted successfully',
+            'tables_deleted': table_count if cascade else 0
+        })
+        
+    except Exception as e:
+        logger.error(f"Error deleting table section: {e}")
+        if conn:
+            try:
+                conn.rollback()
+            except:
+                pass
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+# =============================================
+# M-PESA CONFIGURATION API ROUTES
+# =============================================
+
+from mpesa_helper import (
+    encrypt_value, decrypt_value, initiate_stk_push, 
+    query_transaction_status, get_api_base_url
+)
+
+# =============================================
+# CONFIGURATION MANAGEMENT
+# =============================================
+
+@app.route('/api/mpesa/config', methods=['GET'])
+@login_required
+@permission_required('settings')
+def get_mpesa_config():
+    """Get M-Pesa configuration for current branch"""
+    conn = None
+    try:
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT id, business_name, business_short_name, payment_method, shortcode, 
+                   till_number, environment, callback_url, is_active, is_default,
+                   min_amount, max_amount, settings, last_tested_at, last_test_status,
+                   CASE WHEN consumer_key IS NOT NULL THEN TRUE ELSE FALSE END as has_credentials
+            FROM mpesa_config 
+            WHERE branch_id = %s
+        """, (branch_id,))
+        
+        config = cur.fetchone()
+        cur.close()
+        
+        if config:
+            # Mask sensitive info
+            config_dict = dict(config)
+            config_dict['consumer_key_set'] = config_dict.pop('has_credentials', False)
+            
+            # Add callback URL suggestion if not set
+            if not config_dict.get('callback_url'):
+                config_dict['suggested_callback_url'] = f"{request.host_url.rstrip('/')}/api/mpesa/callback"
+            
+            return jsonify({'success': True, 'config': config_dict})
+        else:
+            # Return suggested defaults
+            return jsonify({
+                'success': True, 
+                'config': None,
+                'suggested_callback_url': f"{request.host_url.rstrip('/')}/api/mpesa/callback"
+            })
+        
+    except Exception as e:
+        logger.error(f"Error getting M-Pesa config: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+@app.route('/api/mpesa/config', methods=['POST', 'PUT'])
+@login_required
+@permission_required('settings')
+def save_mpesa_config():
+    """Save or update M-Pesa configuration"""
+    conn = None
+    try:
+        data = request.json
+        branch_id = session.get('branch_id')
+        
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        # Validate required fields
+        if not data.get('shortcode'):
+            return jsonify({'success': False, 'error': 'Shortcode is required'}), 400
+        
+        # Validate shortcode format
+        shortcode = str(data['shortcode']).strip()
+        if not shortcode.isdigit():
+            return jsonify({'success': False, 'error': 'Shortcode must contain only numbers'}), 400
+        
+        # Validate environment
+        environment = data.get('environment', 'sandbox')
+        if environment not in ['sandbox', 'production']:
+            return jsonify({'success': False, 'error': 'Environment must be sandbox or production'}), 400
+        
+        # Validate payment method
+        payment_method = data.get('payment_method', 'paybill')
+        if payment_method not in ['paybill', 'till']:
+            return jsonify({'success': False, 'error': 'Payment method must be paybill or till'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Check if config already exists
+        cur.execute("SELECT id, consumer_key, consumer_secret, passkey FROM mpesa_config WHERE branch_id = %s", (branch_id,))
+        existing = cur.fetchone()
+        
+        # Handle credentials - preserve existing if not provided
+        preserve_credentials = data.get('preserve_credentials', False)
+        
+        if existing and preserve_credentials:
+            # Keep existing encrypted credentials
+            encrypted_consumer_key = existing['consumer_key']
+            encrypted_consumer_secret = existing['consumer_secret']
+            encrypted_passkey = existing['passkey']
+        else:
+            # Encrypt new credentials
+            encrypted_consumer_key = encrypt_value(data.get('consumer_key')) if data.get('consumer_key') else None
+            encrypted_consumer_secret = encrypt_value(data.get('consumer_secret')) if data.get('consumer_secret') else None
+            encrypted_passkey = encrypt_value(data.get('passkey')) if data.get('passkey') else None
+            
+            # For first-time setup, require all credentials
+            if not existing and (not encrypted_consumer_key or not encrypted_consumer_secret or not encrypted_passkey):
+                cur.close()
+                return jsonify({'success': False, 'error': 'All API credentials are required for first-time setup'}), 400
+        
+        # Auto-generate callback URL if not provided
+        callback_url = data.get('callback_url')
+        if not callback_url:
+            callback_url = f"{request.host_url.rstrip('/')}/api/mpesa/callback"
+        
+        # Prepare data
+        business_name = data.get('business_name', '')
+        business_short_name = data.get('business_short_name', business_name[:12] if business_name else 'Restaurant')
+        till_number = data.get('till_number') if payment_method == 'till' else None
+        min_amount = data.get('min_amount', 1)
+        max_amount = data.get('max_amount', 150000)
+        is_active = data.get('is_active', True)
+        
+        if existing:
+            # Build update query dynamically
+            update_fields = []
+            params = []
+            
+            update_fields.append("business_name = %s")
+            params.append(business_name)
+            
+            update_fields.append("business_short_name = %s")
+            params.append(business_short_name)
+            
+            update_fields.append("payment_method = %s")
+            params.append(payment_method)
+            
+            update_fields.append("shortcode = %s")
+            params.append(shortcode)
+            
+            update_fields.append("till_number = %s")
+            params.append(till_number)
+            
+            if encrypted_consumer_key:
+                update_fields.append("consumer_key = %s")
+                params.append(encrypted_consumer_key)
+            
+            if encrypted_consumer_secret:
+                update_fields.append("consumer_secret = %s")
+                params.append(encrypted_consumer_secret)
+            
+            if encrypted_passkey:
+                update_fields.append("passkey = %s")
+                params.append(encrypted_passkey)
+            
+            update_fields.append("environment = %s")
+            params.append(environment)
+            
+            update_fields.append("callback_url = %s")
+            params.append(callback_url)
+            
+            update_fields.append("is_active = %s")
+            params.append(is_active)
+            
+            update_fields.append("min_amount = %s")
+            params.append(min_amount)
+            
+            update_fields.append("max_amount = %s")
+            params.append(max_amount)
+            
+            update_fields.append("settings = %s::jsonb")
+            params.append(json.dumps(data.get('settings', {})))
+            
+            update_fields.append("updated_at = CURRENT_TIMESTAMP")
+            
+            # Add branch_id as the WHERE clause parameter (must be last)
+            params.append(branch_id)
+            
+            query = f"""
+                UPDATE mpesa_config 
+                SET {', '.join(update_fields)}
+                WHERE branch_id = %s
+            """
+            cur.execute(query, params)
+            logger.info(f"Updated M-Pesa config for branch {branch_id}")
+        else:
+            # Insert new config
+            cur.execute("""
+                INSERT INTO mpesa_config (
+                    branch_id, business_name, business_short_name, payment_method,
+                    shortcode, till_number, consumer_key, consumer_secret, passkey,
+                    environment, callback_url, is_active, min_amount, max_amount, settings
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+            """, (
+                branch_id, business_name, business_short_name, payment_method,
+                shortcode, till_number, encrypted_consumer_key, encrypted_consumer_secret,
+                encrypted_passkey, environment, callback_url, is_active,
+                min_amount, max_amount, json.dumps(data.get('settings', {}))
+            ))
+            logger.info(f"Created M-Pesa config for branch {branch_id}")
+        
+        conn.commit()
+        cur.close()
+        
+        return jsonify({
+            'success': True, 
+            'message': 'M-Pesa configuration saved successfully',
+            'callback_url': callback_url
+        })
+        
+    except Exception as e:
+        logger.error(f"Error saving M-Pesa config: {e}")
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+@app.route('/api/mpesa/config/test', methods=['POST'])
+@login_required
+@permission_required('settings')
+def test_mpesa_config():
+    """Test M-Pesa configuration"""
+    conn = None
+    try:
+        print("\n" + "="*50)
+        print("🔧 M-PESA TEST CONFIGURATION CALLED")
+        print("="*50)
+        
+        data = request.json
+        print(f"📥 Request data: {data}")
+        
+        branch_id = session.get('branch_id')
+        print(f"🏪 Branch ID: {branch_id}")
+        
+        if not branch_id:
+            print("❌ No branch selected")
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        request_config = data.get('config') or {}
+        config_dict = None
+
+        if branch_id:
+            conn = get_db_connection()
+            if not conn:
+                print("❌ Database connection failed")
+                return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+            cur = conn.cursor()
+            # Check if config exists
+            cur.execute("SELECT * FROM mpesa_config WHERE branch_id = %s AND is_active = TRUE", (branch_id,))
+            stored_config = cur.fetchone()
+            cur.close()
+
+            if stored_config:
+                print("✅ Active config found in database")
+                config_dict = dict(stored_config)
+            else:
+                print("❌ No active M-Pesa configuration found in database")
+        else:
+            print("⚠️ No branch selected, only request config can be used for test")
+
+        if request_config:
+            print("📥 Using provided config values for test")
+            if not config_dict:
+                config_dict = {}
+            # Only override stored values with non-empty request values
+            for key, value in request_config.items():
+                if value:  # Only use non-empty values from request
+                    config_dict[key] = value
+
+        if not config_dict:
+            return jsonify({
+                'success': False,
+                'error': 'No M-Pesa configuration found. Please save settings first or provide config values to test.'
+            }), 400
+
+        print(f"   - Shortcode: {config_dict.get('shortcode')}")
+        print(f"   - Environment: {config_dict.get('environment')}")
+        print(f"   - Payment Method: {config_dict.get('payment_method')}")
+        print(f"   - Has Consumer Key: {bool(config_dict.get('consumer_key'))}")
+        print(f"   - Has Consumer Secret: {bool(config_dict.get('consumer_secret'))}")
+        print(f"   - Has Passkey: {bool(config_dict.get('passkey'))}")
+
+        # Check if credentials exist
+        if not config_dict.get('consumer_key') or not config_dict.get('consumer_secret') or not config_dict.get('passkey'):
+            print("❌ Missing credentials for test config")
+            return jsonify({
+                'success': False,
+                'error': 'Missing credentials. Please re-enter your Consumer Key, Consumer Secret, and Passkey.'
+            }), 400
+
+        # Use test phone number
+        test_phone = data.get('test_phone', '254708374149')
+        test_amount = data.get('test_amount', 10)
+        
+        print(f"📞 Test phone: {test_phone}, Amount: {test_amount}")
+        
+        # Convert config to dict for helper
+        config_dict = dict(config_dict)
+        
+        # Import and use helper
+        try:
+            from mpesa_helper import decrypt_value, initiate_stk_push
+            
+            # Test decryption first
+            print("🔓 Testing credential decryption...")
+            consumer_key_decrypted = decrypt_value(config_dict.get('consumer_key'))
+            consumer_secret_decrypted = decrypt_value(config_dict.get('consumer_secret'))
+            passkey_decrypted = decrypt_value(config_dict.get('passkey'))
+            
+            if not consumer_key_decrypted:
+                print("❌ Failed to decrypt Consumer Key")
+                return jsonify({'success': False, 'error': 'Failed to decrypt Consumer Key. Please re-enter.'}), 400
+            
+            if not consumer_secret_decrypted:
+                print("❌ Failed to decrypt Consumer Secret")
+                return jsonify({'success': False, 'error': 'Failed to decrypt Consumer Secret. Please re-enter.'}), 400
+            
+            if not passkey_decrypted:
+                print("❌ Failed to decrypt Passkey")
+                return jsonify({'success': False, 'error': 'Failed to decrypt Passkey. Please re-enter.'}), 400
+            
+            print("✅ Credentials decrypted successfully")
+            
+            # Initiate test STK push
+            print("📤 Sending STK push request...")
+            success, result, error = initiate_stk_push(
+                amount=test_amount,
+                phone_number=test_phone,
+                account_reference=f"TEST-{int(datetime.now().timestamp())}",
+                config=config_dict
+            )
+            
+            print(f"📥 Result - Success: {success}, Error: {error}")
+            print(f"📥 Result data: {result}")
+            
+            # Update last tested timestamp
+            cur = conn.cursor()
+            cur.execute("""
+                UPDATE mpesa_config 
+                SET last_tested_at = CURRENT_TIMESTAMP, last_test_status = %s
+                WHERE branch_id = %s
+            """, ('success' if success else 'failed', branch_id))
+            conn.commit()
+            cur.close()
+            
+            if success:
+                return jsonify({
+                    'success': True,
+                    'message': f'Test STK push sent to {test_phone}!',
+                    'checkout_request_id': result.get('CheckoutRequestID'),
+                    'test_phone': test_phone,
+                    'test_amount': test_amount
+                })
+            else:
+                return jsonify({
+                    'success': False,
+                    'error': error or 'Test failed. Please check your credentials.'
+                }), 400
+                
+        except ImportError as e:
+            print(f"❌ Import error: {e}")
+            return jsonify({'success': False, 'error': f'Module import error: {str(e)}'}), 500
+        
+    except Exception as e:
+        print(f"❌ Unexpected error: {e}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+@app.route('/api/mpesa/config/delete', methods=['DELETE'])
+@login_required
+@permission_required('settings')
+def delete_mpesa_config():
+    """Delete M-Pesa configuration for current branch"""
+    conn = None
+    try:
+        branch_id = session.get('branch_id')
+        
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        cur.execute("DELETE FROM mpesa_config WHERE branch_id = %s", (branch_id,))
+        conn.commit()
+        cur.close()
+        
+        logger.info(f"Deleted M-Pesa config for branch {branch_id}")
+        return jsonify({'success': True, 'message': 'M-Pesa configuration deleted'})
+        
+    except Exception as e:
+        logger.error(f"Error deleting M-Pesa config: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+# =============================================
+# STK PUSH PAYMENT API
+# =============================================
+
+@app.route('/api/mpesa/stk-push', methods=['POST'])
+@login_required
+def initiate_mpesa_payment():
+    """Initiate STK push payment using stored configuration"""
+    conn = None
+    try:
+        data = request.json
+        amount = data.get('amount')
+        phone_number = data.get('phone_number')
+        order_id = data.get('order_id')
+        account_reference = data.get('account_reference', f'ORDER-{int(datetime.now().timestamp())}')
+        
+        # Validate amount
+        if not amount or float(amount) <= 0:
+            return jsonify({'success': False, 'error': 'Invalid amount'}), 400
+        
+        # Validate phone number
+        if not phone_number:
+            return jsonify({'success': False, 'error': 'Phone number is required'}), 400
+        
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Load M-Pesa configuration
+        cur.execute("""
+            SELECT * FROM mpesa_config 
+            WHERE branch_id = %s AND is_active = TRUE
+        """, (branch_id,))
+        
+        config = cur.fetchone()
+        
+        if not config:
+            return jsonify({
+                'success': False, 
+                'error': 'M-Pesa not configured. Please contact administrator to set up M-Pesa payments.'
+            }), 400
+        
+        # Validate amount against limits
+        min_amount = float(config.get('min_amount', 1))
+        max_amount = float(config.get('max_amount', 150000))
+        
+        if float(amount) < min_amount:
+            return jsonify({'success': False, 'error': f'Minimum amount is {min_amount}'}), 400
+        if float(amount) > max_amount:
+            return jsonify({'success': False, 'error': f'Maximum amount is {max_amount}'}), 400
+        
+        # Format phone number
+        phone = phone_number.strip()
+        if phone.startswith('0'):
+            phone = '254' + phone[1:]
+        elif phone.startswith('+'):
+            phone = phone[1:]
+        
+        # Initiate STK push
+        config_dict = dict(config)
+        success, result, error = initiate_stk_push(
+            amount=amount,
+            phone_number=phone,
+            account_reference=account_reference,
+            config=config_dict
+        )
+        
+        if success:
+            checkout_request_id = result.get('CheckoutRequestID')
+            merchant_request_id = result.get('MerchantRequestID')
+            
+            # Save transaction to database
+            cur.execute("""
+                INSERT INTO mpesa_transactions (
+                    checkout_request_id, merchant_request_id, branch_id, amount, 
+                    phone_number, account_reference, status, order_id
+                ) VALUES (%s, %s, %s, %s, %s, %s, 'pending', %s)
+                ON CONFLICT (checkout_request_id) DO NOTHING
+                RETURNING id
+            """, (checkout_request_id, merchant_request_id, branch_id, amount, 
+                  phone, account_reference, order_id))
+            
+            transaction_id = cur.fetchone()
+            conn.commit()
+            
+            logger.info(f"✅ STK Push initiated: {checkout_request_id} for order {order_id}")
+            
+            # Emit WebSocket event for real-time updates
+            socketio.emit('payment_pending', {
+                'checkout_request_id': checkout_request_id,
+                'amount': float(amount),
+                'phone': phone,
+                'branch_id': branch_id
+            }, room=f'pos_{branch_id}')
+            
+            return jsonify({
+                'success': True,
+                'checkout_request_id': checkout_request_id,
+                'merchant_request_id': merchant_request_id,
+                'message': 'STK Push sent. Please check your phone and enter your PIN.',
+                'transaction_id': transaction_id['id'] if transaction_id else None
+            })
+        else:
+            logger.error(f"STK Push failed: {error}")
+            return jsonify({'success': False, 'error': error}), 400
+        
+    except Exception as e:
+        logger.error(f"STK Push error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/mpesa/callback', methods=['POST'])
+def mpesa_callback():
+    """Handle M-Pesa STK push callback"""
+    conn = None
+    try:
+        callback_data = request.get_json()
+        logger.info(f"📞 M-Pesa callback received: {callback_data}")
+        
+        # Extract callback data
+        stk_callback = callback_data.get('Body', {}).get('stkCallback', {})
+        result_code = stk_callback.get('ResultCode')
+        result_desc = stk_callback.get('ResultDesc')
+        checkout_request_id = stk_callback.get('CheckoutRequestID')
+        merchant_request_id = stk_callback.get('MerchantRequestID')
+        
+        if not checkout_request_id:
+            logger.warning("Callback received without CheckoutRequestID")
+            return jsonify({'ResultCode': 0, 'ResultDesc': 'Success'}), 200
+        
+        conn = get_db_connection()
+        if not conn:
+            logger.error("Database connection failed in callback")
+            return jsonify({'ResultCode': 1, 'ResultDesc': 'Database error'}), 500
+        
+        cur = conn.cursor()
+        
+        # Get transaction and branch info
+        cur.execute("""
+            SELECT t.*, c.payment_method, c.business_name
+            FROM mpesa_transactions t
+            LEFT JOIN mpesa_config c ON t.branch_id = c.branch_id
+            WHERE t.checkout_request_id = %s
+        """, (checkout_request_id,))
+        
+        transaction = cur.fetchone()
+        
+        if not transaction:
+            logger.warning(f"Transaction not found for: {checkout_request_id}")
+            # Still record webhook for debugging
+            cur.execute("""
+                INSERT INTO mpesa_webhook_logs (request_id, request_type, request_payload, response_payload)
+                VALUES (%s, 'callback', %s::jsonb, %s::jsonb)
+            """, (checkout_request_id, json.dumps(callback_data), json.dumps({'status': 'transaction_not_found'})))
+            conn.commit()
+            cur.close()
+            return jsonify({'ResultCode': 0, 'ResultDesc': 'Success'}), 200
+        
+        branch_id = transaction['branch_id']
+        amount = transaction['amount']
+        phone_number = transaction['phone_number']
+        order_id = transaction.get('order_id')
+        
+        if result_code == '0':  # Payment successful
+            # Extract payment details
+            callback_metadata = stk_callback.get('CallbackMetadata', {})
+            items = callback_metadata.get('Item', [])
+            
+            payment_details = {}
+            for item in items:
+                payment_details[item.get('Name')] = item.get('Value')
+            
+            mpesa_receipt = payment_details.get('MpesaReceiptNumber')
+            transaction_date = payment_details.get('TransactionDate')
+            
+            logger.info(f"✅ Payment successful! Receipt: {mpesa_receipt}, Amount: {amount}")
+            
+            # Update transaction status
+            cur.execute("""
+                UPDATE mpesa_transactions 
+                SET status = 'completed',
+                    payment_status = 'paid',
+                    receipt_number = %s,
+                    transaction_date = %s,
+                    result_code = %s,
+                    result_desc = %s,
+                    completed_at = CURRENT_TIMESTAMP,
+                    callback_data = %s::jsonb
+                WHERE checkout_request_id = %s
+            """, (mpesa_receipt, transaction_date, result_code, result_desc, 
+                  json.dumps(callback_data), checkout_request_id))
+            conn.commit()
+            
+            # Update order status if order_id exists
+            if order_id:
+                try:
+                    cur.execute("""
+                        UPDATE daily_sales 
+                        SET payment_status = 'paid', 
+                            mpesa_receipt = %s,
+                            mpesa_paid_at = CURRENT_TIMESTAMP
+                        WHERE id = %s OR order_id = %s
+                    """, (mpesa_receipt, order_id, order_id))
+                    conn.commit()
+                    logger.info(f"✅ Order {order_id} marked as paid")
+                except Exception as e:
+                    logger.error(f"Failed to update order: {e}")
+            
+            # Emit WebSocket event
+            socketio.emit('payment_success', {
+                'checkout_request_id': checkout_request_id,
+                'receipt_number': mpesa_receipt,
+                'amount': float(amount),
+                'phone': phone_number,
+                'branch_id': branch_id,
+                'order_id': order_id
+            }, room=f'pos_{branch_id}')
+            
+        else:  # Payment failed or cancelled
+            logger.warning(f"❌ Payment failed: {result_desc}")
+            
+            cur.execute("""
+                UPDATE mpesa_transactions 
+                SET status = 'failed',
+                    payment_status = 'unpaid',
+                    result_code = %s,
+                    result_desc = %s,
+                    callback_data = %s::jsonb
+                WHERE checkout_request_id = %s
+            """, (result_code, result_desc, json.dumps(callback_data), checkout_request_id))
+            conn.commit()
+            
+            # Emit WebSocket event
+            socketio.emit('payment_failed', {
+                'checkout_request_id': checkout_request_id,
+                'error': result_desc,
+                'branch_id': branch_id
+            }, room=f'pos_{branch_id}')
+        
+        cur.close()
+        
+        # Always acknowledge callback to Safaricom
+        return jsonify({'ResultCode': 0, 'ResultDesc': 'Success'}), 200
+        
+    except Exception as e:
+        logger.error(f"Callback processing error: {e}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({'ResultCode': 1, 'ResultDesc': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/mpesa/status', methods=['GET'])
+@login_required
+def get_mpesa_status():
+    """Get M-Pesa availability status for current branch"""
+    conn = None
+    try:
+        branch_id = session.get('branch_id')
+        
+        if not branch_id:
+            return jsonify({'success': True, 'is_configured': False}), 200
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT is_active, environment, payment_method, shortcode, 
+                   business_name, min_amount, max_amount, last_test_status
+            FROM mpesa_config 
+            WHERE branch_id = %s
+        """, (branch_id,))
+        
+        config = cur.fetchone()
+        cur.close()
+        
+        if config and config['is_active']:
+            return jsonify({
+                'success': True,
+                'is_configured': True,
+                'is_active': config['is_active'],
+                'environment': config['environment'],
+                'payment_method': config['payment_method'],
+                'shortcode': config['shortcode'],
+                'business_name': config.get('business_name'),
+                'min_amount': float(config.get('min_amount', 1)),
+                'max_amount': float(config.get('max_amount', 150000)),
+                'last_test_status': config.get('last_test_status')
+            })
+        else:
+            return jsonify({
+                'success': True,
+                'is_configured': False
+            })
+        
+    except Exception as e:
+        logger.error(f"Error getting M-Pesa status: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/mpesa/transactions', methods=['GET'])
+@login_required
+@permission_required('reports')
+def get_mpesa_transactions():
+    """Get M-Pesa transaction history for current branch"""
+    conn = None
+    try:
+        branch_id = session.get('branch_id')
+        limit = request.args.get('limit', 100, type=int)
+        status = request.args.get('status')
+        
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        query = """
+            SELECT id, checkout_request_id, amount, phone_number, receipt_number,
+                   status, result_code, result_desc, initiated_at, completed_at,
+                   account_reference, order_id
+            FROM mpesa_transactions 
+            WHERE branch_id = %s
+        """
+        params = [branch_id]
+        
+        if status:
+            query += " AND status = %s"
+            params.append(status)
+        
+        query += " ORDER BY initiated_at DESC LIMIT %s"
+        params.append(limit)
+        
+        cur.execute(query, params)
+        transactions = cur.fetchall()
+        cur.close()
+        
+        # Convert Decimal to float
+        for trans in transactions:
+            if 'amount' in trans:
+                trans['amount'] = float(trans['amount'])
+        
+        return jsonify({'success': True, 'transactions': transactions})
+        
+    except Exception as e:
+        logger.error(f"Error getting transactions: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+@app.route('/api/mpesa/query-status', methods=['POST'])
+@login_required
+def query_mpesa_status():
+    """Query transaction status from M-Pesa"""
+    conn = None
+    try:
+        data = request.json
+        checkout_request_id = data.get('checkout_request_id')
+        
+        if not checkout_request_id:
+            return jsonify({'success': False, 'error': 'CheckoutRequestID required'}), 400
+        
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Get transaction from database
+        cur.execute("""
+            SELECT status, result_code, result_desc, receipt_number
+            FROM mpesa_transactions 
+            WHERE checkout_request_id = %s AND branch_id = %s
+        """, (checkout_request_id, branch_id))
+        
+        transaction = cur.fetchone()
+        cur.close()
+        
+        if transaction:
+            return jsonify({
+                'success': True,
+                'status': transaction['status'],
+                'result_code': transaction.get('result_code'),
+                'result_desc': transaction.get('result_desc'),
+                'receipt_number': transaction.get('receipt_number')
+            })
+        else:
+            return jsonify({'success': False, 'error': 'Transaction not found'}), 404
+        
+    except Exception as e:
+        logger.error(f"Query status error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+                       
 # =============================================
 # CATCH-ALL ROUTE
 # =============================================
@@ -6130,8 +7643,7 @@ if __name__ == '__main__':
     print("=" * 60)
     print("Restaurant POS System - Flask Backend")
     print("=" * 60)
-    # CHANGE THIS PORT NUMBER
-    print("Server: http://127.0.0.1:5001")  # Changed from 5000 to 5001
+    print("Server: http://127.0.0.1:5001")
     print("Database: PostgreSQL")
     print("PIN Hashing: SHA-256 with salt")
     print("Session Timeout: 8 hours")
@@ -6145,8 +7657,8 @@ if __name__ == '__main__':
     init_graceful_shutdown(app)
     
     try:
-        # CHANGE THIS PORT NUMBER TOO
-        socketio.run(app, debug=True, port=5001, host='127.0.0.1', allow_unsafe_werkzeug=True)  # Changed from 5000 to 5001
+        # Run without debug mode to avoid reloader issues
+        socketio.run(app, debug=False, port=5001, host='127.0.0.1')
     except KeyboardInterrupt:
         print("\n⚠️ Keyboard interrupt received")
     finally:

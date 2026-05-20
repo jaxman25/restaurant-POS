@@ -188,6 +188,73 @@ const Validators = {
   },
 };
 
+// Single global escape key handler
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    UnifiedModalManager.closeTop();
+  }
+});
+
+// Handle clicks outside modal content
+document.addEventListener("click", (e) => {
+  if (e.target.classList.contains("modal")) {
+    // Only close if it's the topmost modal
+    const modalId = e.target.id;
+    if (UnifiedModalManager.isOpen(modalId)) {
+      const topModal =
+        UnifiedModalManager.openModals[
+          UnifiedModalManager.openModals.length - 1
+        ];
+      if (topModal && topModal.id === modalId) {
+        // Check if modal should close on backdrop click (default true)
+        const modalConfig = UnifiedModalManager.openModals.find(
+          (m) => m.id === modalId,
+        );
+        if (!modalConfig?.options?.closeOnBackdrop === false) {
+          UnifiedModalManager.close(modalId);
+        }
+      }
+    } else {
+      // If not in stack, just hide it
+      e.target.style.display = "none";
+    }
+  }
+});
+
+// Override existing modal open functions
+window.openUserManagement = function () {
+  if (hasPermission("manageUsers") || currentUser?.role === "admin") {
+    UnifiedModalManager.open("user-management-modal");
+  }
+};
+
+window.closeUserManagementModal = function () {
+  UnifiedModalManager.close("user-management-modal");
+};
+
+window.openMenuManagement = function () {
+  UnifiedModalManager.open("menu-management-modal");
+  loadMenuItemsForDisplay();
+};
+
+window.closeMenuManagementModal = function () {
+  UnifiedModalManager.close("menu-management-modal");
+};
+
+window.openRestaurantSettings = async function () {
+  if (hasPermission("settings") || currentUser?.role === "admin") {
+    await loadRestaurantInfoForSettings();
+    UnifiedModalManager.open("restaurant-settings-modal");
+  }
+};
+
+window.closeRestaurantSettingsModal = function () {
+  UnifiedModalManager.close("restaurant-settings-modal");
+};
+
+// Add for all other modals similarly
+
 // =============================================
 // IMPROVED NOTIFICATION WITH AUTO-DISMISS
 // =============================================
@@ -252,77 +319,479 @@ function showNotification(message, type = "info") {
 }
 
 // =============================================
-// UNIVERSAL MODAL MANAGER UTILITY
+// SINGLE UNIFIED MODAL MANAGER
 // =============================================
 
-// Centralized modal management to ensure all modals work correctly
 const ModalManager = {
-  modals: {
-    "user-management-modal": { isOpen: false },
-    "edit-user-modal": { isOpen: false },
-    "restaurant-settings-modal": { isOpen: false },
-    "menu-management-modal": { isOpen: false },
-    "tax-settings-modal": { isOpen: false },
-    "currency-settings-modal": { isOpen: false },
-    "language-settings-modal": { isOpen: false },
-    "hardware-settings-modal": { isOpen: false },
-    "customer-modal": { isOpen: false },
-    "customer-management-modal": { isOpen: false },
-    "add-inventory-modal": { isOpen: false },
-    "receive-stock-modal": { isOpen: false },
-    "delete-confirm-modal": { isOpen: false },
-    "payment-modal": { isOpen: false },
-    "security-settings-modal": { isOpen: false },
-    "audit-log-modal": { isOpen: false },
-    "change-pin-modal": { isOpen: false },
-    "add-branch-modal": { isOpen: false },
-    "view-branches-modal": { isOpen: false },
-    "edit-branch-modal": { isOpen: false },
-    "inventory-transactions-modal": { isOpen: false },
-  },
+  openModals: [],
+  baseZIndex: 10000,
 
-  openModal(modalId) {
-    try {
-      const modal = document.getElementById(modalId);
-      if (!modal) {
-        console.warn(`Modal not found: ${modalId}`);
-        return false;
-      }
-      modal.style.display = "flex";
-      if (this.modals[modalId]) {
-        this.modals[modalId].isOpen = true;
-      }
-      console.log(`✓ Opened modal: ${modalId}`);
-      return true;
-    } catch (error) {
-      console.error(`Failed to open modal ${modalId}:`, error);
+  /**
+   * Open a modal with proper z-index stacking
+   * @param {string} modalId - The ID of the modal element
+   * @param {Object} options - Optional configuration
+   * @param {boolean} options.closeOnBackdrop - Whether clicking backdrop closes modal (default: true)
+   * @param {Function} options.onOpen - Callback when modal opens
+   * @param {Function} options.onClose - Callback when modal closes
+   * @returns {boolean} - Whether the operation succeeded
+   */
+  open(modalId, options = {}) {
+    const modal = document.getElementById(modalId);
+    if (!modal) {
+      console.error(`❌ Modal not found: ${modalId}`);
       return false;
     }
+
+    // Don't open if already open - bring to front instead
+    if (this.isOpen(modalId)) {
+      this.bringToFront(modalId);
+      return true;
+    }
+
+    // Calculate new z-index based on stack depth
+    const newZIndex = this.baseZIndex + this.openModals.length + 1;
+
+    // Store modal data
+    this.openModals.push({
+      id: modalId,
+      modal: modal,
+      zIndex: newZIndex,
+      options: {
+        closeOnBackdrop: options.closeOnBackdrop !== false,
+        onOpen: options.onOpen || null,
+        onClose: options.onClose || null,
+      },
+      openedAt: Date.now(),
+    });
+
+    // Apply z-index and show modal
+    modal.style.zIndex = newZIndex;
+    modal.style.display = "flex";
+
+    // Disable body scroll for first modal only
+    if (this.openModals.length === 1) {
+      document.body.style.overflow = "hidden";
+      document.body.classList.add("modal-open");
+    }
+
+    // Call onOpen callback
+    if (options.onOpen) {
+      try {
+        options.onOpen();
+      } catch (e) {
+        console.error("onOpen error:", e);
+      }
+    }
+
+    // Dispatch event
+    const event = new CustomEvent("modal:opened", {
+      detail: {
+        modalId,
+        stackDepth: this.openModals.length,
+        zIndex: newZIndex,
+      },
+    });
+    document.dispatchEvent(event);
+
+    console.log(
+      `📂 Modal opened: ${modalId} (stack depth: ${this.openModals.length}, z-index: ${newZIndex})`,
+    );
+    return true;
   },
 
-  closeModal(modalId) {
-    try {
+  /**
+   * Close a specific modal
+   * @param {string} modalId - The ID of the modal to close
+   * @returns {boolean} - Whether the operation succeeded
+   */
+  close(modalId) {
+    const index = this.openModals.findIndex((m) => m.id === modalId);
+    if (index === -1) {
+      // Try direct DOM close as fallback
       const modal = document.getElementById(modalId);
-      if (!modal) {
-        console.warn(`Modal not found: ${modalId}`);
-        return false;
+      if (modal && modal.style.display === "flex") {
+        modal.style.display = "none";
+        console.log(`📂 Modal closed (direct): ${modalId}`);
+        return true;
       }
+      console.warn(`⚠️ Modal not found in stack: ${modalId}`);
+      return false;
+    }
+
+    const { modal, options } = this.openModals[index];
+
+    // Hide the modal
+    if (modal) {
       modal.style.display = "none";
-      if (this.modals[modalId]) {
-        this.modals[modalId].isOpen = false;
+    }
+
+    // Remove from stack
+    this.openModals.splice(index, 1);
+
+    // Re-enable body scroll if no modals left
+    if (this.openModals.length === 0) {
+      document.body.style.overflow = "";
+      document.body.classList.remove("modal-open");
+    }
+
+    // Call onClose callback
+    if (options.onClose) {
+      try {
+        options.onClose();
+      } catch (e) {
+        console.error("onClose error:", e);
       }
-      console.log(`✓ Closed modal: ${modalId}`);
-      return true;
-    } catch (error) {
-      console.error(`Failed to close modal ${modalId}:`, error);
-      return false;
+    }
+
+    // Dispatch event
+    const event = new CustomEvent("modal:closed", {
+      detail: { modalId, remainingDepth: this.openModals.length },
+    });
+    document.dispatchEvent(event);
+
+    console.log(
+      `📂 Modal closed: ${modalId} (remaining: ${this.openModals.length})`,
+    );
+    return true;
+  },
+
+  /**
+   * Close the topmost modal (for Escape key handler)
+   * @returns {boolean} - Whether a modal was closed
+   */
+  closeTop() {
+    if (this.openModals.length === 0) return false;
+    const topModal = this.openModals[this.openModals.length - 1];
+    return this.close(topModal.id);
+  },
+
+  /**
+   * Close all open modals
+   */
+  closeAll() {
+    const modalIds = [...this.openModals.map((m) => m.id)];
+    for (const modalId of modalIds) {
+      this.close(modalId);
     }
   },
 
+  /**
+   * Check if a modal is currently open
+   * @param {string} modalId - The ID of the modal
+   * @returns {boolean}
+   */
   isOpen(modalId) {
-    return this.modals[modalId]?.isOpen || false;
+    return this.openModals.some((m) => m.id === modalId);
+  },
+
+  /**
+   * Bring a modal to the front (increases its z-index)
+   * @param {string} modalId - The ID of the modal
+   * @returns {boolean}
+   */
+  bringToFront(modalId) {
+    const modalEntry = this.openModals.find((m) => m.id === modalId);
+    if (!modalEntry) return false;
+
+    const newZIndex = this.baseZIndex + this.openModals.length;
+    modalEntry.modal.style.zIndex = newZIndex;
+    modalEntry.zIndex = newZIndex;
+
+    // Move to end of stack (becomes topmost)
+    const index = this.openModals.indexOf(modalEntry);
+    if (index !== -1) {
+      this.openModals.splice(index, 1);
+      this.openModals.push(modalEntry);
+    }
+
+    console.log(
+      `📂 Modal brought to front: ${modalId} (z-index: ${newZIndex})`,
+    );
+    return true;
+  },
+
+  /**
+   * Get the current stack (for debugging)
+   * @returns {Array}
+   */
+  getStack() {
+    return [...this.openModals];
   },
 };
+
+// =============================================
+// GLOBAL EVENT HANDLERS (Single source of truth)
+// =============================================
+
+// Escape key closes topmost modal
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    ModalManager.closeTop();
+  }
+});
+
+// Click outside modal content closes the topmost modal
+document.addEventListener("click", (e) => {
+  // Only handle clicks on modal backdrops
+  if (e.target.classList && e.target.classList.contains("modal")) {
+    const modalId = e.target.id;
+    if (ModalManager.isOpen(modalId)) {
+      const modalEntry = ModalManager.openModals.find((m) => m.id === modalId);
+      // Only close if it's the topmost modal and closeOnBackdrop is true
+      const isTopmost =
+        ModalManager.openModals.length > 0 &&
+        ModalManager.openModals[ModalManager.openModals.length - 1].id ===
+          modalId;
+      const closeOnBackdrop = modalEntry?.options?.closeOnBackdrop !== false;
+
+      if (isTopmost && closeOnBackdrop) {
+        ModalManager.close(modalId);
+      }
+    } else {
+      // If modal is open but not in stack (shouldn't happen), still close it
+      e.target.style.display = "none";
+    }
+  }
+});
+
+// =============================================
+// WRAPPER FUNCTIONS FOR EXISTING ONCLICK HANDLERS
+// =============================================
+
+// Override existing modal open functions to use the unified manager
+window.openUserManagement = function () {
+  if (hasPermission("manageUsers") || currentUser?.role === "admin") {
+    ModalManager.open("user-management-modal");
+  } else {
+    showNotification("Access Denied", "error");
+  }
+};
+
+window.closeUserManagementModal = function () {
+  ModalManager.close("user-management-modal");
+};
+
+window.openMenuManagement = function () {
+  ModalManager.open("menu-management-modal");
+  loadMenuItemsForDisplay();
+};
+
+window.closeMenuManagementModal = function () {
+  ModalManager.close("menu-management-modal");
+};
+
+window.openRestaurantSettings = async function () {
+  if (hasPermission("settings") || currentUser?.role === "admin") {
+    await loadRestaurantInfoForSettings();
+    ModalManager.open("restaurant-settings-modal");
+  } else {
+    showNotification("Access Denied", "error");
+  }
+};
+
+window.closeRestaurantSettingsModal = function () {
+  ModalManager.close("restaurant-settings-modal");
+};
+
+window.openTaxSettings = function () {
+  if (hasPermission("settings") || currentUser?.role === "admin") {
+    ModalManager.open("tax-settings-modal");
+  } else {
+    showNotification("Access Denied", "error");
+  }
+};
+
+window.closeTaxSettingsModal = function () {
+  ModalManager.close("tax-settings-modal");
+};
+
+window.openCurrencySettings = function () {
+  if (hasPermission("settings") || currentUser?.role === "admin") {
+    ModalManager.open("currency-settings-modal");
+  } else {
+    showNotification("Access Denied", "error");
+  }
+};
+
+window.closeCurrencySettingsModal = function () {
+  ModalManager.close("currency-settings-modal");
+};
+
+window.openLanguageSettings = function () {
+  if (hasPermission("settings") || currentUser?.role === "admin") {
+    ModalManager.open("language-settings-modal");
+  } else {
+    showNotification("Access Denied", "error");
+  }
+};
+
+window.closeLanguageSettingsModal = function () {
+  ModalManager.close("language-settings-modal");
+};
+
+window.openHardwareSettings = function () {
+  if (hasPermission("settings") || currentUser?.role === "admin") {
+    ModalManager.open("hardware-settings-modal");
+  } else {
+    showNotification("Access Denied", "error");
+  }
+};
+
+window.closeHardwareSettingsModal = function () {
+  ModalManager.close("hardware-settings-modal");
+};
+
+window.openCustomerManagement = function () {
+  if (hasPermission("settings") || currentUser?.role === "admin") {
+    ModalManager.open("customer-management-modal");
+    renderCustomersTable();
+  } else {
+    showNotification("Access Denied", "error");
+  }
+};
+
+window.closeCustomerManagementModal = function () {
+  ModalManager.close("customer-management-modal");
+};
+
+window.showAddCustomerModal = function () {
+  // Reset form
+  document.getElementById("customer-id").value = "";
+  document.getElementById("customer-name").value = "";
+  document.getElementById("customer-phone").value = "";
+  document.getElementById("customer-email").value = "";
+  document.getElementById("customer-birthday").value = "";
+  document.getElementById("customer-points").value = "0";
+  document.getElementById("loyalty-points-group").style.display = "none";
+  document.getElementById("customer-modal-title").textContent =
+    "Add New Customer";
+
+  ModalManager.open("customer-modal");
+};
+
+window.closeCustomerModal = function () {
+  ModalManager.close("customer-modal");
+};
+
+window.openSecuritySettings = function () {
+  if (hasPermission("settings") || currentUser?.role === "admin") {
+    document.getElementById("session-timeout").value = sessionTimeout / 60000;
+    document.getElementById("max-login-attempts").value = maxLoginAttempts;
+    document.getElementById("lockout-duration").value = lockoutDuration / 60000;
+    ModalManager.open("security-settings-modal");
+  } else {
+    showNotification("Access Denied", "error");
+  }
+};
+
+window.closeSecuritySettingsModal = function () {
+  ModalManager.close("security-settings-modal");
+};
+
+window.openChangePinModal = function () {
+  document.getElementById("current-pin").value = "";
+  document.getElementById("new-pin").value = "";
+  document.getElementById("confirm-new-pin").value = "";
+  ModalManager.open("change-pin-modal");
+};
+
+window.closeChangePinModal = function () {
+  ModalManager.close("change-pin-modal");
+};
+
+window.showAddInventoryModal = function () {
+  if (hasPermission("inventory")) {
+    // Reset form
+    document.getElementById("new-item-name").value = "";
+    document.getElementById("new-item-unit").value = "kg";
+    document.getElementById("new-item-reorder").value = "";
+    document.getElementById("new-item-cost").value = "";
+
+    ModalManager.open("add-inventory-modal");
+    suggestInventoryItems();
+  } else {
+    showNotification("Access Denied", "error");
+  }
+};
+
+window.closeAddInventoryModal = function () {
+  ModalManager.close("add-inventory-modal");
+};
+
+window.showReceiveStockModal = function (itemId = null) {
+  if (hasPermission("inventory")) {
+    populateInventoryDropdown();
+    if (itemId) {
+      document.getElementById("receive-item").value = itemId;
+    }
+    ModalManager.open("receive-stock-modal");
+  } else {
+    showNotification("Access Denied", "error");
+  }
+};
+
+window.closeReceiveStockModal = function () {
+  ModalManager.close("receive-stock-modal");
+};
+
+window.showDeleteModal = function (itemId) {
+  itemToDelete = itemId;
+  deleteCallback = confirmDeleteItem;
+  document.getElementById("delete-message").textContent = __(
+    "Confirm Delete Inventory",
+  );
+  ModalManager.open("delete-confirm-modal");
+};
+
+window.closeDeleteModal = function () {
+  ModalManager.close("delete-confirm-modal");
+  itemToDelete = null;
+  deleteCallback = null;
+};
+
+window.processPayment = function () {
+  // ... existing payment validation code ...
+  ModalManager.open("payment-modal", { closeOnBackdrop: false });
+};
+
+window.closePaymentModal = function () {
+  ModalManager.close("payment-modal");
+};
+
+// Add wrapper for any other modals as needed
+window.openAddBranchModal = function () {
+  if (hasPermission("settings") || currentUser?.role === "admin") {
+    ModalManager.open("add-branch-modal");
+  } else {
+    showNotification("Access Denied", "error");
+  }
+};
+
+window.closeAddBranchModal = function () {
+  ModalManager.close("add-branch-modal");
+};
+
+window.showViewBranchesModal = function () {
+  if (hasPermission("settings") || currentUser?.role === "admin") {
+    ModalManager.open("view-branches-modal");
+    loadBranches().then(() => renderViewBranchesList());
+  } else {
+    showNotification("Access Denied", "error");
+  }
+};
+
+window.closeViewBranchesModal = function () {
+  ModalManager.close("view-branches-modal");
+};
+
+document.addEventListener("DOMContentLoaded", () => {
+  if (typeof ModalStack !== "undefined") {
+    console.warn(
+      "⚠️ ModalStack is defined. Consider using UnifiedModalManager for better modal handling.",
+    );
+  }
+});
 
 // =============================================
 // IMPROVED API CALL WITH RETRY LOGIC
@@ -806,13 +1275,40 @@ window.addInventoryItem = async function () {
 
 // Function to sync all cache to database (for recovery)
 async function syncAllToDatabase() {
-  showNotification("Syncing data to database...", "info");
+  console.log("🔄 Syncing all cached data to database...");
+  showNotification("Syncing all data to database...", "info");
+
+  const results = {
+    menuItems: { synced: 0, failed: 0, skipped: 0 },
+    inventory: { synced: 0, failed: 0, skipped: 0 },
+    customers: { synced: 0, failed: 0, skipped: 0 },
+    orders: { synced: 0, failed: 0, skipped: 0 },
+  };
 
   // Sync menu items
   const menuCache = JSON.parse(localStorage.getItem("menuItems") || "[]");
   for (const item of menuCache) {
-    if (!item.id || item.id.toString().startsWith("temp")) {
-      await saveMenuItemToDatabase(item);
+    try {
+      const response = await fetch("/api/menu-items", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          name: item.name,
+          price: item.price,
+          category: item.category,
+        }),
+      });
+      const data = await response.json();
+      if (data.success) {
+        results.menuItems.synced++;
+        console.log(`✅ Synced menu item: ${item.name}`);
+      } else {
+        results.menuItems.failed++;
+      }
+    } catch (error) {
+      console.error(`Error syncing menu item ${item.name}:`, error);
+      results.menuItems.failed++;
     }
   }
 
@@ -821,21 +1317,80 @@ async function syncAllToDatabase() {
     localStorage.getItem("inventoryItems") || "[]",
   );
   for (const item of inventoryCache) {
-    if (!item.id || item.id.toString().startsWith("temp")) {
-      await saveInventoryItemToDatabase(item);
+    try {
+      const response = await fetch("/api/inventory", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          name: item.name,
+          unit: item.unit,
+          reorder: item.reorder,
+          cost: item.cost,
+          stock: item.stock || 0,
+        }),
+      });
+      const data = await response.json();
+      if (data.success) {
+        results.inventory.synced++;
+        console.log(`✅ Synced inventory item: ${item.name}`);
+      } else {
+        results.inventory.failed++;
+      }
+    } catch (error) {
+      console.error(`Error syncing inventory item ${item.name}:`, error);
+      results.inventory.failed++;
     }
   }
 
   // Sync customers
   const customerCache = JSON.parse(localStorage.getItem("customers") || "[]");
   for (const customer of customerCache) {
-    if (!customer.id || customer.id.toString().startsWith("temp")) {
-      await saveCustomerToDatabase(customer);
+    try {
+      const response = await fetch("/api/customers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          name: customer.name,
+          phone: customer.phone,
+          email: customer.email,
+          birthday: customer.birthday,
+          loyaltyPoints: customer.loyaltyPoints || 0,
+        }),
+      });
+      const data = await response.json();
+      if (data.success) {
+        results.customers.synced++;
+        console.log(`✅ Synced customer: ${customer.name}`);
+      } else {
+        results.customers.failed++;
+      }
+    } catch (error) {
+      console.error(`Error syncing customer ${customer.name}:`, error);
+      results.customers.failed++;
     }
   }
 
-  showNotification("Sync completed!", "success");
-  location.reload();
+  const totalSynced =
+    results.menuItems.synced +
+    results.inventory.synced +
+    results.customers.synced;
+
+  if (totalSynced > 0) {
+    showNotification(`✅ Synced ${totalSynced} items to database`, "success");
+  } else {
+    showNotification("📋 No new items to sync", "info");
+  }
+
+  // Reload all data
+  await loadMenuItems();
+  await loadInventory();
+  await refreshCustomers();
+  renderMenu();
+
+  console.log("Sync results:", results);
+  return results;
 }
 
 // Add sync button to settings
@@ -854,7 +1409,7 @@ function addSyncButton() {
   if (backupCard) {
     const body = backupCard.querySelector(".settings-card-body");
     if (body && !body.querySelector(".sync-cache-btn")) {
-      // Add separator
+      // Add a separator line
       const separator = document.createElement("hr");
       separator.style.margin = "15px 0";
       body.appendChild(separator);
@@ -869,23 +1424,12 @@ function addSyncButton() {
       syncBtn.onclick = syncCacheToDatabase;
       body.appendChild(syncBtn);
 
-      // Add sync status button
-      const syncStatusBtn = document.createElement("button");
-      syncStatusBtn.className = "btn btn-info sync-status-btn";
-      syncStatusBtn.style.marginTop = "10px";
-      syncStatusBtn.style.width = "100%";
-      syncStatusBtn.innerHTML =
-        '<i class="fas fa-chart-line"></i> View Sync Status';
-      syncStatusBtn.onclick = showSyncStatusModal;
-      body.appendChild(syncStatusBtn);
-
       // Add hint text
       const hint = document.createElement("small");
       hint.className = "input-hint";
       hint.style.display = "block";
       hint.style.marginTop = "5px";
-      hint.textContent =
-        "Sync locally cached data to database. View pending sync items.";
+      hint.textContent = "Sync locally cached menu items to database";
       body.appendChild(hint);
     }
   }
@@ -2272,19 +2816,47 @@ function updateHardwareStatus() {
   const printerStatus = document.getElementById("printer-status");
   const scannerStatus = document.getElementById("scanner-status");
 
-  if (printerStatus) {
-    if (hardwareSettings.printer.type !== "none") {
-      printerStatus.className = "printer-status connected";
-    } else {
-      printerStatus.className = "printer-status disconnected";
-    }
-  }
+  // Load saved hardware settings
+  const savedHardware = localStorage.getItem("hardwareSettings");
+  if (savedHardware) {
+    try {
+      const settings = JSON.parse(savedHardware);
 
-  if (scannerStatus) {
-    if (hardwareSettings.scanner.mode !== "none") {
-      scannerStatus.className = "scanner-status connected";
-    } else {
+      if (printerStatus) {
+        if (settings.printer && settings.printer.type !== "none") {
+          printerStatus.className = "printer-status connected";
+          printerStatus.title = `Printer: ${settings.printer.type}`;
+          printerStatus.innerHTML = `<i class="fas fa-print"></i> <span>${__("printer")}: ${settings.printer.type}</span>`;
+        } else {
+          printerStatus.className = "printer-status disconnected";
+          printerStatus.title = "No printer configured";
+          printerStatus.innerHTML = `<i class="fas fa-print"></i> <span>${__("printer")}: ${__("Not Configured")}</span>`;
+        }
+      }
+
+      if (scannerStatus) {
+        if (settings.scanner && settings.scanner.mode !== "none") {
+          scannerStatus.className = "scanner-status connected";
+          scannerStatus.title = `Scanner: ${settings.scanner.mode}`;
+          scannerStatus.innerHTML = `<i class="fas fa-qrcode"></i> <span>${__("scanner")}: ${settings.scanner.mode}</span>`;
+        } else {
+          scannerStatus.className = "scanner-status disconnected";
+          scannerStatus.title = "No scanner configured";
+          scannerStatus.innerHTML = `<i class="fas fa-qrcode"></i> <span>${__("scanner")}: ${__("Not Configured")}</span>`;
+        }
+      }
+    } catch (e) {
+      console.error("Error parsing hardware settings:", e);
+    }
+  } else {
+    // Default disconnected state
+    if (printerStatus) {
+      printerStatus.className = "printer-status disconnected";
+      printerStatus.innerHTML = `<i class="fas fa-print"></i> <span>${__("printer")}: ${__("Not Configured")}</span>`;
+    }
+    if (scannerStatus) {
       scannerStatus.className = "scanner-status disconnected";
+      scannerStatus.innerHTML = `<i class="fas fa-qrcode"></i> <span>${__("scanner")}: ${__("Not Configured")}</span>`;
     }
   }
 }
@@ -2333,17 +2905,177 @@ function updatePrinterSettings() {
   const type = document.getElementById("printer-type").value;
   const networkSettings = document.getElementById("printer-network-settings");
   const usbSettings = document.getElementById("printer-usb-settings");
+  const bluetoothSettings = document.getElementById(
+    "printer-bluetooth-settings",
+  );
+  const thermalSettings = document.getElementById("printer-thermal-settings");
 
-  networkSettings.style.display = type === "network" ? "block" : "none";
-  usbSettings.style.display = type === "usb" ? "block" : "none";
+  // Hide all settings panels first
+  if (networkSettings) networkSettings.style.display = "none";
+  if (usbSettings) usbSettings.style.display = "none";
+  if (bluetoothSettings) bluetoothSettings.style.display = "none";
+  if (thermalSettings) thermalSettings.style.display = "none";
+
+  // Show relevant settings based on printer type
+  switch (type) {
+    case "network":
+      if (networkSettings) networkSettings.style.display = "block";
+      break;
+    case "usb":
+      if (usbSettings) usbSettings.style.display = "block";
+      break;
+    case "bluetooth":
+      if (bluetoothSettings) bluetoothSettings.style.display = "block";
+      break;
+    case "thermal":
+    case "thermal-58":
+      if (thermalSettings) thermalSettings.style.display = "block";
+      break;
+  }
+
+  // Save current selection to localStorage
+  const printerSettings = {
+    type: type,
+    ip: document.getElementById("printer-ip")?.value || "",
+    port: document.getElementById("printer-port")?.value || 9100,
+    vid: document.getElementById("printer-vid")?.value || "",
+    pid: document.getElementById("printer-pid")?.value || "",
+    copies: parseInt(document.getElementById("receipt-copies")?.value || 1),
+    autoPrintReceipt:
+      document.getElementById("auto-print-receipt")?.checked || false,
+    autoPrintKitchen:
+      document.getElementById("auto-print-kitchen")?.checked || false,
+  };
+
+  localStorage.setItem("printerSettings", JSON.stringify(printerSettings));
+
+  // Update hardware settings globally
+  if (typeof hardwareSettings !== "undefined") {
+    hardwareSettings.printer = printerSettings;
+    localStorage.setItem("hardwareSettings", JSON.stringify(hardwareSettings));
+  }
+
+  console.log(`✅ Printer settings updated: ${type}`);
+}
+
+// Add Bluetooth settings UI update
+function updateBluetoothPrinterSettings() {
+  const deviceSelect = document.getElementById("bluetooth-device-select");
+  if (deviceSelect && navigator.bluetooth) {
+    deviceSelect.innerHTML =
+      '<option value="">-- Select Bluetooth Device --</option>';
+  }
+}
+
+// Add thermal printer paper size settings
+function updateThermalPrinterSettings() {
+  const paperSize =
+    document.getElementById("printer-type").value === "thermal-58"
+      ? "58mm"
+      : "80mm";
+  const paperSizeDisplay = document.getElementById("paper-size-display");
+  if (paperSizeDisplay) {
+    paperSizeDisplay.textContent = paperSize;
+  }
 }
 
 // Update scanner mode
 function updateScannerMode() {
   const mode = document.getElementById("scanner-mode").value;
   const serialSettings = document.getElementById("scanner-serial-settings");
+  const usbSettings = document.getElementById("scanner-usb-settings");
+  const bluetoothSettings = document.getElementById(
+    "scanner-bluetooth-settings",
+  );
 
-  serialSettings.style.display = mode === "serial" ? "block" : "none";
+  // Hide all settings panels
+  if (serialSettings) serialSettings.style.display = "none";
+  if (usbSettings) usbSettings.style.display = "none";
+  if (bluetoothSettings) bluetoothSettings.style.display = "none";
+
+  // Show relevant settings
+  switch (mode) {
+    case "serial":
+      if (serialSettings) serialSettings.style.display = "block";
+      break;
+    case "usb":
+      if (usbSettings) usbSettings.style.display = "block";
+      // Attempt to auto-connect USB scanner
+      if (typeof connectUSBScanner === "function") {
+        setTimeout(() => connectUSBScanner(), 500);
+      }
+      break;
+    case "bluetooth":
+      if (bluetoothSettings) bluetoothSettings.style.display = "block";
+      // Scan for Bluetooth devices
+      scanForBluetoothScanners();
+      break;
+  }
+
+  // Save scanner settings to localStorage
+  const scannerSettings = {
+    mode: mode,
+    port: document.getElementById("scanner-port")?.value || "COM1",
+    baud: parseInt(document.getElementById("scanner-baud")?.value || 9600),
+    addEnter: document.getElementById("scanner-add-line")?.checked || true,
+    beep: document.getElementById("scanner-beep")?.checked || true,
+    autoConnect:
+      document.getElementById("scanner-auto-connect")?.checked || false,
+  };
+
+  localStorage.setItem("scannerSettings", JSON.stringify(scannerSettings));
+
+  // Update hardware settings globally
+  if (typeof hardwareSettings !== "undefined") {
+    hardwareSettings.scanner = scannerSettings;
+    localStorage.setItem("hardwareSettings", JSON.stringify(hardwareSettings));
+  }
+
+  console.log(`✅ Scanner mode updated: ${mode}`);
+}
+
+// Bluetooth scanner scanning function
+async function scanForBluetoothScanners() {
+  if (!navigator.bluetooth) {
+    console.warn("Web Bluetooth API not supported");
+    showNotification("Bluetooth not supported in this browser", "warning");
+    return;
+  }
+
+  try {
+    const device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: false,
+      filters: [
+        { services: ["battery_service"] },
+        { namePrefix: "Scanner" },
+        { namePrefix: "BCR" },
+        { namePrefix: "HID" },
+      ],
+      optionalServices: ["device_information"],
+    });
+
+    console.log("Bluetooth scanner selected:", device.name);
+    showNotification(`Scanner connected: ${device.name}`, "success");
+
+    // Save scanner info
+    localStorage.setItem("bluetoothScannerName", device.name);
+    localStorage.setItem("bluetoothScannerId", device.id);
+
+    // Update UI
+    const deviceSelect = document.getElementById("bluetooth-scanner-select");
+    if (deviceSelect) {
+      const option = document.createElement("option");
+      option.value = device.id;
+      option.textContent = device.name;
+      option.selected = true;
+      deviceSelect.appendChild(option);
+    }
+  } catch (error) {
+    console.error("Bluetooth scanner selection error:", error);
+    if (error.name !== "NotFoundError") {
+      showNotification("Failed to connect Bluetooth scanner", "error");
+    }
+  }
 }
 
 // Test printer
@@ -4008,6 +4740,78 @@ async function migratePINs() {
   }
 }
 
+// Helper function to migrate plain text PINs to hashed format (for DOMContentLoaded)
+async function migratePlainTextPINs() {
+  const users = JSON.parse(localStorage.getItem("users") || "[]");
+  let migrated = false;
+
+  for (let i = 0; i < users.length; i++) {
+    const user = users[i];
+    // Check if PIN is plain text (6-8 digits, not a hash)
+    if (user.pin && /^\d{6,8}$/.test(user.pin)) {
+      console.log(`🔄 Migrating PIN for user: ${user.name}`);
+      user.pin = await hashPIN(user.pin);
+      migrated = true;
+    }
+  }
+
+  if (migrated) {
+    localStorage.setItem("users", JSON.stringify(users));
+    console.log("✅ PIN migration complete - all PINs are now hashed");
+    showNotification(
+      "PIN security upgrade complete. Please login again.",
+      "info",
+    );
+  }
+
+  return migrated;
+}
+
+async function loadRestaurantInfoForSettings() {
+  try {
+    const response = await fetch("/api/restaurant/info", {
+      credentials: "include",
+    });
+    const info = await response.json();
+
+    document.getElementById("settings-restaurant-name").value = info.name || "";
+    document.getElementById("settings-restaurant-address").value =
+      info.address || "";
+    document.getElementById("settings-restaurant-city").value = info.city || "";
+    document.getElementById("settings-restaurant-state").value =
+      info.state || "";
+    document.getElementById("settings-restaurant-zip").value = info.zip || "";
+    document.getElementById("settings-restaurant-phone").value =
+      info.phone || "";
+
+    if (info.logo) {
+      document.getElementById("logo-preview").src = info.logo;
+      document.getElementById("logo-preview").style.display = "block";
+      document.getElementById("logo-placeholder").style.display = "none";
+      document.getElementById("remove-logo-btn").style.display = "inline-flex";
+      window.tempLogoData = info.logo;
+    } else {
+      document.getElementById("logo-preview").style.display = "none";
+      document.getElementById("logo-placeholder").style.display = "flex";
+      document.getElementById("remove-logo-btn").style.display = "none";
+      window.tempLogoData = null;
+    }
+  } catch (error) {
+    console.error("Failed to load restaurant info:", error);
+    const info = JSON.parse(localStorage.getItem("restaurantInfo") || "{}");
+    document.getElementById("settings-restaurant-name").value = info.name || "";
+    document.getElementById("settings-restaurant-address").value =
+      info.address || "";
+    document.getElementById("settings-restaurant-city").value = info.city || "";
+    document.getElementById("settings-restaurant-state").value =
+      info.state || "";
+    document.getElementById("settings-restaurant-zip").value = info.zip || "";
+    document.getElementById("settings-restaurant-phone").value =
+      info.phone || "";
+    // ... handle logo similarly
+  }
+}
+
 // =============================================
 // SESSION MANAGEMENT
 // =============================================
@@ -4015,7 +4819,6 @@ async function migratePINs() {
 let sessionTimerInterval = null;
 let sessionWarningShown = false;
 
-// Initialize session management after login
 // Initialize session management after login
 function initSessionManagement() {
   console.log("🕐 Initializing session management...");
@@ -5057,7 +5860,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   loadAuditLogs();
 
   // Migrate existing PINs to hashed
-  migratePINs();
+  await migratePlainTextPINs();
 
   // Initialize currency from localStorage
   initCurrency();
@@ -5177,6 +5980,91 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }, 30000); // Sync every 30 seconds
 });
+
+// Function to initialize default data for new installations
+function initializeDefaultData() {
+  console.log("🆕 Initializing default data for new installation...");
+
+  // Check if we already have data
+  const existingMenu = localStorage.getItem("menuItems");
+  if (existingMenu && JSON.parse(existingMenu).length > 0) {
+    console.log("Data already exists, skipping initialization");
+    return;
+  }
+
+  // Default menu items
+  const defaultMenuItems = [
+    { id: Date.now() + 1, name: "Nyama Choma", price: 800, category: "Mains" },
+    { id: Date.now() + 2, name: "Ugali", price: 150, category: "Sides" },
+    { id: Date.now() + 3, name: "Sukuma Wiki", price: 120, category: "Sides" },
+    {
+      id: Date.now() + 4,
+      name: "Kachumbari",
+      price: 100,
+      category: "Appetizers",
+    },
+    { id: Date.now() + 5, name: "Soda", price: 80, category: "Drinks" },
+    { id: Date.now() + 6, name: "Chapati", price: 50, category: "Sides" },
+  ];
+
+  localStorage.setItem("menuItems", JSON.stringify(defaultMenuItems));
+
+  // Default inventory items
+  const defaultInventory = [
+    {
+      id: Date.now() + 100,
+      name: "Beef",
+      stock: 50,
+      unit: "kg",
+      reorder: 10,
+      cost: 500,
+    },
+    {
+      id: Date.now() + 101,
+      name: "Maize Flour",
+      stock: 100,
+      unit: "kg",
+      reorder: 20,
+      cost: 120,
+    },
+    {
+      id: Date.now() + 102,
+      name: "Sukuma Wiki",
+      stock: 30,
+      unit: "bunch",
+      reorder: 5,
+      cost: 50,
+    },
+  ];
+
+  localStorage.setItem("inventoryItems", JSON.stringify(defaultInventory));
+
+  // Default customers (sample)
+  const defaultCustomers = [
+    {
+      id: Date.now() + 200,
+      name: "John Doe",
+      phone: "0712345678",
+      email: "john@example.com",
+      loyaltyPoints: 150,
+      totalSpent: 15000,
+      visitCount: 15,
+    },
+    {
+      id: Date.now() + 201,
+      name: "Jane Smith",
+      phone: "0723456789",
+      email: "jane@example.com",
+      loyaltyPoints: 800,
+      totalSpent: 80000,
+      visitCount: 25,
+    },
+  ];
+
+  localStorage.setItem("customers", JSON.stringify(defaultCustomers));
+
+  console.log("✅ Default data initialized successfully");
+}
 
 // =============================================
 // SETUP FUNCTIONS
@@ -5357,6 +6245,9 @@ async function completeSetup() {
     '<i class="fas fa-spinner fa-spin"></i> Setting up...';
   completeBtn.disabled = true;
 
+  // Hash the PIN before saving
+  const hashedPin = await hashPIN(adminPin);
+
   try {
     const response = await fetch(`${API_BASE}/api/setup/init`, {
       method: "POST",
@@ -5374,12 +6265,12 @@ async function completeSetup() {
     const data = await response.json();
 
     if (data.success) {
-      // Save to localStorage as backup
+      // Save to localStorage as backup with HASHED PIN
       const initialUsers = [
         {
           id: 1,
           name: adminName,
-          pin: await hashPIN(adminPin),
+          pin: hashedPin, // Use HASHED PIN, not plain text!
           email: adminEmail,
           role: "admin",
           permissions: adminUser.permissions,
@@ -5441,7 +6332,7 @@ async function completeSetup() {
     console.error("Setup failed:", error);
 
     // =============================================
-    // OFFLINE FALLBACK - Save to localStorage only
+    // OFFLINE FALLBACK - Save to localStorage only with HASHED PIN
     // =============================================
 
     console.log("⚠️ API unavailable - saving setup to localStorage only");
@@ -5460,14 +6351,11 @@ async function completeSetup() {
       created_at: new Date().toISOString(),
     };
 
-    // Hash the PIN for storage
-    const hashedPin = await hashPIN(adminPin);
-
-    // Create admin user
+    // Create admin user with HASHED PIN (already hashed above)
     const adminUserLocal = {
       id: 1,
       name: adminName,
-      pin: hashedPin,
+      pin: hashedPin, // Use the already hashed PIN
       email: adminEmail || "",
       role: "admin",
       permissions: adminUser.permissions,
@@ -5550,6 +6438,7 @@ async function completeSetup() {
       ];
       localStorage.setItem("inventoryItems", JSON.stringify(minimalInventory));
     } else if (setupOption === "demo") {
+      // ... demo data remains the same ...
       const demoMenu = [
         {
           id: Date.now() + 1,
@@ -5917,7 +6806,6 @@ function updateSidebarLogo(info) {
 }
 
 // LOGIN FUNCTION
-
 async function login() {
   console.log("🔐 LOGIN FUNCTION STARTED");
 
@@ -6018,7 +6906,7 @@ async function login() {
             requestNotificationPermission();
           }
         }
-      }, 2000); // 2 second delay to ensure everything is stable
+      }, 2000);
     } else {
       // Handle failed login
       console.error("Login failed:", data);
@@ -6035,18 +6923,26 @@ async function login() {
       // Try to login from localStorage
       const users = JSON.parse(localStorage.getItem("users") || "[]");
       let foundUser = null;
+      let usedHashedComparison = false;
 
       for (const user of users) {
         let isValid = false;
 
-        // Check if PIN is hashed or plain text
-        if (user.pin && user.pin.length === 64) {
-          // Hashed PIN
+        // Check if PIN is hashed (64 characters hex)
+        if (
+          user.pin &&
+          user.pin.length === 64 &&
+          /^[a-f0-9]{64}$/i.test(user.pin)
+        ) {
+          // Hashed PIN - use hashPIN function
           const currentHash = await hashPIN(currentPin);
           isValid = currentHash === user.pin;
+          usedHashedComparison = true;
+          console.log("🔐 Testing hashed PIN - valid:", isValid);
         } else {
-          // Plain text PIN (legacy)
+          // Plain text PIN (legacy or setup issue)
           isValid = currentPin === user.pin;
+          console.log("🔐 Testing plain PIN - valid:", isValid);
         }
 
         if (isValid) {
@@ -6057,6 +6953,7 @@ async function login() {
 
       if (foundUser) {
         console.log("✅ Offline login successful for user:", foundUser.name);
+        console.log("📊 Used hashed comparison:", usedHashedComparison);
 
         currentUser = foundUser;
 
@@ -6135,13 +7032,19 @@ async function login() {
         clearPin();
 
         // Show notification
-        showNotification(
-          `Welcome ${currentUser.name}! (Offline Mode)`,
-          "success",
-        );
+        let notificationMessage = `Welcome ${currentUser.name}! (Offline Mode)`;
+        if (!usedHashedComparison) {
+          notificationMessage +=
+            " - Please update your PIN for better security";
+        }
+        showNotification(notificationMessage, "success");
 
         console.log(
           `✅ User ${currentUser.name} logged in offline at ${new Date().toLocaleString()}`,
+        );
+        console.log(
+          "📊 PIN format:",
+          usedHashedComparison ? "Hashed ✓" : "Plain Text ⚠️",
         );
 
         // Try to initialize WebSocket (will reconnect when online)
@@ -6236,19 +7139,11 @@ function initWebSocket() {
     return;
   }
 
-  // Don't initialize if already trying to connect
-  if (socketReconnectTimer) {
-    console.log("WebSocket reconnection already pending");
-    return;
-  }
-
   // Clean up any existing socket properly
   if (socket) {
     console.log("Cleaning up existing WebSocket connection...");
     try {
-      // Remove all listeners first
       socket.removeAllListeners();
-      // Disconnect without triggering reconnect
       socket.disconnect();
     } catch (e) {
       console.error("Error cleaning up socket:", e);
@@ -6267,9 +7162,7 @@ function initWebSocket() {
       console.error(
         "Socket.IO library not loaded. Make sure socket.io client is included.",
       );
-      // Retry after 2 seconds
-      socketReconnectTimer = setTimeout(() => {
-        socketReconnectTimer = null;
+      setTimeout(() => {
         if (currentUser && !socketConnected) {
           console.log("Retrying WebSocket initialization...");
           initWebSocket();
@@ -6278,14 +7171,17 @@ function initWebSocket() {
       return;
     }
 
+    // FIX: Use polling as primary transport to avoid frame header issues
     socket = io({
-      transports: ["websocket", "polling"],
+      transports: ["polling", "websocket"], // Try polling first, then upgrade
+      upgrade: true,
       reconnection: true,
       reconnectionAttempts: 10,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
       timeout: 20000,
       autoConnect: true,
+      forceNew: true, // Force a new connection
     });
 
     // Connection events
@@ -6323,7 +7219,6 @@ function initWebSocket() {
         }
       }
 
-      // Don't show success notification on every reconnect to avoid spam
       if (socketReconnectAttempts === 0) {
         showNotification("Real-time connection established", "success");
       }
@@ -6333,7 +7228,6 @@ function initWebSocket() {
       console.log(`🔌 WebSocket disconnected: ${reason}`);
       socketConnected = false;
 
-      // Don't show notification for intentional disconnects or page navigation
       if (
         reason !== "io client disconnect" &&
         reason !== "transport close" &&
@@ -6359,7 +7253,6 @@ function initWebSocket() {
       socketConnected = true;
       socketReconnectAttempts = 0;
 
-      // Re-join rooms after reconnect
       if (currentUser) {
         const hasKitchenAccess =
           hasPermission("kitchen") || currentUser?.role === "cook";
@@ -6387,8 +7280,6 @@ function initWebSocket() {
     // Handle new orders in kitchen
     socket.on("new_order", (order) => {
       console.log("🆕 New order received:", order);
-
-      // Add to kitchen orders array
       const newOrder = {
         id: order.order_id,
         table_number: order.table,
@@ -6397,31 +7288,21 @@ function initWebSocket() {
         created_by: order.staff,
         items: order.items,
       };
-
       if (typeof kitchenOrders !== "undefined") {
         kitchenOrders.unshift(newOrder);
-
-        // Update UI if kitchen tab is active
         if (
           document.getElementById("kitchen-tab")?.classList.contains("active")
         ) {
           renderKitchenOrders();
         }
-
-        // Update kitchen badge
         updateKitchenBadges();
-
-        // Play notification sound
         playNewOrderSound();
-
-        // Show desktop notification if permitted
         if (Notification.permission === "granted") {
           new Notification("New Order!", {
             body: `Order #${order.order_id} from ${order.table}`,
             icon: "/static/logo.png",
           });
         }
-
         showNotification(
           `📢 New order #${order.order_id} from ${order.table}!`,
           "info",
@@ -6432,24 +7313,18 @@ function initWebSocket() {
     // Handle inventory updates
     socket.on("inventory_updated", (data) => {
       console.log("📦 Inventory update received:", data);
-
-      // Refresh inventory if inventory tab is open
       if (
         document.getElementById("inventory-tab")?.classList.contains("active")
       ) {
         loadInventory();
       }
-
-      // Update low stock alerts
       updateLowStockAlerts();
     });
 
     // Handle order status changes
     socket.on("order_status_changed", (data) => {
       console.log("🔄 Order status changed:", data);
-
       if (typeof kitchenOrders !== "undefined") {
-        // Update order in kitchen orders
         const orderIndex = kitchenOrders.findIndex(
           (o) => o.id === data.order_id,
         );
@@ -6480,7 +7355,6 @@ function initWebSocket() {
     // Handle table status changes
     socket.on("table_status_changed", (data) => {
       console.log("🪑 Table status changed:", data);
-      // Refresh tables if on overview or POS tab
       if (
         document.getElementById("overview-tab")?.classList.contains("active") ||
         document.getElementById("pos-tab")?.classList.contains("active")
@@ -6677,8 +7551,6 @@ function applyPermissions() {
     };
   }
 
-  console.log("📊 Final permissions object:", currentUser.permissions);
-
   const perms = currentUser.permissions;
   const userRole = currentUser.role;
 
@@ -6721,9 +7593,23 @@ function applyPermissions() {
   const showOverview = userRole !== "cook";
   setElementVisibility("nav-overview", showOverview);
 
-  // Log the final state
+  // INVENTORY ACTION BUTTONS - Show if user has inventory permission
+  setElementVisibility("inventory-actions", perms.inventory === true);
+
+  // KITCHEN CLEAR BUTTON - Show if user has reports.print or settings permission
+  const showClearButton =
+    perms.reports === true || perms.settings === true || userRole === "admin";
+  const clearBtn = document.getElementById("clear-completed-btn");
+  if (clearBtn) {
+    clearBtn.style.display = showClearButton ? "inline-flex" : "none";
+    console.log(
+      `   clear-completed-btn: ${showClearButton ? "SHOWN" : "HIDDEN"}`,
+    );
+  }
+
   console.log("✅ Permissions applied:", {
     showInventory: perms.inventory,
+    showInventoryActions: perms.inventory,
     showReports: perms.reports,
     showSettings:
       perms.settings === true ||
@@ -6732,6 +7618,7 @@ function applyPermissions() {
     showKitchen: showKitchen,
     showPOS: showPOS,
     showOverview: showOverview,
+    showClearButton: showClearButton,
   });
 }
 
@@ -6866,6 +7753,12 @@ async function openUserManagement() {
 
   // Update role preview
   updateRolePreview();
+
+  const modal = document.getElementById("user-management-modal");
+  const customerModal = document.getElementById("customer-management-modal");
+
+  modal.style.display = "flex";
+  bringModalToFront(modal);
 }
 
 // Close user management modal
@@ -7513,7 +8406,11 @@ async function editUser(userId) {
 
   // IMPORTANT: Don't close the parent modal, just open the edit modal on top
   // The edit modal will be layered above the user management modal
-  document.getElementById("edit-user-modal").style.display = "flex";
+  const modal = document.getElementById("edit-user-modal");
+  if (modal) {
+    modal.style.display = "flex";
+    bringModalToFront(modal);
+  }
 }
 
 // Close edit user modal
@@ -7663,6 +8560,12 @@ async function confirmDeleteUser() {
     const data = await response.json();
 
     if (data.success) {
+      // Close edit-user-modal if it's open for this user
+      const editUserModal = document.getElementById("edit-user-modal");
+      if (editUserModal && editUserModal.style.display === "flex") {
+        closeEditUserModal();
+      }
+
       await loadUsers();
       renderUsersList(users);
       addAuditLog(
@@ -7690,6 +8593,12 @@ async function confirmDeleteUser() {
         name: deletedUser?.name,
       });
 
+      // Close edit-user-modal if it's open for this user
+      const editUserModal = document.getElementById("edit-user-modal");
+      if (editUserModal && editUserModal.style.display === "flex") {
+        closeEditUserModal();
+      }
+
       renderUsersList(users);
       addAuditLog(
         currentUser.name,
@@ -7701,6 +8610,8 @@ async function confirmDeleteUser() {
         "warning",
       );
     }
+  } finally {
+    closeDeleteModal();
   }
 }
 
@@ -8932,73 +9843,131 @@ async function deleteMenuItem(itemId) {
   }
 }
 
+// COMPLETE VERSION - Syncs all data types
 async function syncCacheToDatabase() {
-  showNotification("Syncing cache to database...", "info");
+  showNotification("Syncing all cache to database...", "info");
 
-  const cachedItems = JSON.parse(localStorage.getItem("menuItems") || "[]");
+  const results = {
+    menuItems: { synced: 0, failed: 0, skipped: 0 },
+    inventory: { synced: 0, failed: 0, skipped: 0 },
+    customers: { synced: 0, failed: 0, skipped: 0 },
+  };
 
-  if (cachedItems.length === 0) {
-    showNotification("No items in cache to sync", "info");
-    return;
-  }
-
-  let synced = 0;
-  let failed = 0;
-
-  for (const item of cachedItems) {
+  // Sync menu items
+  const cachedMenuItems = JSON.parse(localStorage.getItem("menuItems") || "[]");
+  for (const item of cachedMenuItems) {
     try {
-      // Check if item exists in database
-      const checkResponse = await fetch("/api/menu-items", {
+      const response = await fetch("/api/menu-items", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         credentials: "include",
+        body: JSON.stringify({
+          name: item.name,
+          price: item.price,
+          category: item.category,
+        }),
       });
-      const data = await checkResponse.json();
-
-      const exists = data.items?.some(
-        (dbItem) => dbItem.name.toLowerCase() === item.name.toLowerCase(),
-      );
-
-      if (!exists) {
-        // Add to database
-        const addResponse = await fetch("/api/menu-items", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            name: item.name,
-            price: item.price,
-            category: item.category,
-          }),
-        });
-
-        const addData = await addResponse.json();
-        if (addData.success) {
-          synced++;
-          console.log(`Synced: ${item.name}`);
-        } else {
-          failed++;
-        }
+      const data = await response.json();
+      if (data.success) {
+        results.menuItems.synced++;
       } else {
-        console.log(`Already exists: ${item.name}`);
+        results.menuItems.failed++;
       }
     } catch (error) {
-      console.error(`Failed to sync ${item.name}:`, error);
-      failed++;
+      console.error(`Failed to sync menu item: ${item.name}`, error);
+      results.menuItems.failed++;
     }
   }
 
-  // Refresh menu from database
+  // Sync inventory items
+  const cachedInventory = JSON.parse(
+    localStorage.getItem("inventoryItems") || "[]",
+  );
+  for (const item of cachedInventory) {
+    try {
+      const response = await fetch("/api/inventory", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          name: item.name,
+          unit: item.unit,
+          reorder: item.reorder,
+          cost: item.cost,
+          stock: item.stock || 0,
+        }),
+      });
+      const data = await response.json();
+      if (data.success) {
+        results.inventory.synced++;
+      } else {
+        results.inventory.failed++;
+      }
+    } catch (error) {
+      console.error(`Failed to sync inventory item: ${item.name}`, error);
+      results.inventory.failed++;
+    }
+  }
+
+  // Sync customers
+  const cachedCustomers = JSON.parse(localStorage.getItem("customers") || "[]");
+  for (const customer of cachedCustomers) {
+    try {
+      const response = await fetch("/api/customers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          name: customer.name,
+          phone: customer.phone,
+          email: customer.email,
+          birthday: customer.birthday,
+          loyaltyPoints: customer.loyaltyPoints || 0,
+        }),
+      });
+      const data = await response.json();
+      if (data.success) {
+        results.customers.synced++;
+      } else {
+        results.customers.failed++;
+      }
+    } catch (error) {
+      console.error(`Failed to sync customer: ${customer.name}`, error);
+      results.customers.failed++;
+    }
+  }
+
+  // Show summary
+  const totalSynced =
+    results.menuItems.synced +
+    results.inventory.synced +
+    results.customers.synced;
+  const totalFailed =
+    results.menuItems.failed +
+    results.inventory.failed +
+    results.customers.failed;
+
+  if (totalSynced > 0) {
+    showNotification(
+      `✅ Synced ${totalSynced} items (${totalFailed} failed)`,
+      "success",
+    );
+  } else if (totalFailed > 0) {
+    showNotification(`⚠️ Sync failed for ${totalFailed} items`, "warning");
+  } else {
+    showNotification("📋 No items to sync", "info");
+  }
+
+  // Refresh data
   await loadMenuItems();
+  await loadInventory();
+  await refreshCustomers();
   renderMenu();
   if (
     document.getElementById("menu-management-modal").style.display === "flex"
   ) {
     loadMenuItemsForDisplay();
   }
-
-  showNotification(
-    `Sync complete! Added ${synced} items, ${failed} failed.`,
-    synced > 0 ? "success" : "info",
-  );
 }
 
 // Add a button to call this function
@@ -9045,24 +10014,29 @@ function addSyncButton() {
 
 // Call addSyncButton when settings tab becomes active
 document.addEventListener("DOMContentLoaded", function () {
-  // ... existing code ...
-
-  // Add sync button when settings tab is shown
-  const observer = new MutationObserver(function (mutations) {
-    mutations.forEach(function (mutation) {
-      if (
-        mutation.target.id === "settings-tab" &&
-        mutation.target.classList.contains("active")
-      ) {
-        setTimeout(addSyncButton, 500);
-      }
+  // Add restore button when settings tab is shown
+  const settingsTab = document.getElementById("settings-tab");
+  if (settingsTab) {
+    let restoreButtonAdded = false;
+    const restoreObserver = new MutationObserver(function (mutations) {
+      mutations.forEach(function (mutation) {
+        if (
+          mutation.target.id === "settings-tab" &&
+          mutation.target.classList.contains("active") &&
+          !restoreButtonAdded
+        ) {
+          restoreButtonAdded = true;
+          setTimeout(addRestoreButton, 500);
+          restoreObserver.disconnect();
+        }
+      });
     });
-  });
 
-  observer.observe(document.getElementById("settings-tab"), {
-    attributes: true,
-    attributeFilter: ["class"],
-  });
+    restoreObserver.observe(settingsTab, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+  }
 });
 
 // Safe text content
@@ -9119,10 +10093,15 @@ function closeTaxSettingsModal() {
 async function saveTaxSettings() {
   const taxRate = parseFloat(document.getElementById("tax-rate").value);
 
+  // Validate
+  if (isNaN(taxRate) || taxRate < 0 || taxRate > 100) {
+    showNotification("Please enter a valid tax rate (0-100)", "error");
+    return;
+  }
+
   const saveBtn = document.querySelector("#tax-settings-modal .btn-primary");
   const originalText = saveBtn.innerHTML;
-  saveBtn.innerHTML =
-    '<i class="fas fa-spinner fa-spin"></i> Saving to database...';
+  saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
   saveBtn.disabled = true;
 
   try {
@@ -9134,7 +10113,7 @@ async function saveTaxSettings() {
 
     info.tax_rate = taxRate;
 
-    // DATABASE FIRST - Update restaurant info with new tax rate
+    // Save to database
     const saveResponse = await fetch("/api/restaurant/info", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -9147,9 +10126,32 @@ async function saveTaxSettings() {
     if (data.success) {
       console.log("✅ Tax rate saved to DATABASE");
 
+      // Update display
       document.getElementById("tax-rate-display").textContent = taxRate;
+
+      // CRITICAL: Refresh all calculations with new rate
+      if (cart.length > 0) {
+        updateCartTotals(); // Refresh cart display
+      }
+
+      // Refresh payment modal if open
+      if (document.getElementById("payment-modal").style.display === "flex") {
+        updatePaymentModal();
+      }
+
+      // Refresh any open reports
+      if (document.getElementById("reports-tab").classList.contains("active")) {
+        generateReport();
+      }
+
+      // Update points conversion info
+      const conversionInfo = document.querySelector(".points-conversion-info");
+      if (conversionInfo) {
+        conversionInfo.innerHTML = `<i class="fas fa-info-circle"></i> 100 loyalty points = KSh 50 off your food subtotal (before ${taxRate}% VAT)`;
+      }
+
       closeTaxSettingsModal();
-      showNotification("Tax rate saved to database!", "success");
+      showNotification(`Tax rate changed to ${taxRate}%`, "success");
     } else {
       throw new Error(data.error);
     }
@@ -9163,11 +10165,14 @@ async function saveTaxSettings() {
     localStorage.setItem("restaurantInfo", JSON.stringify(info));
 
     document.getElementById("tax-rate-display").textContent = taxRate;
+
+    // Still refresh UI with new rate
+    if (cart.length > 0) updateCartTotals();
+    if (document.getElementById("payment-modal").style.display === "flex")
+      updatePaymentModal();
+
     closeTaxSettingsModal();
-    showNotification(
-      "Tax rate saved locally. Will sync when connection is available.",
-      "warning",
-    );
+    showNotification(`Tax rate changed to ${taxRate}% (local only)`, "warning");
   } finally {
     saveBtn.innerHTML = originalText;
     saveBtn.disabled = false;
@@ -9244,7 +10249,7 @@ function createRestoreModal() {
   modal.innerHTML = `
         <div class="modal-content" style="max-width: 500px;">
             <div class="modal-header modal-header-orange">
-                <h3 id="restore-title">📥 Restore from Backup</h3>
+                <h3 id="restore-title"> Restore from Backup</h3>
                 <button class="close" onclick="closeRestoreModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -9606,7 +10611,6 @@ async function restoreViaAPI(backup) {
 
 // Add restore button to Settings page
 function addRestoreButton() {
-  // Find the specific backup card
   const backupCard = Array.from(
     document.querySelectorAll(".settings-card"),
   ).find((card) => {
@@ -9617,23 +10621,21 @@ function addRestoreButton() {
   if (backupCard) {
     const body = backupCard.querySelector(".settings-card-body");
 
-    // Check if button already exists to prevent duplicates
     if (body && !body.querySelector(".restore-backup-btn")) {
-      // Add a separator line
+      // Add separator
       const separator = document.createElement("hr");
       separator.style.margin = "15px 0";
       body.appendChild(separator);
 
-      // Create container for better layout
-      const restoreContainer = document.createElement("div");
-      restoreContainer.style.marginTop = "10px";
-
       // Create restore button
       const restoreBtn = document.createElement("button");
       restoreBtn.className = "btn btn-danger restore-backup-btn";
+      restoreBtn.style.marginTop = "10px";
+      restoreBtn.style.width = "100%";
       restoreBtn.innerHTML =
         '<i class="fas fa-upload"></i> Restore from Backup';
       restoreBtn.onclick = openRestoreModal;
+      body.appendChild(restoreBtn);
 
       // Add hint text
       const hint = document.createElement("small");
@@ -9642,10 +10644,7 @@ function addRestoreButton() {
       hint.style.marginTop = "5px";
       hint.textContent =
         "Restore data from a previous backup (overwrites all current data)";
-
-      restoreContainer.appendChild(restoreBtn);
-      restoreContainer.appendChild(hint);
-      body.appendChild(restoreContainer);
+      body.appendChild(hint);
     }
   }
 }
@@ -10014,7 +11013,7 @@ function renderMenu() {
 }
 
 // =============================================
-// CART FUNCTIONS - FIXED NaN ISSUE
+// CART FUNCTIONS
 // =============================================
 
 const originalAddToCart = window.addToCart;
@@ -10154,33 +11153,42 @@ function updateCartTotals() {
     return roundToPrecision(sum + price, 2);
   }, 0);
 
-  const taxRate = parseFloat(
-    document.getElementById("tax-rate-display")?.textContent || "16.0",
-  );
+  // DYNAMIC VAT CALCULATION - Reads from current settings
+  const vatRate = getCurrentVATRate();
+  const vatAmount = calculateDynamicVATAmount(subtotalKES);
+  const taxableAmount = calculateDynamicTaxableAmount(subtotalKES);
 
-  // Calculate loyalty discount
+  // Calculate loyalty discount (applies to taxable amount only)
   let loyaltyDiscount = 0;
-  const discountRate = calculateLoyaltyDiscount();
-  if (discountRate > 0) {
-    loyaltyDiscount = roundToPrecision(subtotalKES * discountRate, 2);
+  let discountAmount = 0;
+  let finalTotal = subtotalKES; // Start with subtotal (includes VAT)
+
+  if (selectedCustomer) {
+    const discountRate = calculateLoyaltyDiscount();
+    if (discountRate > 0) {
+      discountAmount = roundToPrecision(taxableAmount * discountRate, 2);
+      // Apply discount to taxable amount, then add VAT back
+      const afterDiscountTaxable = roundToPrecision(
+        taxableAmount - discountAmount,
+        2,
+      );
+      finalTotal = roundToPrecision(afterDiscountTaxable + vatAmount, 2);
+      loyaltyDiscount = discountAmount;
+    }
+  } else {
+    finalTotal = subtotalKES; // No discount, full price with VAT
   }
 
-  const discountedSubtotalKES = roundToPrecision(
-    subtotalKES - loyaltyDiscount,
-    2,
-  );
-  const taxKES = roundToPrecision(discountedSubtotalKES * (taxRate / 100), 2);
-  const totalKES = roundToPrecision(discountedSubtotalKES + taxKES, 2);
+  // Calculate points to earn (based on taxable amount, 1 point per KSh 100)
+  const pointsEarned = Math.floor(taxableAmount / 100);
 
-  // Calculate points to earn
-  const pointsEarned = Math.floor(subtotalKES / 100);
-
-  // Update display with converted prices
+  // Update display
   const cartSubtotal = document.getElementById("cart-subtotal");
   if (cartSubtotal) {
     cartSubtotal.textContent = formatPrice(subtotalKES);
   }
 
+  // Show/hide discount row
   const discountRow = document.getElementById("discount-row");
   const cartDiscount = document.getElementById("cart-discount");
   if (discountRow && cartDiscount) {
@@ -10192,16 +11200,49 @@ function updateCartTotals() {
     }
   }
 
+  // Update VAT display with current rate
   const cartTax = document.getElementById("cart-tax");
   if (cartTax) {
-    cartTax.textContent = formatPrice(taxKES);
+    cartTax.textContent = formatPrice(vatAmount);
   }
 
+  // Optional: Show taxable amount in a tooltip or small text
+  let taxableRow = document.getElementById("cart-taxable-row");
+  if (!taxableRow && document.querySelector(".cart-summary")) {
+    const summaryDiv = document.querySelector(".cart-summary");
+    if (summaryDiv && !document.getElementById("cart-taxable-row")) {
+      taxableRow = document.createElement("div");
+      taxableRow.id = "cart-taxable-row";
+      taxableRow.className = "summary-row";
+      taxableRow.style.fontSize = "11px";
+      taxableRow.style.color = "#7f8c8d";
+      taxableRow.style.display = "flex";
+      taxableRow.style.justifyContent = "space-between";
+      // Insert before the total row
+      const totalRow = summaryDiv.querySelector(".total");
+      if (totalRow) {
+        summaryDiv.insertBefore(taxableRow, totalRow);
+      } else {
+        summaryDiv.appendChild(taxableRow);
+      }
+    }
+    taxableRow = document.getElementById("cart-taxable-row");
+  }
+  if (taxableRow) {
+    taxableRow.innerHTML = `
+      <span><i class="fas fa-receipt"></i> Taxable Amount (before ${vatRate}% VAT):</span>
+      <span>${formatPrice(taxableAmount)}</span>
+    `;
+    taxableRow.style.display = "flex";
+  }
+
+  // Update total display - NOW INCLUDES VAT!
   const cartTotal = document.getElementById("cart-total");
   if (cartTotal) {
-    cartTotal.textContent = formatPrice(totalKES);
+    cartTotal.textContent = formatPrice(finalTotal);
   }
 
+  // Update points to earn display
   const pointsRow = document.getElementById("points-to-earn-row");
   const pointsSpan = document.getElementById("points-to-earn");
   if (pointsRow && pointsSpan) {
@@ -10395,19 +11436,24 @@ function calculateTotalInventoryValue() {
   }
   return roundToPrecision(total, 2);
 }
-
+// COMPLETE VERSION with better error handling
 function populateInventoryDropdown() {
   const select = document.getElementById("receive-item");
   if (!select) return;
 
-  if (!inventoryItems.length) {
+  if (!inventoryItems || inventoryItems.length === 0) {
     select.innerHTML =
       '<option value="">' + __("No Items Available") + "</option>";
+    select.disabled = true;
     return;
   }
 
+  select.disabled = false;
   let options = '<option value="">' + __("Select Item") + "</option>";
+
   inventoryItems.forEach((item) => {
+    if (!item) return;
+
     let stockDisplay = item.stock;
     if (
       item.unit === "kg" ||
@@ -10426,10 +11472,11 @@ function populateInventoryDropdown() {
         : item.stock <= item.reorder
           ? __("Low Stock")
           : "";
-
     const statusText = stockStatus ? ` [${stockStatus}]` : "";
 
-    options += `<option value="${item.id}">${escapeHtml(item.name)} (${__("Current")}: ${stockDisplay} ${item.unit})${statusText}</option>`;
+    options += `<option value="${item.id}" ${item.stock <= 0 ? 'disabled style="opacity:0.5;"' : ""}>
+      ${escapeHtml(item.name)} (${__("Current")}: ${stockDisplay} ${item.unit})${statusText}
+    </option>`;
   });
 
   select.innerHTML = options;
@@ -11228,7 +12275,11 @@ function renderInventoryTransactions() {
           ? "badge-warning"
           : "badge-info";
     const typeIcon =
-      trans.type === "received" ? "⬇️" : trans.type === "sold" ? "⬆️" : "✏️";
+      trans.type === "received"
+        ? '<i class="fas fa-arrow-down" style="color: #27ae60; margin-right: 5px;"></i>'
+        : trans.type === "sold"
+          ? '<i class="fas fa-arrow-up" style="color: #e74c3c; margin-right: 5px;"></i>'
+          : '<i class="fas fa-edit" style="color: #f39c12; margin-right: 5px;"></i>';
 
     html += "<tr>";
     html += `<td>${escapeHtml(trans.timestamp || new Date(trans.created_at).toLocaleString())}</td>`;
@@ -11514,9 +12565,16 @@ async function updateTopItems() {
   topItems.forEach((item, index) => {
     html += "<tr>";
     html += "<td>";
-    if (index === 0) html += "🥇 ";
-    else if (index === 1) html += "🥈 ";
-    else if (index === 2) html += "🥉 ";
+    if (index === 0) {
+      html +=
+        '<i class="fas fa-crown" style="color: #f1c40f; margin-right: 5px;"></i> ';
+    } else if (index === 1) {
+      html +=
+        '<i class="fas fa-medal" style="color: #bdc3c7; margin-right: 5px;"></i> ';
+    } else if (index === 2) {
+      html +=
+        '<i class="fas fa-medal" style="color: #cd7f32; margin-right: 5px;"></i> ';
+    }
     html += "<strong>" + escapeHtml(item.name) + "</strong>";
     html += "</td>";
     html += "<td>" + item.quantity + "</td>";
@@ -11759,11 +12817,18 @@ function renderKitchenOrders() {
     const canUpdate = hasPermission("kitchen") || currentUser?.role === "cook";
 
     let statusDisplay = order.status;
-    if (order.status === "new") statusDisplay = "🆕 " + escapeHtml(__("New"));
+    if (order.status === "new")
+      statusDisplay =
+        '<i class="fas fa-bell" style="color: #3498db; margin-right: 5px;"></i> ' +
+        escapeHtml(__("New"));
     else if (order.status === "preparing")
-      statusDisplay = "👨‍🍳 " + escapeHtml(__("Preparing"));
+      statusDisplay =
+        '<i class="fas fa-fire" style="color: #f39c12; margin-right: 5px;"></i> ' +
+        escapeHtml(__("Preparing"));
     else if (order.status === "ready")
-      statusDisplay = "✅ " + escapeHtml(__("Ready"));
+      statusDisplay =
+        '<i class="fas fa-check-circle" style="color: #27ae60; margin-right: 5px;"></i> ' +
+        escapeHtml(__("Ready"));
 
     const printOrder = {
       id: order.id,
@@ -12216,16 +13281,21 @@ function renderCustomersTable() {
 
   if (!customers || customers.length === 0) {
     tbody.innerHTML = `
-            <tr>
-                <td colspan="8" class="empty-state-cell">
-                    <i class="fas fa-users"></i>
-                    <p>No customers found</p>
-                    <button class="btn btn-primary btn-sm" onclick="showAddCustomerModal()">
-                        <i class="fas fa-user-plus"></i> Add Your First Customer
-                    </button>
-                </td>
-            </tr>
-        `;
+    <tr>
+      <td colspan="8" class="empty-state-cell">
+        <div class="simple-empty-state">
+          <div class="simple-empty-icon">
+            <i class="fas fa-user-friends"></i>
+          </div>
+          <div class="simple-empty-title">No customers added yet</div>
+          <div class="simple-empty-text">Add your first customer to start tracking loyalty points and purchase history</div>
+          <button class="btn btn-primary" onclick="showAddCustomerModal()">
+            <i class="fas fa-plus"></i> Add Customer
+          </button>
+        </div>
+      </td>
+    </tr>
+  `;
 
     // Update stats
     document.getElementById("total-customers-stat").textContent = "0";
@@ -12254,18 +13324,18 @@ function renderCustomersTable() {
 
     const tierDisplay =
       tier === "Gold"
-        ? "🥇 Gold"
+        ? '<i class="fas fa-crown" style="color: #f1c40f; margin-right: 5px;"></i> Gold'
         : tier === "Silver"
-          ? "🥈 Silver"
-          : "🥉 Bronze";
+          ? '<i class="fas fa-medal" style="color: #bdc3c7; margin-right: 5px;"></i> Silver'
+          : '<i class="fas fa-medal" style="color: #cd7f32; margin-right: 5px;"></i> Bronze';
 
     // Format birthday if exists
     const birthdayHtml = customer.birthday
       ? `
-            <div class="contact-birthday">
-                <i class="fas fa-birthday-cake"></i> ${new Date(customer.birthday).toLocaleDateString()}
-            </div>
-        `
+        <div class="contact-birthday">
+            <i class="fas fa-birthday-cake" style="color: #e74c3c; margin-right: 5px;"></i> ${new Date(customer.birthday).toLocaleDateString()}
+        </div>
+    `
       : "";
 
     html += `
@@ -12392,17 +13462,18 @@ function searchManagementCustomers() {
 
     const tierDisplay =
       tier === "Gold"
-        ? "🥇 Gold"
+        ? '<i class="fas fa-crown tier-icon gold"></i> Gold'
         : tier === "Silver"
-          ? "🥈 Silver"
-          : "🥉 Bronze";
+          ? '<i class="fas fa-medal tier-icon silver"></i> Silver'
+          : '<i class="fas fa-medal tier-icon bronze"></i> Bronze';
 
+    // Format birthday if exists
     const birthdayHtml = customer.birthday
       ? `
-            <div class="contact-birthday">
-                <i class="fas fa-birthday-cake"></i> ${new Date(customer.birthday).toLocaleDateString()}
-            </div>
-        `
+        <div class="contact-birthday">
+            <i class="fas fa-birthday-cake birthday-icon"></i> ${new Date(customer.birthday).toLocaleDateString()}
+        </div>
+    `
       : "";
 
     html += `
@@ -12477,16 +13548,11 @@ function showAddCustomerModal() {
   document.getElementById("customer-modal-title").textContent =
     "Add New Customer";
 
-  // Close management modal if open
-  const managementModal = document.getElementById("customer-management-modal");
-  if (managementModal && managementModal.style.display === "flex") {
-    managementModal.style.display = "none";
-  }
-
   // Show the modal
   const modal = document.getElementById("customer-modal");
   if (modal) {
     modal.style.display = "flex";
+    bringModalToFront(modal);
   }
 
   // Remove any CLV button if present
@@ -12697,6 +13763,12 @@ function confirmDeleteCustomer() {
           updateCartTotals();
         }
 
+        // Close customer view/edit modal if it was open for this customer
+        const customerModal = document.getElementById("customer-modal");
+        if (customerModal && customerModal.style.display === "flex") {
+          closeCustomerModal();
+        }
+
         // Update UI if management modal is open
         if (
           document.getElementById("customer-management-modal").style.display ===
@@ -12745,6 +13817,12 @@ function confirmDeleteCustomer() {
           selectedCustomer = null;
           hideCustomerSelection();
           updateCartTotals();
+        }
+
+        // Close customer view/edit modal if it was open for this customer
+        const customerModal = document.getElementById("customer-modal");
+        if (customerModal && customerModal.style.display === "flex") {
+          closeCustomerModal();
         }
 
         // Update UI if management modal is open
@@ -13160,6 +14238,8 @@ function processPayment() {
   const modal = document.getElementById("payment-modal");
   if (modal) {
     modal.style.display = "flex";
+    // Ensure proper z-index
+    modal.style.zIndex = "10001";
   }
 }
 
@@ -13182,46 +14262,73 @@ function checkCartAgainstInventory() {
 }
 
 function updatePaymentModal() {
-  // Calculate subtotal in KES - FIXED: Ensure all prices are numbers
+  // Calculate subtotal from cart items
   const subtotalKES = cart.reduce((sum, item) => {
     const price = parseFloat(item.price) || 0;
-    return sum + price;
+    return roundToPrecision(sum + price, 2);
   }, 0);
 
-  console.log("Cart items:", cart); // Debug
-  console.log("Subtotal KES:", subtotalKES); // Debug
+  // DYNAMIC VAT CALCULATION
+  const vatRate = getCurrentVATRate();
+  const vatAmount = calculateDynamicVATAmount(subtotalKES);
+  const taxableAmount = calculateDynamicTaxableAmount(subtotalKES);
 
-  const taxRate = parseFloat(
-    document.getElementById("tax-rate-display")?.textContent || "16.0",
+  // Calculate loyalty discount (applies to taxable amount only)
+  const discountRate = calculateLoyaltyDiscount();
+  const loyaltyDiscountAmount = roundToPrecision(
+    taxableAmount * discountRate,
+    2,
+  );
+  const afterLoyaltyDiscount = roundToPrecision(
+    taxableAmount - loyaltyDiscountAmount,
+    2,
   );
 
-  // Calculate loyalty discount (tier-based: Bronze/Silver/Gold)
-  const discountRate = calculateLoyaltyDiscount();
-  const loyaltyDiscountKES = subtotalKES * discountRate;
-  const afterLoyaltyDiscount = subtotalKES - loyaltyDiscountKES;
-
-  // Apply points redemption discount (if any)
+  // Apply points redemption (applies to taxable amount after loyalty discount)
   const afterPointsRedemption = Math.max(
     0,
     afterLoyaltyDiscount - pointsRedeemed,
   );
-  const taxKES = afterPointsRedemption * (taxRate / 100);
-  const totalKES = afterPointsRedemption + taxKES + tipAmount;
+  const totalKES = roundToPrecision(
+    afterPointsRedemption + vatAmount + tipAmount,
+    2,
+  );
 
-  // Calculate points to earn (based on original subtotal before any discounts)
-  const pointsToEarn = calculatePointsToEarn(subtotalKES);
+  // Calculate points to earn (based on taxable amount)
+  const pointsToEarn = Math.floor(taxableAmount / 100);
 
-  // Update summary displays (converted)
+  // Update summary displays
   document.getElementById("payment-subtotal").textContent =
     formatPrice(subtotalKES);
 
+  // Show/hide taxable amount row
+  let taxableRow = document.getElementById("payment-taxable-row");
+  if (!taxableRow) {
+    const taxRow = document.getElementById("payment-tax")?.parentElement;
+    if (taxRow) {
+      taxableRow = document.createElement("div");
+      taxableRow.id = "payment-taxable-row";
+      taxableRow.className = "payment-row";
+      taxableRow.style.fontSize = "11px";
+      taxableRow.style.color = "#7f8c8d";
+      taxRow.insertAdjacentElement("beforebegin", taxableRow);
+    }
+  }
+  if (taxableRow) {
+    taxableRow.innerHTML = `
+            <span><i class="fas fa-receipt"></i> Taxable Amount (before ${vatRate}% VAT):</span>
+            <span>${formatPrice(taxableAmount)}</span>
+        `;
+    taxableRow.style.display = "flex";
+  }
+
   // Show/hide loyalty discount row
   const discountRow = document.getElementById("payment-discount-row");
-  if (loyaltyDiscountKES > 0) {
+  if (loyaltyDiscountAmount > 0) {
     if (discountRow) {
       discountRow.style.display = "flex";
       document.getElementById("payment-discount").textContent =
-        "-" + formatPrice(loyaltyDiscountKES);
+        "-" + formatPrice(loyaltyDiscountAmount);
     }
   } else if (discountRow) {
     discountRow.style.display = "none";
@@ -13252,7 +14359,15 @@ function updatePaymentModal() {
     pointsRow.style.display = "none";
   }
 
-  document.getElementById("payment-tax").textContent = formatPrice(taxKES);
+  // Update VAT display with rate
+  const paymentTax = document.getElementById("payment-tax");
+  if (paymentTax) {
+    paymentTax.textContent = formatPrice(vatAmount);
+    // Add tooltip or small text showing the rate
+    paymentTax.title = `VAT at ${vatRate}%`;
+  }
+
+  // Update total display
   document.getElementById("payment-total").textContent = formatPrice(totalKES);
 
   // Show/hide points to earn row
@@ -13278,13 +14393,15 @@ function updatePaymentModal() {
         (selectedCustomer.loyaltyPoints || 0) + " pts";
 
       const tier = getCustomerTier(selectedCustomer.loyaltyPoints || 0);
-      document.getElementById("payment-customer-tier").textContent =
-        tier + " " + __("tier") + " • " + discountRate * 100 + "% " + __("off");
+      const discountPercent = discountRate * 100;
+      document.getElementById("payment-customer-tier").innerHTML =
+        `${tier} tier • ${discountPercent}% off <span style="font-size: 10px;">(taxable amount)</span>`;
     }
   } else if (customerInfo) {
     customerInfo.style.display = "none";
   }
 
+  // Update points redemption section
   if (selectedCustomer) {
     const customerAvailablePoints = selectedCustomer.loyaltyPoints || 0;
     const availableSpan = document.getElementById("payment-available-points");
@@ -13293,13 +14410,18 @@ function updatePaymentModal() {
       "points-redemption-section",
     );
 
-    if (availableSpan) availableSpan.textContent = customerAvailablePoints;
-    if (valueSpan)
-      valueSpan.textContent = formatPrice(
-        customerAvailablePoints * POINTS_TO_KSH_RATIO,
-      );
+    // Points value based on taxable amount conversion (100 points = KSh 50)
+    const pointsValue = customerAvailablePoints * 0.5;
 
-    // Show redemption section only if customer has enough points (minimum 100)
+    if (availableSpan) availableSpan.textContent = customerAvailablePoints;
+    if (valueSpan) valueSpan.textContent = formatPrice(pointsValue);
+
+    // Update conversion info with current VAT rate
+    const conversionInfo = document.querySelector(".points-conversion-info");
+    if (conversionInfo) {
+      conversionInfo.innerHTML = `<i class="fas fa-info-circle"></i> 100 loyalty points = KSh 50 off your food subtotal (before ${vatRate}% VAT)`;
+    }
+
     const MIN_POINTS_REDEEM = 100;
     if (redemptionSection) {
       redemptionSection.style.display =
@@ -13309,7 +14431,6 @@ function updatePaymentModal() {
     // Reset redemption state for new customer
     const checkbox = document.getElementById("use-points-checkbox");
     if (checkbox && !checkbox.checked) {
-      // Only reset if checkbox is not checked (avoid resetting during active redemption)
       pointsRedeemed = 0;
       pointsUsed = 0;
       const controlsDiv = document.getElementById("points-redeem-controls");
@@ -13323,14 +14444,13 @@ function updatePaymentModal() {
       "points-redemption-section",
     );
     if (redemptionSection) redemptionSection.style.display = "none";
-    // Reset points redemption
     pointsRedeemed = 0;
     pointsUsed = 0;
     const checkbox = document.getElementById("use-points-checkbox");
     if (checkbox) checkbox.checked = false;
   }
 
-  // Display items - FIXED: Better item grouping and calculation
+  // Display items grouped
   const itemsDiv = document.getElementById("payment-items");
   if (itemsDiv) {
     // Group identical items for display
@@ -13342,7 +14462,7 @@ function updatePaymentModal() {
       if (itemMap.has(key)) {
         const existing = itemMap.get(key);
         existing.quantity += 1;
-        existing.total += price;
+        existing.total = roundToPrecision(existing.total + price, 2);
       } else {
         itemMap.set(key, {
           name: item.name,
@@ -13355,16 +14475,18 @@ function updatePaymentModal() {
 
     let html = "";
     itemMap.forEach((item) => {
-      html += '<div class="payment-item">';
-      html +=
-        "<span>" +
-        escapeHtml(item.name) +
-        (item.quantity > 1 ? " (x" + item.quantity + ")" : "") +
-        "</span>";
-      html += "<span>" + formatPrice(item.total) + "</span>";
+      const itemVat = calculateDynamicVATAmount(item.total);
+      const itemTaxable = calculateDynamicTaxableAmount(item.total);
+      html += '<div class="payment-item" style="margin-bottom: 5px;">';
+      html += `<div style="display: flex; justify-content: space-between;">`;
+      html += `<span>${escapeHtml(item.name)}${item.quantity > 1 ? " (x" + item.quantity + ")" : ""}</span>`;
+      html += `<span>${formatPrice(item.total)}</span>`;
+      html += `</div>`;
+      html += `<div style="font-size: 10px; color: #7f8c8d; margin-left: 15px;">`;
+      html += `<span>VAT: ${formatPrice(itemVat)} | Taxable: ${formatPrice(itemTaxable)}</span>`;
+      html += `</div>`;
       html += "</div>";
     });
-
     itemsDiv.innerHTML = html;
   }
 
@@ -13568,24 +14690,37 @@ async function completePayment() {
     pointsUsedCount = pointsUsed;
   }
 
+  // Calculate subtotal in KES (VAT-inclusive)
   const subtotalKES = cart.reduce((sum, item) => {
     const price = parseFloat(item.price) || 0;
     return sum + price;
   }, 0);
 
-  const taxRate = parseFloat(
-    document.getElementById("tax-rate-display")?.textContent || "16.0",
-  );
+  // KENYA VAT COMPLIANT CALCULATIONS
+  const vatRate = 16;
+  const vatFraction = vatRate / (100 + vatRate); // 16/116
+  const vatAmount = roundToPrecision(subtotalKES * vatFraction, 2);
+  const taxableAmount = roundToPrecision(subtotalKES - vatAmount, 2);
+
   const discountRate = calculateLoyaltyDiscount();
-  const loyaltyDiscountKES = subtotalKES * discountRate;
-  const afterLoyaltyDiscount = subtotalKES - loyaltyDiscountKES;
+  const loyaltyDiscountKES = roundToPrecision(taxableAmount * discountRate, 2);
+  const afterLoyaltyDiscount = roundToPrecision(
+    taxableAmount - loyaltyDiscountKES,
+    2,
+  );
+
+  // Apply points redemption to taxable amount only
   const afterPointsRedemption = Math.max(
     0,
     afterLoyaltyDiscount - pointsRedeemedValue,
   );
-  const taxKES = afterPointsRedemption * (taxRate / 100);
-  const totalKES = afterPointsRedemption + taxKES + tipAmount;
-  const pointsEarned = calculatePointsToEarn(subtotalKES);
+  const totalKES = roundToPrecision(
+    afterPointsRedemption + vatAmount + tipAmount,
+    2,
+  );
+
+  // Points earned based on taxable amount (1 point per KSh 100)
+  const pointsEarned = Math.floor(taxableAmount / 100);
 
   // Group items for inventory checking
   const itemQuantities = {};
@@ -13604,10 +14739,11 @@ async function completePayment() {
       category: item.category,
     })),
     subtotal: subtotalKES,
+    vat_amount: vatAmount,
+    taxable_amount: taxableAmount,
     discount: loyaltyDiscountKES,
     pointsRedemption: pointsRedeemedValue,
     pointsUsed: pointsUsedCount,
-    tax: taxKES,
     total: totalKES,
     tip: tipAmount,
     paymentMethod: currentPaymentMethod,
@@ -13711,7 +14847,7 @@ async function completePayment() {
             // Show points redemption confirmation
             if (pointsUsedCount > 0) {
               showNotification(
-                `🎁 ${pointsUsedCount} points redeemed for ${formatPrice(pointsRedeemedValue)} discount! New balance: ${newPoints} points`,
+                ` ${pointsUsedCount} points redeemed for ${formatPrice(pointsRedeemedValue)} discount! New balance: ${newPoints} points`,
                 "success",
               );
             } else {
@@ -13759,7 +14895,7 @@ async function completePayment() {
           );
           message = `🎉 You earned ${pointsEarned} loyalty points! Now at ${newTier} tier`;
         } else if (pointsUsedCount > 0) {
-          message = `🎁 ${pointsUsedCount} points redeemed for ${formatPrice(pointsRedeemedValue)} discount!`;
+          message = ` ${pointsUsedCount} points redeemed for ${formatPrice(pointsRedeemedValue)} discount!`;
         }
         if (message) showNotification(message, "success");
       }
@@ -13773,7 +14909,6 @@ async function completePayment() {
       ) {
         setTimeout(() => printReceipt(order), 500);
       } else {
-        // Always show receipt preview
         setTimeout(() => printReceipt(order), 500);
       }
 
@@ -13797,9 +14932,7 @@ async function completePayment() {
       // Refresh low stock alerts on overview
       updateLowStockAlerts();
 
-      // =============================================
-      // CASH DRAWER TRIGGER - ADD THIS SECTION
-      // =============================================
+      // Trigger cash drawer on cash payment
       if (currentPaymentMethod === "cash") {
         setTimeout(async () => {
           const drawerOpened = await triggerCashDrawerOnPayment(order);
@@ -14118,6 +15251,22 @@ async function loadRestaurantInfoWithCache() {
 async function printReceipt(order) {
   const restaurant = await getRestaurantInfo();
 
+  // KENYA VAT COMPLIANT RECEIPT DISPLAY
+  const vatRate = 16;
+  const vatFraction = vatRate / (100 + vatRate);
+  const vatAmount = roundToPrecision(order.subtotal * vatFraction, 2);
+  const taxableAmount = roundToPrecision(order.subtotal - vatAmount, 2);
+  const loyaltyDiscountOnTaxable = order.discount || 0;
+  const pointsDiscount = order.pointsRedemption || 0;
+  const afterDiscounts = roundToPrecision(
+    taxableAmount - loyaltyDiscountOnTaxable - pointsDiscount,
+    2,
+  );
+  const finalTotal = roundToPrecision(
+    afterDiscounts + vatAmount + (order.tip || 0),
+    2,
+  );
+
   let tableDisplay = order.table;
   if (order.table === "takeout") {
     tableDisplay = __("takeout").toUpperCase();
@@ -14144,22 +15293,24 @@ async function printReceipt(order) {
 
   let itemsHtml = "";
   itemMap.forEach((item) => {
+    const itemVat = roundToPrecision(item.price * vatFraction, 2);
+    const itemTaxable = roundToPrecision(item.price - itemVat, 2);
     itemsHtml += `<tr>
-      <td style="text-align: left;">${escapeHtml(item.name)}</td>
-      <td style="text-align: center;">${item.quantity}</td>
-      <td style="text-align: right;">${formatPrice(item.price * item.quantity)}</td>
-    </tr>`;
+            <td style="text-align: left;">${escapeHtml(item.name)}</td>
+            <td style="text-align: center;">${item.quantity}</td>
+            <td style="text-align: right;">${formatPrice(item.price * item.quantity)}</td>
+        </tr>`;
   });
 
   // Add customer info to receipt if available
   const customerHtml = order.customer
     ? `
-    <div style="margin-bottom: 10px; padding: 5px; background: #f1c40f; color: #2c3e50; border-radius: 3px;">
-      <p><strong>👤 ${__("Loyalty Customer")}:</strong> ${escapeHtml(order.customer.name)}</p>
-      ${order.customer.pointsEarned > 0 ? `<p><strong>⭐ ${__("Points Earned")}:</strong> +${order.customer.pointsEarned}</p>` : ""}
-      ${order.customer.pointsUsed > 0 ? `<p><strong>🎁 ${__("Points Redeemed")}:</strong> -${order.customer.pointsUsed} points</p>` : ""}
-    </div>
-    `
+        <div style="margin-bottom: 10px; padding: 5px; background: #f1c40f; color: #2c3e50; border-radius: 3px;">
+            <p><strong>👤 ${__("Loyalty Customer")}:</strong> ${escapeHtml(order.customer.name)}</p>
+            ${order.customer.pointsEarned > 0 ? `<p><strong><i class="fas fa-star"></i> ${__("Points Earned")}:</strong> +${order.customer.pointsEarned}</p>` : ""}
+            ${order.customer.pointsUsed > 0 ? `<p><strong> ${__("Points Redeemed")}:</strong> -${order.customer.pointsUsed} points</p>` : ""}
+        </div>
+        `
     : "";
 
   // Format address properly
@@ -14172,7 +15323,6 @@ async function printReceipt(order) {
     .filter((part) => part && part.trim() !== "")
     .join(", ");
 
-  // USE RECEIPT FOOTER FROM RESTAURANT INFO (cached properly)
   const receiptFooter =
     restaurant.receipt_footer ||
     "Thank you for dining with us! Please come again.";
@@ -14181,151 +15331,156 @@ async function printReceipt(order) {
   const pointsRedemptionHtml =
     order.pointsUsed > 0 && order.pointsRedemption > 0
       ? `
-    <div style="display: flex; justify-content: space-between; color: #27ae60; margin-top: 5px;">
-      <span>🎁 Points Redeemed (${order.pointsUsed} pts):</span>
-      <span>-${formatPrice(order.pointsRedemption)}</span>
-    </div>
-    `
+        <div style="display: flex; justify-content: space-between; color: #27ae60; margin-top: 5px;">
+            <span> Points Redeemed (${order.pointsUsed} pts):</span>
+            <span>-${formatPrice(order.pointsRedemption)}</span>
+        </div>
+        `
       : "";
 
   // Build points earned section
   const pointsEarnedHtml =
     order.customer && order.customer.pointsEarned > 0
       ? `
-    <div style="display: flex; justify-content: space-between; color: #f39c12; margin-top: 5px; border-top: 1px dashed #dee2e6; padding-top: 8px;">
-      <span><i class="fas fa-star"></i> ${__("Points Earned")}:</span>
-      <span>+${order.customer.pointsEarned} pts</span>
-    </div>
-    `
+        <div style="display: flex; justify-content: space-between; color: #f39c12; margin-top: 5px; border-top: 1px dashed #dee2e6; padding-top: 8px;">
+            <span><i class="fas fa-star"></i> ${__("Points Earned")}:</span>
+            <span>+${order.customer.pointsEarned} pts</span>
+        </div>
+        `
       : "";
 
   const receiptContent = `
-    <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
-      <div style="text-align: center; margin-bottom: 20px;">
-        <h2 style="margin: 0; font-size: 24px;">${escapeHtml(restaurant.name || "Restaurant")}</h2>
-        ${fullAddress ? `<p style="margin: 5px 0; font-size: 12px;">${escapeHtml(fullAddress)}</p>` : ""}
-        ${restaurant.phone ? `<p style="margin: 5px 0; font-size: 12px;">${__("tel")}: ${escapeHtml(restaurant.phone)}</p>` : ""}
-        ${restaurant.tax_rate ? `<p style="margin: 5px 0; font-size: 11px;">VAT: ${restaurant.tax_rate}%</p>` : ""}
-        <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
-      </div>
-      
-      <div style="margin-bottom: 15px;">
-        <p><strong>${__("Order Number")}:</strong> ${order.id}</p>
-        <p><strong>${escapeHtml(tableDisplay)}</strong></p>
-        <p><strong>${__("Server")}:</strong> ${escapeHtml(order.staff)}</p>
-        <p><strong>${__("Date")}:</strong> ${order.timestamp}</p>
-      </div>
-      
-      ${customerHtml}
-      
-      <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
-      
-      <div style="margin-bottom: 15px;">
-        <table style="width: 100%; font-size: 14px;">
-          <thead>
-            <tr>
-              <th style="text-align: left;">${__("item")}</th>
-              <th style="text-align: center;">${__("qty")}</th>
-              <th style="text-align: right;">${__("price")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${itemsHtml}
-          </tbody>
-        </table>
-      </div>
-      
-      <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
-      
-      <div style="margin-bottom: 15px;">
-        <div style="display: flex; justify-content: space-between;">
-          <span>${__("Subtotal")}:</span>
-          <span>${formatPrice(order.subtotal)}</span>
+        <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
+            <div style="text-align: center; margin-bottom: 20px;">
+                <h2 style="margin: 0; font-size: 24px;">${escapeHtml(restaurant.name || "Restaurant")}</h2>
+                ${fullAddress ? `<p style="margin: 5px 0; font-size: 12px;">${escapeHtml(fullAddress)}</p>` : ""}
+                ${restaurant.phone ? `<p style="margin: 5px 0; font-size: 12px;">${__("tel")}: ${escapeHtml(restaurant.phone)}</p>` : ""}
+                <p style="margin: 5px 0; font-size: 11px;">VAT Registration: Included</p>
+                <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            </div>
+            
+            <div style="margin-bottom: 15px;">
+                <p><strong>${__("Order Number")}:</strong> ${order.id}</p>
+                <p><strong>${escapeHtml(tableDisplay)}</strong></p>
+                <p><strong>${__("Server")}:</strong> ${escapeHtml(order.staff)}</p>
+                <p><strong>${__("Date")}:</strong> ${order.timestamp}</p>
+            </div>
+            
+            ${customerHtml}
+            
+            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            
+            <div style="margin-bottom: 15px;">
+                <table style="width: 100%; font-size: 14px;">
+                    <thead>
+                        <tr>
+                            <th style="text-align: left;">${__("item")}</th>
+                            <th style="text-align: center;">${__("qty")}</th>
+                            <th style="text-align: right;">${__("price")}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${itemsHtml}
+                    </tbody>
+                </table>
+            </div>
+            
+            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            
+            <div style="margin-bottom: 15px;">
+                <div style="display: flex; justify-content: space-between;">
+                    <span>${__("Subtotal")} (VAT Incl.):</span>
+                    <span>${formatPrice(order.subtotal)}</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; font-size: 11px; color: #7f8c8d;">
+                    <span>   VAT (16%):</span>
+                    <span>${formatPrice(vatAmount)}</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; font-size: 11px; color: #7f8c8d;">
+                    <span>   Taxable Amount:</span>
+                    <span>${formatPrice(taxableAmount)}</span>
+                </div>
+                ${
+                  order.discount > 0
+                    ? `
+                <div style="display: flex; justify-content: space-between; color: #27ae60;">
+                    <span><i class="fas fa-trophy" style="color: #f1c40f; margin-right: 5px;"></i> ${__("Tier Discount")}:</span>
+                    <span>-${formatPrice(order.discount)}</span>
+                </div>
+                `
+                    : ""
+                }
+                ${pointsRedemptionHtml}
+                ${
+                  order.tip > 0
+                    ? `
+                <div style="display: flex; justify-content: space-between;">
+                    <span>${__("tip")}:</span>
+                    <span>${formatPrice(order.tip)}</span>
+                </div>
+                `
+                    : ""
+                }
+                <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 18px; margin-top: 10px; border-top: 1px solid #000; padding-top: 10px;">
+                    <span>${__("Total")}:</span>
+                    <span>${formatPrice(finalTotal)}</span>
+                </div>
+                ${pointsEarnedHtml}
+            </div>
+            
+            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            
+            <div style="margin-bottom: 15px;">
+                <p><strong>${__("Payment Method")}:</strong> ${order.paymentMethod.toUpperCase()}</p>
+                ${
+                  order.tendered
+                    ? `
+                <p><strong>${__("Amount Tendered")}:</strong> ${formatPrice(order.tendered)}</p>
+                <p><strong>${__("Change Due")}:</strong> ${formatPrice(order.change)}</p>
+                `
+                    : ""
+                }
+            </div>
+            
+            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            
+            <div style="text-align: center; font-size: 12px;">
+                <p>${__("Thank You")}</p>
+                <p>${escapeHtml(receiptFooter)}</p>
+                <p style="font-size: 10px; color: #7f8c8d;">VAT (16%) included in menu prices</p>
+                ${order.pointsUsed > 0 ? `<p style="color: #f39c12; margin-top: 8px;"> You saved ${formatPrice(order.pointsRedemption)} with loyalty points!</p>` : ""}
+                ${order.customer && order.customer.pointsEarned > 0 ? `<p style="color: #27ae60;"><i class="fas fa-star"></i> You earned ${order.customer.pointsEarned} loyalty points!</p>` : ""}
+                <div style="margin-top: 10px;">******************</div>
+            </div>
         </div>
-        ${
-          order.discount > 0
-            ? `
-          <div style="display: flex; justify-content: space-between; color: #27ae60;">
-            <span>🏆 ${__("Tier Discount")}:</span>
-            <span>-${formatPrice(order.discount)}</span>
-          </div>
-        `
-            : ""
-        }
-        ${pointsRedemptionHtml}
-        <div style="display: flex; justify-content: space-between;">
-          <span>${__("tax")} (${restaurant.tax_rate || 16}%):</span>
-          <span>${formatPrice(order.tax)}</span>
-        </div>
-        ${
-          order.tip > 0
-            ? `
-          <div style="display: flex; justify-content: space-between;">
-            <span>${__("tip")}:</span>
-            <span>${formatPrice(order.tip)}</span>
-          </div>
-        `
-            : ""
-        }
-        <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 18px; margin-top: 10px; border-top: 1px solid #000; padding-top: 10px;">
-          <span>${__("Total")}:</span>
-          <span>${formatPrice(order.total)}</span>
-        </div>
-        ${pointsEarnedHtml}
-      </div>
-      
-      <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
-      
-      <div style="margin-bottom: 15px;">
-        <p><strong>${__("Payment Method")}:</strong> ${order.paymentMethod.toUpperCase()}</p>
-        ${
-          order.tendered
-            ? `
-          <p><strong>${__("Amount Tendered")}:</strong> ${formatPrice(order.tendered)}</p>
-          <p><strong>${__("Change Due")}:</strong> ${formatPrice(order.change)}</p>
-        `
-            : ""
-        }
-      </div>
-      
-      <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
-      
-      <div style="text-align: center; font-size: 12px;">
-        <p>${__("Thank You")}</p>
-        <p>${escapeHtml(receiptFooter)}</p>
-        ${order.pointsUsed > 0 ? `<p style="color: #f39c12; margin-top: 8px;">🎁 You saved ${formatPrice(order.pointsRedemption)} with loyalty points!</p>` : ""}
-        ${order.customer && order.customer.pointsEarned > 0 ? `<p style="color: #27ae60;">⭐ You earned ${order.customer.pointsEarned} loyalty points!</p>` : ""}
-        <div style="margin-top: 10px;">******************</div>
-      </div>
-    </div>
-  `;
+    `;
 
   const printWindow = window.open("", "_blank", "width=400,height=600");
   if (printWindow) {
     printWindow.document.write(`
-      <html>
-        <head>
-          <title>${__("Receipt")} - ${__("Order Number")} ${order.id}</title>
-          <style>
-            body { margin: 0; padding: 20px; font-family: 'Courier New', monospace; }
-            @media print {
-              body { margin: 0; padding: 0; }
-            }
-          </style>
-        </head>
-        <body>
-          ${receiptContent}
-          <script>
-            window.onload = function() {
-              setTimeout(function() {
-                window.print();
-                setTimeout(function() { window.close(); }, 500);
-              }, 100);
-            };
-          <\/script>
-        </body>
-      </html>
-    `);
+            <html>
+                <head>
+                    <title>${__("Receipt")} - ${__("Order Number")} ${order.id}</title>
+                    <style>
+                        body { margin: 0; padding: 20px; font-family: 'Courier New', monospace; }
+                        @media print {
+                            body { margin: 0; padding: 0; }
+                        }
+                    </style>
+                </head>
+                <body>
+                    ${receiptContent}
+                    <script>
+                        window.onload = function() {
+                            setTimeout(function() {
+                                window.print();
+                                setTimeout(function() { window.close(); }, 500);
+                            }, 100);
+                        };
+                    <\/script>
+                </body>
+            </html>
+        `);
     printWindow.document.close();
   }
 }
@@ -14429,7 +15584,7 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
   const ticketContent = `
         <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
             <div style="text-align: center; margin-bottom: 20px;">
-                <h2 style="margin: 0; font-size: 20px;">👨‍🍳 KITCHEN TICKET</h2>
+                <h2 style="margin: 0; font-size: 20px;"><i class="fas fa-fire"></i> KITCHEN TICKET</h2>
                 <h3 style="margin: 5px 0; font-size: 16px;">${escapeHtml(restaurant.name || "Restaurant")}</h3>
                 <div style="border-top: 2px solid #000; margin: 10px 0;"></div>
             </div>
@@ -14454,7 +15609,7 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
             <div style="border-top: 2px solid #000; margin: 10px 0;"></div>
             
             <div style="text-align: center; font-size: 12px;">
-                <p>🔥 FIRE UP 🔥</p>
+                <p><i class="fas fa-fire" style="color: #e74c3c;"></i> FIRE UP <i class="fas fa-fire" style="color: #e74c3c;"></i></p>
                 <p style="margin-top: 10px;">${escapeHtml(restaurant.name)}</p>
             </div>
         </div>
@@ -15337,23 +16492,62 @@ function loadBranchesFromLocal() {
 
       console.log(`✅ Loaded ${branches.length} branches from localStorage`);
 
+      // Ensure each branch has required fields
+      branches = branches.map((b) => ({
+        ...b,
+        is_current: currentBranch && b.id === currentBranch.id,
+        is_default: b.is_default || false,
+      }));
+
       // Update UI components
       updateBranchSelector();
       renderViewBranchesList();
       updateBranchPermissions();
+
+      // Update sync status
+      if (typeof updateSyncStatus === "function") {
+        updateSyncStatus();
+      }
     } catch (e) {
       console.error("Error parsing branches from localStorage:", e);
       branches = [];
       currentBranch = null;
+      initializeDefaultBranch();
     }
   } else {
     console.log("ℹ️ No branches found in localStorage");
-    branches = [];
-    currentBranch = null;
-
-    updateBranchSelector();
-    renderViewBranchesList();
+    initializeDefaultBranch();
   }
+}
+
+// Helper function to initialize default branch when none exists
+function initializeDefaultBranch() {
+  console.log("🆕 Creating default branch...");
+
+  const defaultBranch = {
+    id: 1,
+    name: "Main Branch",
+    code: "MAIN-001",
+    address: "",
+    phone: "",
+    email: "",
+    manager: currentUser?.name || "Admin",
+    is_default: true,
+    is_current: true,
+    created_at: new Date().toISOString(),
+    settings: {},
+  };
+
+  branches = [defaultBranch];
+  currentBranch = defaultBranch;
+
+  localStorage.setItem("branches", JSON.stringify(branches));
+  localStorage.setItem("currentBranch", JSON.stringify(currentBranch));
+  localStorage.setItem("lastSelectedBranch", defaultBranch.id);
+
+  updateBranchSelector();
+  renderViewBranchesList();
+  updateBranchPermissions();
 }
 
 // SAVE BRANCHES TO LOCALSTORAGE
@@ -16192,10 +17386,11 @@ function closeAddBranchModal() {
 
 // SHOW ADD BRANCH FROM VIEW MODAL
 function showAddBranchFromViewModal() {
-  closeViewBranchesModal();
-  setTimeout(() => {
-    showAddBranchModal();
-  }, 300);
+  showAddBranchModal();
+  const addBranchModal = document.getElementById("add-branch-modal");
+  if (addBranchModal) {
+    bringModalToFront(addBranchModal);
+  }
 }
 
 // SAVE NEW BRANCH
@@ -16390,7 +17585,82 @@ async function initBranches() {
   await loadBranches();
 
   if (!branches || branches.length === 0) {
-    // ... existing code for creating default branch ...
+    console.log("⚠️ No branches found, creating default branch...");
+
+    // Get restaurant info to create default branch
+    let restaurantName = "Main Branch";
+    let restaurantAddress = "";
+    let restaurantPhone = "";
+    let restaurantEmail = "";
+
+    try {
+      const restaurantInfo = await getRestaurantInfo();
+      if (restaurantInfo && restaurantInfo.name) {
+        restaurantName = restaurantInfo.name;
+        restaurantAddress = restaurantInfo.address || "";
+        restaurantPhone = restaurantInfo.phone || "";
+      }
+    } catch (e) {
+      console.log("Could not load restaurant info, using defaults");
+    }
+
+    // Create default branch
+    const defaultBranch = {
+      name: restaurantName,
+      code: "MAIN-001",
+      address: restaurantAddress,
+      phone: restaurantPhone,
+      email: restaurantEmail || "",
+      manager: currentUser?.name || "Admin",
+      is_default: true,
+      is_current: true,
+      created_at: new Date().toISOString(),
+    };
+
+    try {
+      // Try to save to API first
+      const response = await fetch("/api/branches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(defaultBranch),
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        defaultBranch.id = data.id;
+        branches = [defaultBranch];
+        currentBranch = defaultBranch;
+        localStorage.setItem("branches", JSON.stringify(branches));
+        localStorage.setItem("currentBranch", JSON.stringify(currentBranch));
+        localStorage.setItem("lastSelectedBranch", defaultBranch.id);
+        console.log(`✅ Default branch created: ${defaultBranch.name}`);
+      } else {
+        throw new Error(data.error || "API failed");
+      }
+    } catch (error) {
+      console.error(
+        "API branch creation failed, using localStorage fallback:",
+        error,
+      );
+      // Fallback to localStorage only
+      defaultBranch.id = Date.now();
+      branches = [defaultBranch];
+      currentBranch = defaultBranch;
+      localStorage.setItem("branches", JSON.stringify(branches));
+      localStorage.setItem("currentBranch", JSON.stringify(currentBranch));
+      localStorage.setItem("lastSelectedBranch", defaultBranch.id);
+      console.log(
+        `✅ Default branch created in localStorage: ${defaultBranch.name}`,
+      );
+    }
+
+    // Update UI
+    updateBranchSelector();
+    renderViewBranchesList();
+
+    console.log("✅ Branch initialization complete with default branch");
     return;
   }
 
@@ -18744,19 +20014,59 @@ function switchTableMgmtTab(tab) {
 
 // Load sections from API
 async function loadSections() {
+  console.log("🔵 Loading table sections...");
+
   try {
     const response = await fetch("/api/table-sections", {
       credentials: "include",
+      headers: {
+        "Cache-Control": "no-cache",
+      },
     });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
     const data = await response.json();
 
-    if (data.success) {
+    if (data.success && data.sections) {
       tableSections = data.sections;
+      console.log(`✅ Loaded ${tableSections.length} sections from API`);
+
+      // Cache to localStorage for offline fallback
+      localStorage.setItem("tableSections", JSON.stringify(tableSections));
+
       renderSectionsList();
       updateSectionDropdowns();
+      return tableSections;
+    } else {
+      throw new Error(data.error || "Failed to load sections");
     }
   } catch (error) {
-    console.error("Error loading sections:", error);
+    console.error("Error loading sections from API:", error);
+
+    // Fallback to localStorage
+    const cached = localStorage.getItem("tableSections");
+    if (cached) {
+      try {
+        tableSections = JSON.parse(cached);
+        console.log(
+          `✅ Loaded ${tableSections.length} sections from localStorage cache`,
+        );
+        renderSectionsList();
+        updateSectionDropdowns();
+        return tableSections;
+      } catch (e) {
+        console.error("Error parsing cached sections:", e);
+      }
+    }
+
+    // If no cache, create empty array
+    tableSections = [];
+    renderSectionsList();
+    updateSectionDropdowns();
+    return [];
   }
 }
 
@@ -19228,19 +20538,23 @@ function loadTablesBySection() {
     switch (table.status) {
       case "occupied":
         statusColor = "#ffebee";
-        statusIcon = "🔴";
+        statusIcon =
+          '<i class="fas fa-circle" style="color: #e74c3c; font-size: 10px;"></i>';
         break;
       case "reserved":
         statusColor = "#fff3e0";
-        statusIcon = "🟡";
+        statusIcon =
+          '<i class="fas fa-circle" style="color: #f39c12; font-size: 10px;"></i>';
         break;
       case "cleaning":
         statusColor = "#e3f2fd";
-        statusIcon = "🧹";
+        statusIcon =
+          '<i class="fas fa-broom" style="color: #3498db; font-size: 12px;"></i>';
         break;
       default: // available
-        statusColor = sectionColor; // Use SECTION COLOR for available tables!
-        statusIcon = "🟢";
+        statusColor = sectionColor;
+        statusIcon =
+          '<i class="fas fa-circle" style="color: #27ae60; font-size: 10px;"></i>';
         break;
     }
 
@@ -19536,16 +20850,20 @@ function renderTablesOverview() {
       let statusIcon = "";
       switch (table.status) {
         case "occupied":
-          statusIcon = "🔴";
+          statusIcon =
+            '<i class="fas fa-circle" style="color: #e74c3c; font-size: 10px;"></i>';
           break;
         case "reserved":
-          statusIcon = "🟡";
+          statusIcon =
+            '<i class="fas fa-circle" style="color: #f39c12; font-size: 10px;"></i>';
           break;
         case "cleaning":
-          statusIcon = "🧹";
+          statusIcon =
+            '<i class="fas fa-broom" style="color: #3498db; font-size: 12px;"></i>';
           break;
         default:
-          statusIcon = "🟢";
+          statusIcon =
+            '<i class="fas fa-circle" style="color: #27ae60; font-size: 10px;"></i>';
           break;
       }
 
@@ -19682,54 +21000,6 @@ document.addEventListener("DOMContentLoaded", function () {
     loadTables();
   }, 1000);
 });
-
-// Override processPayment to mark table as occupied
-const originalProcessPayment = window.processPayment;
-window.processPayment = function () {
-  if (!currentUser) {
-    showNotification("Please Login", "error");
-    return;
-  }
-
-  if (cart.length === 0) {
-    showNotification("Cart is empty. Please add items first.", "error");
-    return;
-  }
-
-  // Open table selection modal instead of going directly to payment
-  openTableSelectionModal();
-};
-
-// Override completePayment to mark table as occupied
-const originalCompletePayment = window.completePayment;
-window.completePayment = async function () {
-  const tableSelect = document.getElementById("table-select");
-  const selectedTableId = tableSelect.value;
-
-  // Call original first
-  await originalCompletePayment();
-
-  // Mark table as occupied after successful payment
-  if (selectedTableId && selectedTableId !== "") {
-    setTimeout(async () => {
-      const salesData = await getSalesData();
-      const lastOrder = salesData[0];
-      if (lastOrder) {
-        await markTableAsOccupied(selectedTableId, lastOrder.id);
-
-        await loadTables();
-
-        const sectionSelect = document.getElementById("table-section-select");
-        if (sectionSelect && sectionSelect.value) {
-          loadTablesBySection();
-        }
-
-        // Show notification that table is now occupied
-        showNotification(`Table ${selectedTableId} is now occupied`, "info");
-      }
-    }, 1000);
-  }
-};
 
 // Override clearCart to optionally free table
 const originalClearCart = window.clearCart;
@@ -20282,33 +21552,73 @@ function updatePaymentTotalsAfterRedemption() {
   // Get current values
   const subtotalKES = cart.reduce((sum, item) => {
     const price = parseFloat(item.price) || 0;
-    return sum + price;
+    return roundToPrecision(sum + price, 2);
   }, 0);
 
-  const taxRate = parseFloat(
-    document.getElementById("tax-rate-display")?.textContent || "16.0",
-  );
-  const discountRate = calculateLoyaltyDiscount();
-  const loyaltyDiscountKES = subtotalKES * discountRate;
-  const afterLoyaltyDiscount = subtotalKES - loyaltyDiscountKES;
+  // DYNAMIC VAT CALCULATION
+  const vatRate = getCurrentVATRate();
+  const vatAmount = calculateDynamicVATAmount(subtotalKES);
+  const taxableAmount = calculateDynamicTaxableAmount(subtotalKES);
 
-  // Apply points redemption discount after loyalty discount
+  const discountRate = calculateLoyaltyDiscount();
+  const loyaltyDiscountKES = roundToPrecision(taxableAmount * discountRate, 2);
+  const afterLoyaltyDiscount = roundToPrecision(
+    taxableAmount - loyaltyDiscountKES,
+    2,
+  );
+
+  // Apply points redemption discount after loyalty discount (on taxable amount)
   const afterPointsDiscount = Math.max(
     0,
     afterLoyaltyDiscount - pointsRedeemed,
   );
-  const taxKES = afterPointsDiscount * (taxRate / 100);
-  const totalKES = afterPointsDiscount + taxKES;
+  const totalKES = roundToPrecision(afterPointsDiscount + vatAmount, 2);
 
   // Update display
   const paymentTotal = document.getElementById("payment-total");
   if (paymentTotal) paymentTotal.textContent = formatPrice(totalKES);
 
+  // Update VAT display (should remain the same regardless of discounts)
+  const paymentTax = document.getElementById("payment-tax");
+  if (paymentTax) paymentTax.textContent = formatPrice(vatAmount);
+
+  // Update taxable amount display
+  let taxableRow = document.getElementById("payment-taxable-row");
+  if (!taxableRow) {
+    const taxRow = document.getElementById("payment-tax")?.parentElement;
+    if (taxRow) {
+      taxableRow = document.createElement("div");
+      taxableRow.id = "payment-taxable-row";
+      taxableRow.className = "payment-row";
+      taxableRow.style.fontSize = "11px";
+      taxableRow.style.color = "#7f8c8d";
+      taxRow.insertAdjacentElement("beforebegin", taxableRow);
+    }
+  }
+  if (taxableRow) {
+    taxableRow.innerHTML = `
+            <span><i class="fas fa-receipt"></i> Taxable Amount (before ${vatRate}% VAT):</span>
+            <span>${formatPrice(taxableAmount)}</span>
+        `;
+    taxableRow.style.display = "flex";
+  }
+
+  // Update loyalty discount display
+  const discountRow = document.getElementById("payment-discount-row");
+  const discountSpan = document.getElementById("payment-discount");
+  if (discountRow && discountSpan) {
+    if (loyaltyDiscountKES > 0) {
+      discountRow.style.display = "flex";
+      discountSpan.textContent = "-" + formatPrice(loyaltyDiscountKES);
+    } else {
+      discountRow.style.display = "none";
+    }
+  }
+
   // Add points redemption row to payment summary
   let pointsRow = document.getElementById("payment-points-redemption-row");
   if (pointsRedeemed > 0) {
     if (!pointsRow) {
-      const discountRow = document.getElementById("payment-discount-row");
       if (discountRow) {
         pointsRow = document.createElement("div");
         pointsRow.id = "payment-points-redemption-row";
@@ -20335,6 +21645,70 @@ function updatePaymentTotalsAfterRedemption() {
   if (pointsRemainingSpan) {
     pointsRemainingSpan.textContent = remainingPoints;
   }
+
+  // Update customer points value display (based on taxable amount conversion)
+  const pointsValueSpan = document.getElementById("payment-points-value");
+  if (pointsValueSpan && customerAvailablePoints > 0) {
+    const pointsKSHValue = roundToPrecision(customerAvailablePoints * 0.5, 2);
+    pointsValueSpan.textContent = formatPrice(pointsKSHValue);
+  }
+
+  // Update conversion info with current rate
+  const conversionInfo = document.querySelector(".points-conversion-info");
+  if (conversionInfo) {
+    conversionInfo.innerHTML = `<i class="fas fa-info-circle"></i> 100 loyalty points = KSh 50 off your food subtotal (before ${vatRate}% VAT)`;
+  }
+}
+
+// Update payment modal with VAT-compliant customer points display
+function updatePaymentModalCustomerPoints() {
+  if (!selectedCustomer) return;
+
+  customerAvailablePoints = selectedCustomer.loyaltyPoints || 0;
+  const vatRate = getCurrentVATRate();
+
+  const availableSpan = document.getElementById("payment-available-points");
+  const valueSpan = document.getElementById("payment-points-value");
+  const redemptionSection = document.getElementById(
+    "points-redemption-section",
+  );
+
+  if (availableSpan) availableSpan.textContent = customerAvailablePoints;
+
+  // Points value based on taxable amount conversion (100 points = KSh 50 off taxable amount)
+  const pointsValue = customerAvailablePoints * 0.5;
+  if (valueSpan) valueSpan.textContent = formatPrice(pointsValue);
+
+  // Update conversion info text with current VAT rate
+  const conversionInfo = document.querySelector(".points-conversion-info");
+  if (conversionInfo) {
+    conversionInfo.innerHTML = `<i class="fas fa-info-circle"></i> 100 loyalty points = KSh 50 off your food subtotal (before ${vatRate}% VAT)`;
+  }
+
+  // Update the points value description
+  const pointsValueDesc = document.querySelector(".points-value-description");
+  if (pointsValueDesc) {
+    pointsValueDesc.innerHTML = `Save ${formatPrice(pointsValue)} on your next order (applies to food subtotal before ${vatRate}% VAT)`;
+  }
+
+  // Show redemption section only if customer has enough points
+  const MIN_POINTS_REDEEM = 100;
+  if (redemptionSection) {
+    redemptionSection.style.display =
+      customerAvailablePoints >= MIN_POINTS_REDEEM ? "block" : "none";
+  }
+
+  // Reset redemption state
+  pointsRedeemed = 0;
+  pointsUsed = 0;
+  const checkbox = document.getElementById("use-points-checkbox");
+  if (checkbox) checkbox.checked = false;
+
+  const controls = document.getElementById("points-redeem-controls");
+  if (controls) controls.style.display = "none";
+
+  const pointsInput = document.getElementById("points-to-redeem-input");
+  if (pointsInput) pointsInput.value = "";
 }
 
 // Get customer available points (called when customer is selected)
@@ -21244,7 +22618,7 @@ function renderReportStatsByType(type, summary) {
       </div>
       <div class="stat-card-detailed success">
         <div class="stat-label">Stock Movement</div>
-        <div class="stat-value">📥 ${summary.total_received} / 📤 ${summary.total_sold}</div>
+        <div class="stat-value"> ${summary.total_received} /  ${summary.total_sold}</div>
         <div class="stat-trend">received / sold</div>
       </div>
     `;
@@ -21253,32 +22627,32 @@ function renderReportStatsByType(type, summary) {
       <div class="stat-card-detailed primary">
         <div class="stat-label">Total Customers</div>
         <div class="stat-value">${summary.total_customers}</div>
-        <div class="stat-trend">registered</div>
+        <div class="stat-trend"><i class="fas fa-users" style="color: #3498db; margin-right: 4px;"></i> registered</div>
       </div>
       <div class="stat-card-detailed gold">
         <div class="stat-label">Gold Tier</div>
         <div class="stat-value">${summary.gold_count}</div>
-        <div class="stat-trend">🥇 1000+ points</div>
+        <div class="stat-trend"><i class="fas fa-crown" style="color: #f1c40f; margin-right: 4px;"></i> 1000+ points</div>
       </div>
       <div class="stat-card-detailed silver">
         <div class="stat-label">Silver Tier</div>
         <div class="stat-value">${summary.silver_count}</div>
-        <div class="stat-trend">🥈 500-999 points</div>
+        <div class="stat-trend"><i class="fas fa-medal" style="color: #bdc3c7; margin-right: 4px;"></i> 500-999 points</div>
       </div>
-      <div class="stat-card-detailed bronze">
+        <div class="stat-card-detailed bronze">
         <div class="stat-label">Bronze Tier</div>
         <div class="stat-value">${summary.bronze_count}</div>
-        <div class="stat-trend">🥉 0-499 points</div>
+        <div class="stat-trend"><i class="fas fa-medal" style="color: #cd7f32; margin-right: 4px;"></i> 0-499 points</div>
       </div>
       <div class="stat-card-detailed">
         <div class="stat-label">Total Points Issued</div>
         <div class="stat-value">${summary.total_loyalty_points.toLocaleString()}</div>
-        <div class="stat-trend">🎯 loyalty points</div>
+        <div class="stat-trend"><i class="fas fa-star" style="color: #f39c12; margin-right: 4px;"></i> loyalty points</div>
       </div>
       <div class="stat-card-detailed">
         <div class="stat-label">Customer Lifetime Value</div>
         <div class="stat-value">${formatPrice(summary.avg_spent_per_customer)}</div>
-        <div class="stat-trend">average per customer</div>
+        <div class="stat-trend"><i class="fas fa-chart-line" style="color: #27ae60; margin-right: 4px;"></i> average per customer</div>
       </div>
     `;
   } else if (type === "staff") {
@@ -21340,21 +22714,36 @@ function renderInventoryReportCharts(reportData) {
     .getElementById("productsChart")
     ?.getContext("2d");
 
+  if (!categoryCtx && !productsCtx) {
+    console.warn("Chart canvases not found");
+    return;
+  }
+
   if (categoryCtx) {
-    if (reportCharts?.revenue) reportCharts.revenue.destroy();
+    // Destroy existing chart
+    if (reportCharts?.revenue) {
+      reportCharts.revenue.destroy();
+    }
 
     // Stock status distribution
     const stockStatus = {
-      "In Stock": reportData.current_inventory.filter(
-        (i) => i.stock_status === "in_stock",
-      ).length,
-      "Low Stock": reportData.current_inventory.filter(
-        (i) => i.stock_status === "low_stock",
-      ).length,
-      "Out of Stock": reportData.current_inventory.filter(
-        (i) => i.stock_status === "out_of_stock",
-      ).length,
+      "In Stock": 0,
+      "Low Stock": 0,
+      "Out of Stock": 0,
     };
+
+    reportData.current_inventory?.forEach((item) => {
+      const stock = parseFloat(item.stock) || 0;
+      const reorder = parseFloat(item.reorder) || 0;
+
+      if (stock <= 0) {
+        stockStatus["Out of Stock"]++;
+      } else if (stock <= reorder) {
+        stockStatus["Low Stock"]++;
+      } else {
+        stockStatus["In Stock"]++;
+      }
+    });
 
     reportCharts.revenue = new Chart(categoryCtx, {
       type: "doughnut",
@@ -21365,6 +22754,7 @@ function renderInventoryReportCharts(reportData) {
             data: Object.values(stockStatus),
             backgroundColor: ["#27ae60", "#f39c12", "#e74c3c"],
             borderWidth: 0,
+            hoverOffset: 10,
           },
         ],
       },
@@ -21372,9 +22762,24 @@ function renderInventoryReportCharts(reportData) {
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
-          title: { display: true, text: "Stock Status Distribution" },
+          title: {
+            display: true,
+            text: "Stock Status Distribution",
+            font: { size: 14, weight: "bold" },
+          },
           tooltip: {
-            callbacks: { label: (ctx) => `${ctx.label}: ${ctx.raw} items` },
+            callbacks: {
+              label: function (context) {
+                const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                const percentage =
+                  total > 0 ? ((context.raw / total) * 100).toFixed(1) : 0;
+                return `${context.label}: ${context.raw} items (${percentage}%)`;
+              },
+            },
+          },
+          legend: {
+            position: "bottom",
+            labels: { boxWidth: 12, padding: 15 },
           },
         },
       },
@@ -21382,22 +22787,36 @@ function renderInventoryReportCharts(reportData) {
   }
 
   if (productsCtx) {
-    if (reportCharts?.products) reportCharts.products.destroy();
+    // Destroy existing chart
+    if (reportCharts?.products) {
+      reportCharts.products.destroy();
+    }
 
-    const topValueItems = [...reportData.current_inventory]
-      .sort((a, b) => (b.total_value || 0) - (a.total_value || 0))
+    // Top inventory items by value
+    const topValueItems = [...(reportData.current_inventory || [])]
+      .sort((a, b) => {
+        const valueA = (parseFloat(a.stock) || 0) * (parseFloat(a.cost) || 0);
+        const valueB = (parseFloat(b.stock) || 0) * (parseFloat(b.cost) || 0);
+        return valueB - valueA;
+      })
       .slice(0, 5);
 
     reportCharts.products = new Chart(productsCtx, {
       type: "bar",
       data: {
-        labels: topValueItems.map((i) => i.name),
+        labels: topValueItems.map((i) =>
+          i.name.length > 20 ? i.name.substring(0, 20) + "..." : i.name,
+        ),
         datasets: [
           {
             label: "Inventory Value (KSh)",
-            data: topValueItems.map((i) => i.total_value || 0),
+            data: topValueItems.map(
+              (i) => (parseFloat(i.stock) || 0) * (parseFloat(i.cost) || 0),
+            ),
             backgroundColor: "#3498db",
             borderRadius: 6,
+            barPercentage: 0.7,
+            categoryPercentage: 0.8,
           },
         ],
       },
@@ -21405,17 +22824,46 @@ function renderInventoryReportCharts(reportData) {
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
-          title: { display: true, text: "Top Value Inventory Items" },
+          title: {
+            display: true,
+            text: "Top Inventory Items by Value",
+            font: { size: 14, weight: "bold" },
+          },
+          tooltip: {
+            callbacks: {
+              label: function (context) {
+                return `Value: ${formatPrice(context.raw)}`;
+              },
+            },
+          },
         },
         scales: {
-          y: { beginAtZero: true, ticks: { callback: (v) => formatPrice(v) } },
+          y: {
+            beginAtZero: true,
+            title: {
+              display: true,
+              text: "Value (KSh)",
+            },
+            ticks: {
+              callback: function (value) {
+                return formatPrice(value);
+              },
+            },
+          },
+          x: {
+            ticks: {
+              autoSkip: false,
+              maxRotation: 45,
+              minRotation: 45,
+            },
+          },
         },
       },
     });
   }
 }
 
-// Render Customer Report Charts
+// Render Customers Chart
 function renderCustomerReportCharts(reportData) {
   const categoryCtx = document.getElementById("revenueChart")?.getContext("2d");
   const productsCtx = document
@@ -21426,9 +22874,9 @@ function renderCustomerReportCharts(reportData) {
     if (reportCharts?.revenue) reportCharts.revenue.destroy();
 
     const tierData = {
-      Gold: reportData.summary.gold_count,
-      Silver: reportData.summary.silver_count,
-      Bronze: reportData.summary.bronze_count,
+      Gold: reportData.summary?.gold_count || 0,
+      Silver: reportData.summary?.silver_count || 0,
+      Bronze: reportData.summary?.bronze_count || 0,
     };
 
     reportCharts.revenue = new Chart(categoryCtx, {
@@ -21440,6 +22888,7 @@ function renderCustomerReportCharts(reportData) {
             data: Object.values(tierData),
             backgroundColor: ["#f1c40f", "#bdc3c7", "#cd7f32"],
             borderWidth: 0,
+            hoverOffset: 10,
           },
         ],
       },
@@ -21447,7 +22896,21 @@ function renderCustomerReportCharts(reportData) {
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
-          title: { display: true, text: "Customer Tier Distribution" },
+          title: {
+            display: true,
+            text: "Customer Tier Distribution",
+            font: { size: 14, weight: "bold" },
+          },
+          tooltip: {
+            callbacks: {
+              label: function (context) {
+                const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                const percentage =
+                  total > 0 ? ((context.raw / total) * 100).toFixed(1) : 0;
+                return `${context.label}: ${context.raw} customers (${percentage}%)`;
+              },
+            },
+          },
         },
       },
     });
@@ -21456,14 +22919,16 @@ function renderCustomerReportCharts(reportData) {
   if (productsCtx) {
     if (reportCharts?.products) reportCharts.products.destroy();
 
-    const topCustomers = [...reportData.customers]
+    const topCustomers = [...(reportData.customers || [])]
       .sort((a, b) => (b.total_spent || 0) - (a.total_spent || 0))
       .slice(0, 5);
 
     reportCharts.products = new Chart(productsCtx, {
       type: "bar",
       data: {
-        labels: topCustomers.map((c) => c.name),
+        labels: topCustomers.map((c) =>
+          c.name.length > 15 ? c.name.substring(0, 15) + "..." : c.name,
+        ),
         datasets: [
           {
             label: "Total Spent",
@@ -21477,10 +22942,21 @@ function renderCustomerReportCharts(reportData) {
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
-          title: { display: true, text: "Top Customers by Spending" },
+          title: {
+            display: true,
+            text: "Top Customers by Spending",
+            font: { size: 14, weight: "bold" },
+          },
         },
         scales: {
-          y: { beginAtZero: true, ticks: { callback: (v) => formatPrice(v) } },
+          y: {
+            beginAtZero: true,
+            ticks: {
+              callback: function (value) {
+                return formatPrice(value);
+              },
+            },
+          },
         },
       },
     });
@@ -21864,8 +23340,11 @@ async function loadCLVAnalytics() {
 
 // Local fallback for CLV analytics
 function loadCLVAnalyticsLocal() {
+  console.log("📊 Loading CLV analytics from local data...");
+
   if (!customers || customers.length === 0) {
-    console.log("No customers data available");
+    console.log("No customers data available for CLV analytics");
+    showNotification("No customer data available for analytics", "warning");
     return;
   }
 
@@ -21882,14 +23361,76 @@ function loadCLVAnalyticsLocal() {
 
   const goldAvgCLV =
     goldCustomers.reduce((sum, c) => sum + (c.totalSpent || 0), 0) /
-      goldCustomers.length || 0;
+    (goldCustomers.length || 1);
   const silverAvgCLV =
     silverCustomers.reduce((sum, c) => sum + (c.totalSpent || 0), 0) /
-      silverCustomers.length || 0;
+    (silverCustomers.length || 1);
   const bronzeAvgCLV =
     bronzeCustomers.reduce((sum, c) => sum + (c.totalSpent || 0), 0) /
-      bronzeCustomers.length || 0;
+    (bronzeCustomers.length || 1);
 
+  // Calculate average order value
+  const totalOrders = customers.reduce(
+    (sum, c) => sum + (c.visitCount || 0),
+    0,
+  );
+  const avgOrderValue = totalOrders > 0 ? totalSpent / totalOrders : 0;
+
+  // Calculate purchase frequency (days between visits)
+  let totalDaysBetween = 0;
+  let frequencyCount = 0;
+
+  customers.forEach((customer) => {
+    if (customer.visitCount && customer.visitCount > 1 && customer.createdAt) {
+      const memberDays = Math.max(
+        1,
+        Math.floor(
+          (new Date() - new Date(customer.createdAt)) / (1000 * 60 * 60 * 24),
+        ),
+      );
+      const frequency = memberDays / customer.visitCount;
+      if (frequency > 0 && frequency < 365) {
+        totalDaysBetween += frequency;
+        frequencyCount++;
+      }
+    }
+  });
+
+  const avgFrequency =
+    frequencyCount > 0 ? totalDaysBetween / frequencyCount : 0;
+
+  // Calculate churn risk (customers inactive for >60 days)
+  const now = new Date();
+  let highRiskCount = 0;
+  let mediumRiskCount = 0;
+
+  customers.forEach((customer) => {
+    if (customer.lastVisitDate) {
+      const daysSinceLast = Math.floor(
+        (now - new Date(customer.lastVisitDate)) / (1000 * 60 * 60 * 24),
+      );
+      if (daysSinceLast > 90) highRiskCount++;
+      else if (daysSinceLast > 60) mediumRiskCount++;
+    }
+  });
+
+  // Calculate CLV tier benchmarks
+  const clvPercentiles = {
+    top10: calculatePercentile(
+      customers.map((c) => c.totalSpent || 0),
+      90,
+    ),
+    top25: calculatePercentile(
+      customers.map((c) => c.totalSpent || 0),
+      75,
+    ),
+    median: calculatePercentile(
+      customers.map((c) => c.totalSpent || 0),
+      50,
+    ),
+  };
+
+  // Build summary object
   const summary = {
     total_customers: totalCustomers,
     total_lifetime_value: totalSpent,
@@ -21900,10 +23441,89 @@ function loadCLVAnalyticsLocal() {
     gold_clv: goldAvgCLV,
     silver_clv: silverAvgCLV,
     bronze_clv: bronzeAvgCLV,
+    avg_order_value: avgOrderValue,
+    avg_visit_frequency: avgFrequency,
+    high_risk_customers: highRiskCount,
+    medium_risk_customers: mediumRiskCount,
+    clv_percentiles: clvPercentiles,
   };
 
+  // Update UI with local data
   updateCLVStatsDisplay(summary);
   updateTierBreakdown(summary);
+
+  // Update CLV insights section
+  updateCLVInsights(
+    summary,
+    goldCustomers.length,
+    silverCustomers.length,
+    bronzeCustomers.length,
+  );
+
+  console.log("✅ CLV analytics loaded from local data:", summary);
+  return summary;
+}
+
+// Helper function for percentile calculation
+function calculatePercentile(values, percentile) {
+  if (!values || values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = Math.ceil((percentile / 100) * sorted.length) - 1;
+  return sorted[Math.max(0, Math.min(index, sorted.length - 1))];
+}
+
+// Update CLV insights UI
+function updateCLVInsights(summary, goldCount, silverCount, bronzeCount) {
+  const insightsContainer = document.getElementById("clv-insights");
+  if (!insightsContainer) return;
+
+  const insights = [];
+
+  // High-value customer insight
+  if (summary.gold_clv > summary.avg_clv * 1.5) {
+    insights.push(
+      `💎 Gold tier customers spend ${((summary.gold_clv / summary.avg_clv - 1) * 100).toFixed(0)}% more than average`,
+    );
+  }
+
+  // Churn risk insight
+  if (summary.high_risk_customers > 0) {
+    insights.push(
+      `⚠️ ${summary.high_risk_customers} customers at high churn risk - consider re-engagement campaign`,
+    );
+  }
+
+  // Growth opportunity
+  if (bronzeCount > goldCount + silverCount) {
+    insights.push(
+      `📈 ${bronzeCount} bronze tier customers - upgrade potential of ${formatPrice((summary.gold_clv - summary.bronze_clv) * bronzeCount)}`,
+    );
+  }
+
+  // Frequency insight
+  if (summary.avg_visit_frequency > 0 && summary.avg_visit_frequency < 14) {
+    insights.push(
+      `🔥 Customers visit every ${Math.round(summary.avg_visit_frequency)} days on average`,
+    );
+  } else if (summary.avg_visit_frequency > 60) {
+    insights.push(
+      `📅 Low visit frequency (every ${Math.round(summary.avg_visit_frequency)} days) - consider loyalty program`,
+    );
+  }
+
+  // CLV growth
+  if (summary.predicted_clv > summary.avg_clv) {
+    insights.push(
+      `📊 Projected CLV growth: ${formatPrice(summary.predicted_clv - summary.avg_clv)} per customer`,
+    );
+  }
+
+  insightsContainer.innerHTML = `
+    <div style="display: flex; flex-direction: column; gap: 8px;">
+      ${insights.map((insight) => `<div class="insight-item" style="padding: 8px; background: #f8f9fa; border-radius: 6px; border-left: 3px solid #3498db;">${insight}</div>`).join("")}
+      ${insights.length === 0 ? '<div style="color: #95a5a6; text-align: center;">Add more customer data to see insights</div>' : ""}
+    </div>
+  `;
 }
 
 // Update CLV stats display
@@ -22221,7 +23841,7 @@ function renderCustomerCLVModal(customer, historyData) {
 // Render purchase history rows
 function renderPurchaseHistoryRows(purchases) {
   if (!purchases || purchases.length === 0) {
-    return '<tr><td colspan="3" class="loading">No purchase history available</td></tr>';
+    return '<tr class="empty-row"><td colspan="3" class="loading">No purchase history available</td></tr>';
   }
 
   let html = "";
@@ -22364,20 +23984,16 @@ function exportCustomerData() {
   showNotification("Customer data exported successfully", "success");
 }
 
-// Override editCustomer to include CLV view button
+// Override editCustomer to ensure the customer edit modal is brought forward
 const originalEditCustomer = window.editCustomer;
 window.editCustomer = function (customerId) {
-  // Close customer 360 modal first? Or just layer it
-  const editModal = document.getElementById("edit-user-modal");
-  if (editModal) {
-    // Set higher z-index
-    editModal.style.zIndex = "10001";
-    editModal.style.display = "flex";
-  }
-
-  // Call original edit function
   if (originalEditCustomer) {
     originalEditCustomer(customerId);
+  }
+
+  const customerModal = document.getElementById("customer-modal");
+  if (customerModal) {
+    bringModalToFront(customerModal);
   }
 };
 
@@ -22821,11 +24437,11 @@ function generateCustomerInsights(
   // Tier progression insight
   if (pointsToNextTier > 0) {
     insights.push(
-      `💰 Spend ${formatPrice(amountToNextTier)} more to reach ${pointsToNextTier <= 500 ? "Silver" : "Gold"} tier and unlock higher discounts!`,
+      `<i class="fas fa-money-bill-wave" style="color: #27ae60; margin-right: 5px;"></i> Spend ${formatPrice(amountToNextTier)} more to reach ${pointsToNextTier <= 500 ? "Silver" : "Gold"} tier and unlock higher discounts!`,
     );
   } else {
     insights.push(
-      `🏆 Congratulations! You've reached Gold tier with maximum 10% discount on all orders!`,
+      `<i class="fas fa-trophy" style="color: #f1c40f; margin-right: 5px;"></i> Congratulations! You've reached Gold tier with maximum 10% discount on all orders!`,
     );
   }
 
@@ -22833,7 +24449,7 @@ function generateCustomerInsights(
   const pointsToNextReward = 100 - (customer.loyaltyPoints % 100);
   if (pointsToNextReward < 100 && pointsToNextReward > 0) {
     insights.push(
-      `⭐ Earn ${pointsToNextReward} more points to redeem ${formatPrice(pointsToNextReward * 0.5)} off your next order!`,
+      `<i class="fas fa-star"></i> Earn ${pointsToNextReward} more points to redeem ${formatPrice(pointsToNextReward * 0.5)} off your next order!`,
     );
   }
 
@@ -22873,7 +24489,7 @@ function generateCustomerInsights(
 function renderPurchaseHistoryRows(purchaseHistory) {
   if (!purchaseHistory || purchaseHistory.length === 0) {
     return `
-            <tr>
+            <tr class="empty-row">
                 <td colspan="3" style="text-align: center; padding: 30px; color: #95a5a6;">
                     <span>No purchase history available</span>
                 </td>
@@ -23945,91 +25561,205 @@ function openTableSelectionModal() {
 }
 
 // Close table selection modal
-function closeTableSelectionModal() {
-  document.getElementById("table-selection-modal").style.display = "none";
-}
+window.closeTableSelectionModal = function () {
+  const modal = document.getElementById("table-selection-modal");
+  if (modal) {
+    modal.style.display = "none";
+    // Remove any backdrop if exists
+    const backdrops = document.querySelectorAll(".modal-backdrop");
+    backdrops.forEach((backdrop) => backdrop.remove());
+  }
+  // Reset selections when closing without confirming
+  selectedOrderType = null;
+  selectedSectionId = null;
+  selectedTableId = null;
+  selectedTableNumber = null;
+};
 
 // Select order type (Dine In, Takeout, Delivery)
 function selectOrderType(type) {
+  console.log(`🔵 Order type selected: ${type}`);
   selectedOrderType = type;
 
   // Update UI
-  document
-    .querySelectorAll(".order-type-btn")
-    .forEach((btn) => btn.classList.remove("active"));
-  document
-    .getElementById(`order-type-${type === "dine-in" ? "dinein" : type}`)
-    .classList.add("active");
+  document.querySelectorAll(".order-type-btn").forEach((btn) => {
+    btn.classList.remove("active");
+  });
+
+  const btnId = type === "dine-in" ? "order-type-dinein" : `order-type-${type}`;
+  const activeBtn = document.getElementById(btnId);
+  if (activeBtn) activeBtn.classList.add("active");
 
   // Show/hide dine-in section
   const dineinSection = document.getElementById("dinein-section");
+  if (dineinSection) {
+    dineinSection.style.display = type === "dine-in" ? "block" : "none";
+  }
+
+  // Reset table selection for dine-in
   if (type === "dine-in") {
-    dineinSection.style.display = "block";
-    // Reset table selection
     selectedSectionId = null;
     selectedTableId = null;
     selectedTableNumber = null;
-    document.getElementById("tables-selection-grid").innerHTML =
-      '<div class="loading">Select a section first</div>';
-    // Enable confirm button only if table is selected
+
+    const sectionSelect = document.getElementById("table-selection-section");
+    if (sectionSelect) sectionSelect.value = "";
+
+    const tablesGrid = document.getElementById("tables-selection-grid");
+    if (tablesGrid)
+      tablesGrid.innerHTML =
+        '<div class="loading">Select a section first</div>';
+
     document.getElementById("confirm-selection-btn").disabled = true;
   } else {
-    dineinSection.style.display = "none";
-    // For takeout/delivery, we can proceed directly
+    // For takeout/delivery, enable confirm button directly
     document.getElementById("confirm-selection-btn").disabled = false;
-    // Update selected info
-    updateSelectedInfoDisplay();
   }
 
   // Update selected info display
-  if (type !== "dine-in") {
-    updateSelectedInfoDisplay();
-  }
+  updateSelectedInfoDisplay();
 }
 
 // Load sections for table selection
 async function loadSectionsForSelection() {
   try {
+    console.log("🔵 Loading sections for table selection...");
+
     const response = await fetch("/api/table-sections", {
       credentials: "include",
     });
     const data = await response.json();
 
     const sectionSelect = document.getElementById("table-selection-section");
+    if (!sectionSelect) {
+      console.error("❌ Section select element not found");
+      return;
+    }
 
     if (data.success && data.sections && data.sections.length > 0) {
       let options = '<option value="">-- Select Section --</option>';
       data.sections.forEach((section) => {
-        options += `<option value="${section.id}" data-color="${section.color}">${escapeHtml(section.name)}</option>`;
+        options += `<option value="${section.id}" data-color="${section.color}" data-name="${section.name}">${escapeHtml(section.name)}</option>`;
       });
       sectionSelect.innerHTML = options;
       sectionSelect.disabled = false;
+      console.log(`✅ Loaded ${data.sections.length} sections`);
     } else {
       sectionSelect.innerHTML =
         '<option value="">No sections available. Please add sections in Settings.</option>';
       sectionSelect.disabled = true;
+      console.warn("⚠️ No sections found");
     }
   } catch (error) {
     console.error("Error loading sections:", error);
     const sectionSelect = document.getElementById("table-selection-section");
-    sectionSelect.innerHTML =
-      '<option value="">Error loading sections</option>';
-    sectionSelect.disabled = true;
+    if (sectionSelect) {
+      sectionSelect.innerHTML =
+        '<option value="">Error loading sections</option>';
+      sectionSelect.disabled = true;
+    }
   }
 }
 
 // Load tables for selected section
 async function loadTablesForSelection() {
-  const sectionId = document.getElementById("table-selection-section").value;
+  // Inject styles dynamically to ensure horizontal layout
+  const style = document.createElement("style");
+  style.textContent = `
+    .tables-horizontal-grid {
+      display: flex !important;
+      flex-direction: row !important;
+      flex-wrap: wrap !important;
+      gap: 15px !important;
+      justify-content: flex-start !important;
+      align-items: stretch !important;
+      padding: 10px 0;
+    }
+    .table-select-card {
+      display: flex !important;
+      flex-direction: column !important;
+      width: 100px !important;
+      min-width: 90px !important;
+      padding: 15px 10px !important;
+      border-radius: 12px !important;
+      text-align: center !important;
+      border: 2px solid #ddd !important;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1) !important;
+      cursor: pointer !important;
+      transition: all 0.2s ease !important;
+    }
+    .table-select-card:hover:not([disabled]) {
+      transform: translateY(-3px) !important;
+      box-shadow: 0 5px 15px rgba(0, 0, 0, 0.15) !important;
+    }
+    .table-select-card.selected {
+      border-color: #3498db !important;
+      background: #e3f2fd !important;
+      transform: scale(1.02) !important;
+    }
+    .table-card-number {
+      font-size: 24px !important;
+      font-weight: bold !important;
+      color: #2c3e50 !important;
+      margin-bottom: 8px !important;
+    }
+    .table-card-capacity {
+      font-size: 11px !important;
+      color: #7f8c8d !important;
+      margin-bottom: 8px !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      gap: 4px !important;
+    }
+    .table-card-status {
+      font-size: 11px !important;
+      padding: 4px 8px !important;
+      border-radius: 20px !important;
+      font-weight: 500 !important;
+      background: rgba(0, 0, 0, 0.05) !important;
+    }
+    .table-select-card.table-available {
+      border-color: #27ae60 !important;
+    }
+    .table-select-card.table-occupied {
+      border-color: #e74c3c !important;
+      opacity: 0.6 !important;
+      cursor: not-allowed !important;
+    }
+    .table-select-card.table-reserved {
+      border-color: #f39c12 !important;
+    }
+    .table-select-card.table-cleaning {
+      border-color: #3498db !important;
+    }
+    @media (max-width: 600px) {
+      .table-select-card {
+        width: 80px !important;
+        min-width: 70px !important;
+        padding: 10px 5px !important;
+      }
+      .table-card-number {
+        font-size: 18px !important;
+      }
+    }
+  `;
+  document.head.appendChild(style);
+
+  const sectionSelect = document.getElementById("table-selection-section");
+  const sectionId = sectionSelect ? sectionSelect.value : null;
 
   if (!sectionId) {
-    document.getElementById("tables-selection-grid").innerHTML =
-      '<div class="loading">Select a section first</div>';
+    const tablesGrid = document.getElementById("tables-selection-grid");
+    if (tablesGrid)
+      tablesGrid.innerHTML =
+        '<div class="loading">Select a section first</div>';
     selectedSectionId = null;
     return;
   }
 
   selectedSectionId = parseInt(sectionId);
+  console.log(`🔵 Loading tables for section: ${selectedSectionId}`);
 
   try {
     const response = await fetch("/api/restaurant-tables", {
@@ -24038,6 +25768,7 @@ async function loadTablesForSelection() {
     const data = await response.json();
 
     const tablesGrid = document.getElementById("tables-selection-grid");
+    if (!tablesGrid) return;
 
     if (data.success && data.tables) {
       const sectionTables = data.tables.filter(
@@ -24050,80 +25781,113 @@ async function loadTablesForSelection() {
         return;
       }
 
-      let html = "";
+      let html = '<div class="tables-horizontal-grid">';
+
       sectionTables.forEach((table) => {
         const isOccupied = table.status === "occupied";
         const isReserved = table.status === "reserved";
         const isCleaning = table.status === "cleaning";
-        const isAvailable = table.status === "available";
 
-        let statusClass = "";
-        let statusText = "";
-        let disabledAttr = "";
+        let statusClass = "table-available";
+        let statusText = "Available";
+        let statusIcon = "🟢";
+        let bgColor = "#e8f5e9";
 
         if (isOccupied) {
           statusClass = "table-occupied";
-          statusText = "🔴 Occupied";
-          disabledAttr = "disabled";
+          statusText = "Occupied";
+          statusIcon = "🔴";
+          bgColor = "#ffebee";
         } else if (isReserved) {
           statusClass = "table-reserved";
-          statusText = "🟡 Reserved";
+          statusText = "Reserved";
+          statusIcon = "🟡";
+          bgColor = "#fff3e0";
         } else if (isCleaning) {
           statusClass = "table-cleaning";
-          statusText = "🧹 Cleaning";
-        } else {
-          statusClass = "table-available";
-          statusText = "🟢 Available";
+          statusText = "Cleaning";
+          statusIcon = "🧹";
+          bgColor = "#e3f2fd";
         }
 
         const isSelected = selectedTableId === table.id;
         const selectedClass = isSelected ? "selected" : "";
 
         html += `
-                    <div class="table-select-option ${statusClass} ${selectedClass}" 
-                         data-table-id="${table.id}" 
-                         data-table-number="${table.table_number}"
-                         data-status="${table.status}"
-                         onclick="${isOccupied ? "" : `selectTableForOrder(${table.id}, '${table.table_number}')`}">
-                        <div class="table-number-display">${escapeHtml(table.table_number)}</div>
-                        <div class="table-capacity-display"><i class="fas fa-users"></i> ${table.capacity}</div>
-                        <div class="table-status-display">${statusText}</div>
-                    </div>
-                `;
+          <div class="table-select-card ${statusClass} ${selectedClass}" 
+            data-table-id="${table.id}" 
+            data-table-number="${table.table_number}"
+            data-status="${table.status}"
+            style="background: ${bgColor}; cursor: ${isOccupied ? "not-allowed" : "pointer"};"
+            onclick="${isOccupied ? "" : `selectTableForOrder(${table.id}, '${table.table_number}')`}">
+            <div class="table-card-number">${escapeHtml(table.table_number)}</div>
+            <div class="table-card-capacity"><i class="fas fa-users"></i> ${table.capacity}</div>
+            <div class="table-card-status">${statusIcon} ${statusText}</div>
+          </div>
+        `;
       });
+      html += "</div>";
 
       tablesGrid.innerHTML = html;
-
-      // Highlight selected table if any
-      if (selectedTableId) {
-        const selectedDiv = tablesGrid.querySelector(
-          `[data-table-id="${selectedTableId}"]`,
-        );
-        if (selectedDiv) {
-          selectedDiv.classList.add("selected");
-        }
-      }
+      console.log(
+        `✅ Loaded ${sectionTables.length} tables in horizontal layout`,
+      );
     } else {
       tablesGrid.innerHTML = '<div class="loading">No tables available</div>';
     }
   } catch (error) {
     console.error("Error loading tables:", error);
-    document.getElementById("tables-selection-grid").innerHTML =
-      '<div class="loading">Error loading tables</div>';
+    const tablesGrid = document.getElementById("tables-selection-grid");
+    if (tablesGrid)
+      tablesGrid.innerHTML = '<div class="loading">Error loading tables</div>';
   }
 }
 
 // Select a table for the order
+// Select a table for the order
 function selectTableForOrder(tableId, tableNumber) {
-  // Check if table is occupied
-  const tableDiv = document.querySelector(
-    `.table-select-option[data-table-id="${tableId}"]`,
+  console.log(`🔵 Table selected: ${tableId} - ${tableNumber}`);
+
+  // Check if table is occupied using the card element
+  const tableCard = document.querySelector(
+    `.table-select-card[data-table-id="${tableId}"]`,
   );
-  const status = tableDiv ? tableDiv.getAttribute("data-status") : null;
+
+  if (!tableCard) {
+    console.error(`Table card not found for ID: ${tableId}`);
+    showNotification("Error selecting table. Please try again.", "error");
+    return;
+  }
+
+  const status =
+    tableCard.getAttribute("data-status") ||
+    (tableCard.classList.contains("table-occupied")
+      ? "occupied"
+      : tableCard.classList.contains("table-reserved")
+        ? "reserved"
+        : tableCard.classList.contains("table-cleaning")
+          ? "cleaning"
+          : "available");
 
   if (status === "occupied") {
     showNotification(
-      "This table is currently occupied. Please select another table.",
+      `Table ${tableNumber} is currently occupied. Please select another table.`,
+      "warning",
+    );
+    return;
+  }
+
+  if (status === "reserved") {
+    if (
+      !confirm(`Table ${tableNumber} is reserved. Do you still want to use it?`)
+    ) {
+      return;
+    }
+  }
+
+  if (status === "cleaning") {
+    showNotification(
+      `Table ${tableNumber} is being cleaned. Please wait a moment or select another table.`,
       "warning",
     );
     return;
@@ -24133,24 +25897,30 @@ function selectTableForOrder(tableId, tableNumber) {
   selectedTableNumber = tableNumber;
 
   // Update UI - remove selected class from all, add to selected
-  document.querySelectorAll(".table-select-option").forEach((opt) => {
-    opt.classList.remove("selected");
+  document.querySelectorAll(".table-select-card").forEach((card) => {
+    card.classList.remove("selected");
+    card.style.border = "2px solid #ddd";
   });
-  if (tableDiv) {
-    tableDiv.classList.add("selected");
-  }
+
+  tableCard.classList.add("selected");
+  tableCard.style.border = "3px solid #3498db";
 
   // Enable confirm button
-  document.getElementById("confirm-selection-btn").disabled = false;
+  const confirmBtn = document.getElementById("confirm-selection-btn");
+  if (confirmBtn) confirmBtn.disabled = false;
 
   // Update selected info display
   updateSelectedInfoDisplay();
+
+  showNotification(`Table ${tableNumber} selected`, "success");
 }
 
 // Update the selected info display
 function updateSelectedInfoDisplay() {
   const selectedInfo = document.getElementById("selected-order-info");
   const infoText = document.getElementById("selected-info-text");
+
+  if (!selectedInfo || !infoText) return;
 
   if (selectedOrderType === "dine-in" && selectedTableId) {
     infoText.innerHTML = `<i class="fas fa-chair"></i> Dine In - Table ${escapeHtml(selectedTableNumber)}`;
@@ -24175,20 +25945,28 @@ function resetTableSelection() {
   selectedTableNumber = null;
 
   // Reset UI
-  document
-    .querySelectorAll(".order-type-btn")
-    .forEach((btn) => btn.classList.remove("active"));
-  document.getElementById("dinein-section").style.display = "none";
-  document.getElementById("selected-order-info").style.display = "none";
-  document.getElementById("confirm-selection-btn").disabled = true;
+  document.querySelectorAll(".order-type-btn").forEach((btn) => {
+    btn.classList.remove("active");
+  });
+
+  const dineinSection = document.getElementById("dinein-section");
+  if (dineinSection) dineinSection.style.display = "none";
+
+  const selectedInfo = document.getElementById("selected-order-info");
+  if (selectedInfo) selectedInfo.style.display = "none";
+
+  const confirmBtn = document.getElementById("confirm-selection-btn");
+  if (confirmBtn) confirmBtn.disabled = true;
 
   // Reset section select
   const sectionSelect = document.getElementById("table-selection-section");
   if (sectionSelect) sectionSelect.value = "";
 
   // Reset tables grid
-  document.getElementById("tables-selection-grid").innerHTML =
-    '<div class="loading">Select a section first</div>';
+  const tablesGrid = document.getElementById("tables-selection-grid");
+  if (tablesGrid) {
+    tablesGrid.innerHTML = '<div class="loading">Select a section first</div>';
+  }
 }
 
 // Update order preview in the modal
@@ -24232,27 +26010,43 @@ function updateOrderPreviewInModal() {
         `;
   });
 
-  document.getElementById("preview-items").innerHTML =
-    itemsHtml || '<div style="color: #95a5a6;">No items</div>';
-  document.getElementById("preview-subtotal").textContent =
-    formatPrice(subtotalKES);
-  document.getElementById("preview-tax-rate").textContent = taxRate;
-  document.getElementById("preview-tax").textContent = formatPrice(taxKES);
-  document.getElementById("preview-total").textContent = formatPrice(totalKES);
+  const previewItems = document.getElementById("preview-items");
+  if (previewItems) {
+    previewItems.innerHTML =
+      itemsHtml || '<div style="color: #95a5a6;">No items</div>';
+  }
+
+  const previewSubtotal = document.getElementById("preview-subtotal");
+  if (previewSubtotal) previewSubtotal.textContent = formatPrice(subtotalKES);
+
+  const previewTaxRate = document.getElementById("preview-tax-rate");
+  if (previewTaxRate) previewTaxRate.textContent = taxRate;
+
+  const previewTax = document.getElementById("preview-tax");
+  if (previewTax) previewTax.textContent = formatPrice(taxKES);
+
+  const previewTotal = document.getElementById("preview-total");
+  if (previewTotal) previewTotal.textContent = formatPrice(totalKES);
 
   // Show/hide discount row
   const discountRow = document.getElementById("preview-discount-row");
-  if (loyaltyDiscountKES > 0) {
-    discountRow.style.display = "flex";
-    document.getElementById("preview-discount").textContent =
-      "-" + formatPrice(loyaltyDiscountKES);
-  } else {
-    discountRow.style.display = "none";
+  const previewDiscount = document.getElementById("preview-discount");
+  if (discountRow && previewDiscount) {
+    if (loyaltyDiscountKES > 0) {
+      discountRow.style.display = "flex";
+      previewDiscount.textContent = "-" + formatPrice(loyaltyDiscountKES);
+    } else {
+      discountRow.style.display = "none";
+    }
   }
 }
 
-// Confirm selection and proceed to payment
-function confirmTableSelection() {
+async function confirmTableSelection() {
+  console.log("🔵 confirmTableSelection called");
+  console.log("Selected order type:", selectedOrderType);
+  console.log("Selected table ID:", selectedTableId);
+  console.log("Selected table number:", selectedTableNumber);
+
   if (selectedOrderType === "dine-in" && !selectedTableId) {
     showNotification("Please select a table", "warning");
     return;
@@ -24263,28 +26057,48 @@ function confirmTableSelection() {
     return;
   }
 
-  // Set the table select dropdown values (for backward compatibility)
+  // For dine-in, verify the table is still available (not occupied)
+  if (selectedOrderType === "dine-in" && selectedTableId) {
+    try {
+      const response = await fetch("/api/restaurant-tables", {
+        credentials: "include",
+      });
+      const data = await response.json();
+
+      if (data.success && data.tables) {
+        const selectedTable = data.tables.find((t) => t.id == selectedTableId);
+        if (selectedTable && selectedTable.status === "occupied") {
+          showNotification(
+            `Table ${selectedTableNumber} has become occupied. Please select another table.`,
+            "error",
+          );
+          // Reset selection
+          selectedTableId = null;
+          selectedTableNumber = null;
+          document.querySelectorAll(".table-select-card").forEach((card) => {
+            card.classList.remove("selected");
+          });
+          document.getElementById("confirm-selection-btn").disabled = true;
+          return;
+        }
+      }
+    } catch (error) {
+      console.error("Error verifying table status:", error);
+      // Continue anyway - we'll handle it on the server side
+    }
+  }
+
+  // Set the table select dropdown in the main POS
   const tableSelect = document.getElementById("table-select");
   const sectionSelect = document.getElementById("table-section-select");
 
   if (selectedOrderType === "dine-in" && selectedTableId) {
-    // Find the table in restaurantTables to get its info
     const table = restaurantTables.find((t) => t.id === selectedTableId);
     if (table) {
-      // Set section select
-      if (sectionSelect) {
-        sectionSelect.value = table.section_id;
-        // Trigger section change to load tables
-        if (typeof loadTablesBySection === "function") {
-          loadTablesBySection();
-        }
-      }
-      // Set table select
+      if (sectionSelect) sectionSelect.value = table.section_id;
       if (tableSelect) {
         tableSelect.value = selectedTableId;
-        if (typeof onTableSelect === "function") {
-          onTableSelect();
-        }
+        if (typeof onTableSelect === "function") onTableSelect();
       }
     }
   } else if (selectedOrderType === "takeout") {
@@ -24293,21 +26107,18 @@ function confirmTableSelection() {
     if (tableSelect) tableSelect.value = "delivery";
   }
 
-  // Close table selection modal
+  // Close the table selection modal
   closeTableSelectionModal();
 
-  // Open payment modal
-  if (typeof processPayment === "function") {
-    processPayment();
-  } else {
-    // Fallback: show payment modal directly
-    const paymentModal = document.getElementById("payment-modal");
-    if (paymentModal) {
-      if (typeof updatePaymentModal === "function") {
-        updatePaymentModal();
-      }
-      paymentModal.style.display = "flex";
-    }
+  // Now open the payment modal
+  tipAmount = 0;
+  currentPaymentMethod = "cash";
+  updatePaymentModal();
+
+  const paymentModal = document.getElementById("payment-modal");
+  if (paymentModal) {
+    paymentModal.style.display = "flex";
+    paymentModal.style.zIndex = "10001";
   }
 }
 
@@ -24726,7 +26537,7 @@ function renderCustomer360Profile(data) {
                 <div class="stat-card" style="background: linear-gradient(135deg, #f39c12 0%, #e67e22 100%);">
                     <div class="stat-value" style="font-size: 28px;">${feedback.length}</div>
                     <div class="stat-label">Reviews</div>
-                    <small>Satisfaction: ${satisfactionScore}/5 ⭐</small>
+                    <small>Satisfaction: ${satisfactionScore}/5 <i class="fas fa-star"></i></small>
                 </div>
             </div>
             
@@ -24939,6 +26750,14 @@ function renderEnhancedCustomer360Profile(data) {
         ? "#f39c12"
         : "#27ae60";
 
+  // Tier icon based on tier
+  const tierIcon =
+    tier === "Gold"
+      ? '<i class="fas fa-trophy" style="color: #f1c40f;"></i>'
+      : tier === "Silver"
+        ? '<i class="fas fa-medal" style="color: #bdc3c7;"></i>'
+        : '<i class="fas fa-medal" style="color: #cd7f32;"></i>';
+
   content.innerHTML = `
         <div class="customer-360-container" onclick="event.stopPropagation()">
             <!-- Header -->
@@ -24951,10 +26770,10 @@ function renderEnhancedCustomer360Profile(data) {
                         <div>
                             <h2 style="margin: 0 0 5px 0;">${escapeHtml(customer.name)}</h2>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                                <span class="tier-badge ${tierClass}" style="padding: 4px 12px;">${tier} Tier</span>
+                                <span class="tier-badge ${tierClass}" style="padding: 4px 12px;">${tierIcon} ${tier} Tier</span>
                                 <span><i class="fas fa-phone"></i> ${escapeHtml(customer.phone || "N/A")}</span>
                                 <span><i class="fas fa-envelope"></i> ${escapeHtml(customer.email || "N/A")}</span>
-                                <span><i class="fas fa-calendar"></i> Member since: ${new Date(customer.createdAt || customer.created_at).toLocaleDateString()}</span>
+                                <span><i class="fas fa-calendar-alt"></i> Member since: ${new Date(customer.createdAt || customer.created_at).toLocaleDateString()}</span>
                             </div>
                         </div>
                     </div>
@@ -24972,33 +26791,45 @@ function renderEnhancedCustomer360Profile(data) {
                 </div>
             </div>
             
-            <!-- Tab Navigation - with stopPropagation -->
+            <!-- Tab Navigation -->
             <div class="tab-navigation" onclick="event.stopPropagation()">
-                <button class="tab-btn-360 active" data-tab="overview" onclick="switch360Tab('overview', event)"><i class="fas fa-chart-pie"></i> Overview</button>
-                <button class="tab-btn-360" data-tab="purchases" onclick="switch360Tab('purchases', event)"><i class="fas fa-shopping-cart"></i> Purchase History</button>
-                <button class="tab-btn-360" data-tab="preferences" onclick="switch360Tab('preferences', event)"><i class="fas fa-heart"></i> Preferences</button>
-                <button class="tab-btn-360" data-tab="feedback" onclick="switch360Tab('feedback', event)"><i class="fas fa-star"></i> Feedback</button>
-                <button class="tab-btn-360" data-tab="notes" onclick="switch360Tab('notes', event)"><i class="fas fa-clipboard-list"></i> Staff Notes</button>
-                <button class="tab-btn-360" data-tab="analytics" onclick="switch360Tab('analytics', event)"><i class="fas fa-chart-line"></i> CLV Analytics</button>
+                <button class="tab-btn-360 active" data-tab="overview" onclick="switch360Tab('overview', event)">
+                    <i class="fas fa-chart-pie"></i> Overview
+                </button>
+                <button class="tab-btn-360" data-tab="purchases" onclick="switch360Tab('purchases', event)">
+                    <i class="fas fa-shopping-cart"></i> Purchase History
+                </button>
+                <button class="tab-btn-360" data-tab="preferences" onclick="switch360Tab('preferences', event)">
+                    <i class="fas fa-heart"></i> Preferences
+                </button>
+                <button class="tab-btn-360" data-tab="feedback" onclick="switch360Tab('feedback', event)">
+                    <i class="fas fa-star"></i> Feedback
+                </button>
+                <button class="tab-btn-360" data-tab="notes" onclick="switch360Tab('notes', event)">
+                    <i class="fas fa-sticky-note"></i> Staff Notes
+                </button>
+                <button class="tab-btn-360" data-tab="analytics" onclick="switch360Tab('analytics', event)">
+                    <i class="fas fa-chart-line"></i> CLV Analytics
+                </button>
             </div>
             
             <!-- Tab: Overview -->
             <div id="tab-overview" class="customer-360-tab active" onclick="event.stopPropagation()">
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px;">
                     <div class="clv-stat-card" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
-                        <div style="font-size: 12px; opacity: 0.9;">Lifetime Value</div>
+                        <div style="font-size: 12px; opacity: 0.9;"><i class="fas fa-chart-line"></i> Lifetime Value</div>
                         <div style="font-size: 28px; font-weight: bold;">${formatPrice(customer.totalSpent || 0)}</div>
                     </div>
                     <div class="clv-stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
-                        <div style="font-size: 12px; opacity: 0.9;">Total Visits</div>
+                        <div style="font-size: 12px; opacity: 0.9;"><i class="fas fa-calendar-check"></i> Total Visits</div>
                         <div style="font-size: 28px; font-weight: bold;">${customer.visitCount || 0}</div>
                     </div>
                     <div class="clv-stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
-                        <div style="font-size: 12px; opacity: 0.9;">Avg Order Value</div>
+                        <div style="font-size: 12px; opacity: 0.9;"><i class="fas fa-chart-simple"></i> Avg Order Value</div>
                         <div style="font-size: 28px; font-weight: bold;">${formatPrice(avgOrderValue)}</div>
                     </div>
                     <div class="clv-stat-card" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
-                        <div style="font-size: 12px; opacity: 0.9;">Loyalty Points</div>
+                        <div style="font-size: 12px; opacity: 0.9;"><i class="fas fa-star"></i> Loyalty Points</div>
                         <div style="font-size: 28px; font-weight: bold;">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
                     </div>
                 </div>
@@ -25025,8 +26856,8 @@ function renderEnhancedCustomer360Profile(data) {
                             <span style="margin-left: 15px;"><strong>Score:</strong> ${churnRisk?.risk_score || 0}%</span>
                             ${churnRisk?.days_since_last_visit ? `<span style="margin-left: 15px;"><strong>Last visit:</strong> ${churnRisk.days_since_last_visit} days ago</span>` : ""}
                         </div>
-                        <div style="margin-top: 10px; font-size: 13px;">
-                            💡 ${churnRisk?.recommendations || "Customer is active - maintain good service"}
+                        <div class="recommendations" style="margin-top: 10px; font-size: 13px;">
+                            <i class="fas fa-lightbulb"></i> ${churnRisk?.recommendations || "Customer is active - maintain good service"}
                         </div>
                     </div>
                 </div>
@@ -25038,12 +26869,12 @@ function renderEnhancedCustomer360Profile(data) {
                     <table class="data-table" style="width: 100%; border-collapse: collapse;">
                         <thead>
                             <tr style="background: #f8f9fa;">
-                                <th style="padding: 10px; text-align: left;">Date</th>
-                                <th style="padding: 10px; text-align: right;">Amount</th>
-                                <th style="padding: 10px; text-align: center;">Items</th>
-                                <th style="padding: 10px; text-align: center;">Payment</th>
-                                <th style="padding: 10px; text-align: right;">Running CLV</th>
-                            </tr>
+                                <th style="padding: 10px; text-align: left;"><i class="fas fa-calendar"></i> Date</th>
+                                <th style="padding: 10px; text-align: right;"><i class="fas fa-money-bill-wave"></i> Amount</th>
+                                <th style="padding: 10px; text-align: center;"><i class="fas fa-receipt"></i> Items</th>
+                                <th style="padding: 10px; text-align: center;"><i class="fas fa-credit-card"></i> Payment</th>
+                                <th style="padding: 10px; text-align: right;"><i class="fas fa-chart-line"></i> Running CLV</th>
+                            </table>
                         </thead>
                         <tbody id="purchase-history-table">
                             ${renderPurchaseHistoryTable(purchases, clvHistory)}
@@ -25065,37 +26896,37 @@ function renderEnhancedCustomer360Profile(data) {
                                     ? preferences.favorite_items
                                         .map(
                                           (i) =>
-                                            `<span class="badge-info" style="display: inline-block; background: #e3f2fd; color: #1976d2; padding: 4px 10px; border-radius: 12px; margin: 2px;">${escapeHtml(i)}</span>`,
+                                            `<span class="badge-info" style="display: inline-block; background: #e3f2fd; color: #1976d2; padding: 4px 10px; border-radius: 12px; margin: 2px;"><i class="fas fa-utensils"></i> ${escapeHtml(i)}</span>`,
                                         )
                                         .join(" ")
-                                    : '<p style="color: #95a5a6;">No favorite items recorded</p>'
+                                    : '<p style="color: #95a5a6;"><i class="fas fa-info-circle"></i> No favorite items recorded</p>'
                                 }
                             </div>
                         </div>
                         <div>
                             <h4 style="margin: 0 0 10px 0;"><i class="fas fa-tag"></i> Favorite Category</h4>
-                            <p>${preferences.favorite_category || '<span style="color: #95a5a6;">Not specified</span>'}</p>
+                            <p>${preferences.favorite_category ? `<i class="fas fa-utensils"></i> ${escapeHtml(preferences.favorite_category)}` : '<span style="color: #95a5a6;"><i class="fas fa-info-circle"></i> Not specified</span>'}</p>
                         </div>
                         <div>
                             <h4 style="margin: 0 0 10px 0;"><i class="fas fa-wheelchair"></i> Dietary Restrictions</h4>
-                            <p>${preferences.dietary_restrictions || '<span style="color: #95a5a6;">None</span>'}</p>
+                            <p>${preferences.dietary_restrictions ? `<i class="fas fa-exclamation-triangle" style="color: #e74c3c;"></i> ${escapeHtml(preferences.dietary_restrictions)}` : '<span style="color: #95a5a6;"><i class="fas fa-check-circle"></i> None</span>'}</p>
                         </div>
                         <div>
                             <h4 style="margin: 0 0 10px 0;"><i class="fas fa-chair"></i> Seating Preference</h4>
-                            <p>${preferences.seating_preference || '<span style="color: #95a5a6;">Not specified</span>'}</p>
+                            <p>${preferences.seating_preference ? `<i class="fas fa-chair"></i> ${escapeHtml(preferences.seating_preference)}` : '<span style="color: #95a5a6;"><i class="fas fa-info-circle"></i> Not specified</span>'}</p>
                         </div>
                         <div>
                             <h4 style="margin: 0 0 10px 0;"><i class="fas fa-credit-card"></i> Preferred Payment</h4>
-                            <p>${preferences.preferred_payment_method || '<span style="color: #95a5a6;">Not specified</span>'}</p>
+                            <p>${preferences.preferred_payment_method ? `<i class="fas fa-credit-card"></i> ${escapeHtml(preferences.preferred_payment_method)}` : '<span style="color: #95a5a6;"><i class="fas fa-info-circle"></i> Not specified</span>'}</p>
                         </div>
                         <div>
                             <h4 style="margin: 0 0 10px 0;"><i class="fas fa-envelope"></i> Newsletter Opt-in</h4>
-                            <p>${preferences.newsletter_opt_in ? "✅ Yes" : "❌ No"}</p>
+                            <p>${preferences.newsletter_opt_in ? '<i class="fas fa-check-circle" style="color: #27ae60;"></i> Yes' : '<i class="fas fa-times-circle" style="color: #e74c3c;"></i> No'}</p>
                         </div>
                     </div>
                     <div style="margin-top: 20px;">
                         <h4 style="margin: 0 0 10px 0;"><i class="fas fa-comment-dots"></i> Special Notes</h4>
-                        <p>${preferences.special_notes || '<span style="color: #95a5a6;">No special notes</span>'}</p>
+                        <p>${preferences.special_notes ? `<i class="fas fa-sticky-note"></i> ${escapeHtml(preferences.special_notes)}` : '<span style="color: #95a5a6;"><i class="fas fa-info-circle"></i> No special notes</span>'}</p>
                     </div>
                 </div>
             </div>
@@ -25125,19 +26956,34 @@ function renderEnhancedCustomer360Profile(data) {
                     <canvas id="clv-progression-chart-360"></canvas>
                 </div>
                 <div class="clv-insights" style="background: #e8f5e9; border-radius: 12px; padding: 15px;">
-                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-lightbulb"></i> CLV Insights</h4>
-                    <ul style="margin: 0; padding-left: 20px;">
-                        <li><strong>Total lifetime value:</strong> ${formatPrice(customer.totalSpent || 0)}</li>
-                        <li><strong>Average order value:</strong> ${formatPrice(avgOrderValue)}</li>
-                        <li>${
-                          (customer.loyaltyPoints || 0) >= 1000
-                            ? "🏆 Gold tier customer - 10% discount on all orders"
-                            : (customer.loyaltyPoints || 0) >= 500
-                              ? "🥈 Silver tier - 5% discount on all orders"
-                              : "🥉 Bronze tier - Keep spending to unlock discounts!"
-                        }</li>
-                        <li>${calculateNextTierMessage(customer.loyaltyPoints || 0)}</li>
-                        <li>⭐ Customer satisfaction: ${satisfactionScore}/5 stars</li>
+                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-lightbulb" style="color: #f39c12; margin-right: 10px;"></i> CLV Insights</h4>
+                    <ul style="margin: 0; padding-left: 0; list-style: none;">
+                        <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
+                            <i class="fas fa-chart-line" style="color: #27ae60; width: 22px;"></i>
+                            <strong>Total lifetime value:</strong> ${formatPrice(customer.totalSpent || 0)}
+                        </li>
+                        <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
+                            <i class="fas fa-chart-simple" style="color: #3498db; width: 22px;"></i>
+                            <strong>Average order value:</strong> ${formatPrice(avgOrderValue)}
+                        </li>
+                        <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
+                            ${
+                              (customer.loyaltyPoints || 0) >= 1000
+                                ? '<i class="fas fa-trophy" style="color: #f1c40f; width: 22px;"></i> Gold tier customer - 10% discount on all orders'
+                                : (customer.loyaltyPoints || 0) >= 500
+                                  ? '<i class="fas fa-medal" style="color: #bdc3c7; width: 22px;"></i> Silver tier - 5% discount on all orders'
+                                  : '<i class="fas fa-medal" style="color: #cd7f32; width: 22px;"></i> Bronze tier - Keep spending to unlock discounts!'
+                            }
+                        </li>
+                        <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
+                            <i class="fas fa-bullseye" style="color: #e74c3c; width: 22px;"></i>
+                            ${calculateNextTierMessage(customer.loyaltyPoints || 0)}
+                        </li>
+                        <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
+                            <i class="fas fa-star" style="color: #f1c40f; width: 22px;"></i>
+                            Customer satisfaction: ${satisfactionScore}/5 stars
+                            ${satisfactionScore !== "No ratings" ? `<span style="margin-left: 5px;">${"★".repeat(Math.floor(parseFloat(satisfactionScore)))}${"☆".repeat(5 - Math.floor(parseFloat(satisfactionScore)))}</span>` : ""}
+                        </li>
                     </ul>
                 </div>
             </div>
@@ -25152,22 +26998,23 @@ function renderEnhancedCustomer360Profile(data) {
   }
 }
 
+// Helper function for next tier message
 function calculateNextTierMessage(points) {
   if (points < 500) {
     const needed = 500 - points;
     const spendNeeded = needed * 100;
-    return `🎯 ${needed} more points to reach Silver tier (5% discount) - Spend about ${formatPrice(spendNeeded)} more!`;
+    return `<i class="fas fa-rocket"></i> ${needed} more points to reach Silver tier (5% discount) - Spend about ${formatPrice(spendNeeded)} more!`;
   } else if (points < 1000) {
     const needed = 1000 - points;
     const spendNeeded = needed * 100;
-    return `🎯 ${needed} more points to reach Gold tier (10% discount) - Spend about ${formatPrice(spendNeeded)} more!`;
+    return `<i class="fas fa-rocket"></i> ${needed} more points to reach Gold tier (10% discount) - Spend about ${formatPrice(spendNeeded)} more!`;
   }
-  return "🏆 You've reached the highest tier! Enjoy 10% off on all orders.";
+  return '<i class="fas fa-trophy" style="color: #f1c40f;"></i> You\'ve reached the highest tier! Enjoy 10% off on all orders.';
 }
 
 function renderPurchaseHistoryTable(purchases, clvHistory) {
   if (!purchases || purchases.length === 0) {
-    return '<tr><td colspan="5" style="text-align: center; padding: 40px; color: #95a5a6;">No purchase history available</td></tr>';
+    return '<tr class="empty-row"><td colspan="5" style="text-align: center; padding: 40px; color: #95a5a6;">No purchase history available</td></tr>';
   }
 
   // Create a map of purchase dates to CLV values
@@ -26219,3 +28066,2083 @@ function updateLoyaltyTierDisplay() {
     customerSection.insertAdjacentHTML("beforeend", tierDisplayHtml);
   }
 }
+
+// =============================================
+// SIDEBAR TOGGLE
+// =============================================
+
+(function initSidebarToggle() {
+  document.addEventListener("DOMContentLoaded", function () {
+    const sidebar = document.getElementById("main-sidebar");
+    const toggleBtn = document.getElementById("sidebar-toggle-btn");
+    const toggleIcon = toggleBtn ? toggleBtn.querySelector("i") : null;
+
+    if (!sidebar || !toggleBtn) {
+      console.warn("Sidebar or toggle button not found");
+      return;
+    }
+
+    console.log("✅ Initializing sidebar toggle...");
+
+    // Load saved state
+    const isCollapsed = localStorage.getItem("sidebarCollapsed") === "true";
+
+    // Function to update icon based on collapsed state
+    function updateIcon(collapsed) {
+      if (!toggleIcon) return;
+
+      if (collapsed) {
+        // Sidebar is collapsed - chevron should point RIGHT (to expand)
+        toggleIcon.classList.remove("fa-chevron-left");
+        toggleIcon.classList.add("fa-chevron-right");
+        console.log("Icon changed to fa-chevron-right (collapsed)");
+      } else {
+        // Sidebar is expanded - chevron should point LEFT (to collapse)
+        toggleIcon.classList.remove("fa-chevron-right");
+        toggleIcon.classList.add("fa-chevron-left");
+        console.log("Icon changed to fa-chevron-left (expanded)");
+      }
+    }
+
+    // Apply initial state
+    if (isCollapsed) {
+      sidebar.classList.add("collapsed");
+      updateIcon(true);
+    } else {
+      sidebar.classList.remove("collapsed");
+      updateIcon(false);
+    }
+
+    // Toggle click handler
+    toggleBtn.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+
+      console.log(
+        "Toggle button clicked - before toggle, collapsed:",
+        sidebar.classList.contains("collapsed"),
+      );
+
+      sidebar.classList.toggle("collapsed");
+      const nowCollapsed = sidebar.classList.contains("collapsed");
+
+      console.log("Sidebar now:", nowCollapsed ? "collapsed" : "expanded");
+
+      // Update the icon based on new state
+      updateIcon(nowCollapsed);
+
+      // Save state
+      localStorage.setItem("sidebarCollapsed", nowCollapsed);
+
+      // Force window resize event to let charts adjust
+      setTimeout(() => {
+        window.dispatchEvent(new Event("resize"));
+
+        // If on overview tab, refresh charts
+        const overviewTab = document.getElementById("overview-tab");
+        if (overviewTab && overviewTab.classList.contains("active")) {
+          if (typeof updateCharts === "function") {
+            updateCharts();
+          }
+          if (typeof renderTablesOverview === "function") {
+            renderTablesOverview();
+          }
+        }
+      }, 300);
+    });
+
+    // Keyboard shortcut: Ctrl/Cmd + B
+    document.addEventListener("keydown", function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key === "b") {
+        e.preventDefault();
+        toggleBtn.click();
+      }
+    });
+
+    console.log("✅ Sidebar toggle initialized successfully");
+  });
+})();
+
+// =============================================
+// KENYA VAT COMPLIANT TAX CALCULATIONS
+// =============================================
+function calculateVATAmount(priceInKES) {
+  const vatRate = parseFloat(
+    document.getElementById("tax-rate-display")?.textContent || "16",
+  );
+  const vatFraction = vatRate / (100 + vatRate);
+  return roundToPrecision(priceInKES * vatFraction, 2);
+}
+
+function calculateTaxableAmount(priceInKES) {
+  const vatAmount = calculateVATAmount(priceInKES);
+  return roundToPrecision(priceInKES - vatAmount, 2);
+}
+
+function calculateTotalAfterDiscount(subtotalKES, discountRate) {
+  const vatAmount = calculateVATAmount(subtotalKES);
+  const taxableAmount = subtotalKES - vatAmount;
+  const discountAmount = roundToPrecision(taxableAmount * discountRate, 2);
+  const afterDiscount = roundToPrecision(
+    taxableAmount - discountAmount + vatAmount,
+    2,
+  );
+  return {
+    subtotal: subtotalKES,
+    vatAmount: vatAmount,
+    taxableAmount: taxableAmount,
+    discountAmount: discountAmount,
+    total: afterDiscount,
+  };
+}
+
+function calculateTotalAfterAllDiscounts(
+  subtotalKES,
+  discountRate,
+  pointsRedeemed = 0,
+) {
+  const vatAmount = calculateVATAmount(subtotalKES);
+  const taxableAmount = subtotalKES - vatAmount;
+
+  // Apply loyalty discount to taxable amount
+  let afterLoyaltyDiscount = roundToPrecision(
+    taxableAmount - taxableAmount * discountRate,
+    2,
+  );
+
+  // Apply points redemption to taxable amount only
+  let afterPointsRedemption = Math.max(
+    0,
+    afterLoyaltyDiscount - pointsRedeemed,
+  );
+
+  // Add back the original VAT (hasn't changed)
+  const total = roundToPrecision(afterPointsRedemption + vatAmount, 2);
+
+  return {
+    subtotal: subtotalKES,
+    vatAmount: vatAmount,
+    taxableAmount: taxableAmount,
+    loyaltyDiscountAmount: roundToPrecision(taxableAmount * discountRate, 2),
+    pointsDiscountAmount: pointsRedeemed,
+    total: total,
+  };
+}
+
+// =============================================
+// DYNAMIC VAT CALCULATION (Reads from settings)
+// =============================================
+
+function getCurrentVATRate() {
+  const rateElement = document.getElementById("tax-rate-display");
+  let rate = 16.0; // Default
+
+  if (rateElement) {
+    const rateValue = parseFloat(rateElement.textContent);
+    if (!isNaN(rateValue) && rateValue > 0) {
+      rate = rateValue;
+    }
+  }
+
+  // Also check if rate was changed via settings modal
+  const taxSettingsInput = document.getElementById("tax-rate");
+  if (taxSettingsInput && taxSettingsInput.value) {
+    const settingsRate = parseFloat(taxSettingsInput.value);
+    if (!isNaN(settingsRate) && settingsRate > 0) {
+      rate = settingsRate;
+    }
+  }
+
+  return rate;
+}
+
+function calculateDynamicVATAmount(priceInKES) {
+  const vatRate = getCurrentVATRate();
+  const vatFraction = vatRate / (100 + vatRate);
+  return roundToPrecision(priceInKES * vatFraction, 2);
+}
+
+function calculateDynamicTaxableAmount(priceInKES) {
+  const vatAmount = calculateDynamicVATAmount(priceInKES);
+  return roundToPrecision(priceInKES - vatAmount, 2);
+}
+
+function refreshAllVATDisplays() {
+  const vatRate = getCurrentVATRate();
+  console.log(`🔄 Refreshing all displays with new VAT rate: ${vatRate}%`);
+
+  // Update the tax rate display element
+  const taxDisplay = document.getElementById("tax-rate-display");
+  if (taxDisplay) {
+    taxDisplay.textContent = vatRate;
+  }
+
+  // Update cart if there are items
+  if (cart && cart.length > 0) {
+    updateCartTotals();
+  }
+
+  // Update payment modal if open
+  const paymentModal = document.getElementById("payment-modal");
+  if (paymentModal && paymentModal.style.display === "flex") {
+    updatePaymentModal();
+  }
+
+  // Update any open reports
+  const reportsTab = document.getElementById("reports-tab");
+  if (reportsTab && reportsTab.classList.contains("active")) {
+    if (typeof generateReport === "function") {
+      generateReport();
+    }
+  }
+
+  // Update points conversion info everywhere
+  const conversionInfos = document.querySelectorAll(".points-conversion-info");
+  conversionInfos.forEach((info) => {
+    info.innerHTML = `<i class="fas fa-info-circle"></i> 100 loyalty points = KSh 50 off your food subtotal (before ${vatRate}% VAT)`;
+  });
+
+  // Update taxable amount displays
+  const taxableRows = document.querySelectorAll("[id$='-taxable-row']");
+  if (cart.length > 0) {
+    const subtotal = cart.reduce(
+      (sum, item) => sum + (parseFloat(item.price) || 0),
+      0,
+    );
+    const taxableAmount = calculateDynamicTaxableAmount(subtotal);
+    taxableRows.forEach((row) => {
+      const span = row.querySelector("span:last-child");
+      if (span) span.textContent = formatPrice(taxableAmount);
+    });
+  }
+
+  showNotification(`VAT rate updated to ${vatRate}%`, "info");
+}
+
+// Export for use in tax settings
+window.refreshAllVATDisplays = refreshAllVATDisplays;
+
+// Add event listener for tax rate changes in the settings modal
+document.addEventListener("DOMContentLoaded", function () {
+  // Monitor the tax rate input for changes
+  const taxRateInput = document.getElementById("tax-rate");
+  if (taxRateInput) {
+    taxRateInput.addEventListener("change", function () {
+      const newRate = parseFloat(this.value);
+      if (!isNaN(newRate) && newRate > 0) {
+        // Preview the change in the display
+        const previewDisplay = document.getElementById("tax-rate-display");
+        if (previewDisplay) {
+          previewDisplay.textContent = newRate;
+        }
+        // Update any open carts/modals
+        if (cart && cart.length > 0) {
+          updateCartTotals();
+        }
+      }
+    });
+  }
+});
+
+// =============================================
+// TABLE RESERVATION AND ORDER SESSION MANAGEMENT
+// =============================================
+
+let currentOrderSession = null;
+let reservationKeepAliveInterval = null;
+let currentReservationId = null;
+
+/**
+ * Generate a unique idempotency key for payment
+ */
+function generateIdempotencyKey() {
+  const timestamp = Date.now();
+  const random = Math.random().toString(36).substring(2, 15);
+  const userId = currentUser?.id || "anonymous";
+  return `${userId}_${timestamp}_${random}`;
+}
+
+/**
+ * Reserve a table at the start of order building
+ */
+async function reserveTable(tableId, orderType) {
+  if (orderType === "takeout" || orderType === "delivery") {
+    return { success: true, orderType };
+  }
+
+  if (!tableId) {
+    showNotification("Please select a table first", "warning");
+    return { success: false };
+  }
+
+  // Generate order session ID
+  currentOrderSession = `order_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+  try {
+    const response = await fetch(`/api/restaurant-tables/${tableId}/reserve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        order_session_id: currentOrderSession,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      currentReservationId = data.reservation_id;
+
+      // Start keep-alive interval (every 12 minutes, since reservation lasts 15)
+      if (reservationKeepAliveInterval) {
+        clearInterval(reservationKeepAliveInterval);
+      }
+
+      reservationKeepAliveInterval = setInterval(
+        async () => {
+          await extendTableReservation(tableId, data.reservation_id);
+        },
+        12 * 60 * 1000,
+      ); // 12 minutes
+
+      showNotification(`Table reserved for 15 minutes`, "success");
+      return {
+        success: true,
+        reservation_id: data.reservation_id,
+        order_session_id: currentOrderSession,
+      };
+    } else {
+      showNotification(data.error || "Could not reserve table", "error");
+      return { success: false };
+    }
+  } catch (error) {
+    console.error("Table reservation error:", error);
+    showNotification("Error reserving table", "error");
+    return { success: false };
+  }
+}
+
+/**
+ * Extend table reservation (keep-alive)
+ */
+async function extendTableReservation(tableId, reservationId) {
+  if (!tableId || !reservationId) return;
+
+  try {
+    const response = await fetch(
+      "/api/restaurant-tables/reservation/keep-alive",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          table_id: tableId,
+          reservation_id: reservationId,
+          order_session_id: currentOrderSession,
+        }),
+      },
+    );
+
+    const data = await response.json();
+
+    if (!data.success && data.extended === false) {
+      console.warn("Reservation extension failed, may expire soon");
+    }
+  } catch (error) {
+    console.error("Keep-alive error:", error);
+  }
+}
+
+/**
+ * Release table reservation (on cancel or completion)
+ */
+async function releaseTableReservation(tableId, reservationId) {
+  if (!tableId || !reservationId) return;
+
+  if (reservationKeepAliveInterval) {
+    clearInterval(reservationKeepAliveInterval);
+    reservationKeepAliveInterval = null;
+  }
+
+  try {
+    await fetch("/api/restaurant-tables/reservation/release", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        table_id: tableId,
+        reservation_id: reservationId,
+      }),
+    });
+  } catch (error) {
+    console.error("Release reservation error:", error);
+  }
+
+  currentReservationId = null;
+  currentOrderSession = null;
+}
+
+/**
+ * Updated processPayment that reserves table first
+ */
+window.processPayment = function () {
+  if (!currentUser) {
+    showNotification(__("Please Login"), "error");
+    return;
+  }
+
+  if (cart.length === 0) {
+    showNotification(__("Cart is Empty"), "error");
+    return;
+  }
+
+  // Validate cart items against menu
+  const invalidItems = cart.filter((cartItem) => {
+    return !menuItems.some(
+      (menuItem) =>
+        menuItem.id === cartItem.id || menuItem.name === cartItem.name,
+    );
+  });
+
+  if (invalidItems.length > 0) {
+    const itemNames = invalidItems.map((i) => i.name).join(", ");
+    showNotification(
+      `The following items are no longer available: ${itemNames}. Please remove them from your cart.`,
+      "warning",
+    );
+    return;
+  }
+
+  // Check inventory
+  const outOfStockItems = checkCartAgainstInventory();
+  if (outOfStockItems.length > 0) {
+    const items = outOfStockItems.join(", ");
+    if (
+      !confirm(
+        __("Warning: Out of Stock") +
+          ": " +
+          items +
+          "\n\n" +
+          __("Continue Anyway"),
+      )
+    ) {
+      return;
+    }
+  }
+
+  // Reset selection state
+  selectedOrderType = null;
+  selectedSectionId = null;
+  selectedTableId = null;
+  selectedTableNumber = null;
+
+  // Reset UI in modal
+  const orderTypeBtns = document.querySelectorAll(".order-type-btn");
+  if (orderTypeBtns) {
+    orderTypeBtns.forEach((btn) => btn.classList.remove("active"));
+  }
+
+  const dineinSection = document.getElementById("dinein-section");
+  if (dineinSection) dineinSection.style.display = "none";
+
+  const selectedInfo = document.getElementById("selected-order-info");
+  if (selectedInfo) selectedInfo.style.display = "none";
+
+  const confirmBtn = document.getElementById("confirm-selection-btn");
+  if (confirmBtn) confirmBtn.disabled = true;
+
+  // Reset section dropdown
+  const sectionSelect = document.getElementById("table-selection-section");
+  if (sectionSelect) sectionSelect.value = "";
+
+  const tablesGrid = document.getElementById("tables-selection-grid");
+  if (tablesGrid)
+    tablesGrid.innerHTML = '<div class="loading">Select a section first</div>';
+
+  // Update order preview
+  updateOrderPreviewInModal();
+
+  // Load sections for table selection
+  loadSectionsForSelection();
+
+  // IMPORTANT: Show the table selection modal
+  const modal = document.getElementById("table-selection-modal");
+  if (modal) {
+    modal.style.display = "flex";
+    if (typeof bringModalToFront === "function") {
+      bringModalToFront(modal);
+    } else {
+      modal.style.zIndex = "1050";
+    }
+    console.log("✅ Table selection modal opened");
+  } else {
+    console.error("❌ Table selection modal not found in DOM");
+    showNotification("Error: Table selection not available", "error");
+  }
+};
+
+/**
+ * Updated completePayment with idempotency and table confirmation
+ */
+const originalCompletePayment = window.completePayment;
+window.completePayment = async function () {
+  // Validate cart first
+  if (cart.length === 0) {
+    showNotification("Cart is empty", "error");
+    return;
+  }
+
+  const submitBtn = document.getElementById("submit-payment-btn");
+  if (submitBtn && submitBtn.disabled) {
+    showNotification("Payment already in progress", "warning");
+    return;
+  }
+
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.innerHTML =
+      '<i class="fas fa-spinner fa-spin"></i> Processing...';
+  }
+
+  // Get payment data
+  const tableSelect = document.getElementById("table-select");
+  const tableValue = tableSelect?.value || "1";
+  const selectedOption = tableSelect?.options[tableSelect.selectedIndex];
+  const tableNumber = selectedOption?.getAttribute("data-number");
+
+  // Determine if this is dine-in with a real table ID
+  let actualTableId = null;
+  let tableDisplay = tableValue;
+
+  if (
+    tableValue !== "takeout" &&
+    tableValue !== "delivery" &&
+    !isNaN(parseInt(tableValue))
+  ) {
+    actualTableId = parseInt(tableValue);
+    tableDisplay = tableNumber || tableValue;
+  }
+
+  // Calculate totals
+  const subtotalKES = cart.reduce(
+    (sum, item) => sum + (parseFloat(item.price) || 0),
+    0,
+  );
+  const taxRate = parseFloat(
+    document.getElementById("tax-rate-display")?.textContent || "16.0",
+  );
+  const discountRate = calculateLoyaltyDiscount();
+  const loyaltyDiscountKES = subtotalKES * discountRate;
+  const taxKES = (subtotalKES - loyaltyDiscountKES) * (taxRate / 100);
+  const totalKES = subtotalKES - loyaltyDiscountKES + taxKES + tipAmount;
+
+  // Get points redemption info
+  let pointsUsed = 0;
+  let pointsRedeemedValue = 0;
+  const usePointsCheckbox = document.getElementById("use-points-checkbox");
+  if (usePointsCheckbox && usePointsCheckbox.checked && selectedCustomer) {
+    pointsUsed =
+      parseInt(document.getElementById("points-to-redeem-input")?.value) || 0;
+    pointsRedeemedValue = pointsUsed * 0.5;
+  }
+
+  // Generate idempotency key (use saved or generate new)
+  let idempotencyKey = localStorage.getItem("pendingPaymentKey");
+  if (!idempotencyKey) {
+    idempotencyKey = generateIdempotencyKey();
+    localStorage.setItem("pendingPaymentKey", idempotencyKey);
+  }
+
+  // Build order object
+  const order = {
+    idempotencyKey: idempotencyKey,
+    order_session_id: window.pendingReservation?.order_session_id || null,
+    items: cart.map((item) => ({
+      id: item.id,
+      name: item.name,
+      price: parseFloat(item.price) || 0,
+      category: item.category,
+    })),
+    subtotal: subtotalKES,
+    total: totalKES,
+    tip: tipAmount,
+    discount: loyaltyDiscountKES,
+    paymentMethod: currentPaymentMethod,
+    table: tableDisplay,
+    table_id: actualTableId,
+    reservation_id: window.pendingReservation?.reservation_id || null,
+    staff: currentUser?.name,
+    timestamp: new Date().toLocaleString(),
+  };
+
+  // Add customer info if selected
+  if (selectedCustomer) {
+    const pointsEarned = Math.floor(subtotalKES / 100);
+    order.customer = {
+      id: selectedCustomer.id,
+      name: selectedCustomer.name,
+      pointsEarned: pointsEarned,
+      pointsUsed: pointsUsed,
+    };
+  }
+
+  // Add cash payment details
+  if (currentPaymentMethod === "cash") {
+    const amountTendered = document.getElementById("amount-tendered");
+    if (amountTendered) {
+      const tenderedValue = parseFloat(amountTendered.value) || 0;
+      order.tendered = tenderedValue;
+      order.change = tenderedValue - totalKES;
+    }
+  }
+
+  try {
+    const response = await fetch("/api/orders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Idempotency-Key": idempotencyKey,
+      },
+      credentials: "include",
+      body: JSON.stringify(order),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      // Clear pending data
+      localStorage.removeItem("pendingPaymentKey");
+
+      // Close payment modal
+      closePaymentModal();
+
+      // Release reservation (payment succeeded, table will be occupied)
+      if (window.pendingReservation?.reservation_id) {
+        // Don't release - it will be converted to occupied
+        if (reservationKeepAliveInterval) {
+          clearInterval(reservationKeepAliveInterval);
+          reservationKeepAliveInterval = null;
+        }
+      }
+
+      // Print receipt
+      setTimeout(() => {
+        if (hardwareSettings.printer.autoPrintReceipt) {
+          printReceipt(order);
+        } else {
+          printReceipt(order);
+        }
+      }, 500);
+
+      // Add to kitchen
+      addOrderToKitchen(order);
+
+      // Clear cart
+      clearCart();
+
+      // Reset points redemption
+      pointsRedeemed = 0;
+      pointsUsed = 0;
+      const pointsCheckbox = document.getElementById("use-points-checkbox");
+      if (pointsCheckbox) pointsCheckbox.checked = false;
+
+      // Refresh data
+      await refreshData();
+
+      // Update table display
+      if (actualTableId) {
+        await loadTables();
+        renderTablesOverview();
+      }
+
+      // Show success message
+      let successMsg = `✅ Payment successful! ${formatPrice(totalKES)} paid. Order #${data.order_id}`;
+      if (order.customer?.pointsEarned > 0) {
+        successMsg += ` You earned ${order.customer.pointsEarned} points!`;
+      }
+      showNotification(successMsg, "success");
+
+      // Reset pending reservation
+      window.pendingReservation = null;
+      currentReservationId = null;
+      currentOrderSession = null;
+    } else {
+      // Handle error - release reservation if needed
+      if (window.pendingReservation?.reservation_id) {
+        await releaseTableReservation(
+          window.pendingReservation.table_id,
+          window.pendingReservation.reservation_id,
+        );
+        window.pendingReservation = null;
+      }
+
+      if (data.error && data.error.includes("already processed")) {
+        showNotification("This payment has already been processed.", "info");
+        closePaymentModal();
+        clearCart();
+      } else {
+        showNotification(
+          data.error || "Payment failed. Please try again.",
+          "error",
+        );
+      }
+    }
+  } catch (error) {
+    console.error("Payment error:", error);
+
+    // Don't release reservation on network error - keep it reserved
+    showNotification(
+      "Network error. Please check connection and try again.",
+      "error",
+    );
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML =
+        '<i class="fas fa-credit-card"></i> Complete Payment';
+    }
+
+    // Clear idempotency key after some time (if successful, already cleared)
+    setTimeout(() => {
+      if (localStorage.getItem("pendingPaymentKey")) {
+        // Keep it for retry
+      }
+    }, 5000);
+  }
+};
+
+/**
+ * Modified confirmTableSelection to include table locking
+ */
+window.confirmTableSelection = function () {
+  console.log("confirmTableSelection called");
+
+  if (selectedOrderType === "dine-in" && !selectedTableId) {
+    showNotification("Please select a table", "warning");
+    return;
+  }
+
+  if (!selectedOrderType) {
+    showNotification("Please select Dine In, Takeout, or Delivery", "warning");
+    return;
+  }
+
+  // Set the table select dropdown in the main POS
+  const tableSelect = document.getElementById("table-select");
+  const sectionSelect = document.getElementById("table-section-select");
+
+  if (selectedOrderType === "dine-in" && selectedTableId) {
+    const table = restaurantTables.find((t) => t.id === selectedTableId);
+    if (table) {
+      if (sectionSelect) sectionSelect.value = table.section_id;
+      if (tableSelect) {
+        tableSelect.value = selectedTableId;
+        if (typeof onTableSelect === "function") onTableSelect();
+      }
+    }
+  } else if (selectedOrderType === "takeout") {
+    if (tableSelect) tableSelect.value = "takeout";
+  } else if (selectedOrderType === "delivery") {
+    if (tableSelect) tableSelect.value = "delivery";
+  }
+
+  // Close the table selection modal
+  closeTableSelectionModal();
+
+  // NOW open the payment modal directly (DON'T call processPayment again!)
+  tipAmount = 0;
+  currentPaymentMethod = "cash";
+  updatePaymentModal();
+
+  const paymentModal = document.getElementById("payment-modal");
+  if (paymentModal) {
+    paymentModal.style.display = "flex";
+    paymentModal.style.zIndex = "10001";
+    console.log("✅ Payment modal opened directly");
+  }
+};
+
+/**
+ * Add cleanup on page unload
+ */
+window.addEventListener("beforeunload", () => {
+  if (currentReservationId && window.pendingReservation?.table_id) {
+    // Use sendBeacon for reliable cleanup
+    const data = JSON.stringify({
+      table_id: window.pendingReservation.table_id,
+      reservation_id: currentReservationId,
+    });
+    navigator.sendBeacon("/api/restaurant-tables/reservation/release", data);
+  }
+});
+
+// Export new functions to window for HTML onclick handlers
+window.reserveTable = reserveTable;
+window.extendTableReservation = extendTableReservation;
+window.releaseTableReservation = releaseTableReservation;
+window.generateIdempotencyKey = generateIdempotencyKey;
+window.confirmTableSelection = confirmTableSelection;
+
+// =============================================
+// OFFLINE SYNC WITH CONFLICT RESOLUTION
+// =============================================
+
+class OfflineSyncManager {
+  constructor() {
+    this.syncQueue = [];
+    this.conflictResolver = null;
+    this.loadQueue();
+    this.startPeriodicSync();
+  }
+
+  loadQueue() {
+    const saved = localStorage.getItem("offline_sync_queue");
+    if (saved) {
+      this.syncQueue = JSON.parse(saved);
+    }
+  }
+
+  saveQueue() {
+    localStorage.setItem("offline_sync_queue", JSON.stringify(this.syncQueue));
+    this.updateSyncStatus();
+  }
+
+  addToQueue(operation, data, idempotencyKey = null) {
+    const item = {
+      id: Date.now() + "_" + Math.random().toString(36).substr(2, 9),
+      operation: operation,
+      data: data,
+      idempotencyKey: idempotencyKey || this.generateIdempotencyKey(),
+      timestamp: new Date().toISOString(),
+      retryCount: 0,
+      status: "pending",
+    };
+    this.syncQueue.push(item);
+    this.saveQueue();
+    this.attemptSync();
+    return item.id;
+  }
+
+  generateIdempotencyKey() {
+    return (
+      "offline_" + Date.now() + "_" + Math.random().toString(36).substr(2, 16)
+    );
+  }
+
+  async attemptSync() {
+    if (!navigator.onLine) return;
+    if (this.isSyncing) return;
+
+    this.isSyncing = true;
+
+    for (let i = 0; i < this.syncQueue.length; i++) {
+      const item = this.syncQueue[i];
+      if (item.status !== "pending") continue;
+
+      try {
+        const response = await this.executeOperation(item);
+
+        if (response.conflict) {
+          // Handle conflict with user resolution
+          await this.resolveConflict(item, response);
+        } else if (response.success) {
+          item.status = "completed";
+          item.completedAt = new Date().toISOString();
+          this.showNotification("Sync completed for " + item.operation);
+        } else {
+          item.retryCount++;
+          if (item.retryCount >= 3) {
+            item.status = "failed";
+            this.showNotification("Failed to sync " + item.operation, "error");
+          }
+        }
+      } catch (error) {
+        console.error("Sync error:", error);
+        item.retryCount++;
+        if (item.retryCount >= 3) {
+          item.status = "failed";
+        }
+      }
+
+      this.saveQueue();
+    }
+
+    // Clean up completed items older than 7 days
+    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    this.syncQueue = this.syncQueue.filter((item) => {
+      if (item.status === "completed") {
+        return new Date(item.completedAt).getTime() > sevenDaysAgo;
+      }
+      return item.status !== "completed";
+    });
+
+    this.isSyncing = false;
+    this.saveQueue();
+  }
+
+  async executeOperation(item) {
+    const headers = {
+      "Content-Type": "application/json",
+      "X-Idempotency-Key": item.idempotencyKey,
+    };
+
+    switch (item.operation) {
+      case "create_order":
+        const response = await fetch("/api/orders", {
+          method: "POST",
+          headers: headers,
+          body: JSON.stringify(item.data),
+        });
+        const result = await response.json();
+
+        // Check for conflict
+        if (
+          response.status === 409 ||
+          (result.conflict && result.existing_order_id)
+        ) {
+          return {
+            conflict: true,
+            existing_order_id: result.existing_order_id,
+            server_data: result.server_data,
+          };
+        }
+        return result;
+
+      case "update_inventory":
+        return await fetch("/api/inventory/" + item.data.id + "/receive", {
+          method: "POST",
+          headers: headers,
+          body: JSON.stringify(item.data),
+        }).then((r) => r.json());
+
+      case "add_customer":
+        return await fetch("/api/customers", {
+          method: "POST",
+          headers: headers,
+          body: JSON.stringify(item.data),
+        }).then((r) => r.json());
+
+      default:
+        return { success: false, error: "Unknown operation" };
+    }
+  }
+
+  async resolveConflict(item, conflictResponse) {
+    // Show conflict resolution dialog
+    const userChoice = await this.showConflictDialog(item, conflictResponse);
+
+    if (userChoice === "keep_local") {
+      // Force sync with force flag
+      const response = await fetch("/api/orders/force", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Force-Sync": "true",
+        },
+        body: JSON.stringify({
+          ...item.data,
+          idempotencyKey: item.idempotencyKey,
+          forceOverwrite: true,
+        }),
+      });
+      const result = await response.json();
+      if (result.success) {
+        item.status = "completed";
+        this.showNotification("Local order preserved and synced");
+      }
+    } else if (userChoice === "use_server") {
+      // Accept server version
+      item.status = "completed";
+      this.showNotification("Using server version, local order discarded");
+
+      // Update local state with server data
+      if (conflictResponse.server_data) {
+        this.updateLocalState(conflictResponse.server_data);
+      }
+    } else if (userChoice === "create_new") {
+      // Create as new order with different ID
+      item.data.forceNew = true;
+      delete item.idempotencyKey;
+      const response = await this.executeOperation({
+        ...item,
+        idempotencyKey: this.generateIdempotencyKey(),
+      });
+      if (response.success) {
+        item.status = "completed";
+        this.showNotification("Created as new order");
+      }
+    }
+
+    this.saveQueue();
+  }
+
+  showConflictDialog(item, conflictResponse) {
+    return new Promise((resolve) => {
+      const modal = document.createElement("div");
+      modal.className = "modal";
+      modal.style.display = "flex";
+      modal.innerHTML = `
+                <div class="modal-content" style="max-width: 500px;">
+                    <div class="modal-header modal-header-warning">
+                        <h3><i class="fas fa-exclamation-triangle"></i> Sync Conflict Detected</h3>
+                        <button class="close" onclick="this.closest('.modal').remove()">&times;</button>
+                    </div>
+                    <div class="modal-body">
+                        <p>This order appears to have already been processed on the server.</p>
+                        <div style="background: #f8f9fa; padding: 10px; margin: 10px 0; border-radius: 5px;">
+                            <strong>Local Order:</strong> Order #${item.data.orderNumber || "Unknown"}<br>
+                            <strong>Server Order:</strong> Order #${conflictResponse.existing_order_id}
+                        </div>
+                        <p>How would you like to proceed?</p>
+                        <div style="display: flex; flex-direction: column; gap: 10px;">
+                            <button class="btn btn-warning" onclick="resolveConflict('keep_local')">
+                                <i class="fas fa-save"></i> Keep Local Order (overwrite server)
+                            </button>
+                            <button class="btn btn-secondary" onclick="resolveConflict('use_server')">
+                                <i class="fas fa-cloud-download-alt"></i> Use Server Order (discard local)
+                            </button>
+                            <button class="btn btn-primary" onclick="resolveConflict('create_new')">
+                                <i class="fas fa-plus"></i> Create as New Order
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+      document.body.appendChild(modal);
+
+      window.resolveConflict = (choice) => {
+        modal.remove();
+        delete window.resolveConflict;
+        resolve(choice);
+      };
+
+      // Close on escape
+      const handleEscape = (e) => {
+        if (e.key === "Escape") {
+          modal.remove();
+          document.removeEventListener("keydown", handleEscape);
+          resolve("use_server");
+        }
+      };
+      document.addEventListener("keydown", handleEscape);
+    });
+  }
+
+  updateLocalState(serverData) {
+    // Update cart if needed
+    if (serverData.cart && window.updateCartFromServer) {
+      window.updateCartFromServer(serverData.cart);
+    }
+
+    // Show notification
+    this.showNotification("Local state updated from server", "info");
+  }
+
+  showNotification(message, type = "success") {
+    // Use existing toast system
+    if (typeof showToast === "function") {
+      showToast(message, type);
+    } else {
+      alert(message);
+    }
+  }
+
+  updateSyncStatus() {
+    const pendingCount = this.syncQueue.filter(
+      (i) => i.status === "pending",
+    ).length;
+    const statusElement = document.getElementById("sync-status");
+    const countElement = document.getElementById("sync-count");
+
+    if (statusElement && countElement) {
+      if (pendingCount > 0) {
+        statusElement.style.display = "flex";
+        countElement.textContent = pendingCount;
+      } else {
+        statusElement.style.display = "none";
+      }
+    }
+  }
+
+  startPeriodicSync() {
+    setInterval(() => {
+      if (navigator.onLine) {
+        this.attemptSync();
+      }
+    }, 30000); // Every 30 seconds
+  }
+}
+
+// Initialize offline sync manager
+const offlineSync = new OfflineSyncManager();
+async function deleteSection(sectionId, sectionName, tableCount) {
+  if (tableCount === 0) {
+    // Normal delete for empty section
+    const userConfirmed = await showConfirmDialog(
+      "Delete Section",
+      `Are you sure you want to delete "${sectionName}"?`,
+      { confirmText: "Delete", dangerous: true },
+    );
+
+    if (!userConfirmed) return;
+
+    const response = await fetch(`/api/table-sections/${sectionId}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+    });
+
+    const result = await response.json();
+    if (result.success) {
+      showToast(`Section "${sectionName}" deleted`, "success");
+      loadSections();
+      loadTables();
+    } else {
+      showToast(result.error, "error");
+    }
+    return;
+  }
+
+  // Show cascade warning with table count
+  const userConfirmed = await showConfirmDialog(
+    `Cannot Delete "${sectionName}"`,
+    `This section has ${tableCount} table(s).\n\n` +
+      `⚠️ WARNING: Deleting this section will ALSO delete ALL ${tableCount} tables in it.\n\n` +
+      `This action cannot be undone.\n\n` +
+      `Type "CONFIRM" below to proceed.`,
+    {
+      confirmText: "Delete Section & All Tables",
+      cancelText: "Cancel",
+      dangerous: true,
+      requireConfirmationText: "CONFIRM",
+    },
+  );
+
+  if (!userConfirmed) return;
+
+  // Show loading state
+  const deleteBtn = document.querySelector(
+    `button[onclick*="deleteSection(${sectionId}"]`,
+  );
+  const originalText = deleteBtn?.innerHTML;
+  if (deleteBtn) {
+    deleteBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Deleting...';
+    deleteBtn.disabled = true;
+  }
+
+  try {
+    // Get confirmation token from server response on first attempt
+    let confirmationToken = null;
+    let attempt = 0;
+    let response;
+
+    while (attempt < 2) {
+      response = await fetch(`/api/table-sections/${sectionId}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          cascade: true,
+          confirmation_token: confirmationToken,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        showToast(
+          `Section "${sectionName}" and ${tableCount} table(s) deleted`,
+          "success",
+        );
+        loadSections();
+        loadTables();
+        return;
+      }
+
+      if (result.confirmation_required && result.confirmation_token) {
+        // Show confirmation dialog with the token
+        const confirmed = await showConfirmDialog(
+          "Confirm Cascade Delete",
+          `⚠️ FINAL WARNING: This will delete ${result.table_count} tables permanently.\n\n` +
+            `Type "${result.confirmation_token}" to confirm:`,
+          {
+            confirmText: "Delete Permanently",
+            cancelText: "Cancel",
+            dangerous: true,
+            inputPlaceholder: "Enter confirmation code",
+            requireExactMatch: result.confirmation_token,
+          },
+        );
+
+        if (confirmed && confirmed.value === result.confirmation_token) {
+          confirmationToken = result.confirmation_token;
+          attempt++;
+          continue;
+        } else {
+          showToast(
+            "Deletion cancelled - incorrect confirmation code",
+            "warning",
+          );
+          return;
+        }
+      } else {
+        showToast(result.error || "Failed to delete section", "error");
+        return;
+      }
+    }
+
+    showToast("Maximum attempts exceeded. Please try again.", "error");
+  } catch (error) {
+    console.error("Error deleting section:", error);
+    showToast("Error deleting section: " + error.message, "error");
+  } finally {
+    if (deleteBtn) {
+      deleteBtn.innerHTML = originalText;
+      deleteBtn.disabled = false;
+    }
+  }
+}
+
+// Helper confirmation dialog
+function showConfirmDialog(title, message, options = {}) {
+  return new Promise((resolve) => {
+    const modal = document.createElement("div");
+    modal.className = "modal";
+    modal.style.display = "flex";
+
+    let inputHtml = "";
+    if (options.inputPlaceholder) {
+      inputHtml = `
+                <div class="form-group" style="margin: 15px 0;">
+                    <input type="text" id="confirm-input" class="form-control" 
+                           placeholder="${escapeHtml(options.inputPlaceholder)}" 
+                           autocomplete="off">
+                </div>
+            `;
+    }
+
+    modal.innerHTML = `
+            <div class="modal-content" style="max-width: 450px;">
+                <div class="modal-header ${options.dangerous ? "modal-header-red" : "modal-header-warning"}">
+                    <h3>${escapeHtml(title)}</h3>
+                    <button class="close" onclick="this.closest('.modal').remove()">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <p style="white-space: pre-line;">${escapeHtml(message)}</p>
+                    ${inputHtml}
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" id="confirm-cancel-btn">${options.cancelText || "Cancel"}</button>
+                    <button class="btn ${options.dangerous ? "btn-danger" : "btn-primary"}" id="confirm-ok-btn">${options.confirmText || "OK"}</button>
+                </div>
+            </div>
+        `;
+
+    document.body.appendChild(modal);
+
+    const input = modal.querySelector("#confirm-input");
+    const okBtn = document.getElementById("confirm-ok-btn");
+    const cancelBtn = document.getElementById("confirm-cancel-btn");
+
+    const checkConfirmation = () => {
+      if (options.requireExactMatch && input) {
+        const isValid = input.value === options.requireExactMatch;
+        okBtn.disabled = !isValid;
+        if (isValid) {
+          okBtn.style.opacity = "1";
+        } else {
+          okBtn.style.opacity = "0.5";
+        }
+      }
+    };
+
+    if (input) {
+      input.addEventListener("input", checkConfirmation);
+      setTimeout(() => input.focus(), 100);
+      checkConfirmation();
+    }
+
+    okBtn.onclick = () => {
+      const value = input ? input.value : null;
+      modal.remove();
+      resolve(value ? { confirmed: true, value: value } : true);
+    };
+
+    cancelBtn.onclick = () => {
+      modal.remove();
+      resolve(false);
+    };
+
+    const handleEscape = (e) => {
+      if (e.key === "Escape") {
+        modal.remove();
+        document.removeEventListener("keydown", handleEscape);
+        resolve(false);
+      }
+    };
+    document.addEventListener("keydown", handleEscape);
+  });
+}
+
+// =============================================
+// M-PESA INTEGRATION - COMPLETE
+// =============================================
+
+let currentMpesaConfig = null;
+let mpesaAvailable = false;
+let currentCheckoutRequestId = null;
+let mpesaPollingInterval = null;
+
+// =============================================
+// SETTINGS MODAL FUNCTIONS
+// =============================================
+
+async function openMpesaSettingsModal() {
+  if (!hasPermission("settings") && currentUser?.role !== "admin") {
+    showNotification("Access denied", "error");
+    return;
+  }
+
+  document.getElementById("mpesa-settings-modal").style.display = "flex";
+  await loadMpesaConfig();
+}
+
+function closeMpesaSettingsModal() {
+  document.getElementById("mpesa-settings-modal").style.display = "none";
+}
+
+async function loadMpesaConfig() {
+  try {
+    const response = await fetch("/api/mpesa/config", {
+      credentials: "include",
+    });
+    const data = await response.json();
+
+    if (data.success && data.config) {
+      currentMpesaConfig = data.config;
+      console.log("✅ M-Pesa config loaded. Has credentials:", data.config.consumer_key_set);
+
+      // Populate form
+      document.getElementById("mpesa-business-name").value =
+        data.config.business_name || "";
+      document.getElementById("mpesa-shortcode").value =
+        data.config.shortcode || "";
+      document.getElementById("mpesa-till-number").value =
+        data.config.till_number || "";
+      document.getElementById("mpesa-min-amount").value =
+        data.config.min_amount || 1;
+      document.getElementById("mpesa-max-amount").value =
+        data.config.max_amount || 150000;
+      document.getElementById("mpesa-callback-url").value =
+        data.config.callback_url || "";
+      document.getElementById("mpesa-is-active").checked =
+        data.config.is_active !== false;
+
+      // IMPORTANT: Clear credential fields for security (don't show them)
+      // The user will need to re-enter them if they want to change them
+      document.getElementById("mpesa-consumer-key").value = "";
+      document.getElementById("mpesa-consumer-secret").value = "";
+      document.getElementById("mpesa-passkey").value = "";
+      
+      // Add a note that credentials are already configured
+      const credentialNote = document.createElement("div");
+      credentialNote.id = "credential-status-note";
+      credentialNote.className = "alert alert-info";
+      credentialNote.style.marginTop = "10px";
+      credentialNote.style.fontSize = "12px";
+      credentialNote.innerHTML = `
+        <i class="fas fa-lock"></i> 
+        API credentials are already configured and encrypted. 
+        Leave credential fields blank to keep existing credentials, 
+        or enter new values to update them.
+      `;
+      
+      // Remove existing note if present
+      const existingNote = document.getElementById("credential-status-note");
+      if (existingNote) existingNote.remove();
+      
+      // Add note after the passkey field
+      const passkeyField = document.getElementById("mpesa-passkey");
+      if (passkeyField && data.config.consumer_key_set) {
+        passkeyField.insertAdjacentElement("afterend", credentialNote);
+      }
+
+      // Set environment
+      if (data.config.environment === "production") {
+        document.querySelector(
+          'input[name="environment"][value="production"]',
+        ).checked = true;
+      } else {
+        document.querySelector(
+          'input[name="environment"][value="sandbox"]',
+        ).checked = true;
+      }
+
+      // Set payment method
+      if (data.config.payment_method === "till") {
+        document.querySelector(
+          'input[name="payment_method"][value="till"]',
+        ).checked = true;
+        togglePaymentMethodFields("till");
+      } else {
+        document.querySelector(
+          'input[name="payment_method"][value="paybill"]',
+        ).checked = true;
+        togglePaymentMethodFields("paybill");
+      }
+
+      // Show delete button
+      document.getElementById("delete-mpesa-btn").style.display =
+        "inline-block";
+
+      // Update status badge
+      updateMpesaStatusBadge(true);
+    } else {
+      clearMpesaForm();
+      document.getElementById("delete-mpesa-btn").style.display = "none";
+      updateMpesaStatusBadge(false);
+      
+      // Remove credential note if exists
+      const existingNote = document.getElementById("credential-status-note");
+      if (existingNote) existingNote.remove();
+    }
+
+    // Set suggested callback URL
+    if (data.suggested_callback_url) {
+      document.getElementById("suggested-callback-url").textContent =
+        data.suggested_callback_url;
+    }
+  } catch (error) {
+    console.error("Error loading M-Pesa config:", error);
+    showNotification("Failed to load configuration", "error");
+  }
+}
+function clearMpesaForm() {
+  document.getElementById("mpesa-business-name").value = "";
+  document.getElementById("mpesa-shortcode").value = "";
+  document.getElementById("mpesa-till-number").value = "";
+  document.getElementById("mpesa-consumer-key").value = "";
+  document.getElementById("mpesa-consumer-secret").value = "";
+  document.getElementById("mpesa-passkey").value = "";
+  document.getElementById("mpesa-min-amount").value = "1";
+  document.getElementById("mpesa-max-amount").value = "150000";
+  document.getElementById("mpesa-callback-url").value = "";
+  document.getElementById("mpesa-is-active").checked = true;
+  document.querySelector('input[name="environment"][value="sandbox"]').checked =
+    true;
+  document.querySelector(
+    'input[name="payment_method"][value="paybill"]',
+  ).checked = true;
+  togglePaymentMethodFields("paybill");
+}
+
+function togglePaymentMethodFields(method) {
+  const shortcodeLabel = document.getElementById("shortcode-label");
+  const shortcodeHint = document.getElementById("shortcode-hint");
+  const tillFields = document.getElementById("till-fields");
+
+  if (method === "till") {
+    shortcodeLabel.innerHTML = '<i class="fas fa-hashtag"></i> Till Number';
+    shortcodeHint.innerHTML = "Your Till number from Safaricom";
+    if (tillFields) tillFields.style.display = "block";
+  } else {
+    shortcodeLabel.innerHTML = '<i class="fas fa-hashtag"></i> Paybill Number';
+    shortcodeHint.innerHTML =
+      "Your Paybill number from Safaricom (e.g., 174379)";
+    if (tillFields) tillFields.style.display = "none";
+  }
+}
+
+async function saveMpesaConfig() {
+  const config = {
+    business_name: document.getElementById("mpesa-business-name").value.trim(),
+    shortcode: document.getElementById("mpesa-shortcode").value.trim(),
+    till_number: document.getElementById("mpesa-till-number").value.trim(),
+    environment: document.querySelector('input[name="environment"]:checked').value,
+    payment_method: document.querySelector('input[name="payment_method"]:checked').value,
+    min_amount: parseFloat(document.getElementById("mpesa-min-amount").value) || 1,
+    max_amount: parseFloat(document.getElementById("mpesa-max-amount").value) || 150000,
+    callback_url: document.getElementById("mpesa-callback-url").value.trim(),
+    is_active: document.getElementById("mpesa-is-active").checked,
+  };
+
+  // CRITICAL FIX: Only include credentials if they were entered
+  // Otherwise, preserve existing values (don't overwrite with empty)
+  const consumerKey = document.getElementById("mpesa-consumer-key").value.trim();
+  const consumerSecret = document.getElementById("mpesa-consumer-secret").value;
+  const passkey = document.getElementById("mpesa-passkey").value;
+
+  if (consumerKey) {
+    config.consumer_key = consumerKey;
+  } else if (currentMpesaConfig && currentMpesaConfig.consumer_key_set) {
+    // Keep existing credentials - send a flag instead of overwriting
+    config.preserve_credentials = true;
+  }
+
+  if (consumerSecret) {
+    config.consumer_secret = consumerSecret;
+  }
+
+  if (passkey) {
+    config.passkey = passkey;
+  }
+
+  // Validation
+  if (!config.shortcode) {
+    showNotification("Please enter your Paybill/Till number", "error");
+    return;
+  }
+
+  // Only require credentials on first setup
+  const hasExistingCredentials = currentMpesaConfig && currentMpesaConfig.consumer_key_set;
+  if (!hasExistingCredentials && (!config.consumer_key || !config.consumer_secret || !config.passkey)) {
+    if (!config.preserve_credentials) {
+      showNotification("Please enter all API credentials for first-time setup", "error");
+      return;
+    }
+  }
+
+  const saveBtn = document.querySelector("#mpesa-settings-modal .btn-primary");
+  const originalText = saveBtn.innerHTML;
+  saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  saveBtn.disabled = true;
+
+  try {
+    const response = await fetch("/api/mpesa/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(config),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      showNotification("M-Pesa configuration saved successfully!", "success");
+      closeMpesaSettingsModal();
+      updateMpesaStatusBadge(true);
+      await checkMpesaStatus();
+      
+      // Clear the credential fields from the form for security
+      document.getElementById("mpesa-consumer-key").value = "";
+      document.getElementById("mpesa-consumer-secret").value = "";
+      document.getElementById("mpesa-passkey").value = "";
+    } else {
+      showNotification(data.error || "Failed to save configuration", "error");
+    }
+  } catch (error) {
+    console.error("Save error:", error);
+    showNotification("Network error. Please try again.", "error");
+  } finally {
+    saveBtn.innerHTML = originalText;
+    saveBtn.disabled = false;
+  }
+}
+
+async function testMpesaConfig() {
+  const testPhone = prompt("Enter test phone number:", "254708374149");
+  const testAmount = prompt("Enter test amount (KSh):", "10");
+
+  if (!testPhone || !testAmount) return;
+
+  const config = {
+    business_name: document.getElementById("mpesa-business-name").value.trim(),
+    shortcode: document.getElementById("mpesa-shortcode").value.trim(),
+    till_number: document.getElementById("mpesa-till-number").value.trim(),
+    consumer_key: document.getElementById("mpesa-consumer-key").value.trim(),
+    consumer_secret: document.getElementById("mpesa-consumer-secret").value,
+    passkey: document.getElementById("mpesa-passkey").value,
+    environment: document.querySelector('input[name="environment"]:checked').value,
+    payment_method: document.querySelector('input[name="payment_method"]:checked').value,
+    min_amount: parseFloat(document.getElementById("mpesa-min-amount").value) || 1,
+    max_amount: parseFloat(document.getElementById("mpesa-max-amount").value) || 150000,
+    callback_url: document.getElementById("mpesa-callback-url").value.trim(),
+    is_active: document.getElementById("mpesa-is-active").checked,
+  };
+
+  if (!config.shortcode) {
+    showNotification("Please enter your Paybill/Till number before testing.", "error");
+    return;
+  }
+
+  if (!config.consumer_key || !config.consumer_secret || !config.passkey) {
+    showNotification("Please enter your M-Pesa API credentials before testing.", "error");
+    return;
+  }
+
+  const testBtn = document.getElementById("test-mpesa-btn");
+  const originalText = testBtn.innerHTML;
+  testBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Testing...';
+  testBtn.disabled = true;
+
+  try {
+    const response = await fetch("/api/mpesa/config/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        test_phone: testPhone,
+        test_amount: parseFloat(testAmount),
+        config,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      showNotification(data.message, "success");
+
+      const statusDiv = document.getElementById("mpesa-config-status");
+      statusDiv.style.display = "block";
+      statusDiv.className = "alert alert-success";
+      statusDiv.innerHTML = `
+                <i class="fas fa-check-circle"></i> 
+                Test STK push sent to ${testPhone}! Check your phone.
+                <br><small>Request ID: ${data.checkout_request_id}</small>
+            `;
+
+      setTimeout(() => {
+        statusDiv.style.display = "none";
+      }, 10000);
+    } else {
+      showNotification(data.error || "Test failed", "error");
+    }
+  } catch (error) {
+    showNotification("Test failed: " + error.message, "error");
+  } finally {
+    testBtn.innerHTML = originalText;
+    testBtn.disabled = false;
+  }
+}
+
+async function deleteMpesaConfig() {
+  if (
+    !confirm(
+      "Are you sure you want to delete your M-Pesa configuration? This will disable M-Pesa payments.",
+    )
+  ) {
+    return;
+  }
+
+  const deleteBtn = document.getElementById("delete-mpesa-btn");
+  const originalText = deleteBtn.innerHTML;
+  deleteBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+  deleteBtn.disabled = true;
+
+  try {
+    const response = await fetch("/api/mpesa/config/delete", {
+      method: "DELETE",
+      credentials: "include",
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      showNotification("M-Pesa configuration deleted", "success");
+      clearMpesaForm();
+      document.getElementById("delete-mpesa-btn").style.display = "none";
+      updateMpesaStatusBadge(false);
+      await checkMpesaStatus();
+    } else {
+      showNotification(data.error || "Delete failed", "error");
+    }
+  } catch (error) {
+    showNotification("Delete failed: " + error.message, "error");
+  } finally {
+    deleteBtn.innerHTML = originalText;
+    deleteBtn.disabled = false;
+  }
+}
+
+function updateMpesaStatusBadge(isConfigured) {
+  const badgeDiv = document.getElementById("mpesa-status-badge");
+  if (!badgeDiv) return;
+
+  if (isConfigured) {
+    badgeDiv.innerHTML = `
+            <div class="alert alert-success" style="padding: 8px; margin: 0; font-size: 12px;">
+                <i class="fas fa-check-circle"></i> M-Pesa is configured and ready
+            </div>
+        `;
+  } else {
+    badgeDiv.innerHTML = `
+            <div class="alert alert-warning" style="padding: 8px; margin: 0; font-size: 12px;">
+                <i class="fas fa-exclamation-triangle"></i> M-Pesa not configured. Click to set up.
+            </div>
+        `;
+  }
+}
+
+function copyCallbackUrl() {
+  const url = document.getElementById("suggested-callback-url").textContent;
+  navigator.clipboard.writeText(url);
+  showNotification("Callback URL copied to clipboard", "success");
+}
+
+// =============================================
+// M-PESA PAYMENT FLOW FUNCTIONS
+// =============================================
+
+async function checkMpesaStatus() {
+  try {
+    const response = await fetch("/api/mpesa/status", {
+      credentials: "include",
+    });
+    const data = await response.json();
+
+    if (data.success && data.is_configured && data.is_active) {
+      mpesaAvailable = true;
+      const mpesaBtn = document.getElementById("method-mpesa");
+      if (mpesaBtn) {
+        mpesaBtn.style.display = "flex";
+        mpesaBtn.disabled = false;
+      }
+
+      // Update payment info
+      const paymentInfo = document.getElementById("mpesa-payment-details");
+      if (paymentInfo) {
+        const method = data.payment_method === "till" ? "Till" : "Paybill";
+        paymentInfo.innerHTML = `Payment will be sent to ${method} number <strong>${data.shortcode}</strong>`;
+      }
+
+      return true;
+    } else {
+      mpesaAvailable = false;
+      const mpesaBtn = document.getElementById("method-mpesa");
+      if (mpesaBtn) {
+        mpesaBtn.style.display = "none";
+      }
+      return false;
+    }
+  } catch (error) {
+    console.error("Failed to check M-Pesa status:", error);
+    return false;
+  }
+}
+
+function selectPaymentMethod(method) {
+  currentPaymentMethod = method;
+
+  // Update UI
+  document.querySelectorAll(".payment-method-btn").forEach((btn) => {
+    btn.classList.remove("active");
+  });
+  document.getElementById(`method-${method}`)?.classList.add("active");
+
+  // Hide all payment fields
+  document.getElementById("cash-payment-fields").style.display = "none";
+  document.getElementById("card-payment-fields").style.display = "none";
+  document.getElementById("gift-payment-fields").style.display = "none";
+  document.getElementById("mpesa-payment-fields").style.display = "none";
+
+  // Show selected payment fields
+  if (method === "cash") {
+    document.getElementById("cash-payment-fields").style.display = "block";
+  } else if (method === "card") {
+    document.getElementById("card-payment-fields").style.display = "block";
+  } else if (method === "gift") {
+    document.getElementById("gift-payment-fields").style.display = "block";
+  } else if (method === "mpesa") {
+    document.getElementById("mpesa-payment-fields").style.display = "block";
+    // Pre-fill phone number if customer is selected
+    if (selectedCustomer && selectedCustomer.phone) {
+      document.getElementById("mpesa-phone").value = selectedCustomer.phone;
+    }
+  }
+}
+
+async function initiateMpesaPayment() {
+  const phoneInput = document.getElementById("mpesa-phone");
+  const amountDisplay = document.getElementById("payment-total");
+  const orderId = Date.now(); // Generate order ID
+
+  const phoneNumber = phoneInput?.value;
+  const amount = parsePriceToKES(amountDisplay?.textContent || "0");
+
+  if (!phoneNumber) {
+    showNotification("Please enter customer phone number", "warning");
+    return;
+  }
+
+  // Validate Kenyan phone number
+  const phoneRegex = /^(254|0)[17]\d{8}$/;
+  if (!phoneRegex.test(phoneNumber)) {
+    showNotification(
+      "Enter valid Kenyan phone number (e.g., 0712345678 or 254712345678)",
+      "error",
+    );
+    return;
+  }
+
+  // Show loading state
+  const payBtn = document.getElementById("mpesa-pay-btn");
+  const originalText = payBtn.innerHTML;
+  payBtn.innerHTML =
+    '<i class="fas fa-spinner fa-spin"></i> Sending request...';
+  payBtn.disabled = true;
+
+  // Show status
+  const statusDiv = document.getElementById("mpesa-payment-status");
+  statusDiv.style.display = "block";
+  statusDiv.className = "alert alert-info";
+  statusDiv.innerHTML =
+    '<i class="fas fa-spinner fa-spin"></i> Sending payment request...';
+
+  try {
+    const response = await fetch("/api/mpesa/stk-push", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        amount: amount,
+        phone_number: phoneNumber,
+        order_id: orderId,
+        account_reference: `ORDER-${orderId}`,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      currentCheckoutRequestId = data.checkout_request_id;
+
+      statusDiv.className = "alert alert-success";
+      statusDiv.innerHTML = `
+                <i class="fas fa-check-circle"></i> 
+                Payment request sent! Please check ${phoneNumber} and enter your M-Pesa PIN.
+                <br><small>Waiting for confirmation...</small>
+            `;
+
+      showNotification(
+        "STK Push sent! Check your phone and enter PIN.",
+        "success",
+      );
+
+      // Start polling for payment status
+      startMpesaPolling(currentCheckoutRequestId);
+    } else {
+      statusDiv.className = "alert alert-danger";
+      statusDiv.innerHTML = `<i class="fas fa-exclamation-triangle"></i> ${data.error}`;
+      showNotification(data.error, "error");
+      payBtn.innerHTML = originalText;
+      payBtn.disabled = false;
+    }
+  } catch (error) {
+    console.error("STK Push error:", error);
+    statusDiv.className = "alert alert-danger";
+    statusDiv.innerHTML =
+      '<i class="fas fa-exclamation-triangle"></i> Network error. Please try again.';
+    showNotification("Network error. Please try again.", "error");
+    payBtn.innerHTML = originalText;
+    payBtn.disabled = false;
+  }
+}
+
+function startMpesaPolling(checkoutRequestId) {
+  let attempts = 0;
+  const maxAttempts = 30; // 30 seconds max
+
+  if (mpesaPollingInterval) {
+    clearInterval(mpesaPollingInterval);
+  }
+
+  mpesaPollingInterval = setInterval(async () => {
+    attempts++;
+
+    try {
+      const response = await fetch("/api/mpesa/query-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ checkout_request_id: checkoutRequestId }),
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        if (data.status === "completed") {
+          clearInterval(mpesaPollingInterval);
+          mpesaPollingInterval = null;
+
+          const statusDiv = document.getElementById("mpesa-payment-status");
+          statusDiv.className = "alert alert-success";
+          statusDiv.innerHTML = `
+                        <i class="fas fa-check-circle"></i> 
+                        ✅ Payment successful! Receipt: ${data.receipt_number || "N/A"}
+                    `;
+
+          showNotification("✅ Payment successful!", "success");
+
+          // Complete the order
+          setTimeout(() => {
+            completePaymentAfterMpesa();
+          }, 1500);
+        } else if (data.status === "failed") {
+          clearInterval(mpesaPollingInterval);
+          mpesaPollingInterval = null;
+
+          const statusDiv = document.getElementById("mpesa-payment-status");
+          statusDiv.className = "alert alert-danger";
+          statusDiv.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Payment failed: ${data.result_desc}`;
+
+          showNotification("Payment failed. Please try again.", "error");
+
+          // Re-enable pay button
+          const payBtn = document.getElementById("mpesa-pay-btn");
+          payBtn.innerHTML =
+            '<i class="fas fa-paper-plane"></i> Send Payment Request';
+          payBtn.disabled = false;
+        }
+      }
+
+      if (attempts >= maxAttempts) {
+        clearInterval(mpesaPollingInterval);
+        mpesaPollingInterval = null;
+
+        const statusDiv = document.getElementById("mpesa-payment-status");
+        statusDiv.className = "alert alert-warning";
+        statusDiv.innerHTML =
+          '<i class="fas fa-clock"></i> Payment pending. You will receive confirmation shortly.';
+      }
+    } catch (error) {
+      console.error("Polling error:", error);
+    }
+  }, 3000);
+}
+
+function completePaymentAfterMpesa() {
+  // Close payment modal
+  closePaymentModal();
+
+  // Clear cart
+  clearCart();
+
+  // Show success message
+  showNotification(
+    "🎉 Order completed successfully! Receipt will print shortly.",
+    "success",
+  );
+
+  // Refresh dashboard
+  refreshData();
+
+  // Reset M-Pesa state
+  currentCheckoutRequestId = null;
+  const payBtn = document.getElementById("mpesa-pay-btn");
+  if (payBtn) {
+    payBtn.innerHTML =
+      '<i class="fas fa-paper-plane"></i> Send Payment Request';
+    payBtn.disabled = false;
+  }
+}
+
+// =============================================
+// WEBSOCKET REAL-TIME UPDATES
+// =============================================
+
+function initMpesaWebSocket() {
+  if (socket) {
+    socket.on("payment_success", (data) => {
+      if (currentCheckoutRequestId === data.checkout_request_id) {
+        const statusDiv = document.getElementById("mpesa-payment-status");
+        if (statusDiv) {
+          statusDiv.className = "alert alert-success";
+          statusDiv.innerHTML = `
+                        <i class="fas fa-check-circle"></i> 
+                        ✅ Payment received! Receipt: ${data.receipt_number}
+                    `;
+        }
+        showNotification(
+          `✅ Payment of ${formatPrice(data.amount)} received!`,
+          "success",
+        );
+        completePaymentAfterMpesa();
+      }
+    });
+
+    socket.on("payment_failed", (data) => {
+      if (currentCheckoutRequestId === data.checkout_request_id) {
+        const statusDiv = document.getElementById("mpesa-payment-status");
+        if (statusDiv) {
+          statusDiv.className = "alert alert-danger";
+          statusDiv.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Payment failed: ${data.error}`;
+        }
+        showNotification(`Payment failed: ${data.error}`, "error");
+
+        const payBtn = document.getElementById("mpesa-pay-btn");
+        if (payBtn) {
+          payBtn.innerHTML =
+            '<i class="fas fa-paper-plane"></i> Send Payment Request';
+          payBtn.disabled = false;
+        }
+      }
+    });
+
+    socket.on("payment_pending", (data) => {
+      console.log("Payment pending:", data);
+    });
+  }
+}
+
+// =============================================
+// INITIALIZATION
+// =============================================
+
+// Override payment modal open to check M-Pesa status
+const originalOpenPaymentModal = window.openPaymentModal || function () {};
+window.openPaymentModal = function () {
+  originalOpenPaymentModal();
+  checkMpesaStatus();
+};
+
+// Call after login
+const originalLoginForMpesa = window.login;
+window.login = async function () {
+  await originalLoginForMpesa();
+  if (currentUser) {
+    await checkMpesaStatus();
+    initMpesaWebSocket();
+  }
+};
+
+// Tab switching for settings modal
+document.addEventListener("DOMContentLoaded", function () {
+  // M-Pesa settings modal tabs
+  const tabBtns = document.querySelectorAll(".mpesa-tabs .tab-btn");
+  tabBtns.forEach((btn) => {
+    btn.addEventListener("click", function () {
+      const tabId = this.getAttribute("data-tab");
+
+      tabBtns.forEach((b) => b.classList.remove("active"));
+      this.classList.add("active");
+
+      document
+        .querySelectorAll("#mpesa-settings-modal .tab-pane")
+        .forEach((pane) => {
+          pane.style.display = "none";
+        });
+
+      document.getElementById(`tab-${tabId}`).style.display = "block";
+    });
+  });
+
+  // Payment method toggle listeners
+  const paybillRadio = document.querySelector(
+    'input[name="payment_method"][value="paybill"]',
+  );
+  const tillRadio = document.querySelector(
+    'input[name="payment_method"][value="till"]',
+  );
+
+  if (paybillRadio) {
+    paybillRadio.addEventListener("change", () => {
+      if (paybillRadio.checked) togglePaymentMethodFields("paybill");
+    });
+  }
+  if (tillRadio) {
+    tillRadio.addEventListener("change", () => {
+      if (tillRadio.checked) togglePaymentMethodFields("till");
+    });
+  }
+});

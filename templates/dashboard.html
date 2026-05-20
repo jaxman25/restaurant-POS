@@ -356,51 +356,60 @@
     <div id="dashboard" class="dashboard" style="display: none;">
         <div class="dashboard-container">
             <!-- Sidebar -->
-            <aside class="sidebar">
+            <aside class="sidebar" id="main-sidebar">
+                <!-- Logo Section -->
                 <div class="logo" id="sidebar-logo-container">
-                    <div class="logo-image" id="sidebar-logo">
-                        <i class="fas fa-utensils"></i>
+                    <div class="logo-left">
+                        <div class="logo-image" id="sidebar-logo">
+                            <i class="fas fa-utensils"></i>
+                        </div>
+                        <span class="logo-text" id="restaurant-name-display"></span>
                     </div>
-                    <span class="logo-text" id="restaurant-name-display"></span>
+                    <button class="sidebar-toggle" id="sidebar-toggle-btn" aria-label="Toggle Sidebar" title="Collapse/Expand">
+                        <i class="fas fa-chevron-left"></i>
+                    </button>
                 </div>
-                
+    
                 <nav class="nav-menu" aria-label="Main navigation">
-                    <button class="nav-item active" onclick="switchTab('overview', event)" id="nav-overview" aria-current="page">
+                    <button class="nav-item active" onclick="switchTab('overview', event)" id="nav-overview" aria-current="page" data-tooltip="Overview">
                         <i class="fas fa-chart-pie" aria-hidden="true"></i>
                         <span data-i18n="overview">Overview</span>
                     </button>
-                    <button class="nav-item" onclick="switchTab('pos', event)" id="nav-pos">
+                    <button class="nav-item" onclick="switchTab('pos', event)" id="nav-pos" data-tooltip="Point of Sale">
                         <i class="fas fa-cash-register" aria-hidden="true"></i>
                         <span data-i18n="pointOfSale">Point of Sale</span>
                     </button>
-                    <button class="nav-item" onclick="switchTab('kitchen', event)" id="nav-kitchen">
+                    <button class="nav-item" onclick="switchTab('kitchen', event)" id="nav-kitchen" data-tooltip="Kitchen Display">
                         <i class="fas fa-kitchen-set" aria-hidden="true"></i>
                         <span data-i18n="kitchenDisplay">Kitchen Display</span>
                         <span class="badge warning" id="kitchen-badge" aria-label="Kitchen orders">0</span>
                     </button>
-                    <button class="nav-item" onclick="switchTab('inventory', event)" id="nav-inventory">
+                    <button class="nav-item" onclick="switchTab('inventory', event)" id="nav-inventory" data-tooltip="Inventory">
                         <i class="fas fa-boxes" aria-hidden="true"></i>
                         <span data-i18n="inventory">Inventory</span>
                         <span class="badge danger" id="inventory-badge" aria-label="Inventory alerts">0</span>
                     </button>
-                    <button class="nav-item" onclick="switchTab('reports', event)" id="nav-reports">
+                    <button class="nav-item" onclick="switchTab('reports', event)" id="nav-reports" data-tooltip="Reports">
                         <i class="fas fa-chart-line" aria-hidden="true"></i>
                         <span data-i18n="reports">Reports</span>
                     </button>
-                    <button class="nav-item" onclick="switchTab('settings', event)" id="nav-settings" style="display: none;">
+                    <button class="nav-item" onclick="switchTab('settings', event)" id="nav-settings" style="display: none;" data-tooltip="Settings">
                         <i class="fas fa-cog" aria-hidden="true"></i>
                         <span data-i18n="settings">Settings</span>
                     </button>
                 </nav>
-                
+    
                 <div class="user-info">
-                    <div class="user-avatar" aria-hidden="true">
-                        <i class="fas fa-user-circle"></i>
+                    <div style="display: flex; justify-content: center; align-items: center; gap: 6px;">
+                        <div class="user-avatar" aria-hidden="true">
+                            <i class="fas fa-user-circle"></i>
+                        </div>
+                        <div class="user-details">
+                            <div class="user-name" id="staff-name">Loading...</div>
+                            <div class="user-role" id="staff-role"></div>
+                        </div>
                     </div>
-                    <div class="user-details">
-                        <div class="user-name" id="staff-name">Loading...</div>
-                        <div class="user-role" id="staff-role"></div>
-                    </div>
+
                     <button class="change-pin-btn" onclick="openChangePinModal()" title="Change PIN">
                         <i class="fas fa-key"></i>
                     </button>
@@ -624,7 +633,7 @@
                                     </div>
                                     <div>
                                         <span class="selected-customer-points" id="selected-customer-points-display">0 pts</span>
-                                        <button class="btn-sm btn-danger" onclick="removeCustomer()" style="margin-left: 10px;">✕</button>
+                                        <button class="btn-sm btn-danger" onclick="removeCustomer()" style="margin-left: 10px;"><i class="fas fa-times"></i></button>
                                     </div>
                                 </div>
                                 
@@ -650,7 +659,7 @@
                                 <span data-i18n="orderDetails">ORDER DETAILS</span>
                             </div>
 
-                            <!-- Table Selection Section (Simplified - Selection now happens in modal) -->
+                            <!-- Table Selection Section -->
                             <div class="table-selection-section" style="display: none;">
                                 <!-- Hidden selects for backward compatibility -->
                                 <select id="table-section-select" style="display: none;">
@@ -661,7 +670,7 @@
                                 </select>
                             </div>
 
-                            <!-- Occupied Tables Button (moved to a more visible location) -->
+                            <!-- Occupied Tables Button -->
                             <div style="margin-bottom: 10px;">
                                 <button id="manage-occupied-tables-btn" class="btn btn-warning btn-sm" onclick="showOccupiedTablesModal()" style="width: 100%;">
                                     <i class="fas fa-clock"></i> Manage Occupied Tables (<span id="occupied-count">0</span>)
@@ -732,7 +741,7 @@
                                     <span id="cart-discount">-KSh 0.00</span>
                                 </div>
                                 <div class="summary-row">
-                                    <span data-i18n="tax">Tax (<span id="tax-rate-display">16.0</span>%):</span>
+                                    <span data-i18n="tax">VAT (<span id="tax-rate-display">16</span>%):</span>
                                     <span id="cart-tax">KSh 0.00</span>
                                 </div>
                                 <div class="summary-row total">
@@ -747,8 +756,8 @@
                             </div>
                             
                             <div class="cart-actions">
-                                <button class="btn btn-secondary" onclick="clearCart()"><span data-i18n="clear">Clear</span></button>
-                                <button class="btn btn-primary" onclick="processPayment()" id="checkout-btn" disabled><span data-i18n="processPayment">Process Payment</span></button>
+                                <button class="btn btn-secondary" onclick="clearCart()"><span data-i18n="clear"><i class="fas fa-trash" style="margin-right: 10px;"></i> Clear</span></button>
+                                <button class="btn btn-primary" onclick="processPayment()" id="checkout-btn" disabled><span data-i18n="processPayment"><i class="fas fa-credit-card" style="margin-right: 10px;"></i> Process Payment</span></button>
                             </div>
                             
                             <div class="order-staff-info">
@@ -765,13 +774,13 @@
                         <h2 data-i18n="kitchenDisplaySystem">Kitchen Display System</h2>
                         <div class="kitchen-controls">
                             <div class="kitchen-stats">
+                                <button class="btn btn-secondary" onclick="clearCompletedOrders()" id="clear-completed-btn" style="margin-right: 10px;">
+                                    <i class="fas fa-trash" aria-hidden="true"></i> <span data-i18n="clearCompleted">Clear Completed</span>
+                                </button>
                                 <span class="stat-badge new"><span data-i18n="new">New</span>: <span id="new-count">0</span></span>
                                 <span class="stat-badge preparing"><span data-i18n="preparing">Preparing</span>: <span id="preparing-count">0</span></span>
                                 <span class="stat-badge ready"><span data-i18n="ready">Ready</span>: <span id="ready-count">0</span></span>
                             </div>
-                            <button class="btn btn-secondary" onclick="clearCompletedOrders()" id="clear-completed-btn" style="display: none;">
-                                <i class="fas fa-trash" aria-hidden="true"></i> <span data-i18n="clearCompleted">Clear Completed</span>
-                            </button>
                         </div>
                     </div>
                     <div class="kitchen-grid" id="kitchen-orders" aria-label="Kitchen orders"></div>
@@ -781,7 +790,7 @@
                 <div id="inventory-tab" class="tab-content">
                     <div class="inventory-header">
                         <h2 data-i18n="inventoryManagement">Inventory Management</h2>
-                        <div class="inventory-header-actions" id="inventory-actions" style="display: none;">
+                        <div class="inventory-header-actions" id="inventory-actions">
                             <button class="btn btn-secondary" onclick="showInventoryTransactions()" id="view-transactions-btn">
                                 <i class="fas fa-history"></i> <span data-i18n="viewTransactions">View Transactions</span>
                             </button>
@@ -819,6 +828,7 @@
                             <tbody id="inventory-body"></tbody>
                         </table>
                     </div>
+
                     <!-- Inventory Transaction History Modal -->
                     <div id="inventory-transactions-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="transactions-title">
                         <div class="modal-content" style="max-width: 800px;">
@@ -860,7 +870,7 @@
                     </div>
                 </div>
 
-                <!-- Reports Tab (Enhanced) -->
+                <!-- Reports Tab -->
                 <div id="reports-tab" class="tab-content">
                     <div class="reports-dashboard">
                         <!-- Report Filters -->
@@ -1082,7 +1092,7 @@
                             </div>
                         </div>
                         
-                        <!-- Hardware Settings Card (NEW) -->
+                        <!-- Hardware Settings Card -->
                         <div class="settings-card">
                             <div class="settings-card-header">
                                 <i class="fas fa-microchip" aria-hidden="true"></i>
@@ -1155,6 +1165,21 @@
                                 <button class="btn btn-primary" onclick="openTableManagement()">
                                     <i class="fas fa-chair"></i> Manage Tables
                                 </button>
+                            </div>
+                        </div>
+
+                        <!-- M-Pesa Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-mobile-alt"></i>
+                                <h3>M-Pesa Payment Settings</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p>Configure your Paybill or Till number to receive M-Pesa payments directly.</p>
+                                <button class="btn btn-primary" onclick="openMpesaSettingsModal()">
+                                    <i class="fas fa-money-bill-wave"></i> Configure M-Pesa
+                                </button>
+                                <div id="mpesa-status-badge" style="margin-top: 15px;"></div>
                             </div>
                         </div>
 
@@ -1697,17 +1722,17 @@
                     <label data-i18n="selectLanguage">Select System Language</label>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-top: 15px;">
                         <div class="language-option" onclick="selectLanguage('en')" style="cursor: pointer; padding: 15px; border: 2px solid #ddd; border-radius: 8px; text-align: center;" id="lang-option-en">
-                            <div style="font-size: 48px; margin-bottom: 10px;">🇬🇧</div>
+                            <div style="font-size: 48px; margin-bottom: 10px;"><i class="fas fa-language" style="color: #1a5d9c;"></i></div>
                             <div style="font-weight: bold;">English</div>
                             <div style="font-size: 12px; color: #7f8c8d;">English</div>
                         </div>
                         <div class="language-option" onclick="selectLanguage('sw')" style="cursor: pointer; padding: 15px; border: 2px solid #ddd; border-radius: 8px; text-align: center;" id="lang-option-sw">
-                            <div style="font-size: 48px; margin-bottom: 10px;">🇰🇪</div>
+                            <div style="font-size: 48px; margin-bottom: 10px;"><i class="fas fa-flag-checkered" style="color: #000000;"></i></div>
                             <div style="font-weight: bold;">Kiswahili</div>
                             <div style="font-size: 12px; color: #7f8c8d;">Swahili</div>
                         </div>
                         <div class="language-option" onclick="selectLanguage('fr')" style="cursor: pointer; padding: 15px; border: 2px solid #ddd; border-radius: 8px; text-align: center;" id="lang-option-fr">
-                            <div style="font-size: 48px; margin-bottom: 10px;">🇫🇷</div>
+                            <div style="font-size: 48px; margin-bottom: 10px;"><i class="fas fa-flag" style="color: #0055a4;"></i></div>
                             <div style="font-weight: bold;">Français</div>
                             <div style="font-size: 12px; color: #7f8c8d;">French</div>
                         </div>
@@ -2050,10 +2075,10 @@
                 
                     <!-- Quick Stats -->
                     <div style="display: flex; gap: 15px; background: #f8f9fa; padding: 8px 16px; border-radius: 40px;">
-                        <span><i class="fas fa-users"></i> <strong id="total-customers-stat">0</strong></span>
-                        <span style="color: #f1c40f;">🥇 <span id="gold-stat-count">0</span></span>
-                        <span style="color: #95a5a6;">🥈 <span id="silver-stat-count">0</span></span>
-                        <span style="color: #cd7f32;">🥉 <span id="bronze-stat-count">0</span></span>
+                        <span><i class="fas fa-users" style="color: #3498db;"></i> <strong id="total-customers-stat">0</strong></span>
+                        <span><i class="fas fa-crown" style="color: #f1c40f;"></i> <span id="gold-stat-count">0</span></span>
+                        <span><i class="fas fa-medal" style="color: #bdc3c7;"></i> <span id="silver-stat-count">0</span></span>
+                        <span><i class="fas fa-medal" style="color: #cd7f32;"></i> <span id="bronze-stat-count">0</span></span>
                     </div>
                 </div>
             
@@ -2313,7 +2338,7 @@
     <div id="payment-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="payment-title">
         <div class="modal-content" style="max-width: 450px;">
             <div class="modal-header modal-header-dark">
-                <h3 id="payment-title">💳 <span data-i18n="processPayment">Process Payment</span></h3>
+                <h3 id="payment-title"><i class="fas fa-credit-card" style="margin-right: 10px;"></i> <span data-i18n="processPayment">Process Payment</span></h3>
                 <button class="close" onclick="closePaymentModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -2376,6 +2401,10 @@
                             <i class="fas fa-gift" aria-hidden="true"></i>
                             <span data-i18n="giftCard">Gift Card</span>
                         </button>
+                        <button class="payment-method-btn" onclick="selectPaymentMethod('mpesa')" id="method-mpesa" style="display: none;">
+                            <i class="fab fa-m-pesa"></i>
+                            <span>M-Pesa</span>
+                        </button>
                     </div>
                 </div>
 
@@ -2421,6 +2450,27 @@
                         <label for="gift-card-number" data-i18n="giftCardNumber">Gift Card Number</label>
                         <input type="text" id="gift-card-number" class="form-control" placeholder="Enter gift card number" title="Enter gift card number">
                     </div>
+                </div>
+
+                <!-- M-Pesa Fields -->
+                <div id="mpesa-payment-fields" class="payment-fields" style="display: none;">
+                    <div class="form-group">
+                        <label for="mpesa-phone"><i class="fas fa-phone"></i> Customer Phone Number</label>
+                        <input type="tel" id="mpesa-phone" class="form-control" 
+                        placeholder="0712345678 or 254712345678">
+                        <small>Customer will receive a payment prompt on this phone</small>
+                    </div>
+    
+                    <div class="alert alert-info" id="mpesa-payment-info">
+                        <i class="fas fa-info-circle"></i>
+                        <span id="mpesa-payment-details">Customer will be prompted to enter M-Pesa PIN</span>
+                    </div>
+    
+                    <button class="btn btn-primary" onclick="initiateMpesaPayment()" id="mpesa-pay-btn" style="width: 100%;">
+                        <i class="fas fa-paper-plane"></i> Send Payment Request
+                    </button>
+    
+                    <div id="mpesa-payment-status" style="display: none; margin-top: 15px;" class="alert"></div>
                 </div>
 
                 <!-- Redeem Points -->
@@ -2487,7 +2537,7 @@
             </div>
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closePaymentModal()"><span data-i18n="cancel">Cancel</span></button>
-                <button class="btn btn-primary" onclick="completePayment()"><span data-i18n="completePayment">Complete Payment</span></button>
+                <button class="btn btn-primary" id="submit-payment-btn" onclick="completePayment()"><i class="fas fa-credit-card"></i> <span data-i18n="completePayment">Complete Payment</span></button>
             </div>
         </div>
     </div>
@@ -2912,7 +2962,7 @@
     <div id="table-selection-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="table-selection-title">
         <div class="modal-content table-selection-modal">
             <div class="modal-header modal-header-blue">
-                <h3 id="table-selection-title"><i class="fas fa-chair"></i> Select Dining Option</h3>
+                <h3 id="table-selection-title"><i class="fas fa-chair" style="margin-right: 10px;"></i> Select Dining Option</h3>
                 <button class="close" onclick="closeTableSelectionModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
@@ -2986,6 +3036,169 @@
                 <button class="btn btn-secondary" onclick="closeTableSelectionModal()">Cancel</button>
                 <button class="btn btn-primary" onclick="confirmTableSelection()" id="confirm-selection-btn" disabled>
                     <i class="fas fa-credit-card"></i> Proceed to Payment
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- M-Pesa Settings Modal -->
+    <div id="mpesa-settings-modal" class="modal" role="dialog" aria-modal="true">
+        <div class="modal-content" style="max-width: 700px;">
+            <div class="modal-header modal-header-green">
+                <h3><i class="fas fa-mobile-alt"></i> M-Pesa Payment Settings</h3>
+                <button class="close" onclick="closeMpesaSettingsModal()">&times;</button>
+            </div>
+        
+            <div class="modal-body">
+                <!-- Tabs -->
+                <div class="mpesa-tabs">
+                    <button class="tab-btn active" data-tab="basic">Basic Settings</button>
+                    <button class="tab-btn" data-tab="api">API Credentials</button>
+                    <button class="tab-btn" data-tab="advanced">Advanced</button>
+                </div>
+            
+                <!-- Basic Settings Tab -->
+                <div id="tab-basic" class="tab-pane active">
+                    <div class="form-group">
+                        <label><i class="fas fa-store"></i> Business Name</label>
+                        <input type="text" id="mpesa-business-name" class="form-control" 
+                           placeholder="Your Restaurant Name">
+                        <small>Appears on customer's M-Pesa statement</small>
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-globe"></i> Environment</label>
+                        <div class="env-toggle">
+                            <label class="toggle-option">
+                                <input type="radio" name="environment" value="sandbox" checked>
+                                <span>Sandbox (Testing)</span>
+                            </label>
+                            <label class="toggle-option">
+                                <input type="radio" name="environment" value="production">
+                                <span>Production (Live Money)</span>
+                            </label>
+                        </div>
+                        <small>Use Sandbox for testing, Production for real transactions</small>
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-building"></i> Payment Method</label>
+                        <div class="method-toggle">
+                            <label class="toggle-option">
+                                <input type="radio" name="payment_method" value="paybill" checked>
+                                <span>Paybill Number</span>
+                            </label>
+                            <label class="toggle-option">
+                                <input type="radio" name="payment_method" value="till">
+                                <span>Till Number</span>
+                            </label>
+                        </div>
+                    </div>
+                
+                    <div class="form-group">
+                        <label id="shortcode-label"><i class="fas fa-hashtag"></i> Paybill Number</label>
+                        <input type="text" id="mpesa-shortcode" class="form-control" 
+                           placeholder="e.g., 174379" maxlength="10">
+                        <small id="shortcode-hint">Your Paybill number from Safaricom</small>
+                    </div>
+                
+                    <div id="till-fields" style="display: none;">
+                        <div class="form-group">
+                            <label><i class="fas fa-qrcode"></i> Till Number</label>
+                            <input type="text" id="mpesa-till-number" class="form-control" 
+                               placeholder="e.g., 123456">
+                        </div>
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-chart-line"></i> Transaction Limits</label>
+                        <div class="form-row">
+                            <div class="form-group half">
+                                <label>Minimum Amount (KSh)</label>
+                                <input type="number" id="mpesa-min-amount" class="form-control" value="1" min="1" title="Minimum amount customers can pay using M-Pesa">
+                            </div>
+                            <div class="form-group half">
+                                <label>Maximum Amount (KSh)</label>
+                                <input type="number" id="mpesa-max-amount" class="form-control" value="150000" min="1" title="Maximum amount customers can pay using M-Pesa">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            
+                <!-- API Credentials Tab -->
+                <div id="tab-api" class="tab-pane" style="display: none;">
+                    <div class="alert alert-info">
+                        <i class="fas fa-info-circle"></i>
+                        Get your credentials from 
+                        <a href="https://developer.safaricom.co.ke" 
+                        target="_blank" 
+                        rel="noopener noreferrer" 
+                        style="text-decoration: underline; color: #007bff;">
+                        Safaricom Daraja Portal
+                        </a>
+                        <br>
+                        <small>You need to register and create an app to get Consumer Key, Consumer Secret, and Passkey</small>
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-key"></i> Consumer Key</label>
+                        <input type="text" id="mpesa-consumer-key" class="form-control" 
+                           placeholder="Enter your Consumer Key">
+                        <small>From Daraja Portal App</small>
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-lock"></i> Consumer Secret</label>
+                        <input type="password" id="mpesa-consumer-secret" class="form-control" 
+                           placeholder="Enter your Consumer Secret">
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-shield-alt"></i> Passkey</label>
+                        <input type="password" id="mpesa-passkey" class="form-control" 
+                           placeholder="Enter your Passkey">
+                        <small>Provided when you create an app on Daraja portal</small>
+                    </div>
+                </div>
+            
+                <!-- Advanced Tab -->
+                <div id="tab-advanced" class="tab-pane" style="display: none;">
+                    <div class="form-group">
+                        <label><i class="fas fa-link"></i> Custom Callback URL</label>
+                        <input type="url" id="mpesa-callback-url" class="form-control" 
+                           placeholder="Leave empty for auto-generated">
+                        <small>Only change if you know what you're doing</small>
+                    </div>
+                
+                    <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="mpesa-is-active" checked>
+                            <span>Enable M-Pesa Payments</span>
+                        </label>
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-tag"></i> Suggested Callback URL</label>
+                        <code id="suggested-callback-url" class="callback-display"></code>
+                        <button class="btn-sm btn-secondary" onclick="copyCallbackUrl()">
+                            <i class="fas fa-copy"></i> Copy
+                        </button>
+                    </div>
+                </div>
+            
+                <!-- Status Messages -->
+                <div id="mpesa-config-status" style="display: none;" class="alert"></div>
+            </div>
+        
+            <div class="modal-footer">
+                <button class="btn btn-danger" onclick="deleteMpesaConfig()" id="delete-mpesa-btn" style="display: none;">
+                    <i class="fas fa-trash"></i> Delete
+                </button>
+                <button class="btn btn-warning" onclick="testMpesaConfig()" id="test-mpesa-btn">
+                    <i class="fas fa-vial"></i> Test Configuration
+                </button>
+                <button class="btn btn-primary" onclick="saveMpesaConfig()">
+                    <i class="fas fa-save"></i> Save Settings
                 </button>
             </div>
         </div>

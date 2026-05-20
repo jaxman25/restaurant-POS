@@ -33,15 +33,13 @@ CREATE TABLE branches (
     manager VARCHAR(255),
     is_default BOOLEAN DEFAULT FALSE,
     settings JSONB DEFAULT '{}'::jsonb,
+    receipt_footer TEXT DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Branch-specific footers
-ALTER TABLE branches ADD COLUMN IF NOT EXISTS receipt_footer TEXT DEFAULT NULL;
-
 -- =============================================
--- USERS TABLE (with branch support)
+-- USERS TABLE (with branch support and granular permissions)
 -- =============================================
 CREATE TABLE users (
     id SERIAL PRIMARY KEY,
@@ -57,9 +55,17 @@ CREATE TABLE users (
         "settings": false,
         "manageUsers": false
     }'::jsonb,
-    branch_id INTEGER,  -- Can be NULL for admin/super users
+    permissions_granular JSONB DEFAULT '{}'::jsonb,
+    role_template VARCHAR(50) DEFAULT NULL,
+    permission_version INTEGER DEFAULT 1,
+    branch_id INTEGER,
     last_branch_id INTEGER,
-    branch_permissions JSONB DEFAULT '{"viewAllBranches": false, "canSwitchBranch": false, "canManageBranches": false, "assignedBranches": []}'::jsonb,
+    branch_permissions JSONB DEFAULT '{
+        "viewAllBranches": false, 
+        "canSwitchBranch": false, 
+        "canManageBranches": false, 
+        "assignedBranches": []
+    }'::jsonb,
     is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -80,6 +86,7 @@ CREATE TABLE restaurant_info (
     phone VARCHAR(50),
     tax_rate DECIMAL(5,2) DEFAULT 16.0,
     logo TEXT,
+    receipt_footer TEXT DEFAULT 'Thank you for dining with us! Please come again.',
     branch_id INTEGER UNIQUE REFERENCES branches(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -96,7 +103,7 @@ CREATE TABLE menu_items (
     category VARCHAR(50) NOT NULL CHECK (category IN ('Mains', 'Sides', 'Drinks', 'Appetizers', 'Desserts')),
     description TEXT,
     image_url TEXT,
-    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,  -- Changed to NOT NULL
+    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT menu_items_name_branch_unique UNIQUE (name, branch_id)
@@ -133,7 +140,6 @@ CREATE TABLE recipe_ingredients (
     branch_id INTEGER REFERENCES branches(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    -- Unique constraint to prevent duplicate ingredients
     CONSTRAINT recipe_ingredients_unique UNIQUE (menu_item_id, inventory_item_id)
 );
 
@@ -177,7 +183,8 @@ CREATE TABLE customers (
 -- KITCHEN ORDERS TABLE
 -- =============================================
 CREATE TABLE kitchen_orders (
-    id BIGINT PRIMARY KEY,
+    id SERIAL PRIMARY KEY,
+    order_number BIGINT UNIQUE,
     table_number VARCHAR(50) NOT NULL,
     time VARCHAR(20) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'new',
@@ -185,6 +192,7 @@ CREATE TABLE kitchen_orders (
     items JSONB NOT NULL,
     branch_id INTEGER REFERENCES branches(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT kitchen_orders_status_check CHECK (status IN ('new', 'preparing', 'ready', 'completed'))
 );
 
@@ -193,6 +201,7 @@ CREATE TABLE kitchen_orders (
 -- =============================================
 CREATE TABLE daily_sales (
     id SERIAL PRIMARY KEY,
+    order_number BIGINT UNIQUE,
     date VARCHAR(20) NOT NULL,
     hour INTEGER,
     total DECIMAL(10,2) NOT NULL,
@@ -213,7 +222,6 @@ CREATE TABLE daily_sales (
     points_redeemed INTEGER DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
-
 -- =============================================
 -- AUDIT LOGS TABLE
 -- =============================================
@@ -250,15 +258,20 @@ CREATE TABLE restaurant_tables (
     id SERIAL PRIMARY KEY,
     table_number VARCHAR(50) NOT NULL,
     section_id INTEGER NOT NULL REFERENCES table_sections(id) ON DELETE CASCADE,
-    capacity INTEGER DEFAULT 4, -- Number of seats
-    status VARCHAR(20) DEFAULT 'available', -- available, occupied, reserved, cleaning
+    capacity INTEGER DEFAULT 4,
+    status VARCHAR(20) DEFAULT 'available',
     current_order_id BIGINT,
     occupied_at TIMESTAMP,
-    occupied_by VARCHAR(255), -- staff name who marked as occupied
+    occupied_by VARCHAR(255),
     notes TEXT,
     branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
     display_order INTEGER DEFAULT 0,
     is_active BOOLEAN DEFAULT TRUE,
+    -- NEW COLUMNS (add these directly to CREATE TABLE)
+    reserved_until TIMESTAMP,
+    reserved_by VARCHAR(255),
+    reservation_id VARCHAR(100),
+    version INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT restaurant_tables_number_section_unique UNIQUE (table_number, section_id, branch_id),
@@ -277,9 +290,6 @@ CREATE TABLE table_occupancy_history (
     notes TEXT,
     branch_id INTEGER REFERENCES branches(id)
 );
-
--- Receipt_footer table
-ALTER TABLE restaurant_info ADD COLUMN IF NOT EXISTS receipt_footer TEXT DEFAULT 'Thank you for dining with us! Please come again.';
 
 -- =============================================
 -- CUSTOMER 360° PROFILE TABLES
@@ -378,6 +388,149 @@ CREATE TABLE IF NOT EXISTS customer_churn_risk (
 );
 
 -- =============================================
+-- IDEMPOTENCY KEYS TABLE (for payment/order processing)
+-- =============================================
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    key_hash VARCHAR(64) PRIMARY KEY,
+    order_id INTEGER,
+    order_number BIGINT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMP DEFAULT (CURRENT_TIMESTAMP + INTERVAL '24 hours'),
+    user_id INTEGER,
+    branch_id INTEGER
+);
+
+-- =============================================
+-- M-PESA CONFIGURATION TABLE
+-- =============================================
+
+-- Create encryption key storage (optional, for key rotation)
+CREATE TABLE IF NOT EXISTS encryption_keys (
+    id SERIAL PRIMARY KEY,
+    key_id VARCHAR(50) NOT NULL,
+    key_value TEXT NOT NULL,
+    is_active BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Main M-Pesa configuration table
+CREATE TABLE IF NOT EXISTS mpesa_config (
+    id SERIAL PRIMARY KEY,
+    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+    
+    -- Business Details
+    business_name VARCHAR(255),
+    business_short_name VARCHAR(100),
+    
+    -- Payment Method Configuration
+    payment_method VARCHAR(20) DEFAULT 'paybill',  -- 'paybill' or 'till'
+    shortcode VARCHAR(50) NOT NULL,                -- Paybill or Till number
+    till_number VARCHAR(50),                       -- For till method only
+    
+    -- API Credentials (Encrypted)
+    consumer_key TEXT NOT NULL,
+    consumer_secret TEXT NOT NULL,
+    passkey TEXT NOT NULL,
+    
+    -- Environment Settings
+    environment VARCHAR(20) DEFAULT 'sandbox',     -- 'sandbox' or 'production'
+    
+    -- Callback Configuration
+    callback_url VARCHAR(500),
+    
+    -- Operational Settings
+    is_active BOOLEAN DEFAULT TRUE,
+    is_default BOOLEAN DEFAULT FALSE,
+    
+    -- Transaction Limits
+    min_amount DECIMAL(10,2) DEFAULT 1,
+    max_amount DECIMAL(10,2) DEFAULT 150000,
+    
+    -- Metadata
+    settings JSONB DEFAULT '{}'::jsonb,
+    last_tested_at TIMESTAMP,
+    last_test_status VARCHAR(50),
+    
+    -- Timestamps
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    
+    -- Constraints
+    CONSTRAINT unique_branch_config UNIQUE (branch_id),
+    CONSTRAINT valid_payment_method CHECK (payment_method IN ('paybill', 'till')),
+    CONSTRAINT valid_environment CHECK (environment IN ('sandbox', 'production'))
+);
+
+-- M-Pesa Transactions table for tracking all payments
+CREATE TABLE IF NOT EXISTS mpesa_transactions (
+    id SERIAL PRIMARY KEY,
+    branch_id INTEGER REFERENCES branches(id),
+    
+    -- Request Identifiers
+    checkout_request_id VARCHAR(100) UNIQUE NOT NULL,
+    merchant_request_id VARCHAR(100),
+    
+    -- Transaction Details
+    amount DECIMAL(10,2) NOT NULL,
+    phone_number VARCHAR(20) NOT NULL,
+    account_reference VARCHAR(50),
+    transaction_desc VARCHAR(50),
+    
+    -- Payment Result
+    receipt_number VARCHAR(50),
+    transaction_date VARCHAR(20),
+    result_code VARCHAR(10),
+    result_desc TEXT,
+    
+    -- Status Tracking
+    status VARCHAR(20) DEFAULT 'pending',  -- pending, processing, completed, failed, cancelled
+    payment_status VARCHAR(20),            -- paid, unpaid, refunded
+    
+    -- Order Association
+    order_id BIGINT,
+    sale_id INTEGER,
+    
+    -- Timestamps
+    initiated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    completed_at TIMESTAMP,
+    
+    -- Raw Callback Data (for audit)
+    callback_data JSONB,
+    
+    -- Indexes
+    INDEX idx_mpesa_checkout (checkout_request_id),
+    INDEX idx_mpesa_status (status),
+    INDEX idx_mpesa_order (order_id),
+    INDEX idx_mpesa_branch (branch_id),
+    INDEX idx_mpesa_created (initiated_at)
+);
+
+-- M-Pesa Webhook Logs (for debugging)
+CREATE TABLE IF NOT EXISTS mpesa_webhook_logs (
+    id SERIAL PRIMARY KEY,
+    branch_id INTEGER,
+    request_id VARCHAR(100),
+    request_type VARCHAR(50),
+    request_payload JSONB,
+    response_payload JSONB,
+    status_code INTEGER,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Create indexes for better performance
+CREATE INDEX IF NOT EXISTS idx_mpesa_config_branch ON mpesa_config(branch_id);
+CREATE INDEX IF NOT EXISTS idx_mpesa_config_active ON mpesa_config(is_active);
+CREATE INDEX IF NOT EXISTS idx_mpesa_transactions_status ON mpesa_transactions(status);
+CREATE INDEX IF NOT EXISTS idx_mpesa_webhook_created ON mpesa_webhook_logs(created_at);
+
+-- Update trigger for updated_at
+DROP TRIGGER IF EXISTS trigger_update_mpesa_config_updated_at ON mpesa_config;
+CREATE TRIGGER trigger_update_mpesa_config_updated_at
+    BEFORE UPDATE ON mpesa_config
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+-- =============================================
 -- INDEXES
 -- =============================================
 CREATE INDEX idx_users_pin_hash ON users(pin_hash);
@@ -385,6 +538,7 @@ CREATE INDEX idx_users_branch ON users(branch_id);
 CREATE INDEX idx_users_role ON users(role);
 CREATE INDEX idx_users_last_branch ON users(last_branch_id);
 CREATE INDEX idx_users_branch_permissions ON users USING gin(branch_permissions);
+CREATE INDEX idx_users_permissions_granular ON users USING gin(permissions_granular);
 
 CREATE INDEX idx_branches_code ON branches(code);
 CREATE INDEX idx_branches_default ON branches(is_default);
@@ -435,6 +589,106 @@ CREATE INDEX idx_customer_feedback_rating ON customer_feedback(rating);
 CREATE INDEX idx_customer_notes_customer ON customer_visit_notes(customer_id);
 CREATE INDEX idx_customer_segments_branch ON customer_segments(branch_id);
 CREATE INDEX idx_customer_churn_risk_score ON customer_churn_risk(risk_score);
+
+CREATE INDEX IF NOT EXISTS idx_idempotency_keys_expires_at ON idempotency_keys(expires_at);
+
+CREATE INDEX IF NOT EXISTS idx_idempotency_keys_user_id ON idempotency_keys(user_id);
+-- =============================================
+-- ADD RESERVATION COLUMNS TO restaurant_tables
+-- =============================================
+
+ALTER TABLE restaurant_tables ADD COLUMN IF NOT EXISTS reserved_until TIMESTAMP;
+ALTER TABLE restaurant_tables ADD COLUMN IF NOT EXISTS reserved_by VARCHAR(255);
+ALTER TABLE restaurant_tables ADD COLUMN IF NOT EXISTS reservation_id VARCHAR(100);
+ALTER TABLE restaurant_tables ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1;
+
+-- Add index for reservation cleanup
+CREATE INDEX IF NOT EXISTS idx_restaurant_tables_reserved_until ON restaurant_tables(reserved_until) WHERE reserved_until IS NOT NULL;
+
+-- Add trigger to auto-clean expired reservations
+CREATE OR REPLACE FUNCTION cleanup_expired_reservations()
+RETURNS TRIGGER AS $$
+BEGIN
+    UPDATE restaurant_tables 
+    SET status = 'available', 
+        reserved_until = NULL, 
+        reserved_by = NULL,
+        reservation_id = NULL,
+        version = version + 1
+    WHERE status = 'reserved' 
+      AND reserved_until < NOW();
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION check_reservation_expiry()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF OLD.status = 'reserved' AND NEW.status = 'reserved' THEN
+        IF NEW.reserved_until < NOW() THEN
+            NEW.status := 'available';
+            NEW.reserved_until := NULL;
+            NEW.reserved_by := NULL;
+            NEW.reservation_id := NULL;
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trigger_check_reservation_expiry ON restaurant_tables;
+CREATE TRIGGER trigger_check_reservation_expiry
+    BEFORE UPDATE ON restaurant_tables
+    FOR EACH ROW
+    EXECUTE FUNCTION check_reservation_expiry();
+
+-- Ensure sequence exists with proper starting value
+CREATE SEQUENCE IF NOT EXISTS order_number_seq 
+    START WITH 1000 
+    INCREMENT BY 1 
+    NO CYCLE;
+
+-- Add function to generate order numbers safely
+CREATE OR REPLACE FUNCTION generate_order_number()
+RETURNS BIGINT
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    new_number BIGINT;
+BEGIN
+    SELECT nextval('order_number_seq') INTO new_number;
+    RETURN new_number;
+END;
+$$;
+
+-- =============================================
+-- PERFORMANCE INDEXES
+-- =============================================
+
+-- Order lookup indexes
+CREATE INDEX IF NOT EXISTS idx_daily_sales_customer_id ON daily_sales(customer_id);
+CREATE INDEX IF NOT EXISTS idx_daily_sales_order_number ON daily_sales(order_number);
+CREATE INDEX IF NOT EXISTS idx_kitchen_orders_order_number ON kitchen_orders(order_number);
+
+-- Inventory transaction indexes
+CREATE INDEX IF NOT EXISTS idx_inventory_transactions_order_id ON inventory_transactions(order_id);
+CREATE INDEX IF NOT EXISTS idx_inventory_transactions_type_created ON inventory_transactions(type, created_at);
+
+-- Table management indexes
+CREATE INDEX IF NOT EXISTS idx_restaurant_tables_status_branch ON restaurant_tables(status, branch_id);
+CREATE INDEX IF NOT EXISTS idx_restaurant_tables_current_order ON restaurant_tables(current_order_id);
+CREATE INDEX IF NOT EXISTS idx_table_occupancy_history_active ON table_occupancy_history(table_id) WHERE ended_at IS NULL;
+
+-- Composite indexes for common queries
+CREATE INDEX IF NOT EXISTS idx_daily_sales_date_branch ON daily_sales(date, branch_id);
+CREATE INDEX IF NOT EXISTS idx_menu_items_category_branch ON menu_items(category, branch_id);
+CREATE INDEX IF NOT EXISTS idx_inventory_items_status_branch ON inventory_items(status, branch_id);
+
+-- Partial indexes for active data
+CREATE INDEX IF NOT EXISTS idx_kitchen_orders_active ON kitchen_orders(status, created_at) 
+    WHERE status IN ('new', 'preparing');
+CREATE INDEX IF NOT EXISTS idx_restaurant_tables_occupied ON restaurant_tables(status, occupied_at) 
+    WHERE status = 'occupied';
 
 -- =============================================
 -- TRIGGERS
@@ -533,6 +787,7 @@ DO $$
 BEGIN
     RAISE NOTICE '----------------------------------------';
     RAISE NOTICE '✅ Database schema created successfully!';
+    RAISE NOTICE '✅ Granular permissions enabled!';
     RAISE NOTICE '✅ Recipe-based inventory tracking enabled!';
     RAISE NOTICE '✅ Branch switching support enabled!';
     RAISE NOTICE '----------------------------------------';

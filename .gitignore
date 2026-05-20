@@ -43,6 +43,10 @@ screenshots/
 # Test reports
 reports/
 
+# Temporary files
+test_mpesa_direct.py
+generate_key.py
+
 # Backup files
 *.bak
 *.backup
