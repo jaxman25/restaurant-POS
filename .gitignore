@@ -5,13 +5,6 @@ __pycache__/
 *.pyc
 *.pyo
 
-# check and reset pins file
-check_pins.py
-reset_pin.py
-
-# Reset database
-reset_db.py
-
 # Assets
 assets/
 
@@ -42,10 +35,6 @@ screenshots/
 
 # Test reports
 reports/
-
-# Temporary files
-test_mpesa_direct.py
-generate_key.py
 
 # Backup files
 *.bak
