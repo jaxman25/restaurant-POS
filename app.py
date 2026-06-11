@@ -16,8 +16,9 @@ import sys
 import time
 from functools import wraps
 from decimal import Decimal
-from datetime import datetime, timedelta
 from apscheduler.schedulers.background import BackgroundScheduler
+from collections import OrderedDict
+from threading import Lock
 
 # =============================================
 # ENHANCED PERMISSION SYSTEM
@@ -433,41 +434,258 @@ def permission_required(permission):
     return decorator
 
 # =============================================
-# RATE LIMITING
+# PRODUCTION RATE LIMITER WITH LRU CACHE
 # =============================================
+class RateLimiter:
+    """
+    Thread-safe rate limiter with LRU cache eviction and automatic cleanup.
+    
+    Features:
+    - LRU cache eviction to prevent memory bloat
+    - Automatic expired entry cleanup
+    - Thread-safe for concurrent requests
+    - Configurable limits per endpoint
+    """
+    
+    def __init__(self, max_cache_size=10000, cleanup_interval=300):
+        """
+        Initialize the rate limiter.
+        
+        Args:
+            max_cache_size: Maximum number of clients to track (LRU eviction)
+            cleanup_interval: Seconds between automatic cleanup runs
+        """
+        self._cache = OrderedDict()
+        self._lock = Lock()
+        self._max_cache_size = max_cache_size
+        self._hit_count = 0
+        self._miss_count = 0
+        self._eviction_count = 0
+        self._last_cleanup = time.time()
+        self._cleanup_interval = cleanup_interval
+        
+        logger.info(f"✅ Rate limiter initialized: max_cache_size={max_cache_size}, cleanup_interval={cleanup_interval}s")
+    
+    def _get_client_id(self, client_ip, endpoint=None):
+        """
+        Generate a unique client identifier.
+        
+        Args:
+            client_ip: Client IP address
+            endpoint: Optional endpoint name to differentiate limits per endpoint
+        """
+        # Combine IP and endpoint for per-endpoint limiting
+        identifier = f"{client_ip}:{endpoint}" if endpoint else client_ip
+        # Hash to keep memory usage predictable
+        return hashlib.sha256(identifier.encode()).hexdigest()[:32]
+    
+    def _evict_lru_if_needed(self):
+        """Evict oldest entries if cache exceeds max size"""
+        if len(self._cache) > self._max_cache_size:
+            # Remove 20% of oldest entries (or at least 1)
+            remove_count = max(1, len(self._cache) // 5)
+            for _ in range(remove_count):
+                if self._cache:
+                    self._cache.popitem(last=False)
+                    self._eviction_count += 1
+            logger.warning(f"⚠️ Rate limiter evicted {remove_count} entries (cache size: {len(self._cache)})")
+    
+    def _cleanup_expired_if_needed(self):
+        """Periodically clean up expired entries"""
+        now = time.time()
+        if now - self._last_cleanup > self._cleanup_interval:
+            self._cleanup_expired(now)
+            self._last_cleanup = now
+    
+    def _cleanup_expired(self, now):
+        """Remove expired entries to free memory"""
+        expiry_window = 120  # 2x the max expected window
+        
+        with self._lock:
+            before_count = len(self._cache)
+            expired_ids = []
+            
+            for client_id, data in self._cache.items():
+                # Check if last request was more than expiry_window ago
+                if now - data.get('last_request', 0) > expiry_window:
+                    expired_ids.append(client_id)
+            
+            for client_id in expired_ids:
+                del self._cache[client_id]
+            
+            after_count = len(self._cache)
+            removed = before_count - after_count
+            
+            if removed > 0:
+                logger.info(f"🧹 Rate limiter cleaned up {removed} expired entries (cache size: {after_count})")
+    
+    def check(self, client_ip, endpoint=None, limit=5, window=60):
+        """
+        Check if a client has exceeded their rate limit.
+        
+        Args:
+            client_ip: Client IP address
+            endpoint: Endpoint name for per-endpoint limits
+            limit: Maximum number of requests allowed
+            window: Time window in seconds
+            
+        Returns:
+            tuple: (allowed, remaining_attempts, retry_after_seconds)
+        """
+        client_id = self._get_client_id(client_ip, endpoint)
+        now = time.time()
+        
+        # Periodic cleanup (doesn't need to be in the main lock for reads)
+        self._cleanup_expired_if_needed()
+        
+        with self._lock:
+            # Get or create client entry
+            if client_id not in self._cache:
+                self._cache[client_id] = {
+                    'count': 1,
+                    'first_request': now,
+                    'last_request': now,
+                    'requests': [(now, 1)]
+                }
+                self._miss_count += 1
+                self._evict_lru_if_needed()
+                return True, limit - 1, 0
+            
+            # Move to end (LRU - most recently used)
+            self._cache.move_to_end(client_id)
+            client_data = self._cache[client_id]
+            self._hit_count += 1
+            
+            # Clean old requests from sliding window
+            cutoff = now - window
+            valid_requests = [(ts, count) for ts, count in client_data['requests'] if ts > cutoff]
+            
+            # Calculate total requests in window
+            total_requests = sum(count for _, count in valid_requests)
+            
+            # Check if limit exceeded
+            if total_requests >= limit:
+                # Find oldest request to calculate retry after
+                if valid_requests:
+                    oldest_ts = min(ts for ts, _ in valid_requests)
+                    retry_after = int(oldest_ts + window - now) + 1
+                else:
+                    retry_after = window
+                
+                return False, 0, max(1, retry_after)
+            
+            # Add current request
+            valid_requests.append((now, 1))
+            client_data['requests'] = valid_requests
+            client_data['count'] = total_requests + 1
+            client_data['last_request'] = now
+            
+            remaining = limit - (total_requests + 1)
+            
+            return True, remaining, 0
+    
+    def get_stats(self):
+        """Get current rate limiter statistics"""
+        with self._lock:
+            total_requests = self._hit_count + self._miss_count
+            hit_rate = (self._hit_count / total_requests * 100) if total_requests > 0 else 0
+            
+            return {
+                'cache_size': len(self._cache),
+                'max_cache_size': self._max_cache_size,
+                'hit_count': self._hit_count,
+                'miss_count': self._miss_count,
+                'eviction_count': self._eviction_count,
+                'hit_rate_percent': round(hit_rate, 2)
+            }
 
-# Simple in-memory rate limiter
-rate_limiter = {}
+# Global rate limiter instance
+_rate_limiter = None
+
+def get_rate_limiter():
+    """Get or create the global rate limiter instance"""
+    global _rate_limiter
+    if _rate_limiter is None:
+        max_cache_size = int(os.environ.get('RATE_LIMITER_MAX_CACHE', 10000))
+        cleanup_interval = int(os.environ.get('RATE_LIMITER_CLEANUP_INTERVAL', 300))
+        _rate_limiter = RateLimiter(max_cache_size=max_cache_size, cleanup_interval=cleanup_interval)
+    return _rate_limiter
 
 def rate_limit(limit=5, window=60):
-    """Rate limiting decorator - 5 attempts per minute by default"""
+    """
+    Rate limiting decorator with sliding window algorithm.
+    
+    Args:
+        limit: Maximum number of requests allowed
+        window: Time window in seconds
+    
+    Usage:
+        @app.route('/api/login')
+        @rate_limit(limit=5, window=60)
+        def login():
+            ...
+    """
     def decorator(f):
         @wraps(f)
-        def decorated(*args, **kwargs):
-            client_id = request.remote_addr
+        def decorated_function(*args, **kwargs):
+            # Get client IP (handle proxy headers)
+            client_ip = request.remote_addr
             
-            # Clean old entries
-            now = datetime.now()
-            for key in list(rate_limiter.keys()):
-                if (now - rate_limiter[key]['timestamp']).seconds > window:
-                    del rate_limiter[key]
+            # Check for forwarded IP (if behind proxy)
+            forwarded_for = request.headers.get('X-Forwarded-For')
+            if forwarded_for:
+                client_ip = forwarded_for.split(',')[0].strip()
+            
+            # Determine endpoint name
+            endpoint_name = request.endpoint or request.path
             
             # Check rate limit
-            if client_id in rate_limiter:
-                if rate_limiter[client_id]['count'] >= limit:
-                    logger.warning(f"Rate limit exceeded for {client_id}")
-                    return jsonify({
-                        'success': False, 
-                        'error': f'Too many attempts. Please try again in {window} seconds.'
-                    }), 429
+            limiter = get_rate_limiter()
+            allowed, remaining, retry_after = limiter.check(
+                client_ip=client_ip,
+                endpoint=endpoint_name,
+                limit=limit,
+                window=window
+            )
             
-            # Update rate limiter
-            if client_id not in rate_limiter:
-                rate_limiter[client_id] = {'count': 0, 'timestamp': now}
-            rate_limiter[client_id]['count'] += 1
+            # Add rate limit headers to response
+            def add_rate_limit_headers(response):
+                if hasattr(response, 'headers'):
+                    response.headers['X-RateLimit-Limit'] = str(limit)
+                    response.headers['X-RateLimit-Remaining'] = str(remaining)
+                    if not allowed:
+                        response.headers['Retry-After'] = str(retry_after)
+                return response
             
-            return f(*args, **kwargs)
-        return decorated
+            if not allowed:
+                logger.warning(f"⚠️ Rate limit exceeded for {client_ip} on {endpoint_name}")
+                response = jsonify({
+                    'success': False,
+                    'error': f'Too many requests. Please try again in {retry_after} seconds.',
+                    'retry_after': retry_after
+                }), 429
+                return add_rate_limit_headers(response)
+            
+            # Execute the actual function
+            result = f(*args, **kwargs)
+            
+            # Handle tuple responses (response, status_code)
+            if isinstance(result, tuple):
+                response = result[0]
+                # Add headers to the response object
+                if hasattr(response, 'headers'):
+                    response.headers['X-RateLimit-Limit'] = str(limit)
+                    response.headers['X-RateLimit-Remaining'] = str(remaining)
+                return result
+            
+            # For regular responses
+            if hasattr(result, 'headers'):
+                result.headers['X-RateLimit-Limit'] = str(limit)
+                result.headers['X-RateLimit-Remaining'] = str(remaining)
+            
+            return result
+        
+        return decorated_function
     return decorator
 
 # =============================================
@@ -514,7 +732,7 @@ app = Flask(__name__)
 socketio = SocketIO(
     app, 
     cors_allowed_origins="*", 
-    async_mode='threading', 
+    async_mode='eventlet', 
     logger=True, 
     engineio_logger=True,
     ping_timeout=60,
@@ -523,6 +741,22 @@ socketio = SocketIO(
     allow_upgrades=True,
     always_connect=True
 )
+
+# =============================================
+# RATE LIMITER ADMIN ENDPOINT
+# =============================================
+
+@app.route('/api/admin/rate-limiter/stats', methods=['GET'])
+@login_required
+@granular_permission_required('settings.security')
+def get_rate_limiter_stats():
+    """Get rate limiter statistics (admin only)"""
+    limiter = get_rate_limiter()
+    stats = limiter.get_stats()
+    return jsonify({
+        'success': True,
+        'stats': stats
+    })
 
 # =============================================
 # CUSTOM JSON ENCODER
@@ -562,7 +796,7 @@ CORS(app,
 app.config.update(
     SESSION_COOKIE_SAMESITE='Lax',
     SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SECURE=os.environ.get('PRODUCTION', 'false').lower() == 'true',
+    SESSION_COOKIE_SECURE=False,
     PERMANENT_SESSION_LIFETIME=timedelta(hours=8)
 )
 
@@ -634,6 +868,54 @@ def detect_sql_injection_attempts():
     
     return None
 
+# =============================================
+# SESSION REFRESH MIDDLEWARE
+# =============================================
+
+@app.before_request
+def refresh_permissions_if_needed():
+    """Check if user permissions need refresh and reload them"""
+    if 'user_id' in session and session.get('permissions_need_refresh'):
+        # Clear the flag
+        session.pop('permissions_need_refresh', None)
+        
+        # Reload user permissions from database
+        conn = None
+        try:
+            conn = get_db_connection()
+            if conn:
+                cur = conn.cursor()
+                cur.execute("""
+                    SELECT role, permissions_granular, role_template, branch_permissions
+                    FROM users WHERE id = %s
+                """, (session['user_id'],))
+                user = cur.fetchone()
+                cur.close()
+                
+                if user:
+                    session['user_role'] = user['role']
+                    session['permissions_granular'] = dict(user['permissions_granular']) if user['permissions_granular'] else {}
+                    session['role_template'] = user.get('role_template')
+                    session['branch_permissions'] = dict(user['branch_permissions']) if user['branch_permissions'] else {}
+                    
+                    # Rebuild legacy permissions
+                    granular = session['permissions_granular']
+                    session['permissions'] = {
+                        'pos': any(granular.get(p, False) for p in ['pos.view_menu', 'pos.add_to_cart', 'pos.process_payment']),
+                        'kitchen': any(granular.get(p, False) for p in ['kitchen.view_orders', 'kitchen.update_status']),
+                        'inventory': any(granular.get(p, False) for p in ['inventory.view', 'inventory.add']),
+                        'reports': any(granular.get(p, False) for p in ['reports.view_sales', 'reports.export']),
+                        'settings': any(granular.get(p, False) for p in ['settings.restaurant', 'settings.tax']),
+                        'manageUsers': any(granular.get(p, False) for p in ['users.create', 'users.edit', 'users.assign_permissions'])
+                    }
+                    
+                    logger.info(f"🔄 Refreshed permissions for user {session.get('user_name')}")
+        except Exception as e:
+            logger.error(f"Error refreshing permissions: {e}")
+        finally:
+            if conn:
+                release_db_connection(conn)
+                
 # =============================================
 # ERROR HANDLERS
 # =============================================
@@ -981,10 +1263,11 @@ def emit_inventory_update(branch_id, inventory_data):
 # AUTHENTICATION API
 # =============================================
 
+
 @app.route('/api/auth/login', methods=['POST'])
 @rate_limit(limit=5, window=60)
 def login():
-    """Login with granular permissions and legacy compatibility"""
+    """Login with granular permissions and legacy compatibility - FIXED"""
     conn = None
     try:
         data = request.json
@@ -1002,13 +1285,21 @@ def login():
         
         cur = conn.cursor()
         
-        # Get user with granular permissions
+        # Get user with all necessary fields
         cur.execute("""
-            SELECT u.id, u.name, u.email, u.role, u.permissions_granular, 
-                   u.role_template, u.branch_id, u.last_branch_id, u.created_at,
-                   b.name as branch_name, b.code as branch_code
+            SELECT 
+                u.id, u.name, u.email, u.role, 
+                COALESCE(u.permissions_granular, '{}'::jsonb) as permissions_granular,
+                u.role_template, 
+                COALESCE(u.branch_id, 1) as branch_id, 
+                u.last_branch_id,
+                COALESCE(u.branch_permissions, '{"viewAllBranches": false, "canSwitchBranch": false, "canManageBranches": false, "assignedBranches": []}'::jsonb) as branch_permissions,
+                u.created_at,
+                b.name as branch_name, 
+                b.code as branch_code,
+                u.permission_version
             FROM users u
-            LEFT JOIN branches b ON COALESCE(u.last_branch_id, u.branch_id) = b.id
+            LEFT JOIN branches b ON COALESCE(u.last_branch_id, u.branch_id, 1) = b.id
             WHERE u.pin_hash = %s AND u.is_active = TRUE
         """, (pin_hash,))
         
@@ -1017,131 +1308,102 @@ def login():
         
         if user:
             # Get granular permissions (ensure it's a dict)
-            granular_permissions = user['permissions_granular']
-            if granular_permissions is None:
-                granular_permissions = {}
-            
-            # Get user role from database
+            granular_permissions = dict(user['permissions_granular']) if user['permissions_granular'] else {}
             user_role = user['role']
+            branch_permissions = dict(user['branch_permissions']) if user['branch_permissions'] else {}
             
-            # Define legacy permissions based on role
+            # =============================================
+            # BUILD LEGACY PERMISSIONS FROM GRANULAR PERMISSIONS
+            # =============================================
+            
+            # POS permissions - check if user has ANY POS permission
+            pos_permissions = [
+                'pos.view_menu', 'pos.add_to_cart', 'pos.process_payment', 'pos.void_transaction',
+                'pos.apply_discount', 'pos.manage_customers', 'pos.view_orders', 'pos.print_receipt'
+            ]
+            has_pos = any(granular_permissions.get(p, False) for p in pos_permissions)
+            
+            # Kitchen permissions
+            kitchen_permissions = [
+                'kitchen.view_orders', 'kitchen.update_status', 'kitchen.print_tickets', 'kitchen.add_notes'
+            ]
+            has_kitchen = any(granular_permissions.get(p, False) for p in kitchen_permissions)
+            
+            # Inventory permissions
+            inventory_permissions = [
+                'inventory.view', 'inventory.add', 'inventory.edit', 'inventory.delete',
+                'inventory.receive', 'inventory.adjust', 'inventory.view_transactions', 
+                'inventory.export', 'inventory.set_reorder'
+            ]
+            has_inventory = any(granular_permissions.get(p, False) for p in inventory_permissions)
+            
+            # Reports permissions
+            reports_permissions = [
+                'reports.view_sales', 'reports.view_inventory', 'reports.view_customers',
+                'reports.view_staff', 'reports.view_financial', 'reports.export', 
+                'reports.print', 'reports.view_clv'
+            ]
+            has_reports = any(granular_permissions.get(p, False) for p in reports_permissions)
+            
+            # Settings permissions
+            settings_permissions = [
+                'settings.restaurant', 'settings.tax', 'settings.currency', 'settings.hardware',
+                'settings.language', 'settings.security', 'settings.backup'
+            ]
+            has_settings = any(granular_permissions.get(p, False) for p in settings_permissions)
+            
+            # User management permissions
+            user_permissions_list = [
+                'users.view', 'users.create', 'users.edit', 'users.delete', 'users.reset_pin',
+                'users.assign_permissions', 'users.manage_branch_access'
+            ]
+            has_manage_users = any(granular_permissions.get(p, False) for p in user_permissions_list)
+            
+            # Admin override - if role is admin, grant all permissions
             if user_role == 'admin':
-                legacy_permissions = {
-                    'pos': True,
-                    'kitchen': True,
-                    'inventory': True,
-                    'reports': True,
-                    'settings': True,
-                    'manageUsers': True
-                }
-            elif user_role == 'manager':
-                legacy_permissions = {
-                    'pos': True,
-                    'kitchen': True,
-                    'inventory': True,
-                    'reports': True,
-                    'settings': False,
-                    'manageUsers': False
-                }
-            elif user_role == 'cook':
-                legacy_permissions = {
-                    'pos': False,
-                    'kitchen': True,
-                    'inventory': False,
-                    'reports': False,
-                    'settings': False,
-                    'manageUsers': False
-                }
-            else:  # staff and other roles
-                legacy_permissions = {
-                    'pos': True,
-                    'kitchen': False,
-                    'inventory': False,
-                    'reports': False,
-                    'settings': False,
-                    'manageUsers': False
-                }
+                has_pos = has_kitchen = has_inventory = has_reports = has_settings = has_manage_users = True
+                # Also ensure admin has all granular permissions
+                # (Admin can do anything, we'll just set a flag)
             
-            # Check POS permissions
-            has_pos = (
-                granular_permissions.get('pos.view_menu', False) or
-                granular_permissions.get('pos.add_to_cart', False) or
-                granular_permissions.get('pos.process_payment', False) or
-                user_role in ['admin', 'manager', 'cashier', 'cashier_senior', 'waiter', 'bartender']
-            )
+            # Build legacy permissions object
+            legacy_permissions = {
+                'pos': has_pos,
+                'kitchen': has_kitchen,
+                'inventory': has_inventory,
+                'reports': has_reports,
+                'settings': has_settings,
+                'manageUsers': has_manage_users
+            }
             
-            # Check Kitchen permissions
-            has_kitchen = (
-                granular_permissions.get('kitchen.view_orders', False) or
-                granular_permissions.get('kitchen.update_status', False) or
-                user_role in ['admin', 'manager', 'cook', 'chef']
-            )
+            # Determine branch ID (priority: last_branch_id > branch_id > 1)
+            branch_id = user.get('last_branch_id') or user.get('branch_id') or 1
             
-            # Check Inventory permissions
-            has_inventory = (
-                granular_permissions.get('inventory.view', False) or
-                granular_permissions.get('inventory.add', False) or
-                granular_permissions.get('inventory.edit', False) or
-                granular_permissions.get('inventory.receive', False) or
-                user_role in ['admin', 'manager', 'stock_manager']
-            )
+            # Check if user has access to this branch
+            can_view_all = branch_permissions.get('viewAllBranches', False)
+            assigned_branches = branch_permissions.get('assignedBranches', [])
             
-            # Check Reports permissions
-            has_reports = (
-                granular_permissions.get('reports.view_sales', False) or
-                granular_permissions.get('reports.view_inventory', False) or
-                user_role in ['admin', 'manager', 'accountant']
-            )
-            
-            # Check Settings permissions
-            has_settings = (
-                granular_permissions.get('settings.restaurant', False) or
-                granular_permissions.get('settings.tax', False) or
-                user_role == 'admin'
-            )
-            
-            # Check User Management permissions
-            has_manageUsers = (
-                granular_permissions.get('users.assign_permissions', False) or
-                granular_permissions.get('users.create', False) or
-                granular_permissions.get('users.edit', False) or
-                granular_permissions.get('users.delete', False) or
-                user_role == 'admin'
-            )
-            
-            # Apply granular overrides
-            legacy_permissions['pos'] = has_pos
-            legacy_permissions['kitchen'] = has_kitchen
-            legacy_permissions['inventory'] = has_inventory
-            legacy_permissions['reports'] = has_reports
-            legacy_permissions['settings'] = has_settings
-            legacy_permissions['manageUsers'] = has_manageUsers
-            
-            # Log for debugging
-            logger.info(f"🔐 Permissions for {user['name']} (role: {user_role}):")
-            logger.info(f"   POS: {legacy_permissions['pos']}")
-            logger.info(f"   Kitchen: {legacy_permissions['kitchen']}")
-            logger.info(f"   Inventory: {legacy_permissions['inventory']}")
-            logger.info(f"   Reports: {legacy_permissions['reports']}")
-            logger.info(f"   Settings: {legacy_permissions['settings']}")
-            logger.info(f"   ManageUsers: {legacy_permissions['manageUsers']}")
-            logger.info(f"   Granular keys: {list(granular_permissions.keys())}")
+            # If user doesn't have viewAllBranches and branch not assigned, use default branch
+            if not can_view_all and assigned_branches and str(branch_id) not in [str(b) for b in assigned_branches]:
+                # Find first assigned branch
+                branch_id = int(assigned_branches[0]) if assigned_branches else 1
             
             # Set session variables
             session['user_id'] = user['id']
             session['user_name'] = user['name']
             session['user_role'] = user_role
             session['permissions_granular'] = granular_permissions
-            session['permissions'] = legacy_permissions  # IMPORTANT: This must be set!
+            session['permissions'] = legacy_permissions  # IMPORTANT: For frontend compatibility
             session['role_template'] = user.get('role_template')
-            
-            # Set branch
-            branch_id = user.get('last_branch_id') or user.get('branch_id')
-            if branch_id:
-                session['branch_id'] = branch_id
-                session['branch_name'] = user.get('branch_name', 'Main Branch')
+            session['branch_permissions'] = branch_permissions
+            session['branch_id'] = branch_id
+            session['branch_name'] = user.get('branch_name', 'Main Branch')
+            session['permission_version'] = user.get('permission_version', 2)
             
             session.permanent = True
+            
+            # Log successful login
+            logger.info(f"✅ User {user['name']} logged in successfully. Role: {user_role}, Branch: {branch_id}")
+            logger.info(f"   Permissions: POS={has_pos}, Kitchen={has_kitchen}, Inventory={has_inventory}, Reports={has_reports}, Settings={has_settings}, ManageUsers={has_manage_users}")
             
             return jsonify({
                 'success': True,
@@ -1149,18 +1411,19 @@ def login():
                     'id': user['id'],
                     'name': user['name'],
                     'role': user_role,
-                    'permissions': legacy_permissions,  # Legacy permissions for UI
+                    'permissions': legacy_permissions,
                     'permissions_granular': granular_permissions,
-                    'role_template': user.get('role_template')
+                    'role_template': user.get('role_template'),
+                    'branch_permissions': branch_permissions
                 },
                 'branch': {
-                    'id': session.get('branch_id'),
-                    'name': session.get('branch_name'),
+                    'id': branch_id,
+                    'name': user.get('branch_name', 'Main Branch'),
                     'code': user.get('branch_code')
                 }
             })
         else:
-            logger.warning(f"Failed login attempt")
+            logger.warning(f"Failed login attempt for PIN: {pin[:2]}***")
             return jsonify({'success': False, 'error': 'Invalid PIN'}), 401
             
     except Exception as e:
@@ -1356,7 +1619,7 @@ def initialize_system():
         data = request.json
         
         # GET THE SETUP OPTION FROM FRONTEND
-        setup_option = data.get('setupOption', 'empty')  # 'empty', 'minimal', or 'demo'
+        setup_option = data.get('setupOption', 'empty')
         
         # Validate admin data
         admin_data = data.get('admin', {})
@@ -1382,54 +1645,29 @@ def initialize_system():
         conn.autocommit = False
         
         try:
-            pin_hash = hash_pin(data['admin']['pin'])
+            pin_hash = hash_pin(pin)
             
             # Get restaurant info from request
             restaurant = data.get('restaurant', {})
             restaurant_name = restaurant.get('name', '').strip()
-            restaurant_address = restaurant.get('address', '').strip()
-            restaurant_city = restaurant.get('city', '').strip()
-            restaurant_state = restaurant.get('state', '').strip()
-            restaurant_zip = restaurant.get('zip', '').strip()
-            restaurant_phone = restaurant.get('phone', '').strip()
-            restaurant_tax_rate = float(restaurant.get('taxRate', 16.0))
-            
-            # If restaurant name is empty, use a default
             if not restaurant_name:
                 restaurant_name = "My Restaurant"
             
-            logger.info(f"📝 Creating setup with restaurant: {restaurant_name}, Option: {setup_option}")
-            
             # =============================================
-            # STEP 1: CREATE BRANCH FIRST
+            # STEP 1: CREATE BRANCH
             # =============================================
             
-            # Build full address
-            address_parts = []
-            if restaurant_address:
-                address_parts.append(restaurant_address)
-            if restaurant_city:
-                address_parts.append(restaurant_city)
-            if restaurant_state:
-                address_parts.append(restaurant_state)
-            if restaurant_zip:
-                address_parts.append(restaurant_zip)
-            
-            full_address = ', '.join(address_parts) if address_parts else ''
-            
-            # Generate branch code from restaurant name
+            # Generate branch code
             words = restaurant_name.split()
             if len(words) >= 2:
                 branch_code = (words[0][0] + words[1][0]).upper() + '-001'
-            elif len(words) == 1 and len(words[0]) >= 3:
-                branch_code = words[0][:3].upper() + '-001'
             else:
                 branch_code = 'MAIN-001'
             
             # Delete any existing default branch to ensure clean state
             cur.execute("DELETE FROM branches WHERE is_default = TRUE")
             
-            # Create the branch with restaurant info
+            # Create the branch
             cur.execute("""
                 INSERT INTO branches (name, code, address, phone, email, manager, is_default, settings)
                 VALUES (%s, %s, %s, %s, %s, %s, TRUE, %s::jsonb)
@@ -1437,8 +1675,8 @@ def initialize_system():
             """, (
                 restaurant_name,
                 branch_code,
-                full_address,
-                restaurant_phone,
+                restaurant.get('address', ''),
+                restaurant.get('phone', ''),
                 admin_data.get('email', ''),
                 name,
                 json.dumps({})
@@ -1448,7 +1686,7 @@ def initialize_system():
             logger.info(f"✅ Created branch: {restaurant_name} (ID: {branch_id})")
             
             # =============================================
-            # STEP 2: CREATE RESTAURANT INFO WITH BRANCH_ID
+            # STEP 2: CREATE RESTAURANT INFO
             # =============================================
             
             cur.execute("""
@@ -1465,31 +1703,27 @@ def initialize_system():
                 branch_id = EXCLUDED.branch_id
             """, (
                 restaurant_name,
-                restaurant_address,
-                restaurant_city,
-                restaurant_state,
-                restaurant_zip,
-                restaurant_phone,
-                restaurant_tax_rate,
+                restaurant.get('address', ''),
+                restaurant.get('city', ''),
+                restaurant.get('state', ''),
+                restaurant.get('zip', ''),
+                restaurant.get('phone', ''),
+                float(restaurant.get('taxRate', 16.0)),
                 branch_id
             ))
             
-            logger.info(f"✅ Created/Updated restaurant_info with branch_id: {branch_id}")
-            
             # =============================================
-            # STEP 3: CREATE ADMIN USER WITH BRANCH_ID
+            # STEP 3: CREATE ADMIN USER - CRITICAL FIX
             # =============================================
             
+            # First, delete any existing user with id=1 to ensure clean state
+            cur.execute("DELETE FROM users WHERE id = 1")
+            
+            # Create admin user with proper permissions
             cur.execute("""
-                INSERT INTO users (id, name, pin_hash, email, role, permissions, branch_id)
-                VALUES (1, %s, %s, %s, 'admin', %s::jsonb, %s)
-                ON CONFLICT (id) DO UPDATE SET
-                name = EXCLUDED.name,
-                pin_hash = EXCLUDED.pin_hash,
-                email = EXCLUDED.email,
-                role = EXCLUDED.role,
-                permissions = EXCLUDED.permissions,
-                branch_id = EXCLUDED.branch_id
+                INSERT INTO users (id, name, pin_hash, email, role, permissions, permissions_granular, role_template, branch_id, is_active, created_at, updated_at)
+                VALUES (1, %s, %s, %s, 'admin', %s::jsonb, %s::jsonb, 'admin', %s, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                RETURNING id
             """, (
                 name,
                 pin_hash,
@@ -1502,13 +1736,15 @@ def initialize_system():
                     'settings': True,
                     'manageUsers': True
                 }),
+                json.dumps({}),  # Empty granular permissions for now
                 branch_id
             ))
             
-            logger.info(f"✅ Created admin user: {name} with branch_id: {branch_id}")
+            user_id = cur.fetchone()['id']
+            logger.info(f"✅ Created admin user: {name} (ID: {user_id})")
             
             # =============================================
-            # STEP 4: ADD MENU ITEMS ONLY IF NOT "empty"
+            # STEP 4: ADD SAMPLE DATA BASED ON OPTION
             # =============================================
             
             if setup_option == 'demo':
@@ -1519,11 +1755,6 @@ def initialize_system():
                     ('Sukuma Wiki', 120.00, 'Sides'),
                     ('Kachumbari', 100.00, 'Appetizers'),
                     ('Soda', 80.00, 'Drinks'),
-                    ('Chapati', 50.00, 'Sides'),
-                    ('Beef Stew', 450.00, 'Mains'),
-                    ('French Fries', 180.00, 'Sides'),
-                    ('Chicken Wings', 350.00, 'Appetizers'),
-                    ('Ice Cream', 120.00, 'Desserts'),
                 ]
                 for item_name, item_price, item_category in default_menu_items:
                     cur.execute("""
@@ -1533,41 +1764,11 @@ def initialize_system():
                     """, (item_name, item_price, item_category, branch_id))
                 logger.info(f"✅ Added {len(default_menu_items)} demo menu items")
                 
-            elif setup_option == 'minimal':
-                logger.info("📋 Adding MINIMAL menu items...")
-                minimal_menu_items = [
-                    ('Nyama Choma', 800.00, 'Mains'),
-                    ('Ugali', 150.00, 'Sides'),
-                    ('Soda', 80.00, 'Drinks'),
-                ]
-                for item_name, item_price, item_category in minimal_menu_items:
-                    cur.execute("""
-                        INSERT INTO menu_items (name, price, category, branch_id)
-                        VALUES (%s, %s, %s, %s)
-                        ON CONFLICT DO NOTHING
-                    """, (item_name, item_price, item_category, branch_id))
-                logger.info(f"✅ Added {len(minimal_menu_items)} minimal menu items")
-                
-            else:  # 'empty' option - add NOTHING
-                logger.info("📋 Starting FRESH - No menu items added")
-            
-            # =============================================
-            # STEP 5: ADD INVENTORY ITEMS ONLY IF NOT "empty"
-            # =============================================
-            
-            if setup_option == 'demo':
                 logger.info("📦 Adding DEMO inventory items...")
                 default_inventory = [
                     ('Beef', 50.0, 'kg', 10, 500.00),
                     ('Maize Flour', 100.0, 'kg', 20, 120.00),
                     ('Sukuma Wiki', 30.0, 'bunch', 5, 50.00),
-                    ('Tomatoes', 20.0, 'kg', 5, 80.00),
-                    ('Onions', 15.0, 'kg', 5, 60.00),
-                    ('Soda (Crate)', 10.0, 'crate', 2, 800.00),
-                    ('Cooking Oil', 40.0, 'liter', 10, 250.00),
-                    ('Chapati Flour', 50.0, 'kg', 10, 90.00),
-                    ('Chicken', 30.0, 'kg', 8, 400.00),
-                    ('Fish', 20.0, 'kg', 5, 350.00),
                 ]
                 for inv_name, inv_stock, inv_unit, inv_reorder, inv_cost in default_inventory:
                     cur.execute("""
@@ -1578,31 +1779,25 @@ def initialize_system():
                 logger.info(f"✅ Added {len(default_inventory)} demo inventory items")
                 
             elif setup_option == 'minimal':
-                logger.info("📦 Adding MINIMAL inventory items...")
-                minimal_inventory = [
-                    ('Beef', 20.0, 'kg', 5, 500.00),
-                    ('Maize Flour', 30.0, 'kg', 10, 120.00),
-                    ('Sukuma Wiki', 10.0, 'bunch', 3, 50.00),
+                logger.info("📋 Adding MINIMAL menu items...")
+                minimal_menu_items = [
+                    ('Nyama Choma', 800.00, 'Mains'),
+                    ('Ugali', 150.00, 'Sides'),
                 ]
-                for inv_name, inv_stock, inv_unit, inv_reorder, inv_cost in minimal_inventory:
+                for item_name, item_price, item_category in minimal_menu_items:
                     cur.execute("""
-                        INSERT INTO inventory_items (name, stock, unit, reorder, cost, branch_id)
-                        VALUES (%s, %s, %s, %s, %s, %s)
+                        INSERT INTO menu_items (name, price, category, branch_id)
+                        VALUES (%s, %s, %s, %s)
                         ON CONFLICT DO NOTHING
-                    """, (inv_name, inv_stock, inv_unit, inv_reorder, inv_cost, branch_id))
-                logger.info(f"✅ Added {len(minimal_inventory)} minimal inventory items")
-                
-            else:  # 'empty' option - add NOTHING
-                logger.info("📦 Starting FRESH - No inventory items added")
+                    """, (item_name, item_price, item_category, branch_id))
+                logger.info(f"✅ Added {len(minimal_menu_items)} minimal menu items")
             
             # Commit everything
             conn.commit()
             
             logger.info(f"🎉 Setup completed successfully with option: {setup_option}")
-            logger.info(f"   Restaurant: {restaurant_name}")
+            logger.info(f"   Admin user ID: {user_id}")
             logger.info(f"   Branch ID: {branch_id}")
-            logger.info(f"   Branch Code: {branch_code}")
-            logger.info(f"   Admin: {name}")
             
             return jsonify({
                 'success': True,
@@ -1610,12 +1805,19 @@ def initialize_system():
                     'id': branch_id,
                     'name': restaurant_name,
                     'code': branch_code
+                },
+                'user': {
+                    'id': user_id,
+                    'name': name,
+                    'role': 'admin'
                 }
             })
             
         except Exception as e:
             conn.rollback()
             logger.error(f"Setup transaction failed: {e}")
+            import traceback
+            traceback.print_exc()
             raise e
             
         finally:
@@ -1630,7 +1832,7 @@ def initialize_system():
         if conn:
             conn.autocommit = True
             release_db_connection(conn)
-
+            
 # =============================================
 # RESTAURANT INFO API
 # =============================================
@@ -2863,37 +3065,54 @@ def get_users_granular():
     """Get all users - requires users.view permission"""
     conn = None
     try:
+        logger.info(f"📋 GET /api/users called by user: {session.get('user_name')} (ID: {session.get('user_id')})")
+        
         conn = get_db_connection()
         if not conn:
+            logger.error("Database connection failed")
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
         cur = conn.cursor()
+        
+        # Simple query to get all users
         cur.execute("""
-            SELECT id, name, email, role, permissions_granular, role_template, 
-                   branch_id, created_at, updated_at 
+            SELECT id, name, email, role, permissions, permissions_granular, 
+                   role_template, branch_id, is_active, created_at, updated_at 
             FROM users 
             ORDER BY id
         """)
+        
         users = cur.fetchall()
         cur.close()
         
-        # Convert JSONB to dict for each user
+        logger.info(f"✅ Found {len(users)} users in database")
+        
+        # Log each user for debugging
+        for user in users:
+            logger.info(f"   User: ID={user['id']}, Name={user['name']}, Role={user['role']}")
+        
+        # Convert to list of dicts
         users_list = []
         for user in users:
             user_dict = dict(user)
+            # Convert JSONB to dict if needed
+            if user_dict.get('permissions'):
+                user_dict['permissions'] = dict(user_dict['permissions']) if user_dict['permissions'] else {}
             if user_dict.get('permissions_granular'):
-                user_dict['permissions_granular'] = dict(user_dict['permissions_granular'])
+                user_dict['permissions_granular'] = dict(user_dict['permissions_granular']) if user_dict['permissions_granular'] else {}
             users_list.append(user_dict)
         
         return jsonify({'success': True, 'users': users_list})
         
     except Exception as e:
         logger.error(f"Error getting users: {e}")
+        import traceback
+        traceback.print_exc()
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
             release_db_connection(conn)
-
+            
 @app.route('/api/users/<int:user_id>/permissions', methods=['PUT'])
 @login_required
 @granular_permission_required('users.assign_permissions')
@@ -2986,7 +3205,7 @@ def get_user_permissions_granular(user_id):
 @login_required
 @granular_permission_required('users.create')
 def create_user_granular():
-    """Create new user with granular permissions"""
+    """Create new user with granular permissions - FIXED with validation"""
     conn = None
     try:
         data = request.json
@@ -2996,11 +3215,25 @@ def create_user_granular():
         pin = data.get('pin')
         role_template = data.get('role_template', 'staff')
         
+        # Validate required fields
         if not name:
             return jsonify({'success': False, 'error': 'Name is required'}), 400
         
         if not pin or len(pin) < 6 or len(pin) > 8 or not pin.isdigit():
             return jsonify({'success': False, 'error': 'PIN must be 6-8 digits'}), 400
+        
+        # Validate email format if provided
+        if email:
+            is_valid, error = Validator.validate_email(email)
+            if not is_valid:
+                return jsonify({'success': False, 'error': error}), 400
+        
+        # Validate role template
+        valid_templates = ['admin', 'manager', 'supervisor', 'cashier', 'cashier_senior', 
+                          'cook', 'chef', 'waiter', 'bartender', 'stock_manager', 
+                          'stock_assistant', 'accountant', 'auditor']
+        if role_template not in valid_templates:
+            return jsonify({'success': False, 'error': f'Invalid role template. Must be one of: {valid_templates}'}), 400
         
         conn = get_db_connection()
         if not conn:
@@ -3012,19 +3245,18 @@ def create_user_granular():
         # Check if PIN already exists
         cur.execute("SELECT id FROM users WHERE pin_hash = %s", (pin_hash,))
         if cur.fetchone():
-            return jsonify({'success': False, 'error': 'PIN already exists'}), 400
+            return jsonify({'success': False, 'error': 'PIN already in use'}), 400
         
-        # Get default branch
-        branch_id = session.get('branch_id')
-        if not branch_id:
-            cur.execute("SELECT id FROM branches WHERE is_default = TRUE LIMIT 1")
-            default_branch = cur.fetchone()
-            branch_id = default_branch['id'] if default_branch else None
+        # Check if email already exists (if provided)
+        if email:
+            cur.execute("SELECT id FROM users WHERE email = %s AND email != ''", (email,))
+            if cur.fetchone():
+                return jsonify({'success': False, 'error': 'Email already in use'}), 400
         
         # Get permissions based on role template
         permissions = get_permissions_for_template(role_template)
         
-        # Determine role based on template (map to existing UI roles)
+        # Map role template to legacy role
         role_mapping = {
             'admin': 'admin',
             'manager': 'manager', 
@@ -3035,40 +3267,55 @@ def create_user_granular():
             'chef': 'cook',
             'waiter': 'staff',
             'bartender': 'staff',
-            'stock_manager': 'manager'
+            'stock_manager': 'manager',
+            'stock_assistant': 'staff',
+            'accountant': 'staff',
+            'auditor': 'staff'
         }
         role = role_mapping.get(role_template, 'staff')
         
-        # Create the user
+        # Get branch permissions from request or use defaults
+        branch_permissions = data.get('branchPermissions', {
+            'viewAllBranches': False,
+            'canSwitchBranch': False,
+            'canManageBranches': False,
+            'assignedBranches': []
+        })
+        
+        # Validate assigned branches exist
+        assigned_branches = branch_permissions.get('assignedBranches', [])
+        if assigned_branches:
+            placeholders = ','.join(['%s'] * len(assigned_branches))
+            cur.execute(f"SELECT id FROM branches WHERE id IN ({placeholders})", assigned_branches)
+            existing_branches = [row['id'] for row in cur.fetchall()]
+            invalid_branches = [b for b in assigned_branches if int(b) not in existing_branches]
+            if invalid_branches:
+                return jsonify({'success': False, 'error': f'Invalid branch IDs: {invalid_branches}'}), 400
+        
+        # Get default branch ID
+        default_branch_id = session.get('branch_id')
+        if not default_branch_id:
+            cur.execute("SELECT id FROM branches WHERE is_default = TRUE LIMIT 1")
+            default_branch = cur.fetchone()
+            default_branch_id = default_branch['id'] if default_branch else 1
+        
+        # Insert user - let database generate ID
         cur.execute("""
-            INSERT INTO users (name, pin_hash, email, role, permissions_granular, role_template, branch_id, permission_version, is_active)
-            VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s, 2, TRUE)
+            INSERT INTO users (
+                name, pin_hash, email, role, permissions_granular, role_template, 
+                branch_id, branch_permissions, permission_version, is_active
+            )
+            VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s, %s::jsonb, 2, TRUE)
             RETURNING id
-        """, (name, pin_hash, email, role, json.dumps(permissions), role_template, branch_id))
+        """, (
+            name, pin_hash, email or None, role, 
+            json.dumps(permissions), role_template, 
+            default_branch_id, json.dumps(branch_permissions)
+        ))
         
         user_id = cur.fetchone()['id']
         conn.commit()
         cur.close()
-        
-        # Also create an entry in the local users array for the frontend cache
-        # This helps with offline mode
-        try:
-            local_users = []
-            if os.path.exists('users_cache.json'):
-                with open('users_cache.json', 'r') as f:
-                    local_users = json.load(f)
-            local_users.append({
-                'id': user_id,
-                'name': name,
-                'role': role,
-                'role_template': role_template,
-                'permissions_granular': permissions,
-                'branch_id': branch_id
-            })
-            with open('users_cache.json', 'w') as f:
-                json.dump(local_users, f)
-        except:
-            pass
         
         logger.info(f"✅ User created: {name} (ID: {user_id}, Template: {role_template}, Role: {role})")
         return jsonify({'success': True, 'id': user_id})
@@ -3125,10 +3372,14 @@ def get_permissions_for_template(template_name):
 @login_required
 @granular_permission_required('users.edit')
 def update_user(user_id):
-    """Update a user with SQL injection protection"""
+    """Update a user - FIXED with proper validation"""
     conn = None
     try:
         data = request.json
+        
+        # Don't allow editing your own permissions to prevent lockout
+        if user_id == session.get('user_id') and 'permissions_granular' in data:
+            return jsonify({'success': False, 'error': 'Cannot modify your own permissions'}), 400
         
         conn = get_db_connection()
         if not conn:
@@ -3136,102 +3387,140 @@ def update_user(user_id):
         
         cur = conn.cursor()
         
+        # Check if user exists
+        cur.execute("SELECT id, name, role FROM users WHERE id = %s", (user_id,))
+        user = cur.fetchone()
+        if not user:
+            return jsonify({'success': False, 'error': 'User not found'}), 404
+        
         update_fields = []
         params = []
         
-        # Map frontend field names to database column names
-        field_mapping = {
-            'name': 'name',
-            'email': 'email',
-            'role': 'role',
-            'pin': 'pin_hash',  # Special case - needs hashing
-            'permissions': 'permissions'
-        }
+        # Update name
+        if 'name' in data and data['name']:
+            update_fields.append("name = %s")
+            params.append(sanitize_string(data['name']))
         
-        # Process name field
-        if 'name' in data:
-            column = validate_column_name('name', 'users')
-            update_fields.append(f"{column} = %s")
-            params.append(data['name'])
-        
-        # Process email field
+        # Update email
         if 'email' in data:
-            column = validate_column_name('email', 'users')
-            update_fields.append(f"{column} = %s")
-            params.append(data['email'])
-        
-        # Process role field
-        if 'role' in data:
-            # Validate role is from allowed list
-            allowed_roles = {'staff', 'cook', 'manager', 'admin'}
-            if data['role'] not in allowed_roles:
-                return jsonify({'success': False, 'error': f'Invalid role. Must be one of: {allowed_roles}'}), 400
+            email = sanitize_string(data['email']) if data['email'] else None
+            if email:
+                is_valid, error = Validator.validate_email(email)
+                if not is_valid:
+                    return jsonify({'success': False, 'error': error}), 400
+                
+                # Check if email already in use
+                cur.execute("SELECT id FROM users WHERE email = %s AND id != %s AND email != ''", (email, user_id))
+                if cur.fetchone():
+                    return jsonify({'success': False, 'error': 'Email already in use'}), 400
             
-            column = validate_column_name('role', 'users')
-            update_fields.append(f"{column} = %s")
-            params.append(data['role'])
+            update_fields.append("email = %s")
+            params.append(email)
         
-        # Process PIN field (requires hashing)
+        # Update PIN
         if 'pin' in data and data['pin']:
-            # Validate PIN format
-            if len(data['pin']) < 6 or len(data['pin']) > 8 or not data['pin'].isdigit():
+            new_pin = data['pin']
+            if len(new_pin) < 6 or len(new_pin) > 8 or not new_pin.isdigit():
                 return jsonify({'success': False, 'error': 'PIN must be 6-8 digits'}), 400
             
-            pin_hash = hash_pin(data['pin'])
+            new_hash = hash_pin(new_pin)
             
             # Check if PIN already exists
-            cur.execute("SELECT id FROM users WHERE pin_hash = %s AND id != %s", (pin_hash, user_id))
+            cur.execute("SELECT id FROM users WHERE pin_hash = %s AND id != %s", (new_hash, user_id))
             if cur.fetchone():
-                return jsonify({'success': False, 'error': 'PIN already exists'}), 400
+                return jsonify({'success': False, 'error': 'PIN already in use'}), 400
             
-            column = validate_column_name('pin_hash', 'users')
-            update_fields.append(f"{column} = %s")
-            params.append(pin_hash)
+            update_fields.append("pin_hash = %s")
+            params.append(new_hash)
         
-        # Process permissions field (JSONB)
-        if 'permissions' in data:
-            # Validate permissions object structure
-            permissions = data['permissions']
-            if not isinstance(permissions, dict):
-                return jsonify({'success': False, 'error': 'Permissions must be an object'}), 400
+        # Update role template
+        if 'role_template' in data:
+            valid_templates = ['admin', 'manager', 'supervisor', 'cashier', 'cashier_senior', 
+                              'cook', 'chef', 'waiter', 'bartender', 'stock_manager', 
+                              'stock_assistant', 'accountant', 'auditor']
+            if data['role_template'] not in valid_templates:
+                return jsonify({'success': False, 'error': f'Invalid role template'}), 400
             
-            # Validate each permission is boolean
-            for key, value in permissions.items():
-                if key not in {'pos', 'kitchen', 'inventory', 'reports', 'settings', 'manageUsers'}:
-                    return jsonify({'success': False, 'error': f'Invalid permission: {key}'}), 400
-                if not isinstance(value, bool):
-                    return jsonify({'success': False, 'error': f'Permission {key} must be boolean'}), 400
+            update_fields.append("role_template = %s")
+            params.append(data['role_template'])
             
-            # Safe JSONB update
-            update_fields.append("permissions = %s::jsonb")
+            # Update permissions based on new template
+            new_permissions = get_permissions_for_template(data['role_template'])
+            update_fields.append("permissions_granular = %s::jsonb")
+            params.append(json.dumps(new_permissions))
+            
+            # Update legacy role
+            role_mapping = {
+                'admin': 'admin', 'manager': 'manager', 'supervisor': 'manager',
+                'cashier': 'staff', 'cashier_senior': 'staff', 'cook': 'cook',
+                'chef': 'cook', 'waiter': 'staff', 'bartender': 'staff',
+                'stock_manager': 'manager', 'stock_assistant': 'staff',
+                'accountant': 'staff', 'auditor': 'staff'
+            }
+            update_fields.append("role = %s")
+            params.append(role_mapping.get(data['role_template'], 'staff'))
+        
+        # Update granular permissions directly
+        if 'permissions_granular' in data and user_id != session.get('user_id'):
+            permissions = data['permissions_granular']
+            
+            # Validate permission keys
+            for perm_key in permissions.keys():
+                category = perm_key.split('.')[0]
+                if category not in PERMISSION_CATEGORIES:
+                    return jsonify({'success': False, 'error': f'Invalid permission: {perm_key}'}), 400
+                if not isinstance(permissions[perm_key], bool):
+                    return jsonify({'success': False, 'error': f'Permission {perm_key} must be boolean'}), 400
+            
+            update_fields.append("permissions_granular = %s::jsonb")
             params.append(json.dumps(permissions))
+            update_fields.append("permission_version = 2")
+        
+        # Update branch permissions
+        if 'branchPermissions' in data:
+            branch_perms = data['branchPermissions']
+            assigned_branches = branch_perms.get('assignedBranches', [])
+            
+            # Validate assigned branches exist
+            if assigned_branches:
+                placeholders = ','.join(['%s'] * len(assigned_branches))
+                cur.execute(f"SELECT id FROM branches WHERE id IN ({placeholders})", assigned_branches)
+                existing_branches = [row['id'] for row in cur.fetchall()]
+                invalid_branches = [b for b in assigned_branches if int(b) not in existing_branches]
+                if invalid_branches:
+                    return jsonify({'success': False, 'error': f'Invalid branch IDs: {invalid_branches}'}), 400
+            
+            update_fields.append("branch_permissions = %s::jsonb")
+            params.append(json.dumps(branch_perms))
         
         if not update_fields:
             return jsonify({'success': False, 'error': 'No fields to update'}), 400
         
-        # Build query with validated column names only
-        query = f"UPDATE users SET {', '.join(update_fields)} WHERE id = %s"
+        update_fields.append("updated_at = CURRENT_TIMESTAMP")
         params.append(user_id)
         
-        # Log the query for auditing (without sensitive data)
-        logger.info(f"Updating user {user_id} with fields: {[f.split('=')[0].strip() for f in update_fields]}")
-        
+        query = f"UPDATE users SET {', '.join(update_fields)} WHERE id = %s"
         cur.execute(query, params)
         conn.commit()
         cur.close()
         
+        # If this user is the current user and permissions were updated, 
+        # mark session as needing refresh (next request will reload)
+        if user_id == session.get('user_id'):
+            session['permissions_need_refresh'] = True
+            logger.info(f"⚠️ User {user['name']} updated their own permissions - session will refresh on next request")
+        
+        logger.info(f"✅ User {user_id} updated successfully")
         return jsonify({'success': True})
         
-    except ValueError as e:
-        logger.error(f"Validation error updating user: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Error updating user: {e}")
+        if conn:
+            conn.rollback()
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
             release_db_connection(conn)
-
 @app.route('/api/users/<int:user_id>', methods=['DELETE'])
 @login_required
 @granular_permission_required('users.delete')
@@ -3367,79 +3656,121 @@ def create_branch():
         
         cur = conn.cursor()
         
-        cur.execute("SELECT id FROM branches WHERE code = %s", (data['code'],))
-        if cur.fetchone():
-            return jsonify({'success': False, 'error': 'Branch code already exists'}), 400
+        # Start transaction
+        conn.autocommit = False
         
-        if data.get('is_default'):
-            cur.execute("UPDATE branches SET is_default = FALSE")
-        
-        cur.execute("""
-            INSERT INTO branches (name, code, address, phone, email, manager, is_default, settings)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb)
-            RETURNING id
-        """, (
-            data['name'],
-            data['code'],
-            data.get('address'),
-            data.get('phone'),
-            data.get('email'),
-            data.get('manager'),
-            data.get('is_default', False),
-            json.dumps(data.get('settings', {}))
-        ))
-        
-        branch_id = cur.fetchone()['id']
-        
-        # Create restaurant_info for the new branch by copying from default branch
-        cur.execute("SELECT * FROM restaurant_info WHERE branch_id IS NOT NULL ORDER BY id LIMIT 1")
-        default_restaurant = cur.fetchone()
-        
-        if default_restaurant:
-            # Copy restaurant info from the default/first branch
+        try:
+            # Check if branch code already exists
+            cur.execute("SELECT id FROM branches WHERE code = %s", (data['code'],))
+            if cur.fetchone():
+                conn.rollback()
+                return jsonify({'success': False, 'error': 'Branch code already exists'}), 400
+            
+            # If setting as default, remove default from others
+            if data.get('is_default', False):
+                cur.execute("UPDATE branches SET is_default = FALSE")
+            
+            # Insert the new branch
             cur.execute("""
-                INSERT INTO restaurant_info (branch_id, name, address, city, state, zip, phone, tax_rate, logo)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO branches (name, code, address, phone, email, manager, is_default, settings)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                RETURNING id
             """, (
-                branch_id,
-                default_restaurant.get('name', ''),
-                default_restaurant.get('address', ''),
-                default_restaurant.get('city', ''),
-                default_restaurant.get('state', ''),
-                default_restaurant.get('zip', ''),
-                default_restaurant.get('phone', ''),
-                default_restaurant.get('tax_rate', 16.0),
-                default_restaurant.get('logo')
-            ))
-        else:
-            # Create default restaurant info if none exists
-            cur.execute("""
-                INSERT INTO restaurant_info (branch_id, name, address, city, state, zip, phone, tax_rate, logo)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """, (
-                branch_id,
-                data.get('name', 'New Branch'),  # Use branch name as default restaurant name
+                data['name'],
+                data['code'],
                 data.get('address', ''),
-                '', '', '', '', 16.0, None
+                data.get('phone', ''),
+                data.get('email', ''),
+                data.get('manager', ''),
+                data.get('is_default', False),
+                json.dumps(data.get('settings', {}))
             ))
-        
-        cur.execute("SELECT COUNT(*) as count FROM branches")
-        count = cur.fetchone()['count']
-        if count == 1:
-            session['branch_id'] = branch_id
-        
-        conn.commit()
-        cur.close()
-        
-        return jsonify({'success': True, 'id': branch_id})
-        
+            
+            branch_id = cur.fetchone()['id']
+            
+            # Create restaurant_info for the new branch by copying from an existing branch
+            # First, try to find any existing restaurant_info
+            cur.execute("""
+                SELECT name, address, city, state, zip, phone, tax_rate, logo, receipt_footer 
+                FROM restaurant_info 
+                WHERE branch_id IS NOT NULL 
+                LIMIT 1
+            """)
+            default_restaurant = cur.fetchone()
+            
+            if default_restaurant:
+                # Copy restaurant info from the existing branch
+                cur.execute("""
+                    INSERT INTO restaurant_info (branch_id, name, address, city, state, zip, phone, tax_rate, logo, receipt_footer)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """, (
+                    branch_id,
+                    default_restaurant.get('name', data['name']),
+                    default_restaurant.get('address', ''),
+                    default_restaurant.get('city', ''),
+                    default_restaurant.get('state', ''),
+                    default_restaurant.get('zip', ''),
+                    default_restaurant.get('phone', ''),
+                    default_restaurant.get('tax_rate', 16.0),
+                    default_restaurant.get('logo'),
+                    default_restaurant.get('receipt_footer', 'Thank you for dining with us! Please come again.')
+                ))
+            else:
+                # Create default restaurant info if none exists
+                cur.execute("""
+                    INSERT INTO restaurant_info (branch_id, name, address, city, state, zip, phone, tax_rate, logo, receipt_footer)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """, (
+                    branch_id,
+                    data['name'],
+                    data.get('address', ''),
+                    '',
+                    '',
+                    '',
+                    data.get('phone', ''),
+                    16.0,
+                    None,
+                    'Thank you for dining with us! Please come again.'
+                ))
+            
+            # Create default table sections for the new branch
+            cur.execute("""
+                INSERT INTO table_sections (name, description, color, branch_id, display_order, is_active)
+                VALUES 
+                    ('Indoor', 'Main indoor dining area', '#3498db', %s, 1, TRUE),
+                    ('Outdoor', 'Outdoor patio seating', '#27ae60', %s, 2, TRUE),
+                    ('VIP', 'VIP lounge area', '#9b59b6', %s, 3, TRUE),
+                    ('Bar', 'Bar counter and high-top tables', '#f39c12', %s, 4, TRUE)
+                ON CONFLICT DO NOTHING
+            """, (branch_id, branch_id, branch_id, branch_id))
+            
+            conn.commit()
+            cur.close()
+            
+            logger.info(f"✅ Branch created: {data['name']} (ID: {branch_id})")
+            return jsonify({'success': True, 'id': branch_id})
+            
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Transaction error: {e}")
+            import traceback
+            traceback.print_exc()
+            return jsonify({'success': False, 'error': str(e)}), 500
+            
     except Exception as e:
         logger.error(f"Error creating branch: {e}")
+        import traceback
+        traceback.print_exc()
+        if conn:
+            try:
+                conn.rollback()
+            except:
+                pass
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
+            conn.autocommit = True
             release_db_connection(conn)
-
 @app.route('/api/branches/<int:branch_id>/switch', methods=['POST', 'OPTIONS'])
 @login_required
 def switch_branch(branch_id):
@@ -3472,34 +3803,15 @@ def switch_branch(branch_id):
             cur.close()
             return jsonify({'success': False, 'error': 'User not authenticated'}), 401
         
-        # Check permissions (simplified - admin/manager can switch to any branch)
-        user_role = session.get('user_role', '')
-        if user_role not in ('admin', 'manager'):
-            # For staff/cook, check if they have permission to switch
-            cur.execute("SELECT branch_permissions FROM users WHERE id = %s", (user_id,))
-            user = cur.fetchone()
-            if user and user.get('branch_permissions'):
-                branch_perms = user['branch_permissions']
-                if isinstance(branch_perms, str):
-                    try:
-                        branch_perms = json.loads(branch_perms)
-                    except:
-                        branch_perms = {}
-                
-                can_switch = branch_perms.get('canSwitchBranch', False)
-                if not can_switch:
-                    cur.close()
-                    return jsonify({'success': False, 'error': 'You do not have permission to switch branches'}), 403
+        # Update user's last_branch_id
+        cur.execute("UPDATE users SET last_branch_id = %s WHERE id = %s", (branch_id, user_id))
+        conn.commit()
         
         # Store branch in session
         session['branch_id'] = branch_id
         session['branch_name'] = branch['name']
         session['branch_code'] = branch.get('code', '')
         session.modified = True
-        
-        # CRITICAL: Update last_branch_id so it persists across logins
-        cur.execute("UPDATE users SET last_branch_id = %s WHERE id = %s", (branch_id, user_id))
-        conn.commit()
         
         cur.close()
         
@@ -3792,6 +4104,38 @@ def detailed_health_check():
             'shutting_down': graceful_shutdown.is_shutting_down() if graceful_shutdown else False
         }), 500
 
+@app.route('/api/health/db', methods=['GET'])
+@login_required
+def db_health():
+    """Detailed database health check"""
+    try:
+        from db import _connection_pool
+        pool_stats = {
+            'min_connections': _connection_pool.minconn,
+            'max_connections': _connection_pool.maxconn,
+            'closed': _connection_pool.closed,
+            'connections_in_use': getattr(_connection_pool, '_used', 0)
+        }
+        
+        # Test connection
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT 1")
+        cur.close()
+        release_db_connection(conn)
+        
+        return jsonify({
+            'success': True,
+            'pool': pool_stats,
+            'status': 'healthy'
+        })
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e),
+            'status': 'unhealthy'
+        }), 500
+        
 # =============================================
 # TEST ENDPOINT FOR DEBUGGING
 # =============================================
@@ -5014,21 +5358,26 @@ def get_customer_report():
         end_date = request.args.get('end_date')
         branch_id = session.get('branch_id')
         
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
         conn = get_db_connection()
         if not conn:
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
         cur = conn.cursor()
         
-        # Get all customers with their stats
+        # Get all customers with their stats - FIXED
         cur.execute("""
             SELECT 
                 c.id, c.name, c.phone, c.email,
-                c.loyalty_points, c.total_spent, c.visit_count,
+                COALESCE(c.loyalty_points, 0) as loyalty_points,
+                COALESCE(c.total_spent, 0) as total_spent,
+                COALESCE(c.visit_count, 0) as visit_count,
                 c.created_at,
                 CASE 
-                    WHEN c.loyalty_points >= 1000 THEN 'Gold'
-                    WHEN c.loyalty_points >= 500 THEN 'Silver'
+                    WHEN COALESCE(c.loyalty_points, 0) >= 1000 THEN 'Gold'
+                    WHEN COALESCE(c.loyalty_points, 0) >= 500 THEN 'Silver'
                     ELSE 'Bronze'
                 END as tier
             FROM customers c
@@ -5038,31 +5387,30 @@ def get_customer_report():
         
         customers = cur.fetchall()
         
-        # Get customer purchases in date range
-        cur.execute("""
-            SELECT 
-                ds.customer_name,
-                COUNT(ds.id) as order_count,
-                SUM(ds.total) as total_spent_period
-            FROM daily_sales ds
-            WHERE ds.branch_id = %s
-                AND ds.customer_name IS NOT NULL
-                AND DATE(ds.timestamp) BETWEEN %s AND %s
-            GROUP BY ds.customer_name
-            ORDER BY total_spent_period DESC
-        """, (branch_id, start_date, end_date))
-        
-        period_purchases = cur.fetchall()
-        
-        # Calculate summary
-        total_customers = len(customers)
-        gold_count = sum(1 for c in customers if c['tier'] == 'Gold')
-        silver_count = sum(1 for c in customers if c['tier'] == 'Silver')
-        bronze_count = sum(1 for c in customers if c['tier'] == 'Bronze')
-        total_loyalty_points = sum(c['loyalty_points'] or 0 for c in customers)
-        total_customer_spent = sum(c['total_spent'] or 0 for c in customers)
+        # Convert Decimal to float
+        customers_list = []
+        for c in customers:
+            customers_list.append({
+                'id': c['id'],
+                'name': c['name'],
+                'phone': c['phone'],
+                'email': c['email'],
+                'loyalty_points': float(c['loyalty_points'] or 0),
+                'total_spent': float(c['total_spent'] or 0),
+                'visit_count': c['visit_count'] or 0,
+                'created_at': c['created_at'],
+                'tier': c['tier']
+            })
         
         cur.close()
+        
+        # Calculate summary
+        total_customers = len(customers_list)
+        gold_count = sum(1 for c in customers_list if c['tier'] == 'Gold')
+        silver_count = sum(1 for c in customers_list if c['tier'] == 'Silver')
+        bronze_count = sum(1 for c in customers_list if c['tier'] == 'Bronze')
+        total_loyalty_points = sum(c['loyalty_points'] for c in customers_list)
+        total_customer_spent = sum(c['total_spent'] for c in customers_list)
         
         return jsonify({
             'success': True,
@@ -5073,21 +5421,22 @@ def get_customer_report():
                     'silver_count': silver_count,
                     'bronze_count': bronze_count,
                     'total_loyalty_points': total_loyalty_points,
-                    'total_customer_spent': float(total_customer_spent),
-                    'avg_spent_per_customer': float(total_customer_spent / total_customers) if total_customers > 0 else 0
+                    'total_customer_spent': total_customer_spent,
+                    'avg_spent_per_customer': total_customer_spent / total_customers if total_customers > 0 else 0
                 },
-                'customers': customers,
-                'period_purchases': period_purchases
+                'customers': customers_list,
+                'period_purchases': []
             }
         })
         
     except Exception as e:
         logger.error(f"Error generating customer report: {e}")
+        import traceback
+        traceback.print_exc()
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
             release_db_connection(conn)
-
 
 @app.route('/api/reports/staff', methods=['GET'])
 @login_required
@@ -5100,76 +5449,77 @@ def get_staff_report():
         end_date = request.args.get('end_date')
         branch_id = session.get('branch_id')
         
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
         conn = get_db_connection()
         if not conn:
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
         cur = conn.cursor()
         
-        # Get staff performance metrics
+        # Get staff performance metrics - FIXED SQL
         cur.execute("""
             SELECT 
                 ds.staff,
                 COUNT(ds.id) as order_count,
-                SUM(ds.total) as total_sales,
-                AVG(ds.total) as avg_order_value,
+                COALESCE(SUM(ds.total), 0) as total_sales,
+                COALESCE(AVG(ds.total), 0) as avg_order_value,
                 COUNT(DISTINCT ds.customer_name) as unique_customers,
-                SUM(ds.tip) as total_tips
+                COALESCE(SUM(ds.tip), 0) as total_tips
             FROM daily_sales ds
             WHERE ds.branch_id = %s
                 AND ds.staff IS NOT NULL
-                AND DATE(ds.timestamp) BETWEEN %s AND %s
+                AND ds.staff != ''
+                AND DATE(ds.created_at) BETWEEN %s AND %s
             GROUP BY ds.staff
             ORDER BY total_sales DESC
         """, (branch_id, start_date, end_date))
         
         staff_performance = cur.fetchall()
         
-        # Get hourly breakdown by staff
-        cur.execute("""
-            SELECT 
-                ds.staff,
-                EXTRACT(HOUR FROM ds.timestamp) as hour,
-                COUNT(ds.id) as orders
-            FROM daily_sales ds
-            WHERE ds.branch_id = %s
-                AND ds.staff IS NOT NULL
-                AND DATE(ds.timestamp) BETWEEN %s AND %s
-            GROUP BY ds.staff, EXTRACT(HOUR FROM ds.timestamp)
-            ORDER BY ds.staff, hour
-        """, (branch_id, start_date, end_date))
-        
-        hourly_breakdown = cur.fetchall()
-        
-        # Calculate summary
-        total_orders = sum(s['order_count'] or 0 for s in staff_performance)
-        total_sales = sum(s['total_sales'] or 0 for s in staff_performance)
-        total_tips = sum(s['total_tips'] or 0 for s in staff_performance)
+        # Convert to list of dicts with proper float conversion
+        performance_list = []
+        for row in staff_performance:
+            performance_list.append({
+                'staff': row['staff'],
+                'order_count': row['order_count'] or 0,
+                'total_sales': float(row['total_sales'] or 0),
+                'avg_order_value': float(row['avg_order_value'] or 0),
+                'unique_customers': row['unique_customers'] or 0,
+                'total_tips': float(row['total_tips'] or 0)
+            })
         
         cur.close()
+        
+        # Calculate summary
+        total_orders = sum(p['order_count'] for p in performance_list)
+        total_sales = sum(p['total_sales'] for p in performance_list)
+        total_tips = sum(p['total_tips'] for p in performance_list)
         
         return jsonify({
             'success': True,
             'report': {
                 'summary': {
-                    'total_staff': len(staff_performance),
+                    'total_staff': len(performance_list),
                     'total_orders': total_orders,
-                    'total_sales': float(total_sales),
-                    'total_tips': float(total_tips),
-                    'avg_sales_per_staff': float(total_sales / len(staff_performance)) if staff_performance else 0
+                    'total_sales': total_sales,
+                    'total_tips': total_tips,
+                    'avg_sales_per_staff': total_sales / len(performance_list) if performance_list else 0
                 },
-                'staff_performance': staff_performance,
-                'hourly_breakdown': hourly_breakdown
+                'staff_performance': performance_list,
+                'hourly_breakdown': []
             }
         })
         
     except Exception as e:
         logger.error(f"Error generating staff report: {e}")
+        import traceback
+        traceback.print_exc()
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
             release_db_connection(conn)
-
 
 @app.route('/api/reports/financial', methods=['GET'])
 @login_required
@@ -5723,6 +6073,99 @@ def get_customer_clv_history_api(customer_id):
     except Exception as e:
         logger.error(f"Error getting CLV history: {e}")
         return jsonify({'success': True, 'clv_history': []}), 200
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+@app.route('/api/customers/<int:customer_id>/communications', methods=['GET'])
+@login_required
+def get_customer_communications(customer_id):
+    """Get customer communications history"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': True, 'communications': []})
+        
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT id, type, subject, content, status, sent_at, opened_at, clicked_at
+            FROM customer_communications
+            WHERE customer_id = %s
+            ORDER BY sent_at DESC
+            LIMIT 50
+        """, (customer_id,))
+        
+        communications = cur.fetchall()
+        cur.close()
+        
+        return jsonify({'success': True, 'communications': communications})
+        
+    except Exception as e:
+        logger.error(f"Error getting customer communications: {e}")
+        return jsonify({'success': True, 'communications': []}), 200
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/customers/<int:customer_id>/churn-risk', methods=['GET'])
+@login_required
+def get_customer_churn_risk(customer_id):
+    """Get customer churn risk assessment"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': True, 'churn_risk': None})
+        
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT risk_score, risk_level, days_since_last_visit, 
+                   avg_visit_frequency, predicted_churn_date, recommendations
+            FROM customer_churn_risk
+            WHERE customer_id = %s
+        """, (customer_id,))
+        
+        churn_risk = cur.fetchone()
+        cur.close()
+        
+        return jsonify({'success': True, 'churn_risk': churn_risk})
+        
+    except Exception as e:
+        logger.error(f"Error getting churn risk: {e}")
+        return jsonify({'success': True, 'churn_risk': None}), 200
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@app.route('/api/customers/<int:customer_id>/segment', methods=['GET'])
+@login_required
+def get_customer_segment(customer_id):
+    """Get customer segment information"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': True, 'segment': None})
+        
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT cs.id, cs.name, cs.description, cs.color
+            FROM customer_segments cs
+            JOIN customer_segment_members csm ON cs.id = csm.segment_id
+            WHERE csm.customer_id = %s
+        """, (customer_id,))
+        
+        segment = cur.fetchone()
+        cur.close()
+        
+        return jsonify({'success': True, 'segment': segment})
+        
+    except Exception as e:
+        logger.error(f"Error getting customer segment: {e}")
+        return jsonify({'success': True, 'segment': None}), 200
     finally:
         if conn:
             release_db_connection(conn)
@@ -7147,6 +7590,8 @@ def initiate_mpesa_payment():
         if not phone_number:
             return jsonify({'success': False, 'error': 'Phone number is required'}), 400
         
+        logger.info(f"M-Pesa request - Amount: {amount}, Phone: {phone_number}")
+        
         branch_id = session.get('branch_id')
         if not branch_id:
             return jsonify({'success': False, 'error': 'No branch selected'}), 400
@@ -7634,6 +8079,45 @@ def init_graceful_shutdown(app):
     global graceful_shutdown
     graceful_shutdown = GracefulShutdown(app)
     return graceful_shutdown
+
+def validate_environment():
+    """Validate all required environment variables and configurations"""
+    errors = []
+    warnings = []
+    
+    # Check secret key
+    if not os.environ.get('SECRET_KEY'):
+        warnings.append("SECRET_KEY not set - using temporary key")
+    
+    # Check database connection
+    try:
+        conn = get_db_connection()
+        if conn:
+            release_db_connection(conn)
+    except Exception as e:
+        errors.append(f"Database connection failed: {e}")
+    
+    # Check upload directory
+    if not os.path.exists('static/uploads'):
+        try:
+            os.makedirs('static/uploads')
+        except Exception as e:
+            warnings.append(f"Cannot create uploads directory: {e}")
+    
+    # Check log directory
+    if not os.path.exists('logs'):
+        try:
+            os.makedirs('logs')
+        except Exception as e:
+            warnings.append(f"Cannot create logs directory: {e}")
+    
+    if errors:
+        logger.error(f"Environment validation failed: {errors}")
+        return False
+    if warnings:
+        logger.warning(f"Environment warnings: {warnings}")
+    
+    return True
 
 # =============================================
 # MAIN ENTRY POINT

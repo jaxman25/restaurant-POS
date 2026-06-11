@@ -349,6 +349,7 @@ CREATE TABLE IF NOT EXISTS customer_visit_notes (
     customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
     staff_name VARCHAR(255) NOT NULL,
     note TEXT NOT NULL,
+    category VARCHAR(50) DEFAULT 'general',
     visit_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     branch_id INTEGER REFERENCES branches(id)
 );
@@ -423,9 +424,9 @@ CREATE TABLE IF NOT EXISTS mpesa_config (
     business_short_name VARCHAR(100),
     
     -- Payment Method Configuration
-    payment_method VARCHAR(20) DEFAULT 'paybill',  -- 'paybill' or 'till'
-    shortcode VARCHAR(50) NOT NULL,                -- Paybill or Till number
-    till_number VARCHAR(50),                       -- For till method only
+    payment_method VARCHAR(20) DEFAULT 'paybill',
+    shortcode VARCHAR(50) NOT NULL,
+    till_number VARCHAR(50),
     
     -- API Credentials (Encrypted)
     consumer_key TEXT NOT NULL,
@@ -433,7 +434,7 @@ CREATE TABLE IF NOT EXISTS mpesa_config (
     passkey TEXT NOT NULL,
     
     -- Environment Settings
-    environment VARCHAR(20) DEFAULT 'sandbox',     -- 'sandbox' or 'production'
+    environment VARCHAR(20) DEFAULT 'sandbox',
     
     -- Callback Configuration
     callback_url VARCHAR(500),
@@ -483,8 +484,8 @@ CREATE TABLE IF NOT EXISTS mpesa_transactions (
     result_desc TEXT,
     
     -- Status Tracking
-    status VARCHAR(20) DEFAULT 'pending',  -- pending, processing, completed, failed, cancelled
-    payment_status VARCHAR(20),            -- paid, unpaid, refunded
+    status VARCHAR(20) DEFAULT 'pending',
+    payment_status VARCHAR(20),
     
     -- Order Association
     order_id BIGINT,
@@ -495,14 +496,7 @@ CREATE TABLE IF NOT EXISTS mpesa_transactions (
     completed_at TIMESTAMP,
     
     -- Raw Callback Data (for audit)
-    callback_data JSONB,
-    
-    -- Indexes
-    INDEX idx_mpesa_checkout (checkout_request_id),
-    INDEX idx_mpesa_status (status),
-    INDEX idx_mpesa_order (order_id),
-    INDEX idx_mpesa_branch (branch_id),
-    INDEX idx_mpesa_created (initiated_at)
+    callback_data JSONB
 );
 
 -- M-Pesa Webhook Logs (for debugging)
@@ -517,18 +511,28 @@ CREATE TABLE IF NOT EXISTS mpesa_webhook_logs (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Create indexes for better performance
-CREATE INDEX IF NOT EXISTS idx_mpesa_config_branch ON mpesa_config(branch_id);
-CREATE INDEX IF NOT EXISTS idx_mpesa_config_active ON mpesa_config(is_active);
-CREATE INDEX IF NOT EXISTS idx_mpesa_transactions_status ON mpesa_transactions(status);
-CREATE INDEX IF NOT EXISTS idx_mpesa_webhook_created ON mpesa_webhook_logs(created_at);
-
 -- Update trigger for updated_at
 DROP TRIGGER IF EXISTS trigger_update_mpesa_config_updated_at ON mpesa_config;
 CREATE TRIGGER trigger_update_mpesa_config_updated_at
     BEFORE UPDATE ON mpesa_config
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
+
+-- =============================================
+-- EMAIL ACTIVATION CODES TABLE
+-- =============================================
+CREATE TABLE IF NOT EXISTS activation_codes (
+    id SERIAL PRIMARY KEY,
+    email VARCHAR(255) NOT NULL,
+    code VARCHAR(10) NOT NULL,
+    purpose VARCHAR(50) DEFAULT 'setup',
+    expires_at TIMESTAMP NOT NULL,
+    used BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_activation_email (email),
+    INDEX idx_activation_code (code),
+    INDEX idx_activation_expires (expires_at)
+);
 
 -- =============================================
 -- INDEXES
@@ -593,6 +597,22 @@ CREATE INDEX idx_customer_churn_risk_score ON customer_churn_risk(risk_score);
 CREATE INDEX IF NOT EXISTS idx_idempotency_keys_expires_at ON idempotency_keys(expires_at);
 
 CREATE INDEX IF NOT EXISTS idx_idempotency_keys_user_id ON idempotency_keys(user_id);
+
+CREATE INDEX IF NOT EXISTS idx_mpesa_config_branch ON mpesa_config(branch_id);
+CREATE INDEX IF NOT EXISTS idx_mpesa_config_active ON mpesa_config(is_active);
+CREATE INDEX IF NOT EXISTS idx_mpesa_transactions_checkout ON mpesa_transactions(checkout_request_id);
+CREATE INDEX IF NOT EXISTS idx_mpesa_transactions_status ON mpesa_transactions(status);
+CREATE INDEX IF NOT EXISTS idx_mpesa_transactions_order ON mpesa_transactions(order_id);
+CREATE INDEX IF NOT EXISTS idx_mpesa_transactions_branch ON mpesa_transactions(branch_id);
+CREATE INDEX IF NOT EXISTS idx_mpesa_transactions_initiated ON mpesa_transactions(initiated_at);
+CREATE INDEX IF NOT EXISTS idx_mpesa_webhook_created ON mpesa_webhook_logs(created_at);
+
+CREATE INDEX IF NOT EXISTS idx_customer_visit_notes_category 
+ON customer_visit_notes(category);
+
+CREATE INDEX IF NOT EXISTS idx_customer_visit_notes_customer_date 
+ON customer_visit_notes(customer_id, visit_date DESC);
+
 -- =============================================
 -- ADD RESERVATION COLUMNS TO restaurant_tables
 -- =============================================

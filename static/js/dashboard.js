@@ -793,6 +793,156 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 });
 
+// Helper function to bring modal to front
+function bringModalToFront(modal) {
+  if (!modal) return;
+
+  // Get current highest z-index
+  let maxZIndex = 10000;
+  const allModals = document.querySelectorAll(".modal");
+  allModals.forEach((m) => {
+    const zIndex = parseInt(window.getComputedStyle(m).zIndex);
+    if (!isNaN(zIndex) && zIndex > maxZIndex) {
+      maxZIndex = zIndex;
+    }
+  });
+
+  // Set modal to highest + 1
+  modal.style.zIndex = maxZIndex + 1;
+}
+
+// UnifiedModalManager fallback (if not defined)
+if (typeof UnifiedModalManager === "undefined") {
+  window.UnifiedModalManager = {
+    openModals: [],
+    open: function (modalId, options = {}) {
+      const modal = document.getElementById(modalId);
+      if (!modal) return false;
+
+      if (!this.isOpen(modalId)) {
+        this.openModals.push({ id: modalId, modal: modal, options: options });
+        const newZIndex = 10000 + this.openModals.length;
+        modal.style.zIndex = newZIndex;
+      }
+      modal.style.display = "flex";
+      return true;
+    },
+    close: function (modalId) {
+      const index = this.openModals.findIndex((m) => m.id === modalId);
+      if (index !== -1) {
+        this.openModals.splice(index, 1);
+      }
+      const modal = document.getElementById(modalId);
+      if (modal) modal.style.display = "none";
+      return true;
+    },
+    closeTop: function () {
+      if (this.openModals.length === 0) return false;
+      const topModal = this.openModals[this.openModals.length - 1];
+      return this.close(topModal.id);
+    },
+    isOpen: function (modalId) {
+      return this.openModals.some((m) => m.id === modalId);
+    },
+  };
+}
+
+// Ensure openUserManagement is properly defined and accessible
+window.openUserManagement = async function () {
+  console.log("🔵 openUserManagement called");
+
+  if (!hasPermission("manageUsers") && currentUser?.role !== "admin") {
+    console.log("❌ Access denied - no permission");
+    showNotification("Access Denied", "error");
+    return;
+  }
+
+  console.log("✅ Permission granted, opening user management modal");
+
+  // Show loading state
+  const usersList = document.getElementById("users-list");
+  if (usersList) {
+    usersList.innerHTML =
+      '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Loading users...</div>';
+  }
+
+  // Show modal FIRST
+  const modal = document.getElementById("user-management-modal");
+  if (!modal) {
+    console.error("❌ User management modal not found in DOM!");
+    showNotification("Error: User management modal not found", "error");
+    return;
+  }
+
+  modal.style.display = "flex";
+  console.log("✅ Modal displayed");
+
+  try {
+    // Load users from API
+    console.log("📡 Loading users from API...");
+    const response = await fetch("/api/users", {
+      credentials: "include",
+      headers: { "Cache-Control": "no-cache" },
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    console.log("📥 API response:", data);
+
+    if (data.success && data.users) {
+      users = data.users;
+      localStorage.setItem("users", JSON.stringify(users));
+      console.log(`✅ Loaded ${users.length} users from API`);
+
+      // Log each user for debugging
+      users.forEach((user) => {
+        console.log(
+          `   User: ${user.name} (ID: ${user.id}, Role: ${user.role})`,
+        );
+      });
+    } else {
+      throw new Error("API returned no users");
+    }
+  } catch (error) {
+    console.error("API failed, using localStorage:", error);
+    const saved = localStorage.getItem("users");
+    if (saved) {
+      users = JSON.parse(saved);
+      console.log(`✅ Loaded ${users.length} users from localStorage`);
+    } else {
+      users = [];
+      console.log("⚠️ No users found in localStorage");
+    }
+  }
+
+  // Load branches
+  if (typeof branches === "undefined" || branches.length === 0) {
+    console.log("📡 Loading branches...");
+    if (typeof loadBranches === "function") {
+      await loadBranches();
+    }
+  }
+
+  // Populate branch selects
+  console.log("📝 Populating branch selects...");
+  populateBranchSelects();
+
+  // Render users list
+  console.log("🎨 Rendering users list with", users.length, "users");
+  renderUsersList(users);
+
+  // Clear add user form
+  clearUserForm();
+
+  // Update role preview
+  updateRolePreview();
+
+  console.log("✅ User management modal fully loaded");
+};
+
 // =============================================
 // IMPROVED API CALL WITH RETRY LOGIC
 // =============================================
@@ -1546,7 +1696,19 @@ document.addEventListener("DOMContentLoaded", function () {
 // AUTO SYNC ALL DATA FUNCTION
 // =============================================
 
+let lastSyncHash = null;
+
 async function autoSyncAllData() {
+  // Calculate hash of current state
+  const currentHash = await calculateStateHash();
+
+  if (currentHash === lastSyncHash) {
+    console.log("No changes detected, skipping sync");
+    return;
+  }
+
+  lastSyncHash = currentHash;
+
   console.log("🔄 Auto-syncing data...");
 
   try {
@@ -1579,6 +1741,16 @@ async function autoSyncAllData() {
   }
 }
 
+async function calculateStateHash() {
+  const state = {
+    menuItems: menuItems.length,
+    inventory: inventoryItems.length,
+    customers: customers.length,
+    lastOrderId: localStorage.getItem("lastOrderId"),
+  };
+  return JSON.stringify(state);
+}
+
 // =============================================
 // TAB PERSISTENCE FUNCTIONS
 // =============================================
@@ -1586,61 +1758,41 @@ async function autoSyncAllData() {
 // Restore last active tab after page refresh
 function restoreLastActiveTab() {
   const savedTab = sessionStorage.getItem("currentTab");
-  if (!savedTab) {
-    console.log("No saved tab found, using default");
-    return;
+  if (!savedTab) return;
+
+  // Check permissions BEFORE attempting switch
+  const permissionMap = {
+    inventory: "inventory",
+    reports: "reports",
+    settings: "settings",
+    kitchen: "kitchen",
+    pos: "pos",
+  };
+
+  let hasAccess = true;
+  if (permissionMap[savedTab]) {
+    hasAccess = hasPermission(permissionMap[savedTab]);
   }
 
-  // Small delay to ensure DOM is ready and permissions are applied
-  setTimeout(() => {
-    // Check if the saved tab is still accessible
-    const navItem = Array.from(document.querySelectorAll(".nav-item")).find(
-      (item) => {
-        const onclick = item.getAttribute("onclick");
-        return onclick && onclick.includes(`'${savedTab}'`);
-      },
-    );
+  // Also check role-based restrictions
+  if (savedTab === "overview" && currentUser?.role === "cook") {
+    hasAccess = false;
+  }
 
-    if (navItem && navItem.style.display !== "none") {
-      // Check permissions for the saved tab
-      let hasAccess = true;
-      const permissionMap = {
-        inventory: "inventory",
-        reports: "reports",
-        settings: "settings",
-        kitchen: "kitchen",
-        pos: "pos",
-      };
-
-      // Check role-based permissions
-      if (permissionMap[savedTab] && !hasPermission(permissionMap[savedTab])) {
-        hasAccess = false;
-        console.log(`Permission denied for tab: ${savedTab}`);
-      }
-
-      // Cooks cannot access overview tab
-      if (savedTab === "overview" && currentUser?.role === "cook") {
-        hasAccess = false;
-        console.log("Cooks cannot access overview tab");
-      }
-
-      if (hasAccess) {
-        switchTab(savedTab);
-        console.log(`✅ Restored last active tab: ${savedTab}`);
-      } else {
-        // Fallback to default tab based on role
-        const defaultTab =
-          currentUser?.role === "cook" ? "kitchen" : "overview";
-        switchTab(defaultTab);
-        console.log(`⚠️ Fallback to default tab: ${defaultTab}`);
-      }
-    } else {
-      // Nav item not found or hidden, use default
-      const defaultTab = currentUser?.role === "cook" ? "kitchen" : "overview";
-      switchTab(defaultTab);
-      console.log(`⚠️ Nav item not found, using default: ${defaultTab}`);
+  if (hasAccess) {
+    switchTab(savedTab);
+  } else {
+    // Fallback to first available tab
+    const firstVisibleNav = Array.from(
+      document.querySelectorAll(".nav-item"),
+    ).find((item) => item.style.display !== "none");
+    if (firstVisibleNav) {
+      const fallbackTab = firstVisibleNav
+        .getAttribute("onclick")
+        ?.match(/'([^']+)'/)?.[1];
+      if (fallbackTab) switchTab(fallbackTab);
     }
-  }, 150);
+  }
 }
 
 // Save current tab to sessionStorage
@@ -4855,9 +5007,18 @@ function initSessionManagement() {
   );
 }
 
+let lastActivityReset = 0;
+const ACTIVITY_RESET_THROTTLE = 5000;
+
 // Reset session activity timestamp
 function resetSessionActivity() {
-  lastActivity = Date.now();
+  const now = Date.now();
+  if (now - lastActivityReset < ACTIVITY_RESET_THROTTLE) {
+    return; // Skip if too frequent
+  }
+  lastActivityReset = now;
+
+  lastActivity = now;
   sessionWarningShown = false;
 
   // Update timer display immediately
@@ -6838,15 +6999,39 @@ async function login() {
 
     if (data.success) {
       console.log("✅ Login successful for user:", data.user.name);
-      console.log("📊 User role:", data.user.role);
-      console.log(
-        "📊 Permissions object:",
-        JSON.stringify(data.user.permissions, null, 2),
-      );
 
       currentUser = data.user;
 
-      // Reset failed attempts on successful login
+      // CRITICAL: Ensure permissions object exists with all required properties
+      if (!currentUser.permissions) {
+        currentUser.permissions = {
+          pos: false,
+          kitchen: false,
+          inventory: false,
+          reports: false,
+          settings: false,
+          manageUsers: false,
+        };
+      }
+
+      // Ensure permissions_granular exists
+      if (!currentUser.permissions_granular) {
+        currentUser.permissions_granular = {};
+      }
+
+      // For admin users, force all permissions to true
+      if (currentUser.role === "admin") {
+        currentUser.permissions = {
+          pos: true,
+          kitchen: true,
+          inventory: true,
+          reports: true,
+          settings: true,
+          manageUsers: true,
+        };
+      }
+
+      // Reset failed attempts
       resetFailedAttempts();
 
       // Update UI with user info
@@ -6860,53 +7045,24 @@ async function login() {
       applyPermissions();
 
       console.log("🔄 Loading restaurant info...");
-      // Load restaurant info for the dashboard
       await loadRestaurantInfo();
 
       console.log("🔄 Initializing branches...");
-      // Initialize branches after login
       await initBranches();
 
       console.log("🔄 Showing dashboard...");
-      // Show dashboard, hide login screen
       document.getElementById("login-screen").style.display = "none";
       document.getElementById("dashboard").style.display = "block";
 
-      // Restore the last active tab before logout/refresh
       restoreLastActiveTab();
-
-      // Start session management
       initSessionManagement();
 
       console.log("🔄 Loading all data...");
-      // Load all dashboard data
       await loadAllData();
 
-      // Clear PIN input
       clearPin();
-
-      // Log audit trail
       addAuditLog(currentUser.name, "LOGIN", "Successful login");
-
-      // Show welcome notification
-      showNotification(
-        __("Welcome") + ", " + currentUser.name + "!",
-        "success",
-      );
-
-      console.log(
-        `✅ User ${currentUser.name} logged in successfully at ${new Date().toLocaleString()}`,
-      );
-
-      setTimeout(() => {
-        if (currentUser) {
-          console.log("🔌 Initializing WebSocket connection after login...");
-          initWebSocket();
-          if (typeof requestNotificationPermission === "function") {
-            requestNotificationPermission();
-          }
-        }
-      }, 2000);
+      showNotification("Welcome, " + currentUser.name + "!", "success");
     } else {
       // Handle failed login
       console.error("Login failed:", data);
@@ -7538,9 +7694,9 @@ function applyPermissions() {
     return;
   }
 
-  // Ensure permissions object exists
+  // Ensure permissions object exists with defaults
   if (!currentUser.permissions) {
-    console.warn("⚠️ User permissions not defined, creating default");
+    console.warn("⚠️ User permissions not defined, creating defaults");
     currentUser.permissions = {
       pos: false,
       kitchen: false,
@@ -7551,6 +7707,11 @@ function applyPermissions() {
     };
   }
 
+  // Also ensure permissions_granular exists
+  if (!currentUser.permissions_granular) {
+    currentUser.permissions_granular = {};
+  }
+
   const perms = currentUser.permissions;
   const userRole = currentUser.role;
 
@@ -7558,76 +7719,157 @@ function applyPermissions() {
   const setElementVisibility = (elementId, shouldShow) => {
     const element = document.getElementById(elementId);
     if (element) {
-      element.style.display = shouldShow ? "flex" : "none";
-      element.style.visibility = shouldShow ? "visible" : "hidden";
+      if (shouldShow) {
+        element.style.display = "";
+        element.style.visibility = "visible";
+        element.classList.remove("hidden");
+      } else {
+        element.style.display = "none";
+        element.style.visibility = "hidden";
+        element.classList.add("hidden");
+      }
       element.setAttribute("aria-hidden", (!shouldShow).toString());
-      console.log(`   ${elementId}: ${shouldShow ? "SHOWN" : "HIDDEN"}`);
+      console.log(`   ${elementId}: ${shouldShow ? "VISIBLE" : "HIDDEN"}`);
     } else {
-      console.warn(`   ${elementId}: element not found`);
+      console.debug(`   ${elementId}: element not found (optional)`);
     }
   };
 
   // Apply permissions to navigation items
-  setElementVisibility("nav-inventory", perms.inventory === true);
-  setElementVisibility("nav-reports", perms.reports === true);
-  setElementVisibility(
-    "nav-settings",
+  // IMPORTANT: Check both permissions and role-based access
+
+  // Inventory tab - show if user has inventory permission OR is manager/admin
+  const showInventory =
+    perms.inventory === true || userRole === "admin" || userRole === "manager";
+  setElementVisibility("nav-inventory", showInventory);
+
+  // Reports tab - show if user has reports permission OR is manager/admin
+  const showReports =
+    perms.reports === true || userRole === "admin" || userRole === "manager";
+  setElementVisibility("nav-reports", showReports);
+
+  // Settings tab - show if user has settings OR manageUsers permission, or is admin
+  const showSettings =
     perms.settings === true ||
-      perms.manageUsers === true ||
-      userRole === "admin",
-  );
+    perms.manageUsers === true ||
+    userRole === "admin";
+  setElementVisibility("nav-settings", showSettings);
 
   // Kitchen tab - allow for cooks AND if kitchen permission is true
-  const showKitchen = userRole === "cook" || perms.kitchen === true;
+  const showKitchen =
+    perms.kitchen === true || userRole === "cook" || userRole === "admin";
   setElementVisibility("nav-kitchen", showKitchen);
 
   // POS tab - allow for cashier, waiter, bartender roles OR if pos permission is true
   const showPOS =
     perms.pos === true ||
+    userRole === "admin" ||
     userRole === "cashier" ||
     userRole === "waiter" ||
     userRole === "bartender";
   setElementVisibility("nav-pos", showPOS);
 
-  // Overview tab - hide for cooks only
+  // Overview tab - always show except for cooks (cooks only see kitchen)
   const showOverview = userRole !== "cook";
   setElementVisibility("nav-overview", showOverview);
 
-  // INVENTORY ACTION BUTTONS - Show if user has inventory permission
-  setElementVisibility("inventory-actions", perms.inventory === true);
+  // If no tabs are visible, at least show overview or pos as fallback
+  const anyVisible =
+    showOverview ||
+    showPOS ||
+    showKitchen ||
+    showInventory ||
+    showReports ||
+    showSettings;
+  if (!anyVisible) {
+    console.warn("⚠️ No tabs visible! Forcing overview tab to be visible.");
+    setElementVisibility("nav-overview", true);
+  }
 
-  // KITCHEN CLEAR BUTTON - Show if user has reports.print or settings permission
+  // Inventory action buttons - Show if user has inventory permission
+  const showInventoryActions =
+    perms.inventory === true || userRole === "admin" || userRole === "manager";
+  setElementVisibility("inventory-actions", showInventoryActions);
+
+  // Inventory table actions header
+  const inventoryActionsHeader = document.getElementById(
+    "inventory-actions-header",
+  );
+  if (inventoryActionsHeader) {
+    inventoryActionsHeader.style.display = showInventoryActions
+      ? "table-cell"
+      : "none";
+  }
+
+  // Kitchen clear button
   const showClearButton =
     perms.reports === true || perms.settings === true || userRole === "admin";
   const clearBtn = document.getElementById("clear-completed-btn");
   if (clearBtn) {
     clearBtn.style.display = showClearButton ? "inline-flex" : "none";
-    console.log(
-      `   clear-completed-btn: ${showClearButton ? "SHOWN" : "HIDDEN"}`,
-    );
   }
 
   console.log("✅ Permissions applied:", {
-    showInventory: perms.inventory,
-    showInventoryActions: perms.inventory,
-    showReports: perms.reports,
-    showSettings:
-      perms.settings === true ||
-      perms.manageUsers === true ||
-      userRole === "admin",
-    showKitchen: showKitchen,
-    showPOS: showPOS,
     showOverview: showOverview,
+    showPOS: showPOS,
+    showKitchen: showKitchen,
+    showInventory: showInventory,
+    showReports: showReports,
+    showSettings: showSettings,
+    showInventoryActions: showInventoryActions,
     showClearButton: showClearButton,
   });
+
+  // If current tab is hidden, switch to first visible tab
+  const currentActiveNav = document.querySelector(".nav-item.active");
+  const currentTabId = currentActiveNav?.getAttribute("id");
+
+  if (currentTabId) {
+    const isCurrentVisible =
+      document.getElementById(currentTabId)?.style.display !== "none";
+    if (!isCurrentVisible) {
+      // Find first visible tab and switch to it
+      const firstVisibleNav = Array.from(
+        document.querySelectorAll(".nav-item"),
+      ).find((item) => item.style.display !== "none");
+      if (firstVisibleNav) {
+        const onclickAttr = firstVisibleNav.getAttribute("onclick");
+        const match = onclickAttr?.match(/switchTab\('([^']+)'/);
+        if (match && match[1]) {
+          console.log(`🔄 Switching to first visible tab: ${match[1]}`);
+          switchTab(match[1]);
+        }
+      }
+    }
+  }
+}
+
+function updateDynamicPermissions() {
+  // Hide/show edit/delete buttons in tables based on permissions
+  const editButtons = document.querySelectorAll(
+    ".edit-inventory-btn, .edit-menu-btn, .edit-customer-btn",
+  );
+  const deleteButtons = document.querySelectorAll(
+    ".delete-inventory-btn, .delete-menu-btn, .delete-customer-btn",
+  );
+
+  if (!hasPermission("inventory.edit")) {
+    editButtons.forEach((btn) => (btn.style.display = "none"));
+  }
+
+  if (!hasPermission("inventory.delete")) {
+    deleteButtons.forEach((btn) => (btn.style.display = "none"));
+  }
 }
 
 function hasPermission(permission) {
-  console.log(`hasPermission called with: "${permission}"`);
+  console.log(`🔐 hasPermission called with: "${permission}"`);
 
   // First check: if user doesn't exist
   if (!currentUser) {
-    console.warn(`hasPermission(${permission}) - No currentUser`);
+    console.warn(
+      `hasPermission(${permission}) - No currentUser, returning false`,
+    );
     return false;
   }
 
@@ -7637,48 +7879,65 @@ function hasPermission(permission) {
     return true;
   }
 
+  // Check for exact permission match in granular permissions
+  if (currentUser.permissions_granular) {
+    if (currentUser.permissions_granular[permission] === true) {
+      console.log(`hasPermission(${permission}) => true (granular match)`);
+      return true;
+    }
+  }
+
+  // Handle legacy permission names
+  const legacyToGranular = {
+    pos: ["pos.view_menu", "pos.add_to_cart", "pos.process_payment"],
+    kitchen: ["kitchen.view_orders", "kitchen.update_status"],
+    inventory: ["inventory.view", "inventory.add", "inventory.edit"],
+    reports: ["reports.view_sales", "reports.export"],
+    settings: ["settings.restaurant", "settings.tax", "settings.currency"],
+    manageUsers: [
+      "users.create",
+      "users.edit",
+      "users.delete",
+      "users.assign_permissions",
+    ],
+  };
+
+  if (legacyToGranular[permission]) {
+    const hasAny = legacyToGranular[permission].some(
+      (p) =>
+        currentUser.permissions_granular &&
+        currentUser.permissions_granular[p] === true,
+    );
+    if (hasAny) {
+      console.log(`hasPermission(${permission}) => true (mapped to granular)`);
+      return true;
+    }
+  }
+
+  // Fallback to legacy permissions object
+  if (currentUser.permissions && currentUser.permissions[permission] === true) {
+    console.log(`hasPermission(${permission}) => true (legacy permissions)`);
+    return true;
+  }
+
   // Special role-based permissions
   if (permission === "kitchen" && currentUser.role === "cook") {
-    console.log(
-      `hasPermission(${permission}) => true (cook role gives kitchen)`,
-    );
+    console.log(`hasPermission(${permission}) => true (cook role override)`);
     return true;
   }
 
   if (
     permission === "pos" &&
-    (currentUser.role === "cashier" ||
-      currentUser.role === "waiter" ||
-      currentUser.role === "bartender")
+    ["cashier", "waiter", "bartender"].includes(currentUser.role)
   ) {
     console.log(
-      `hasPermission(${permission}) => true (${currentUser.role} role gives POS)`,
+      `hasPermission(${permission}) => true (${currentUser.role} role override)`,
     );
     return true;
   }
 
-  // CRITICAL FIX: Check the permissions object directly
-  // The backend sends: {pos: true, kitchen: true, inventory: true, reports: true, settings: false}
-  let hasPerm = false;
-
-  // Try direct permissions object (most common)
-  if (currentUser.permissions && currentUser.permissions[permission] === true) {
-    hasPerm = true;
-  }
-
-  // Also check permissions_granular for granular permissions
-  if (
-    !hasPerm &&
-    currentUser.permissions_granular &&
-    currentUser.permissions_granular[permission] === true
-  ) {
-    hasPerm = true;
-  }
-
-  console.log(
-    `hasPermission(${permission}) => ${hasPerm} (role: ${currentUser.role}, permissions.${permission}: ${currentUser.permissions?.[permission]})`,
-  );
-  return hasPerm;
+  console.log(`hasPermission(${permission}) => false (no match found)`);
+  return false;
 }
 
 // =============================================
@@ -7693,24 +7952,34 @@ async function loadUsers() {
   try {
     const response = await fetch("/api/users", {
       credentials: "include",
+      headers: { "Cache-Control": "no-cache" },
     });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
     const data = await response.json();
 
-    if (data.success) {
-      users = data.users || [];
+    if (data.success && data.users) {
+      users = data.users;
+      localStorage.setItem("users", JSON.stringify(users));
+      console.log(`✅ Loaded ${users.length} users from API`);
+      return users;
     } else {
-      // Fallback to localStorage
-      const saved = localStorage.getItem("users");
-      users = saved ? JSON.parse(saved) : [];
+      throw new Error("API returned no users");
     }
   } catch (error) {
-    console.error("Error loading users:", error);
-    // Fallback to localStorage
+    console.error("API failed, using localStorage:", error);
     const saved = localStorage.getItem("users");
-    users = saved ? JSON.parse(saved) : [];
+    if (saved) {
+      users = JSON.parse(saved);
+      console.log(`✅ Loaded ${users.length} users from localStorage`);
+      return users;
+    }
+    users = [];
+    return [];
   }
-
-  return users;
 }
 
 // Save users to localStorage as fallback
@@ -7726,13 +7995,18 @@ async function openUserManagement() {
   }
 
   // Show loading state
-  document.getElementById("users-list").innerHTML =
-    '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Loading users...</div>';
+  document.getElementById("users-list").innerHTML = `
+    <div class="loading">
+      <i class="fas fa-spinner fa-spin"></i> Loading users...
+    </div>
+  `;
 
   // Show modal immediately
-  document.getElementById("user-management-modal").style.display = "flex";
+  const modal = document.getElementById("user-management-modal");
+  if (modal) {
+    modal.style.display = "flex";
+  }
 
-  // Load users
   await loadUsers();
 
   // Load branches for the permission section
@@ -7745,7 +8019,7 @@ async function openUserManagement() {
   // Populate branch selects
   populateBranchSelects();
 
-  // Render users list
+  // Render users list (now users array has data!)
   renderUsersList(users);
 
   // Clear add user form
@@ -7753,12 +8027,6 @@ async function openUserManagement() {
 
   // Update role preview
   updateRolePreview();
-
-  const modal = document.getElementById("user-management-modal");
-  const customerModal = document.getElementById("customer-management-modal");
-
-  modal.style.display = "flex";
-  bringModalToFront(modal);
 }
 
 // Close user management modal
@@ -8053,7 +8321,7 @@ async function addNewUser() {
     "new-user-manage-branches",
   ).checked;
 
-  // Get assigned branches - handle case where no branches exist
+  // Get assigned branches
   const branchSelect = document.getElementById("new-user-assigned-branches");
   let assignedBranches = [];
 
@@ -8063,11 +8331,8 @@ async function addNewUser() {
     );
   }
 
-  // If no branches assigned and user is not admin/manager who can view all,
-  // assign to current branch if available
   if (assignedBranches.length === 0 && !viewAllBranches && currentBranch) {
     assignedBranches = [currentBranch.id.toString()];
-    console.log("Auto-assigning to current branch:", currentBranch.id);
   }
 
   if (!name) {
@@ -8082,17 +8347,22 @@ async function addNewUser() {
 
   const permissions = getPermissionsForRole(role);
 
+  // CRITICAL: Create user object WITHOUT an 'id' field
+  // Let the database generate the ID
   const newUser = {
     name: name,
     pin: pin,
+    email: document.getElementById("new-user-email")?.value || "",
     role: role,
     permissions: permissions,
+    role_template: role, // Store the template for reference
     branchPermissions: {
       viewAllBranches: viewAllBranches,
       canSwitchBranch: canSwitchBranch,
       canManageBranches: canManageBranches,
       assignedBranches: assignedBranches,
     },
+    // DO NOT include 'id' here - let the backend generate it
   };
 
   const addBtn = document.querySelector('button[onclick="addNewUser()"]');
@@ -8102,7 +8372,7 @@ async function addNewUser() {
   addBtn.disabled = true;
 
   try {
-    console.log("Sending user data:", newUser); // Debug log
+    console.log("Sending user data:", newUser);
 
     const response = await fetch("/api/users", {
       method: "POST",
@@ -8112,10 +8382,10 @@ async function addNewUser() {
     });
 
     const data = await response.json();
-    console.log("Response:", data); // Debug log
+    console.log("Response:", data);
 
     if (data.success) {
-      console.log("✅ User saved to DATABASE");
+      console.log(`✅ User saved to DATABASE with ID: ${data.id}`);
 
       await loadUsers();
       renderUsersList(users);
@@ -8179,15 +8449,22 @@ function getPermissionsForRole(role) {
 // Render users list with branch information
 function renderUsersList(users) {
   const list = document.getElementById("users-list");
-  if (!list) return;
+  if (!list) {
+    console.error("Users list element not found!");
+    return;
+  }
+
+  console.log("Rendering users list with", users?.length || 0, "users");
+  console.log("Users data:", users);
 
   if (!users || users.length === 0) {
+    console.log("No users to display, showing empty state");
     list.innerHTML = `
-      <div class="empty-state">
-        <i class="fas fa-users" style="font-size: 48px; opacity: 0.3; margin-bottom: 15px;"></i>
-        <p>No users found. Add your first user above.</p>
-      </div>
-    `;
+            <div class="empty-state">
+                <i class="fas fa-users" style="font-size: 48px; opacity: 0.3; margin-bottom: 15px;"></i>
+                <p>No users found. Add your first user above.</p>
+            </div>
+        `;
     return;
   }
 
@@ -8212,79 +8489,100 @@ function renderUsersList(users) {
             ? "fa-utensils"
             : "fa-user";
 
-    // Build branch text
+    // Build branch text with proper fallback
     let branchText = "";
-    if (user.branchPermissions) {
-      if (user.branchPermissions.viewAllBranches) {
-        branchText =
-          '<span class="branch-badge all-branches"><i class="fas fa-globe"></i> All Branches</span>';
-      } else if (
-        user.branchPermissions.assignedBranches &&
-        user.branchPermissions.assignedBranches.length > 0
-      ) {
-        const branchCount = user.branchPermissions.assignedBranches.length;
-        branchText = `<span class="branch-badge"><i class="fas fa-code-branch"></i> ${branchCount} Branch(es)</span>`;
-      } else {
-        branchText =
-          '<span class="branch-badge no-branch"><i class="fas fa-times-circle"></i> No Branch</span>';
-      }
+    const branchPerms = user.branch_permissions || user.branchPermissions || {};
+
+    if (branchPerms.viewAllBranches) {
+      branchText =
+        '<span class="branch-badge all-branches"><i class="fas fa-globe"></i> All Branches</span>';
+    } else if (
+      branchPerms.assignedBranches &&
+      branchPerms.assignedBranches.length > 0
+    ) {
+      const branchCount = branchPerms.assignedBranches.length;
+      branchText = `<span class="branch-badge"><i class="fas fa-code-branch"></i> ${branchCount} Branch(es)</span>`;
+    } else if (user.branch_id) {
+      branchText =
+        '<span class="branch-badge"><i class="fas fa-building"></i> Single Branch</span>';
+    } else {
+      branchText =
+        '<span class="branch-badge no-branch"><i class="fas fa-times-circle"></i> No Branch</span>';
     }
 
+    // Get template display name
+    const templateName =
+      user.role_template || getTemplateNameFromRole(user.role);
+    const templateDisplay =
+      templateName !== user.role ? ` (${templateName})` : "";
+
     html += `
-      <div class="user-item ${isCurrentUser ? "current-user" : ""}" id="user-item-${user.id}">
-        <div class="user-item-info">
-          <div class="user-item-avatar">
-            <i class="fas fa-user-circle"></i>
-          </div>
-          <div class="user-item-details">
-            <div class="user-item-name">
-              ${escapeHtml(user.name)}
-              ${isCurrentUser ? '<span class="current-user-badge">(You)</span>' : ""}
+            <div class="user-item ${isCurrentUser ? "current-user" : ""}" id="user-item-${user.id}">
+                <div class="user-item-info">
+                    <div class="user-item-avatar">
+                        <i class="fas fa-user-circle"></i>
+                    </div>
+                    <div class="user-item-details">
+                        <div class="user-item-name">
+                            ${escapeHtml(user.name)}
+                            ${isCurrentUser ? '<span class="current-user-badge">(You)</span>' : ""}
+                        </div>
+                        <div class="user-item-metadata">
+                            <span class="user-item-role role-${roleClass}">
+                                <i class="fas ${roleIcon}"></i> 
+                                ${escapeHtml(user.role)}${templateDisplay}
+                            </span>
+                            <span class="user-item-pin">
+                                <i class="fas fa-key"></i> PIN: ••••••••
+                            </span>
+                            ${branchText}
+                            ${user.email ? `<span class="user-item-email"><i class="fas fa-envelope"></i> ${escapeHtml(user.email)}</span>` : ""}
+                        </div>
+                    </div>
+                </div>
+                <div class="user-item-actions" data-user-id="${user.id}">
+                    <!-- Edit Button -->
+                    <button class="btn-sm btn-primary edit-user-btn" data-user-id="${user.id}" title="Edit User">
+                        <i class="fas fa-edit"></i>
+                    </button>
+                    
+                    <!-- Granular permission button -->
+                    <button class="btn-sm btn-info" onclick="editGranularPermissions(${user.id})" title="Granular Permissions">
+                        <i class="fas fa-lock"></i>
+                    </button>
+                    
+                    ${
+                      !isCurrentUser
+                        ? `
+                        <button class="btn-sm btn-warning reset-pin-btn" data-user-id="${user.id}" title="Reset PIN">
+                            <i class="fas fa-key"></i>
+                        </button>
+                        <button class="btn-sm btn-danger delete-user-btn" data-user-id="${user.id}" title="Delete User">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    `
+                        : ""
+                    }
+                </div>
             </div>
-            <div class="user-item-metadata">
-              <span class="user-item-role role-${roleClass}">
-                <i class="fas ${roleIcon}"></i> 
-                ${escapeHtml(__(user.role))}
-              </span>
-              <span class="user-item-pin">
-                <i class="fas fa-key"></i> PIN: ••••••••
-              </span>
-              ${branchText}
-            </div>
-          </div>
-        </div>
-        <div class="user-item-actions" data-user-id="${user.id}">
-          <!-- Edit Button -->
-          <button class="btn-sm btn-primary edit-user-btn" data-user-id="${user.id}" title="Edit User">
-            <i class="fas fa-edit"></i>
-          </button>
-          
-          <!-- Granular permission button -->
-          <button class="btn-sm btn-info" onclick="editGranularPermissions(${user.id})" title="Granular Permissions">
-            <i class="fas fa-lock"></i>
-          </button>
-          
-          ${
-            !isCurrentUser
-              ? `
-            <button class="btn-sm btn-warning reset-pin-btn" data-user-id="${user.id}" title="Reset PIN">
-              <i class="fas fa-key"></i>
-            </button>
-            <button class="btn-sm btn-danger delete-user-btn" data-user-id="${user.id}" title="Delete User">
-              <i class="fas fa-trash"></i>
-            </button>
-          `
-              : ""
-          }
-        </div>
-      </div>
-    `;
+        `;
   });
 
   list.innerHTML = html;
+  console.log("Users list rendered with", users.length, "items");
 
   // Attach event listeners to buttons
   attachUserActionListeners();
+}
+
+function getTemplateNameFromRole(role) {
+  const roleToTemplate = {
+    admin: "admin",
+    manager: "manager",
+    cook: "cook",
+    staff: "cashier",
+  };
+  return roleToTemplate[role] || "cashier";
 }
 
 function attachUserActionListeners() {
@@ -8353,9 +8651,20 @@ async function editUser(userId) {
   document.getElementById("edit-user-id").value = user.id;
   document.getElementById("edit-user-name").value = user.name || "";
   document.getElementById("edit-user-pin").value = "";
-  document.getElementById("edit-user-role").value = user.role || "staff";
 
-  // Set branch permissions
+  // Set role (use role_template if available, otherwise role)
+  const roleTemplate = user.role_template || getTemplateNameFromRole(user.role);
+  document.getElementById("edit-user-role").value = roleTemplate;
+
+  // Set branch permissions with proper fallback
+  const branchPerms = user.branch_permissions ||
+    user.branchPermissions || {
+      viewAllBranches: false,
+      canSwitchBranch: false,
+      canManageBranches: false,
+      assignedBranches: [],
+    };
+
   const viewAllBranches = document.getElementById(
     "edit-user-view-all-branches",
   );
@@ -8363,49 +8672,33 @@ async function editUser(userId) {
   const manageBranches = document.getElementById("edit-user-manage-branches");
   const branchSelect = document.getElementById("edit-user-assigned-branches");
 
-  if (user.branchPermissions) {
-    viewAllBranches.checked = user.branchPermissions.viewAllBranches || false;
-    switchBranch.checked = user.branchPermissions.canSwitchBranch || false;
-    manageBranches.checked = user.branchPermissions.canManageBranches || false;
+  if (viewAllBranches)
+    viewAllBranches.checked = branchPerms.viewAllBranches || false;
+  if (switchBranch) switchBranch.checked = branchPerms.canSwitchBranch || false;
+  if (manageBranches)
+    manageBranches.checked = branchPerms.canManageBranches || false;
 
-    // Set assigned branches
-    if (branchSelect && user.branchPermissions.assignedBranches) {
-      const options = Array.from(branchSelect.options);
-      options.forEach((opt) => {
-        opt.selected = user.branchPermissions.assignedBranches.includes(
-          opt.value,
-        );
-      });
-    }
-  } else {
-    // Default for existing users without branch permissions
-    if (user.role === "admin" || user.role === "manager") {
-      viewAllBranches.checked = true;
-      switchBranch.checked = true;
-      manageBranches.checked = user.role === "admin";
-
-      if (branchSelect) {
-        const options = Array.from(branchSelect.options);
-        options.forEach((opt) => (opt.selected = true));
-      }
-    } else {
-      viewAllBranches.checked = false;
-      switchBranch.checked = false;
-      manageBranches.checked = false;
-
-      if (branchSelect && currentBranch) {
-        const options = Array.from(branchSelect.options);
-        options.forEach((opt) => {
-          opt.selected = opt.value == currentBranch.id;
-        });
-      }
-    }
+  // Set assigned branches
+  if (branchSelect && branchPerms.assignedBranches) {
+    const options = Array.from(branchSelect.options);
+    options.forEach((opt) => {
+      opt.selected = branchPerms.assignedBranches.includes(opt.value);
+    });
+  } else if (
+    branchSelect &&
+    !branchPerms.assignedBranches &&
+    !branchPerms.viewAllBranches
+  ) {
+    // Default: assign current branch
+    const options = Array.from(branchSelect.options);
+    options.forEach((opt) => {
+      opt.selected = currentBranch && opt.value == currentBranch.id;
+    });
   }
 
   updateSelectedBranchesDisplay("edit");
 
-  // IMPORTANT: Don't close the parent modal, just open the edit modal on top
-  // The edit modal will be layered above the user management modal
+  // IMPORTANT: Open edit modal on top
   const modal = document.getElementById("edit-user-modal");
   if (modal) {
     modal.style.display = "flex";
@@ -8424,18 +8717,15 @@ async function saveUserChanges() {
   const userId = parseInt(document.getElementById("edit-user-id").value);
   const name = document.getElementById("edit-user-name").value.trim();
   const pin = document.getElementById("edit-user-pin").value;
-  const role = document.getElementById("edit-user-role").value;
+  const roleTemplate = document.getElementById("edit-user-role").value;
 
   // Get branch permissions
-  const viewAllBranches = document.getElementById(
-    "edit-user-view-all-branches",
-  ).checked;
-  const canSwitchBranch = document.getElementById(
-    "edit-user-switch-branch",
-  ).checked;
-  const canManageBranches = document.getElementById(
-    "edit-user-manage-branches",
-  ).checked;
+  const viewAllBranches =
+    document.getElementById("edit-user-view-all-branches")?.checked || false;
+  const canSwitchBranch =
+    document.getElementById("edit-user-switch-branch")?.checked || false;
+  const canManageBranches =
+    document.getElementById("edit-user-manage-branches")?.checked || false;
 
   // Get assigned branches
   const select = document.getElementById("edit-user-assigned-branches");
@@ -8443,17 +8733,21 @@ async function saveUserChanges() {
     ? Array.from(select.selectedOptions).map((opt) => opt.value)
     : [];
 
+  // Validation
   if (!name) {
     showNotification("Please enter user name", "error");
     return;
   }
 
-  const permissions = getPermissionsForRole(role);
+  if (pin && (pin.length < 6 || pin.length > 8 || !/^\d+$/.test(pin))) {
+    showNotification("PIN must be 6-8 digits", "error");
+    return;
+  }
 
+  // Build update data
   const updateData = {
     name: name,
-    role: role,
-    permissions: permissions,
+    role_template: roleTemplate,
     branchPermissions: {
       viewAllBranches: viewAllBranches,
       canSwitchBranch: canSwitchBranch,
@@ -8464,10 +8758,6 @@ async function saveUserChanges() {
 
   // Only include PIN if it was entered
   if (pin) {
-    if (pin.length < 6 || pin.length > 8 || !/^\d+$/.test(pin)) {
-      showNotification("PIN must be 6-8 digits", "error");
-      return;
-    }
     updateData.pin = pin;
   }
 
@@ -8480,9 +8770,7 @@ async function saveUserChanges() {
   try {
     const response = await fetch(`/api/users/${userId}`, {
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: { "Content-Type": "application/json" },
       credentials: "include",
       body: JSON.stringify(updateData),
     });
@@ -8492,51 +8780,29 @@ async function saveUserChanges() {
     if (data.success) {
       closeEditUserModal();
       await openUserManagement(); // This will reload the users list
-      addAuditLog(currentUser.name, "UPDATE", `Updated user: ${name}`);
-      showNotification("User updated successfully", "success");
+
+      // If this was the current user, show notification that they need to re-login for changes to take effect
+      if (currentUser && currentUser.id === userId) {
+        showNotification(
+          "Your permissions have been updated. Please log out and back in for changes to take effect.",
+          "warning",
+        );
+      } else {
+        showNotification("User updated successfully", "success");
+      }
+
+      if (typeof addAuditLog === "function") {
+        addAuditLog(currentUser?.name, "UPDATE", `Updated user: ${name}`);
+      }
     } else {
       showNotification(data.error || "Failed to update user", "error");
-      saveBtn.innerHTML = originalText;
-      saveBtn.disabled = false;
     }
   } catch (error) {
     console.error("Failed to update user:", error);
-
-    // Update in localStorage as fallback
-    const userIndex = users.findIndex((u) => u.id === userId);
-    if (userIndex !== -1) {
-      if (pin) {
-        // Hash the PIN if needed
-        let hashedPin = pin;
-        const sampleUser = users.find((u) => u.pin && u.pin.length === 64);
-        if (sampleUser && typeof hashPIN === "function") {
-          try {
-            hashedPin = await hashPIN(pin);
-          } catch (e) {}
-        }
-        users[userIndex].pin = hashedPin;
-      }
-      users[userIndex].name = name;
-      users[userIndex].role = role;
-      users[userIndex].permissions = permissions;
-      users[userIndex].branchPermissions = {
-        viewAllBranches: viewAllBranches,
-        canSwitchBranch: canSwitchBranch,
-        canManageBranches: canManageBranches,
-        assignedBranches: assignedBranches,
-      };
-
-      saveUsersToLocal();
-
-      closeEditUserModal();
-      await openUserManagement();
-      addAuditLog(
-        currentUser.name,
-        "UPDATE",
-        `Updated user: ${name} (offline mode)`,
-      );
-      showNotification("User updated successfully (offline mode)", "success");
-    }
+    showNotification("Network error. Please try again.", "error");
+  } finally {
+    saveBtn.innerHTML = originalText;
+    saveBtn.disabled = false;
   }
 }
 
@@ -10682,6 +10948,15 @@ function loadReports() {
 }
 
 async function loadAllData() {
+  console.log("🔄 loadAllData called");
+
+  // First, ensure permissions are applied
+  if (currentUser) {
+    console.log("📋 Applying permissions for user:", currentUser.name);
+    applyPermissions();
+  }
+
+  // Then load all data
   await loadMenuItems();
   await loadInventory();
   await loadSavedKitchenOrders();
@@ -10700,6 +10975,13 @@ async function loadAllData() {
   if (hasPermission("reports")) {
     loadReports();
   }
+
+  // Re-apply permissions after data load (in case any dynamic elements were added)
+  setTimeout(() => {
+    if (currentUser) {
+      applyPermissions();
+    }
+  }, 500);
 }
 
 async function refreshData() {
@@ -13589,7 +13871,13 @@ function editCustomer(customerId) {
   document.getElementById("loyalty-points-group").style.display = "block";
   document.getElementById("customer-modal-title").textContent = "Edit Customer";
 
-  document.getElementById("customer-modal").style.display = "flex";
+  // Open the modal
+  const modal = document.getElementById("customer-modal");
+  if (modal) {
+    modal.style.display = "flex";
+    // Set z-index to ensure it's above other modals
+    modal.style.zIndex = "10001";
+  }
 }
 
 // Close customer modal
@@ -20227,6 +20515,16 @@ async function deleteSection(sectionId) {
 
 // Load tables - ALWAYS use current branch
 async function loadTables() {
+  let retries = 0;
+  while ((!currentUser || !currentBranch) && retries < 10) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    retries++;
+  }
+
+  if (!currentUser || !currentBranch) {
+    console.error("Cannot load tables: user or branch not initialized");
+    return;
+  }
   if (!currentUser || !currentUser.id || !currentBranch?.id) {
     console.log(
       "Skipping loadTables: user or branch not initialized yet",
@@ -29421,7 +29719,10 @@ async function loadMpesaConfig() {
 
     if (data.success && data.config) {
       currentMpesaConfig = data.config;
-      console.log("✅ M-Pesa config loaded. Has credentials:", data.config.consumer_key_set);
+      console.log(
+        "✅ M-Pesa config loaded. Has credentials:",
+        data.config.consumer_key_set,
+      );
 
       // Populate form
       document.getElementById("mpesa-business-name").value =
@@ -29444,7 +29745,7 @@ async function loadMpesaConfig() {
       document.getElementById("mpesa-consumer-key").value = "";
       document.getElementById("mpesa-consumer-secret").value = "";
       document.getElementById("mpesa-passkey").value = "";
-      
+
       // Add a note that credentials are already configured
       const credentialNote = document.createElement("div");
       credentialNote.id = "credential-status-note";
@@ -29457,11 +29758,11 @@ async function loadMpesaConfig() {
         Leave credential fields blank to keep existing credentials, 
         or enter new values to update them.
       `;
-      
+
       // Remove existing note if present
       const existingNote = document.getElementById("credential-status-note");
       if (existingNote) existingNote.remove();
-      
+
       // Add note after the passkey field
       const passkeyField = document.getElementById("mpesa-passkey");
       if (passkeyField && data.config.consumer_key_set) {
@@ -29502,7 +29803,7 @@ async function loadMpesaConfig() {
       clearMpesaForm();
       document.getElementById("delete-mpesa-btn").style.display = "none";
       updateMpesaStatusBadge(false);
-      
+
       // Remove credential note if exists
       const existingNote = document.getElementById("credential-status-note");
       if (existingNote) existingNote.remove();
@@ -29559,17 +29860,24 @@ async function saveMpesaConfig() {
     business_name: document.getElementById("mpesa-business-name").value.trim(),
     shortcode: document.getElementById("mpesa-shortcode").value.trim(),
     till_number: document.getElementById("mpesa-till-number").value.trim(),
-    environment: document.querySelector('input[name="environment"]:checked').value,
-    payment_method: document.querySelector('input[name="payment_method"]:checked').value,
-    min_amount: parseFloat(document.getElementById("mpesa-min-amount").value) || 1,
-    max_amount: parseFloat(document.getElementById("mpesa-max-amount").value) || 150000,
+    environment: document.querySelector('input[name="environment"]:checked')
+      .value,
+    payment_method: document.querySelector(
+      'input[name="payment_method"]:checked',
+    ).value,
+    min_amount:
+      parseFloat(document.getElementById("mpesa-min-amount").value) || 1,
+    max_amount:
+      parseFloat(document.getElementById("mpesa-max-amount").value) || 150000,
     callback_url: document.getElementById("mpesa-callback-url").value.trim(),
     is_active: document.getElementById("mpesa-is-active").checked,
   };
 
   // CRITICAL FIX: Only include credentials if they were entered
   // Otherwise, preserve existing values (don't overwrite with empty)
-  const consumerKey = document.getElementById("mpesa-consumer-key").value.trim();
+  const consumerKey = document
+    .getElementById("mpesa-consumer-key")
+    .value.trim();
   const consumerSecret = document.getElementById("mpesa-consumer-secret").value;
   const passkey = document.getElementById("mpesa-passkey").value;
 
@@ -29595,10 +29903,17 @@ async function saveMpesaConfig() {
   }
 
   // Only require credentials on first setup
-  const hasExistingCredentials = currentMpesaConfig && currentMpesaConfig.consumer_key_set;
-  if (!hasExistingCredentials && (!config.consumer_key || !config.consumer_secret || !config.passkey)) {
+  const hasExistingCredentials =
+    currentMpesaConfig && currentMpesaConfig.consumer_key_set;
+  if (
+    !hasExistingCredentials &&
+    (!config.consumer_key || !config.consumer_secret || !config.passkey)
+  ) {
     if (!config.preserve_credentials) {
-      showNotification("Please enter all API credentials for first-time setup", "error");
+      showNotification(
+        "Please enter all API credentials for first-time setup",
+        "error",
+      );
       return;
     }
   }
@@ -29623,7 +29938,7 @@ async function saveMpesaConfig() {
       closeMpesaSettingsModal();
       updateMpesaStatusBadge(true);
       await checkMpesaStatus();
-      
+
       // Clear the credential fields from the form for security
       document.getElementById("mpesa-consumer-key").value = "";
       document.getElementById("mpesa-consumer-secret").value = "";
@@ -29653,21 +29968,32 @@ async function testMpesaConfig() {
     consumer_key: document.getElementById("mpesa-consumer-key").value.trim(),
     consumer_secret: document.getElementById("mpesa-consumer-secret").value,
     passkey: document.getElementById("mpesa-passkey").value,
-    environment: document.querySelector('input[name="environment"]:checked').value,
-    payment_method: document.querySelector('input[name="payment_method"]:checked').value,
-    min_amount: parseFloat(document.getElementById("mpesa-min-amount").value) || 1,
-    max_amount: parseFloat(document.getElementById("mpesa-max-amount").value) || 150000,
+    environment: document.querySelector('input[name="environment"]:checked')
+      .value,
+    payment_method: document.querySelector(
+      'input[name="payment_method"]:checked',
+    ).value,
+    min_amount:
+      parseFloat(document.getElementById("mpesa-min-amount").value) || 1,
+    max_amount:
+      parseFloat(document.getElementById("mpesa-max-amount").value) || 150000,
     callback_url: document.getElementById("mpesa-callback-url").value.trim(),
     is_active: document.getElementById("mpesa-is-active").checked,
   };
 
   if (!config.shortcode) {
-    showNotification("Please enter your Paybill/Till number before testing.", "error");
+    showNotification(
+      "Please enter your Paybill/Till number before testing.",
+      "error",
+    );
     return;
   }
 
   if (!config.consumer_key || !config.consumer_secret || !config.passkey) {
-    showNotification("Please enter your M-Pesa API credentials before testing.", "error");
+    showNotification(
+      "Please enter your M-Pesa API credentials before testing.",
+      "error",
+    );
     return;
   }
 
@@ -30105,6 +30431,59 @@ window.login = async function () {
     initMpesaWebSocket();
   }
 };
+
+function checkWebSocketHealth() {
+  if (socket && socketConnected) {
+    // Send a ping to verify connection is alive
+    socket.emit("ping", { timestamp: Date.now() });
+
+    // Set timeout to detect stale connection
+    const timeout = setTimeout(() => {
+      if (!socketConnected) {
+        console.warn("WebSocket appears stale, reconnecting...");
+        reconnectWebSocket();
+      }
+    }, 5000);
+
+    socket.once("pong", () => {
+      clearTimeout(timeout);
+    });
+  }
+}
+
+// Run every 30 seconds
+setInterval(checkWebSocketHealth, 30000);
+
+let reconnectAttempts = 0;
+let reconnectTimeout = null;
+
+function reconnectWebSocket() {
+  if (reconnectTimeout) clearTimeout(reconnectTimeout);
+
+  const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), 30000);
+
+  reconnectTimeout = setTimeout(() => {
+    console.log(
+      `Attempting WebSocket reconnect (attempt ${reconnectAttempts + 1})`,
+    );
+    disconnectWebSocket();
+    initWebSocket();
+    reconnectAttempts++;
+  }, delay);
+}
+
+// Call this on disconnect
+socket.on("disconnect", (reason) => {
+  console.log(`WebSocket disconnected: ${reason}`);
+  socketConnected = false;
+  reconnectWebSocket();
+});
+
+// Reset attempts on successful connection
+socket.on("connect", () => {
+  reconnectAttempts = 0;
+  if (reconnectTimeout) clearTimeout(reconnectTimeout);
+});
 
 // Tab switching for settings modal
 document.addEventListener("DOMContentLoaded", function () {
