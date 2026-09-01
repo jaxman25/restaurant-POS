@@ -1,0 +1,147 @@
+Excellent. This gives us the database side of the audit, and there are already a few things worth investigating.
+
+What we know so far
+
+You have 26 physical tables, plus at least one additional database object:
+
+menu_items_with_recipe_status
+
+
+That object appeared in information_schema.columns but did not appear in \dt, which strongly suggests it is a view, not a table.
+
+Your foreign-key structure is generally good. In particular:
+
+Customers → branches
+Customer notes → customers + branches
+Inventory → branches
+Inventory transactions → inventory items
+Recipes → menu items + inventory
+Restaurant tables → branches + sections
+Occupancy history → restaurant tables + branches
+M-Pesa → branches
+Users → branches
+Customer segmentation → customers + segments
+
+However, I see some potentially important gaps.
+
+Potential issue #1 — Sales/orders aren't represented by an obvious order table
+
+You have:
+
+daily_sales
+kitchen_orders
+mpesa_transactions
+
+
+but there is no obvious orders table.
+
+Yet several tables contain things such as:
+
+order_id
+order_number
+current_order_id
+
+
+For example:
+
+daily_sales.order_number
+daily_sales.customer_id
+kitchen_orders.order_number
+restaurant_tables.current_order_id
+mpesa_transactions.order_id
+inventory_transactions.order_id
+customer_feedback.order_id
+
+Those columns don't currently have foreign keys to an orders table.
+
+That may be intentional if your application stores completed sales in daily_sales and keeps active orders elsewhere/in memory, but we should verify it from the code.
+
+Potential issue #2 — mpesa_transactions.sale_id
+
+There is:
+
+mpesa_transactions.sale_id
+
+
+but no foreign key attached to it.
+
+Again, that might be intentional, but we'll check how the application uses it.
+
+Potential issue #3 — encryption_keys
+
+This table has no foreign keys:
+
+encryption_keys
+
+
+That may be perfectly normal because it's a security/configuration table.
+
+Potential issue #4 — idempotency_keys
+
+Similarly, it has:
+
+order_id
+user_id
+branch_id
+
+
+but only branch_id appears to have a foreign key.
+
+We need to see whether order_id is supposed to refer to an order system that isn't represented by a database table.
+
+Now let's audit the application itself
+
+Don't change anything yet.
+
+We need to find out what the application thinks exists.
+
+Run this first:
+
+Get-ChildItem -Recurse -File -Include *.py,*.sql,*.js,*.html |
+    Select-String -Pattern "\b(FROM|JOIN|INTO|UPDATE|DELETE\s+FROM|REFERENCES)\s+[A-Za-z_][A-Za-z0-9_]*" |
+    Out-File table_references.txt
+
+
+Then:
+
+Get-Content table_references.txt
+
+
+Paste the output here.
+
+Also identify the views
+
+Run:
+
+& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h localhost -d restaurant_pos -c "\dv"
+
+
+Then run:
+
+& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h localhost -d restaurant_pos -c "SELECT table_name FROM information_schema.views WHERE table_schema = 'public' ORDER BY table_name;"
+
+And inspect the view
+
+Run:
+
+& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h localhost -d restaurant_pos -c "SELECT definition FROM pg_views WHERE schemaname = 'public' AND viewname = 'menu_items_with_recipe_status';"
+
+Why these three checks matter
+
+We're going to build a matrix like:
+
+Feature	Frontend	Flask/API	DB object	Columns match	FK structure	Status
+Customers	✓	✓	customers	✓	✓	🟢
+Customer notes	✓	✓	customer_visit_notes	✓	✓	🟢
+Inventory	?	?	inventory_items	?	✓	🔎
+Menu	?	?	menu_items	?	✓	🔎
+Recipes	?	?	recipe_ingredients	?	✓	🔎
+Kitchen	?	?	kitchen_orders	?	✓	🔎
+Tables	✓	✓	3 related tables	?	✓	🔎
+M-Pesa	?	?	3 tables	?	partial	🔎
+Sales	?	?	daily_sales	?	partial	🔎
+Customer analytics	?	?	5 tables	?	✓	🔎
+
+The application SQL search is the most important next step, because that's how we'll catch another situation like customer_notes: a feature can appear to have a proper table while the code is actually expecting a different schema.
+
+Send me the output of those three commands, and we'll continue feature-by-feature until we have a complete green/yellow/red audit.
