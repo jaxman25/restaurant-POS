@@ -6,9 +6,9 @@ Run this to check, verify, and manage user PINs in your system
 
 import os
 import sys
-import bcrypt
 from getpass import getpass
 from db import get_db_connection, release_db_connection
+from app import hash_pin
 
 def check_pin_strength(pin):
     """Check PIN strength and provide feedback"""
@@ -118,16 +118,12 @@ def verify_pin_for_user():
             print(f"❌ User with ID {user_id} not found")
             return
         
-        try:
-            pin_bytes = pin.encode('utf-8')
-            hash_bytes = user['pin_hash'].encode('utf-8') if isinstance(user['pin_hash'], str) else user['pin_hash']
-            
-            if bcrypt.checkpw(pin_bytes, hash_bytes):
-                print(f"✅ PIN is CORRECT for user: {user['name']}")
-            else:
-                print(f"❌ PIN is INCORRECT for user: {user['name']}")
-        except Exception as e:
-            print(f"❌ Error verifying PIN: {e}")
+        # Use the same hashing method as the app
+        computed_hash = hash_pin(pin)
+        if computed_hash == user['pin_hash']:
+            print(f"✅ PIN is CORRECT for user: {user['name']}")
+        else:
+            print(f"❌ PIN is INCORRECT for user: {user['name']}")
             
     except Exception as e:
         print(f"❌ Error: {e}")
@@ -136,7 +132,7 @@ def verify_pin_for_user():
             release_db_connection(conn)
 
 def test_pin_hashing():
-    """Test PIN hashing with bcrypt"""
+    """Test PIN hashing with SHA-256 (app's hashing method)"""
     print("\n" + "=" * 60)
     print("PIN Hashing Test")
     print("=" * 60)
@@ -147,21 +143,20 @@ def test_pin_hashing():
     
     print(f"\nTesting PIN: {test_pin}")
     
-    # Test hash generation
+    # Test hash generation using app's hash_pin
     try:
-        salt = bcrypt.gensalt(rounds=12)
-        hash_result = bcrypt.hashpw(test_pin.encode(), salt)
-        print(f"✅ Generated hash: {hash_result.decode()[:60]}...")
+        hash_result = hash_pin(test_pin)
+        print(f"✅ Generated hash: {hash_result[:60]}...")
         
         # Test verification
-        if bcrypt.checkpw(test_pin.encode(), hash_result):
+        if hash_pin(test_pin) == hash_result:
             print("✅ Verification passed!")
         else:
             print("❌ Verification failed!")
             
         # Test wrong PIN
         wrong_pin = "999999"
-        if not bcrypt.checkpw(wrong_pin.encode(), hash_result):
+        if hash_pin(wrong_pin) != hash_result:
             print(f"✅ Wrong PIN '{wrong_pin}' correctly rejected")
         else:
             print("❌ Wrong PIN was accepted!")
@@ -198,7 +193,7 @@ def check_pin_strength_tool():
             print(f"⚠️  {message}")
 
 def check_hash_format():
-    """Check if existing PIN hashes are bcrypt format"""
+    """Check if existing PIN hashes are using the correct format"""
     conn = None
     try:
         conn = get_db_connection()
@@ -215,38 +210,35 @@ def check_hash_format():
         print("PIN Hash Format Check")
         print("=" * 80)
         
-        bcrypt_count = 0
         sha256_count = 0
-        unknown_count = 0
+        other_count = 0
         
         for user in users:
             hash_val = user['pin_hash']
             hash_len = len(hash_val) if hash_val else 0
             
-            # bcrypt hashes are 60 characters and start with $2b$
-            if hash_val and hash_val.startswith('$2b$'):
-                bcrypt_count += 1
-                print(f"✅ User {user['id']}: {user['name']} - bcrypt hash (secure)")
-            elif hash_val and hash_len == 64:
+            # SHA-256 hashes are 64 hex characters
+            if hash_val and hash_len == 64 and all(c in '0123456789abcdef' for c in hash_val.lower()):
                 sha256_count += 1
-                print(f"⚠️  User {user['id']}: {user['name']} - SHA-256 hash (insecure - needs migration)")
+                print(f"✅ User {user['id']}: {user['name']} - SHA-256 hash (app format)")
+            elif hash_val and hash_val.startswith('$2b$'):
+                other_count += 1
+                print(f"⚠️  User {user['id']}: {user['name']} - bcrypt hash (needs migration)")
             elif hash_val:
-                unknown_count += 1
+                other_count += 1
                 print(f"❓ User {user['id']}: {user['name']} - Unknown hash format")
             else:
-                unknown_count += 1
+                other_count += 1
                 print(f"❌ User {user['id']}: {user['name']} - No PIN hash!")
         
         print("=" * 80)
         print(f"Summary:")
-        print(f"  ✅ bcrypt (secure): {bcrypt_count}")
-        print(f"  ⚠️  SHA-256 (needs update): {sha256_count}")
-        print(f"  ❓ Unknown/None: {unknown_count}")
+        print(f"  ✅ SHA-256 (app format): {sha256_count}")
+        print(f"  ⚠️  Other formats: {other_count}")
         
-        if sha256_count > 0:
-            print("\n⚠️  WARNING: Some users have old SHA-256 hashes!")
-            print("   These need to be migrated to bcrypt.")
-            print("   Users will need to reset their PINs.")
+        if other_count > 0:
+            print("\n⚠️  Some users have hashes in non-standard format!")
+            print("   Use reset_pin.py to fix their PINs.")
         
     except Exception as e:
         print(f"❌ Error: {e}")
@@ -262,9 +254,9 @@ def main_menu():
         print("=" * 60)
         print("1. List all users and PIN status")
         print("2. Verify a user's PIN")
-        print("3. Test PIN hashing (bcrypt)")
+        print("3. Test PIN hashing (SHA-256)")
         print("4. Check PIN strength")
-        print("5. Check hash format (bcrypt vs SHA-256)")
+        print("5. Check hash format")
         print("6. Exit")
         print("=" * 60)
         
@@ -286,20 +278,7 @@ def main_menu():
         else:
             print("❌ Invalid option. Please try again.")
 
-if __name__ == '__main__':
-    print("""
-    ╔══════════════════════════════════════════════════════════════╗
-    ║           RESTAURANT POS - PIN MANAGEMENT TOOL               ║
-    ║                                                              ║
-    ║  This tool helps you:                                        ║
-    ║  • List all users and their PIN status                       ║
-    ║  • Verify user PINs                                          ║
-    ║  • Test bcrypt hashing                                       ║
-    ║  • Check PIN strength                                        ║
-    ║  • Identify old SHA-256 hashes needing migration             ║
-    ╚══════════════════════════════════════════════════════════════╝
-    """)
-    
+if __name__ == "__main__":
     try:
         main_menu()
     except KeyboardInterrupt:

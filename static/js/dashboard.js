@@ -188,72 +188,7 @@ const Validators = {
   },
 };
 
-// Single global escape key handler
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    e.preventDefault();
-    UnifiedModalManager.closeTop();
-  }
-});
 
-// Handle clicks outside modal content
-document.addEventListener("click", (e) => {
-  if (e.target.classList.contains("modal")) {
-    // Only close if it's the topmost modal
-    const modalId = e.target.id;
-    if (UnifiedModalManager.isOpen(modalId)) {
-      const topModal =
-        UnifiedModalManager.openModals[
-          UnifiedModalManager.openModals.length - 1
-        ];
-      if (topModal && topModal.id === modalId) {
-        // Check if modal should close on backdrop click (default true)
-        const modalConfig = UnifiedModalManager.openModals.find(
-          (m) => m.id === modalId,
-        );
-        if (!modalConfig?.options?.closeOnBackdrop === false) {
-          UnifiedModalManager.close(modalId);
-        }
-      }
-    } else {
-      // If not in stack, just hide it
-      e.target.style.display = "none";
-    }
-  }
-});
-
-// Override existing modal open functions
-window.openUserManagement = function () {
-  if (hasPermission("manageUsers") || currentUser?.role === "admin") {
-    UnifiedModalManager.open("user-management-modal");
-  }
-};
-
-window.closeUserManagementModal = function () {
-  UnifiedModalManager.close("user-management-modal");
-};
-
-window.openMenuManagement = function () {
-  UnifiedModalManager.open("menu-management-modal");
-  loadMenuItemsForDisplay();
-};
-
-window.closeMenuManagementModal = function () {
-  UnifiedModalManager.close("menu-management-modal");
-};
-
-window.openRestaurantSettings = async function () {
-  if (hasPermission("settings") || currentUser?.role === "admin") {
-    await loadRestaurantInfoForSettings();
-    UnifiedModalManager.open("restaurant-settings-modal");
-  }
-};
-
-window.closeRestaurantSettingsModal = function () {
-  UnifiedModalManager.close("restaurant-settings-modal");
-};
-
-// Add for all other modals similarly
 
 // =============================================
 // IMPROVED NOTIFICATION WITH AUTO-DISMISS
@@ -532,6 +467,56 @@ const ModalManager = {
 };
 
 // =============================================
+// UNIVERSAL MODAL DISPLAY INTERCEPTOR
+// Ensures ANY modal shown via direct DOM manipulation is tracked
+// and gets a proper z-index above all other open modals.
+// =============================================
+
+(function initModalInterceptor() {
+  // Watch for style attribute changes on all elements
+  const observer = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      if (mutation.type !== "attributes" || mutation.attributeName !== "style") continue;
+      const el = mutation.target;
+      if (!el.classList || !el.classList.contains("modal")) continue;
+      if (!el.id) continue;
+
+      const display = el.style.display;
+      const isShown = display === "flex" || display === "block";
+      const isTracked = ModalManager.isOpen(el.id);
+
+      if (isShown && !isTracked) {
+        // Modal was shown via direct DOM — auto-track it with proper z-index
+        const newZIndex = ModalManager.baseZIndex + ModalManager.openModals.length + 1;
+        el.style.zIndex = newZIndex;
+        ModalManager.openModals.push({
+          id: el.id,
+          modal: el,
+          zIndex: newZIndex,
+          options: { closeOnBackdrop: true, onOpen: null, onClose: null },
+          openedAt: Date.now(),
+        });
+        console.log(`📂 Auto-tracked modal: ${el.id} (z-index: ${newZIndex})`);
+      } else if (!isShown && isTracked) {
+        // Modal was hidden via direct DOM — remove from stack
+        const idx = ModalManager.openModals.findIndex((m) => m.id === el.id);
+        if (idx !== -1) ModalManager.openModals.splice(idx, 1);
+        console.log(`📂 Auto-untracked modal: ${el.id}`);
+      }
+    }
+  });
+
+  // Observe all current and future .modal elements for style changes
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["style"],
+    subtree: true,
+  });
+
+  console.log("✅ Modal display interceptor active");
+})();
+
+// =============================================
 // GLOBAL EVENT HANDLERS (Single source of truth)
 // =============================================
 
@@ -561,7 +546,7 @@ document.addEventListener("click", (e) => {
         ModalManager.close(modalId);
       }
     } else {
-      // If modal is open but not in stack (shouldn't happen), still close it
+      // Modal visible but not tracked — close via DOM and let interceptor clean up
       e.target.style.display = "none";
     }
   }
@@ -800,63 +785,28 @@ window.closeViewBranchesModal = function () {
 document.addEventListener("DOMContentLoaded", () => {
   if (typeof ModalStack !== "undefined") {
     console.warn(
-      "⚠️ ModalStack is defined. Consider using UnifiedModalManager for better modal handling.",
+      "⚠️ ModalStack is defined. Consider using ModalManager for better modal handling.",
     );
   }
 });
 
-// Helper function to bring modal to front
+// Helper function to bring a modal to front of other open modals
 function bringModalToFront(modal) {
   if (!modal) return;
-
-  // Get current highest z-index (floor = modal base layer)
-  let maxZIndex = Z_LAYERS.MODAL_BASE;
-  const allModals = document.querySelectorAll(".modal");
-  allModals.forEach((m) => {
-    const zIndex = parseInt(window.getComputedStyle(m).zIndex);
-    if (!isNaN(zIndex) && zIndex > maxZIndex) {
-      maxZIndex = zIndex;
-    }
-  });
-
-  // Set modal to highest + 1
-  modal.style.zIndex = maxZIndex + 1;
-}
-
-// UnifiedModalManager fallback (if not defined)
-if (typeof UnifiedModalManager === "undefined") {
-  window.UnifiedModalManager = {
-    openModals: [],
-    open: function (modalId, options = {}) {
-      const modal = document.getElementById(modalId);
-      if (!modal) return false;
-
-      if (!this.isOpen(modalId)) {
-        this.openModals.push({ id: modalId, modal: modal, options: options });
-        const newZIndex = Z_LAYERS.MODAL_BASE + this.openModals.length;
-        modal.style.zIndex = newZIndex;
-      }
-      modal.style.display = "flex";
-      return true;
-    },
-    close: function (modalId) {
-      const index = this.openModals.findIndex((m) => m.id === modalId);
-      if (index !== -1) {
-        this.openModals.splice(index, 1);
-      }
-      const modal = document.getElementById(modalId);
-      if (modal) modal.style.display = "none";
-      return true;
-    },
-    closeTop: function () {
-      if (this.openModals.length === 0) return false;
-      const topModal = this.openModals[this.openModals.length - 1];
-      return this.close(topModal.id);
-    },
-    isOpen: function (modalId) {
-      return this.openModals.some((m) => m.id === modalId);
-    },
-  };
+  // Delegate to ModalManager which tracks all open modals
+  const modalId = modal.id;
+  if (modalId && ModalManager.isOpen(modalId)) {
+    ModalManager.bringToFront(modalId);
+  } else {
+    // Fallback: scan DOM for highest z-index
+    let maxZIndex = Z_LAYERS.MODAL_BASE;
+    const allModals = document.querySelectorAll(".modal");
+    allModals.forEach((m) => {
+      const z = parseInt(window.getComputedStyle(m).zIndex);
+      if (!isNaN(z) && z > maxZIndex) maxZIndex = z;
+    });
+    modal.style.zIndex = maxZIndex + 1;
+  }
 }
 
 // Ensure openUserManagement is properly defined and accessible
@@ -886,7 +836,7 @@ window.openUserManagement = async function () {
     return;
   }
 
-  modal.style.display = "flex";
+  ModalManager.open("user-management-modal");
   console.log("✅ Modal displayed");
 
   try {
@@ -5977,8 +5927,8 @@ function initializeCharts() {
 
   window.chartsInitialized = true;
 
-  // If we're on overview tab, update charts immediately
-  if (isOverviewActive) {
+  // If we're on overview tab AND user is logged in, update charts immediately
+  if (isOverviewActive && currentUser) {
     setTimeout(() => {
       updateCharts();
     }, 100);
@@ -20012,38 +19962,6 @@ async function checkAndSyncQueue() {
 }
 
 // =============================================
-// INITIALIZE ALL MODAL EVENT LISTENERS
-// =============================================
-// This ensures all modals work correctly after page load
-
-document.addEventListener("DOMContentLoaded", function () {
-  console.log("✓ Initializing modal event listeners...");
-
-  // Close modals when clicking outside of modal content
-  document.addEventListener("click", function (event) {
-    if (event.target.classList.contains("modal")) {
-      // Only close if clicking on the modal backdrop, not modal content
-      event.target.style.display = "none";
-    }
-  });
-
-  // Add escape key handler to close any open modal
-  document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape") {
-      // Find and close the currently open modal
-      const modals = document.querySelectorAll(".modal");
-      modals.forEach((modal) => {
-        if (modal.style.display === "flex") {
-          modal.style.display = "none";
-        }
-      });
-    }
-  });
-
-  console.log("✓ Modal event listeners initialized successfully");
-});
-
-// =============================================
 // RUNTIME VALIDATION & FIXES
 // =============================================
 
@@ -25816,31 +25734,6 @@ function closeGranularPermissionsModal() {
 }
 
 // =============================================
-// MODAL CLOSURE ON OUTSIDE CLICK
-// =============================================
-// Close modals when clicking outside
-document.addEventListener("click", function (event) {
-  if (event.target.classList.contains("modal")) {
-    // Only close this specific modal, not all modals
-    event.target.style.display = "none";
-  }
-});
-
-// Escape key closes only the topmost modal
-document.addEventListener("keydown", function (event) {
-  if (event.key === "Escape") {
-    // Find all open modals and close only the topmost (last one opened)
-    const openModals = Array.from(document.querySelectorAll(".modal")).filter(
-      (modal) => modal.style.display === "flex",
-    );
-    if (openModals.length > 0) {
-      // Close the topmost modal (last in the array)
-      openModals[openModals.length - 1].style.display = "none";
-    }
-  }
-});
-
-// =============================================
 // TABLE SELECTION MODAL FUNCTIONS
 // =============================================
 
@@ -27683,25 +27576,45 @@ async function saveCustomerFeedback() {
     return;
   }
 
-  const newFeedback = {
-    id: Date.now(),
-    customer_id: parseInt(customerId),
-    order_id: orderId || null,
+  const feedbackData = {
     rating: rating,
     comment: comment,
     category: category,
-    created_at: new Date().toISOString(),
+    order_id: orderId || null,
   };
 
-  // Save to localStorage
-  const existingFeedback = JSON.parse(
-    localStorage.getItem(`customer_feedback_${customerId}`) || "[]",
-  );
-  existingFeedback.unshift(newFeedback);
-  localStorage.setItem(
-    `customer_feedback_${customerId}`,
-    JSON.stringify(existingFeedback),
-  );
+  // Try saving to API first, fall back to localStorage
+  try {
+    const response = await fetch(`/api/customers/${customerId}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(feedbackData),
+    });
+    const data = await response.json();
+    if (data.success) {
+      console.log(`\u2705 Feedback saved to database for customer ${customerId}`);
+    } else {
+      throw new Error(data.error || "API save failed");
+    }
+  } catch (error) {
+    console.error("API save failed, falling back to localStorage:", error);
+    // Fallback: save to localStorage
+    const newFeedback = {
+      id: Date.now(),
+      customer_id: parseInt(customerId),
+      ...feedbackData,
+      created_at: new Date().toISOString(),
+    };
+    const existingFeedback = JSON.parse(
+      localStorage.getItem(`customer_feedback_${customerId}`) || "[]",
+    );
+    existingFeedback.unshift(newFeedback);
+    localStorage.setItem(
+      `customer_feedback_${customerId}`,
+      JSON.stringify(existingFeedback),
+    );
+  }
 
   closeCustomerFeedbackModal();
   showNotification("Thank you for your feedback!", "success");
@@ -27913,87 +27826,6 @@ document.addEventListener("DOMContentLoaded", function () {
   setTimeout(updateCustomersTableWith360, 1000);
 });
 
-// =============================================
-// MODAL STACKING MANAGEMENT
-// =============================================
-
-// Track open modals
-let openModals = [];
-
-function openModalWithStack(modalId) {
-  const modal = document.getElementById(modalId);
-  if (!modal) return;
-
-  modal.style.display = "flex";
-  // Layer above whatever is already open (single source of truth: bringModalToFront)
-  bringModalToFront(modal);
-
-  // Add to stack
-  openModals.push(modalId);
-
-  // Prevent body scroll
-  document.body.style.overflow = "hidden";
-
-  console.log(`📂 Modal opened: ${modalId} (z-index: ${modal.style.zIndex})`);
-}
-
-function closeModalWithStack(modalId) {
-  const modal = document.getElementById(modalId);
-  if (modal) {
-    modal.style.display = "none";
-  }
-
-  // Remove from stack
-  const index = openModals.indexOf(modalId);
-  if (index !== -1) {
-    openModals.splice(index, 1);
-  }
-
-  // Restore body scroll if no modals left
-  if (openModals.length === 0) {
-    document.body.style.overflow = "";
-  }
-
-  console.log(`📂 Modal closed: ${modalId}`);
-}
-
-// Override all modal open functions to use stacking
-function initModalStacking() {
-  // Override generic modal open functions
-  const modalTriggers = document.querySelectorAll(
-    "[onclick*='Modal'], [data-modal-open]",
-  );
-
-  // Add escape key handler for stacked modals
-  document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && openModals.length > 0) {
-      const topModal = openModals[openModals.length - 1];
-      const modalElement = document.getElementById(topModal);
-      if (modalElement) {
-        modalElement.style.display = "none";
-        openModals.pop();
-      }
-      if (openModals.length === 0) {
-        document.body.style.overflow = "";
-      }
-    }
-  });
-
-  // Handle clicks outside modal content
-  document.addEventListener("click", function (event) {
-    if (event.target.classList.contains("modal") && openModals.length > 0) {
-      const topModalId = openModals[openModals.length - 1];
-      if (event.target.id === topModalId) {
-        closeModalWithStack(topModalId);
-      }
-    }
-  });
-}
-
-// Call init on DOM load
-document.addEventListener("DOMContentLoaded", function () {
-  initModalStacking();
-});
 
 function openCustomerEditModal(customerId) {
   // Find the customer

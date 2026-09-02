@@ -953,16 +953,6 @@ def internal_error(e):
     logger.error(f"Internal server error: {e}, path: {request.path}")
     return jsonify({'success': False, 'error': 'An internal error occurred. Please try again.'}), 500
 
-# Session configuration
-app.config.update(
-    SESSION_COOKIE_SAMESITE='Lax',
-    SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SECURE=os.environ.get('PRODUCTION', 'false').lower() == 'true',
-    PERMANENT_SESSION_LIFETIME=timedelta(hours=8)
-)
-
-CORS(app, supports_credentials=True)
-
 # =============================================
 # HELPER FUNCTIONS
 # =============================================
@@ -2617,10 +2607,11 @@ def apply_discount():
 
         cur = conn.cursor()
         cur.execute("""
-            UPDATE pos_orders 
-            SET discount_amount = %s
+            UPDATE daily_sales 
+            SET loyalty_discount = %s,
+                total = subtotal - %s
             WHERE id = %s
-        """, (discount_amount, order_id))
+        """, (discount_amount, discount_amount, order_id))
         conn.commit()
         cur.close()
 
@@ -3754,6 +3745,7 @@ def create_branch():
                 cur.execute("""
                     INSERT INTO restaurant_info (branch_id, name, address, city, state, zip, phone, tax_rate, logo, receipt_footer)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (branch_id) DO NOTHING
                 """, (
                     branch_id,
                     default_restaurant.get('name', data['name']),
@@ -3771,6 +3763,7 @@ def create_branch():
                 cur.execute("""
                     INSERT INTO restaurant_info (branch_id, name, address, city, state, zip, phone, tax_rate, logo, receipt_footer)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (branch_id) DO NOTHING
                 """, (
                     branch_id,
                     data['name'],
@@ -4994,24 +4987,6 @@ def update_table_status():
             except:
                 pass
             release_db_connection(conn)
-
-def release_table_reservation(table_id):
-    """Release a reserved table"""
-    conn = get_db_connection()
-    cur = conn.cursor()
-    try:
-        cur.execute("""
-            UPDATE restaurant_tables 
-            SET status = 'available', reserved_until = NULL, reserved_by = NULL
-            WHERE id = %s AND status = 'reserved'
-        """, (table_id,))
-        conn.commit()
-    except:
-        conn.rollback()
-    finally:
-        cur.close()
-        release_db_connection(conn)
-
 # =============================================
 # TABLE RESERVATION WITH OPTIMISTIC LOCKING
 # =============================================
@@ -6054,6 +6029,52 @@ def get_customer_feedback(customer_id):
         if conn:
             release_db_connection(conn)
 
+@app.route('/api/customers/<int:customer_id>/feedback', methods=['POST'])
+@login_required
+def add_customer_feedback(customer_id):
+    """Add customer feedback"""
+    conn = None
+    try:
+        data = request.json
+        rating = data.get('rating')
+        comment = data.get('comment', '')
+        category = data.get('category', 'general')
+        order_id = data.get('order_id')
+        
+        if not rating or not isinstance(rating, int) or rating < 1 or rating > 5:
+            return jsonify({'success': False, 'error': 'Rating must be an integer between 1 and 5'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        staff_name = session.get('user_name', 'System')
+        
+        cur.execute("""
+            INSERT INTO customer_feedback 
+            (customer_id, order_id, rating, comment, category, responded_by, branch_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
+        """, (customer_id, order_id, rating, comment, category, staff_name, branch_id))
+        
+        feedback_id = cur.fetchone()['id']
+        conn.commit()
+        cur.close()
+        
+        logger.info(f"Feedback added for customer {customer_id} by {staff_name}")
+        return jsonify({'success': True, 'id': feedback_id})
+        
+    except Exception as e:
+        logger.error(f"Error adding customer feedback: {e}")
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
 @app.route('/api/customers/<int:customer_id>/purchases', methods=['GET'])
 @login_required
 def get_customer_purchases(customer_id):
@@ -6284,30 +6305,7 @@ class PermissionManager:
         """
         return [el for el in elements if self.has_permission(el.get('required_permission', ''))]
 
-# Decorator for permission checking in Flask routes
-def permission_required(permission):
-    """Decorator to require specific granular permission"""
-    def decorator(f):
-        @wraps(f)
-        def decorated_function(*args, **kwargs):
-            if 'user_id' not in session:
-                return jsonify({'success': False, 'error': 'Not authenticated'}), 401
-            
-            user_permissions = session.get('permissions_granular', {})
-            user_role = session.get('user_role')
-            
-            # Admin has all permissions
-            if user_role == 'admin':
-                return f(*args, **kwargs)
-            
-            # Check specific permission
-            if not user_permissions.get(permission, False):
-                logger.warning(f"Permission denied for {session.get('user_name')}: {permission}")
-                return jsonify({'success': False, 'error': f'Permission denied: {permission}'}), 403
-            
-            return f(*args, **kwargs)
-        return decorated_function
-    return decorator
+
 
 # Decorator for requiring any of multiple permissions
 def any_permission_required(*permissions):
