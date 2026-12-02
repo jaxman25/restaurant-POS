@@ -4,7 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Restaurant POS System</title>
-    <link rel="stylesheet" href="/static/css/dashboard.css">
+    <link rel="stylesheet" href="/static/css/01-base-pos.css">
+    <link rel="stylesheet" href="/static/css/02-operations-settings.css">
+    <link rel="stylesheet" href="/static/css/03-feedback-responsive.css">
+    <link rel="stylesheet" href="/static/css/04-features.css">
+    <link rel="stylesheet" href="/static/css/05-breakpoints.css">
+    <link rel="stylesheet" href="/static/css/06-modals-tables.css">
+    <link rel="stylesheet" href="/static/css/07-settings-mpesa.css">
+    <link rel="stylesheet" href="/static/css/08-polish-responsive.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -3249,7 +3256,25 @@
         });
     </script>
 
-    <script src="/static/js/dashboard.js"></script>
+    <!-- Load order matters: these are classic scripts sharing one global scope. -->
+    <script src="/static/js/core/01-base.js"></script>
+    <script src="/static/js/core/02-events.js"></script>
+    <script src="/static/js/core/03-api.js"></script>
+    <script src="/static/js/core/04-i18n.js"></script>
+    <script src="/static/js/features/05-hardware-reports.js"></script>
+    <script src="/static/js/core/06-security-system.js"></script>
+    <script src="/static/js/features/07-setup-auth.js"></script>
+    <script src="/static/js/features/08-users.js"></script>
+    <script src="/static/js/features/09-settings.js"></script>
+    <script src="/static/js/features/10-pos-inventory.js"></script>
+    <script src="/static/js/features/11-customers-payments.js"></script>
+    <script src="/static/js/features/12-sales.js"></script>
+    <script src="/static/js/features/13-offline-tables.js"></script>
+    <script src="/static/js/features/14-analytics-permissions.js"></script>
+    <script src="/static/js/features/15-customer360-ui.js"></script>
+    <script src="/static/js/features/16-tax-offline.js"></script>
+    <script src="/static/js/features/17-mpesa.js"></script>
+    <script src="/static/js/core/18-boot.js"></script>
     <script src="/static/js/shortcuts.js"></script>
     <script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
 </body>

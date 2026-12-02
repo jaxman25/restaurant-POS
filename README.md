@@ -12,6 +12,7 @@ A modern, feature-rich Point of Sale system designed specifically for restaurant
 - [Running the Application](#running-the-application)
 - [Database Setup](#database-setup)
 - [Database Backup & Restore](#database-backup--restore)
+- [Automated Tests](#automated-tests)
 - [User Guide](#user-guide)
 - [API Endpoints](#api-endpoints)
 - [M-Pesa Integration](#m-pesa-integration)
@@ -68,37 +69,73 @@ A modern, feature-rich Point of Sale system designed specifically for restaurant
 
 ```
 restaurant-pos/
-├── app.py                  # Main Flask application (all API routes)
-├── db.py                   # Database connection pool
-├── db_connection.py        # Alternative DB connection helper
-├── schema.sql              # Database schema (25+ tables)
+├── run.py                  # Entry point (eventlet patch + socketio.run)
+├── app/                    # Flask application package
+│   ├── __init__.py         # Exposes create_app()
+│   ├── factory.py          # Config, request hooks, error handlers, blueprint registration
+│   ├── core.py             # Shared imports used by the blueprint modules
+│   ├── extensions.py       # Socket.IO instance
+│   ├── logging_config.py   # Logging setup
+│   ├── permissions.py      # Permission categories, role templates, decorators
+│   ├── security.py         # Validation, sanitisation, rate limiting, PIN hashing
+│   ├── idempotency.py      # Order idempotency keys
+│   ├── websockets.py       # Socket.IO handlers and emitters
+│   ├── shutdown.py         # Graceful shutdown
+│   ├── services/           # External integrations
+│   │   └── mpesa.py        # M-Pesa client (STK push, status, crypto)
+│   └── api/                # One blueprint per API area
+│       ├── auth.py         # /api/auth/*
+│       ├── setup.py        # /api/setup/*
+│       ├── restaurant.py   # /api/restaurant/*
+│       ├── menu.py         # /api/menu-items, /api/recipe-ingredients
+│       ├── inventory.py    # /api/inventory*
+│       ├── orders.py       # /api/orders, /api/pos/*
+│       ├── kitchen.py      # /api/kitchen-orders*
+│       ├── customers.py    # /api/customers*
+│       ├── users.py        # /api/users*, /api/permissions/*
+│       ├── branches.py     # /api/branches*
+│       ├── tables.py       # /api/table-sections*, /api/restaurant-tables*
+│       ├── reports.py      # /api/sales, /api/reports/*
+│       ├── mpesa.py        # /api/mpesa/*, /api/ngrok/detect
+│       └── system.py       # Health, admin stats, static files, dashboard catch-all
+├── db.py                   # Database connection pool (single DB module)
+├── schema.sql              # Full database schema (bootstrap only)
 ├── requirements.txt        # Python dependencies
 ├── .env.example            # Environment variable template
 ├── migrations/             # SQL migration scripts (001–009)
-├── migrations.py           # Python migration runner
-├── run_migrations.py       # Migration entry point
-├── check_pins.py           # PIN management utility
-├── reset_pin.py            # PIN reset utility
-├── check_users.py          # User inspection utility
-├── manage_db.py            # Database management CLI
-├── reset_db.py             # Database reset utility
-├── email_service.py        # Email notification service
-├── generate_key.py         # Encryption key generator
-├── printer.py              # Thermal printer helper
-├── mpesa_helper.py         # M-Pesa integration helper
+├── migrations.py           # Migration runner (version-tracked)
+├── tools/                  # One-off admin scripts (run from repo root)
+│   ├── check_pins.py       # PIN management utility
+│   ├── reset_pin.py        # PIN reset utility
+│   ├── check_users.py      # User inspection utility
+│   ├── manage_db.py        # Database management CLI
+│   ├── reset_db.py         # Database reset utility
+│   └── generate_key.py     # Encryption key generator
+├── tests/
+│   ├── test_url_map.py     # Locks every route + method
+│   ├── test_assets.py      # Locks dashboard CSS/JS load order
+│   ├── test_permissions.py # Locks permission categories + decorators
+│   ├── test_pos_flow.py    # Login + POS order smoke tests
+│   ├── url_map_snapshot.txt
+│   └── manual/
+│       └── auth_console_tests.js # Paste into browser console to run
 ├── templates/
 │   └── dashboard.html      # Single-page application template
 ├── static/
-│   ├── css/
-│   │   └── dashboard.css   # Application styles
+│   ├── logo.png            # App icon used by browser notifications
+│   ├── css/                # 8 ordered stylesheets (01-base-pos … 08-polish-responsive)
+│   │                       #   kebab names are load order; do not reorder
 │   └── js/
-│       ├── dashboard.js    # Main frontend application (~28K lines)
+│       ├── core/           # 6 ordered core scripts (base, events, api, i18n, security, boot)
+│       ├── features/       # 12 ordered feature scripts (pos, customers, mpesa, …)
 │       └── shortcuts.js    # Keyboard shortcut handler
+│                           # Classic scripts sharing one global scope: order matters
 ├── docs/
 │   ├── BUGS.md             # Bug documentation
 │   ├── BUG_FIXES.md        # Proposed bug fixes
 │   ├── TEST_PROGRESS.md    # Test results (258 tests)
-│   └── FUNCTION_REFERENCE.md # Function reference
+│   ├── FUNCTION_REFERENCE.md # Function reference
+│   └── assets/             # Logo and printable documentation
 ├── logs/                   # Application logs
 └── venv/                   # Python virtual environment
 ```
@@ -183,7 +220,7 @@ psql -U postgres -d restaurant_pos -f schema.sql
 
 ### First-Time Setup
 
-1. Open `http://127.0.0.1:5000` in your browser
+1. Open `http://127.0.0.1:5001` in your browser
 2. Complete the setup wizard:
    - Create admin account (4–8 digit PIN)
    - Enter restaurant information
@@ -217,19 +254,19 @@ psql -U postgres -d restaurant_pos -f schema.sql
 ### Development Mode
 
 ```bash
-python app.py
+python run.py
 ```
 
-The application will be available at `http://127.0.0.1:5000`.
+The application will be available at `http://127.0.0.1:5001`.
 
 ### Production Mode
 
 ```bash
 # Using Gunicorn + eventlet (Linux/Mac)
-gunicorn -w 4 -k eventlet -b 0.0.0.0:5000 app:app
+gunicorn -w 4 -k eventlet -b 0.0.0.0:5000 run:app
 
 # Using Waitress (Windows)
-waitress-serve --port=5000 app:app
+waitress-serve --port=5000 run:app
 ```
 
 ## Database Backup & Restore
@@ -254,11 +291,61 @@ psql -U postgres restaurant_pos < backup_YYYYMMDD.sql
 
 ### Database Migrations
 
+Apply every pending migration (tracked in `schema_migrations`):
+
 ```bash
-python run_migrations.py
+python tools/manage_db.py migrate
+```
+
+Other commands:
+
+```bash
+python tools/manage_db.py init              # create the tracking table
+python tools/manage_db.py status            # show applied migrations
+python tools/manage_db.py create --name add_x  # scaffold the next migration
+python tools/manage_db.py migrate --version 5  # migrate up to a version
 ```
 
 Migrations are in the `migrations/` directory (001–009), covering user preferences, barcodes, suppliers, email notifications, multi-branch fixes, and granular permissions.
+
+## Automated Tests
+
+The structural guardrails use the standard-library runner, so nothing is added
+to `requirements.txt`:
+
+```bash
+python -m unittest discover -v
+```
+
+Three contracts are pinned:
+
+- **`test_url_map.py`** — every route and method, compared against
+  `tests/url_map_snapshot.txt`. If a route change is intentional, regenerate
+  with `UPDATE_URL_MAP=1 python -m unittest tests.test_url_map`.
+- **`test_assets.py`** — the dashboard's `<link>`/`<script>` order must match the
+  numeric file prefixes, every referenced asset must exist, and stylesheets must
+  not use `@import`.
+- **`test_permissions.py`** — the permission→category mapping and the
+  consolidated `permission_required` behaviour (401 / 403 / 200).
+
+Two tiers need a database:
+
+- `test_pos_flow.py` — **always on**, read-only: the login endpoint must reject
+  malformed and unknown PINs. Skips when PostgreSQL is unreachable.
+- `test_pos_flow.py` — **opt-in**, writes one real sale: logs in with a real PIN,
+  lists the menu, places an order, replays it to check idempotency, and confirms
+  it reaches the kitchen feed. Runs only when a PIN is supplied:
+
+  ```bash
+  POS_SMOKE_PIN=123456 python -m unittest tests.test_pos_flow -v
+  ```
+
+`.github/workflows/tests.yml` runs the byte-compile check and the whole suite on
+every push and pull request. No PostgreSQL is provisioned there, so the
+database-gated tests report as skipped rather than failing.
+
+`tests/manual/auth_console_tests.js` is separate: paste it into the browser
+console while the app is running.
 
 ## User Guide
 
@@ -406,7 +493,7 @@ psql -U postgres -d restaurant_pos -c "SELECT 1"
 ### 500 Internal Server Error
 
 - Check Flask terminal for detailed error messages
-- Verify database schema is up to date (`python run_migrations.py`)
+- Verify database schema is up to date (`python tools/manage_db.py status`)
 - Ensure all dependencies are installed (`pip install -r requirements.txt`)
 
 ### Charts Not Displaying
@@ -425,7 +512,7 @@ psql -U postgres -d restaurant_pos -c "SELECT 1"
 
 1. **Change Default Passwords** - Always change the default database password
 2. **Use HTTPS** - Set `PRODUCTION=true` and configure SSL in production
-3. **Secure Secret Key** - Generate a strong `SECRET_KEY` (use `python generate_key.py`)
+3. **Secure Secret Key** - Generate a strong `SECRET_KEY` (use `python tools/generate_key.py`)
 4. **Regular Backups** - Schedule daily database backups
 5. **Audit Logs** - Regularly review audit logs for suspicious activity
 6. **Update Dependencies** - Regularly run `pip install --upgrade -r requirements.txt`

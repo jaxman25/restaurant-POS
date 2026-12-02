@@ -2,6 +2,8 @@
 __pycache__/
 *.pyc
 *.pyo
+.pytest_cache/
+
 
 # Assets
 assets/
@@ -14,6 +16,11 @@ ENV/
 # Logs
 logs/
 *.log
+
+# Runtime artifacts
+users_cache.json
+cookies.txt
+static/uploads/
 
 # Environment variables
 .env

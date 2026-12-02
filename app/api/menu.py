@@ -1,0 +1,405 @@
+"""Menu items and recipe ingredients."""
+from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
+
+bp = Blueprint('menu', __name__)
+
+@bp.route('/api/menu-items', methods=['GET'])
+@login_required
+@granular_permission_required('menu.view')
+def get_menu_items():
+    """Get all menu items for current branch with recipe status"""
+    conn = None
+    try:
+        logger.info("GET /api/menu-items called")
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed', 'items': []}), 500
+        
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        
+        if branch_id:
+            cur.execute("""
+                SELECT 
+                    m.id, 
+                    m.name, 
+                    m.price, 
+                    m.category, 
+                    m.branch_id,
+                    COUNT(ri.id) as ingredient_count
+                FROM menu_items m
+                LEFT JOIN recipe_ingredients ri ON m.id = ri.menu_item_id
+                WHERE m.branch_id = %s
+                GROUP BY m.id, m.name, m.price, m.category, m.branch_id
+                ORDER BY m.category, m.name
+            """, (branch_id,))
+        else:
+            cur.execute("""
+                SELECT 
+                    m.id, 
+                    m.name, 
+                    m.price, 
+                    m.category, 
+                    m.branch_id,
+                    COUNT(ri.id) as ingredient_count
+                FROM menu_items m
+                LEFT JOIN recipe_ingredients ri ON m.id = ri.menu_item_id
+                GROUP BY m.id, m.name, m.price, m.category, m.branch_id
+                ORDER BY m.category, m.name
+            """)
+        
+        items = cur.fetchall()
+        cur.close()
+        
+        # Convert Decimal to float for JSON serialization
+        items_list = []
+        for item in items:
+            item_dict = dict(item)
+            if 'price' in item_dict and item_dict['price'] is not None:
+                item_dict['price'] = float(item_dict['price'])
+            items_list.append(item_dict)
+        
+        logger.info(f"Found {len(items_list)} menu items for branch {branch_id}")
+        return jsonify({'success': True, 'items': items_list})
+        
+    except Exception as e:
+        logger.error(f"Error getting menu items: {e}")
+        return jsonify({'success': False, 'error': str(e), 'items': []}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/menu-items', methods=['POST'])
+@login_required
+@granular_permission_required('menu.create')
+def add_menu_item():
+    """Add a new menu item - Improved with validation and sanitization"""
+    validation_error = validate_json_request()
+    if validation_error:
+        return validation_error
+    conn = None
+    try:
+        data = request.json
+        
+        # Sanitize input data
+        name = sanitize_string(data.get('name', ''))
+        
+        # Validate name
+        is_valid, error = Validator.validate_name(name)
+        if not is_valid:
+            return jsonify({'success': False, 'error': error}), 400
+        
+        # Validate price
+        is_valid, error = Validator.validate_price(data.get('price'))
+        if not is_valid:
+            return jsonify({'success': False, 'error': error}), 400
+        
+        # Validate category
+        category = data.get('category')
+        valid_categories = ['Mains', 'Sides', 'Drinks', 'Appetizers', 'Desserts']
+        if not category or category not in valid_categories:
+            return jsonify({'success': False, 'error': f'Category must be one of: {", ".join(valid_categories)}'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Get current branch ID from session
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected. Please select a branch first.'}), 400
+        
+        # Check if item already exists in this branch (case insensitive)
+        cur.execute("SELECT id FROM menu_items WHERE LOWER(name) = LOWER(%s) AND branch_id = %s", (name, branch_id))
+        if cur.fetchone():
+            return jsonify({'success': False, 'error': 'Menu item already exists in this branch'}), 400
+        
+        # Insert with sanitized name and branch_id
+        cur.execute("""
+            INSERT INTO menu_items (name, price, category, branch_id)
+            VALUES (%s, %s, %s, %s)
+            RETURNING id
+        """, (name.strip(), float(data['price']), category, branch_id))
+        
+        item_id = cur.fetchone()['id']
+        conn.commit()
+        cur.close()
+        
+        # Emit menu update via WebSocket
+        if branch_id:
+            emit_menu_update(branch_id)
+        
+        logger.info(f"Menu item created: {name} (ID: {item_id}) for branch {branch_id}")
+        return jsonify({'success': True, 'id': item_id})
+        
+    except Exception as e:
+        logger.error(f"Error adding menu item: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/menu-items/<int:item_id>', methods=['DELETE'])
+@login_required
+@granular_permission_required('menu.delete')
+def delete_menu_item(item_id):
+    """Delete a menu item from current branch"""
+    conn = None
+    try:
+        logger.info(f"DELETE /api/menu-items/{item_id} called")
+        logger.info(f"Session user_id: {session.get('user_id')}")
+        logger.info(f"Session permissions: {session.get('permissions')}")
+        
+        conn = get_db_connection()
+        if not conn:
+            logger.error("Database connection failed")
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Get current branch ID from session
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        # Check if item exists and belongs to current branch
+        cur.execute("SELECT id, name FROM menu_items WHERE id = %s AND branch_id = %s", (item_id, branch_id))
+        item = cur.fetchone()
+        
+        if not item:
+            cur.close()
+            logger.warning(f"Menu item {item_id} not found in branch {branch_id}")
+            return jsonify({'success': False, 'error': 'Menu item not found'}), 404
+        
+        # Delete the menu item (with branch check for security)
+        cur.execute("DELETE FROM menu_items WHERE id = %s AND branch_id = %s", (item_id, branch_id))
+        conn.commit()
+        
+        rows_affected = cur.rowcount
+        cur.close()
+        
+        if rows_affected > 0:
+            logger.info(f"✅ Menu item {item_id} ({item['name']}) deleted successfully from branch {branch_id}")
+            return jsonify({
+                'success': True, 
+                'message': f'Item "{item["name"]}" deleted successfully'
+            })
+        else:
+            logger.warning(f"Menu item {item_id} not found during delete")
+            return jsonify({'success': False, 'error': 'Menu item not found'}), 404
+        
+    except Exception as e:
+        logger.error(f"Error deleting menu item: {e}")
+        import traceback
+        traceback.print_exc()
+        if conn:
+            try:
+                conn.rollback()
+            except:
+                pass
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/menu-items/<int:menu_item_id>/ingredients', methods=['GET'])
+@login_required
+def get_menu_item_ingredients(menu_item_id):
+    """Get all ingredients for a menu item"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        
+        cur.execute("""
+            SELECT 
+                ri.id,
+                ri.menu_item_id,
+                ri.inventory_item_id,
+                ri.quantity,
+                ri.unit,
+                ri.notes,
+                ii.name as inventory_name,
+                ii.stock as current_stock,
+                ii.unit as inventory_unit,
+                ii.cost
+            FROM recipe_ingredients ri
+            JOIN inventory_items ii ON ri.inventory_item_id = ii.id
+            WHERE ri.menu_item_id = %s AND ri.branch_id = %s
+            ORDER BY ii.name
+        """, (menu_item_id, branch_id))
+        
+        ingredients = cur.fetchall()
+        cur.close()
+        
+        # Convert Decimal to float
+        ingredients_list = []
+        for ing in ingredients:
+            ing_dict = dict(ing)
+            if 'quantity' in ing_dict:
+                ing_dict['quantity'] = float(ing_dict['quantity'])
+            if 'current_stock' in ing_dict:
+                ing_dict['current_stock'] = float(ing_dict['current_stock'])
+            if 'cost' in ing_dict and ing_dict['cost']:
+                ing_dict['cost'] = float(ing_dict['cost'])
+            ingredients_list.append(ing_dict)
+        
+        return jsonify({'success': True, 'ingredients': ingredients_list})
+        
+    except Exception as e:
+        logger.error(f"Error getting menu item ingredients: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/menu-items/<int:menu_item_id>/ingredients', methods=['POST'])
+@login_required
+@granular_permission_required('menu.create')
+def add_menu_item_ingredient(menu_item_id):
+    """Add an ingredient to a menu item"""
+    conn = None
+    try:
+        data = request.json
+        inventory_item_id = data.get('inventory_item_id')
+        quantity = data.get('quantity')
+        unit = data.get('unit')
+        notes = data.get('notes', '')
+        
+        if not inventory_item_id or not quantity:
+            return jsonify({'success': False, 'error': 'Missing required fields'}), 400
+        
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        
+        # Check if ingredient already exists
+        cur.execute("""
+            SELECT id FROM recipe_ingredients 
+            WHERE menu_item_id = %s AND inventory_item_id = %s AND branch_id = %s
+        """, (menu_item_id, inventory_item_id, branch_id))
+        
+        if cur.fetchone():
+            return jsonify({'success': False, 'error': 'Ingredient already added'}), 400
+        
+        # Add the ingredient
+        cur.execute("""
+            INSERT INTO recipe_ingredients (menu_item_id, inventory_item_id, quantity, unit, notes, branch_id)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING id
+        """, (menu_item_id, inventory_item_id, quantity, unit, notes, branch_id))
+        
+        ingredient_id = cur.fetchone()['id']
+        conn.commit()
+        cur.close()
+        
+        logger.info(f"✅ Added ingredient to menu item {menu_item_id}")
+        return jsonify({'success': True, 'id': ingredient_id})
+        
+    except Exception as e:
+        logger.error(f"Error adding ingredient: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/recipe-ingredients/<int:ingredient_id>', methods=['DELETE'])
+@login_required
+@granular_permission_required('menu.manage_recipes')
+def delete_recipe_ingredient(ingredient_id):
+    """Remove an ingredient from a menu item"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        
+        # Get current branch ID from session
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        # Delete ingredient only if it belongs to current branch
+        cur.execute("DELETE FROM recipe_ingredients WHERE id = %s AND branch_id = %s", (ingredient_id, branch_id))
+        conn.commit()
+        
+        if cur.rowcount == 0:
+            cur.close()
+            return jsonify({'success': False, 'error': 'Recipe ingredient not found'}), 404
+        
+        cur.close()
+        
+        return jsonify({'success': True})
+        
+    except Exception as e:
+        logger.error(f"Error deleting ingredient: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/menu-items/suggested-inventory', methods=['GET'])
+@login_required
+def get_suggested_inventory_items():
+    """Get menu items that need inventory/recipe setup"""
+    conn = None
+    try:
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        
+        # Get menu items with no recipe ingredients
+        cur.execute("""
+            SELECT 
+                m.id,
+                m.name,
+                m.price,
+                m.category,
+                COUNT(ri.id) as ingredient_count
+            FROM menu_items m
+            LEFT JOIN recipe_ingredients ri ON m.id = ri.menu_item_id
+            WHERE m.branch_id = %s
+            GROUP BY m.id, m.name, m.price, m.category
+            HAVING COUNT(ri.id) = 0
+            ORDER BY m.category, m.name
+        """, (branch_id,))
+        
+        items = cur.fetchall()
+        cur.close()
+        
+        # Convert Decimal to float
+        items_list = []
+        for item in items:
+            item_dict = dict(item)
+            if 'price' in item_dict:
+                item_dict['price'] = float(item_dict['price'])
+            items_list.append(item_dict)
+        
+        return jsonify({'success': True, 'items': items_list})
+        
+    except Exception as e:
+        logger.error(f"Error getting suggested inventory: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)

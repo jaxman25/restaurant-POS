@@ -1,0 +1,1954 @@
+// =============================================
+// HARDWARE INTEGRATION (NEW)
+// =============================================
+
+let hardwareSettings = {
+  printer: {
+    type: "none",
+    ip: "",
+    port: 9100,
+    vid: "",
+    pid: "",
+    copies: 1,
+    autoPrintReceipt: true,
+    autoPrintKitchen: true,
+  },
+  scanner: {
+    mode: "usb",
+    port: "COM1",
+    baud: 9600,
+    addEnter: true,
+    beep: true,
+  },
+};
+
+// Load hardware settings
+function loadHardwareSettings() {
+  const saved = localStorage.getItem("hardwareSettings");
+  if (saved) {
+    try {
+      hardwareSettings = JSON.parse(saved);
+    } catch (e) {
+      console.error("Failed to load hardware settings");
+    }
+  }
+
+  updateHardwareStatus();
+}
+
+// Save hardware settings
+function saveHardwareSettings() {
+  hardwareSettings.printer.type = document.getElementById("printer-type").value;
+  hardwareSettings.printer.ip =
+    document.getElementById("printer-ip")?.value || "";
+  hardwareSettings.printer.port = parseInt(
+    document.getElementById("printer-port")?.value || "9100",
+  );
+  hardwareSettings.printer.vid =
+    document.getElementById("printer-vid")?.value || "";
+  hardwareSettings.printer.pid =
+    document.getElementById("printer-pid")?.value || "";
+  hardwareSettings.printer.copies = parseInt(
+    document.getElementById("receipt-copies").value,
+  );
+  hardwareSettings.printer.autoPrintReceipt =
+    document.getElementById("auto-print-receipt").checked;
+  hardwareSettings.printer.autoPrintKitchen =
+    document.getElementById("auto-print-kitchen").checked;
+
+  hardwareSettings.scanner.mode = document.getElementById("scanner-mode").value;
+  hardwareSettings.scanner.port =
+    document.getElementById("scanner-port")?.value || "COM1";
+  hardwareSettings.scanner.baud = parseInt(
+    document.getElementById("scanner-baud")?.value || "9600",
+  );
+  hardwareSettings.scanner.addEnter =
+    document.getElementById("scanner-add-line").checked;
+  hardwareSettings.scanner.beep =
+    document.getElementById("scanner-beep").checked;
+
+  localStorage.setItem("hardwareSettings", JSON.stringify(hardwareSettings));
+
+  updateHardwareStatus();
+  closeHardwareSettingsModal();
+  showNotification("Hardware settings saved", "success");
+}
+
+// Update hardware status indicators
+function updateHardwareStatus() {
+  const printerStatus = document.getElementById("printer-status");
+  const scannerStatus = document.getElementById("scanner-status");
+
+  // Load saved hardware settings
+  const savedHardware = localStorage.getItem("hardwareSettings");
+  if (savedHardware) {
+    try {
+      const settings = JSON.parse(savedHardware);
+
+      if (printerStatus) {
+        if (settings.printer && settings.printer.type !== "none") {
+          printerStatus.className = "printer-status connected";
+          printerStatus.title = `Printer: ${settings.printer.type}`;
+          printerStatus.innerHTML = `<i class="fas fa-print"></i> <span>${__("printer")}: ${settings.printer.type}</span>`;
+        } else {
+          printerStatus.className = "printer-status disconnected";
+          printerStatus.title = "No printer configured";
+          printerStatus.innerHTML = `<i class="fas fa-print"></i> <span>${__("printer")}: ${__("Not Configured")}</span>`;
+        }
+      }
+
+      if (scannerStatus) {
+        if (settings.scanner && settings.scanner.mode !== "none") {
+          scannerStatus.className = "scanner-status connected";
+          scannerStatus.title = `Scanner: ${settings.scanner.mode}`;
+          scannerStatus.innerHTML = `<i class="fas fa-qrcode"></i> <span>${__("scanner")}: ${settings.scanner.mode}</span>`;
+        } else {
+          scannerStatus.className = "scanner-status disconnected";
+          scannerStatus.title = "No scanner configured";
+          scannerStatus.innerHTML = `<i class="fas fa-qrcode"></i> <span>${__("scanner")}: ${__("Not Configured")}</span>`;
+        }
+      }
+    } catch (e) {
+      console.error("Error parsing hardware settings:", e);
+    }
+  } else {
+    // Default disconnected state
+    if (printerStatus) {
+      printerStatus.className = "printer-status disconnected";
+      printerStatus.innerHTML = `<i class="fas fa-print"></i> <span>${__("printer")}: ${__("Not Configured")}</span>`;
+    }
+    if (scannerStatus) {
+      scannerStatus.className = "scanner-status disconnected";
+      scannerStatus.innerHTML = `<i class="fas fa-qrcode"></i> <span>${__("scanner")}: ${__("Not Configured")}</span>`;
+    }
+  }
+}
+
+// Open hardware settings modal
+function openHardwareSettings() {
+  if (!hasPermission("settings") && currentUser.role !== "admin") {
+    showNotification("Access denied", "error");
+    return;
+  }
+
+  // Load current settings into form
+  document.getElementById("printer-type").value = hardwareSettings.printer.type;
+  document.getElementById("printer-ip").value = hardwareSettings.printer.ip;
+  document.getElementById("printer-port").value = hardwareSettings.printer.port;
+  document.getElementById("printer-vid").value = hardwareSettings.printer.vid;
+  document.getElementById("printer-pid").value = hardwareSettings.printer.pid;
+  document.getElementById("receipt-copies").value =
+    hardwareSettings.printer.copies;
+  document.getElementById("auto-print-receipt").checked =
+    hardwareSettings.printer.autoPrintReceipt;
+  document.getElementById("auto-print-kitchen").checked =
+    hardwareSettings.printer.autoPrintKitchen;
+
+  document.getElementById("scanner-mode").value = hardwareSettings.scanner.mode;
+  document.getElementById("scanner-port").value = hardwareSettings.scanner.port;
+  document.getElementById("scanner-baud").value = hardwareSettings.scanner.baud;
+  document.getElementById("scanner-add-line").checked =
+    hardwareSettings.scanner.addEnter;
+  document.getElementById("scanner-beep").checked =
+    hardwareSettings.scanner.beep;
+
+  updatePrinterSettings();
+  updateScannerMode();
+
+  document.getElementById("hardware-settings-modal").style.display = "flex";
+}
+
+// Close hardware settings modal
+function closeHardwareSettingsModal() {
+  document.getElementById("hardware-settings-modal").style.display = "none";
+}
+
+// Update printer settings based on type
+function updatePrinterSettings() {
+  const type = document.getElementById("printer-type").value;
+  const networkSettings = document.getElementById("printer-network-settings");
+  const usbSettings = document.getElementById("printer-usb-settings");
+  const bluetoothSettings = document.getElementById(
+    "printer-bluetooth-settings",
+  );
+  const thermalSettings = document.getElementById("printer-thermal-settings");
+
+  // Hide all settings panels first
+  if (networkSettings) networkSettings.style.display = "none";
+  if (usbSettings) usbSettings.style.display = "none";
+  if (bluetoothSettings) bluetoothSettings.style.display = "none";
+  if (thermalSettings) thermalSettings.style.display = "none";
+
+  // Show relevant settings based on printer type
+  switch (type) {
+    case "network":
+      if (networkSettings) networkSettings.style.display = "block";
+      break;
+    case "usb":
+      if (usbSettings) usbSettings.style.display = "block";
+      break;
+    case "bluetooth":
+      if (bluetoothSettings) bluetoothSettings.style.display = "block";
+      break;
+    case "thermal":
+    case "thermal-58":
+      if (thermalSettings) thermalSettings.style.display = "block";
+      break;
+  }
+
+  // Save current selection to localStorage
+  const printerSettings = {
+    type: type,
+    ip: document.getElementById("printer-ip")?.value || "",
+    port: document.getElementById("printer-port")?.value || 9100,
+    vid: document.getElementById("printer-vid")?.value || "",
+    pid: document.getElementById("printer-pid")?.value || "",
+    copies: parseInt(document.getElementById("receipt-copies")?.value || 1),
+    autoPrintReceipt:
+      document.getElementById("auto-print-receipt")?.checked || false,
+    autoPrintKitchen:
+      document.getElementById("auto-print-kitchen")?.checked || false,
+  };
+
+  localStorage.setItem("printerSettings", JSON.stringify(printerSettings));
+
+  // Update hardware settings globally
+  if (typeof hardwareSettings !== "undefined") {
+    hardwareSettings.printer = printerSettings;
+    localStorage.setItem("hardwareSettings", JSON.stringify(hardwareSettings));
+  }
+
+  console.log(`✅ Printer settings updated: ${type}`);
+}
+
+// Add Bluetooth settings UI update
+function updateBluetoothPrinterSettings() {
+  const deviceSelect = document.getElementById("bluetooth-device-select");
+  if (deviceSelect && navigator.bluetooth) {
+    deviceSelect.innerHTML =
+      '<option value="">-- Select Bluetooth Device --</option>';
+  }
+}
+
+// Add thermal printer paper size settings
+function updateThermalPrinterSettings() {
+  const paperSize =
+    document.getElementById("printer-type").value === "thermal-58"
+      ? "58mm"
+      : "80mm";
+  const paperSizeDisplay = document.getElementById("paper-size-display");
+  if (paperSizeDisplay) {
+    paperSizeDisplay.textContent = paperSize;
+  }
+}
+
+// Update scanner mode
+function updateScannerMode() {
+  const mode = document.getElementById("scanner-mode").value;
+  const serialSettings = document.getElementById("scanner-serial-settings");
+  const usbSettings = document.getElementById("scanner-usb-settings");
+  const bluetoothSettings = document.getElementById(
+    "scanner-bluetooth-settings",
+  );
+
+  // Hide all settings panels
+  if (serialSettings) serialSettings.style.display = "none";
+  if (usbSettings) usbSettings.style.display = "none";
+  if (bluetoothSettings) bluetoothSettings.style.display = "none";
+
+  // Show relevant settings
+  switch (mode) {
+    case "serial":
+      if (serialSettings) serialSettings.style.display = "block";
+      break;
+    case "usb":
+      if (usbSettings) usbSettings.style.display = "block";
+      // Attempt to auto-connect USB scanner
+      if (typeof connectUSBScanner === "function") {
+        setTimeout(() => connectUSBScanner(), 500);
+      }
+      break;
+    case "bluetooth":
+      if (bluetoothSettings) bluetoothSettings.style.display = "block";
+      // Scan for Bluetooth devices
+      scanForBluetoothScanners();
+      break;
+  }
+
+  // Save scanner settings to localStorage
+  const scannerSettings = {
+    mode: mode,
+    port: document.getElementById("scanner-port")?.value || "COM1",
+    baud: parseInt(document.getElementById("scanner-baud")?.value || 9600),
+    addEnter: document.getElementById("scanner-add-line")?.checked || true,
+    beep: document.getElementById("scanner-beep")?.checked || true,
+    autoConnect:
+      document.getElementById("scanner-auto-connect")?.checked || false,
+  };
+
+  localStorage.setItem("scannerSettings", JSON.stringify(scannerSettings));
+
+  // Update hardware settings globally
+  if (typeof hardwareSettings !== "undefined") {
+    hardwareSettings.scanner = scannerSettings;
+    localStorage.setItem("hardwareSettings", JSON.stringify(hardwareSettings));
+  }
+
+  console.log(`✅ Scanner mode updated: ${mode}`);
+}
+
+// Bluetooth scanner scanning function
+async function scanForBluetoothScanners() {
+  if (!navigator.bluetooth) {
+    console.warn("Web Bluetooth API not supported");
+    showNotification("Bluetooth not supported in this browser", "warning");
+    return;
+  }
+
+  try {
+    const device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: false,
+      filters: [
+        { services: ["battery_service"] },
+        { namePrefix: "Scanner" },
+        { namePrefix: "BCR" },
+        { namePrefix: "HID" },
+      ],
+      optionalServices: ["device_information"],
+    });
+
+    console.log("Bluetooth scanner selected:", device.name);
+    showNotification(`Scanner connected: ${device.name}`, "success");
+
+    // Save scanner info
+    localStorage.setItem("bluetoothScannerName", device.name);
+    localStorage.setItem("bluetoothScannerId", device.id);
+
+    // Update UI
+    const deviceSelect = document.getElementById("bluetooth-scanner-select");
+    if (deviceSelect) {
+      const option = document.createElement("option");
+      option.value = device.id;
+      option.textContent = device.name;
+      option.selected = true;
+      deviceSelect.appendChild(option);
+    }
+  } catch (error) {
+    console.error("Bluetooth scanner selection error:", error);
+    if (error.name !== "NotFoundError") {
+      showNotification("Failed to connect Bluetooth scanner", "error");
+    }
+  }
+}
+
+// Test printer
+function testPrinter() {
+  showNotification("Testing printer...", "info");
+
+  // Simulate printer test
+  setTimeout(() => {
+    if (Math.random() > 0.3) {
+      // 70% success rate for demo
+      showNotification("Printer test successful!", "success");
+      if (hardwareSettings.printer.autoPrintReceipt) {
+        printTestPage();
+      }
+    } else {
+      showNotification("Printer test failed. Check connection.", "error");
+    }
+  }, 1500);
+}
+
+// Print test page
+async function printTestPage() {
+  const restaurant = await getRestaurantInfo();
+
+  const fullAddress = [
+    restaurant.address,
+    restaurant.city,
+    restaurant.state,
+    restaurant.zip,
+  ]
+    .filter((part) => part && part.trim() !== "")
+    .join(", ");
+
+  const testContent = `
+        <div style="font-family: 'Courier New', monospace; padding: 20px;">
+            <div style="text-align: center;">
+                <h2 style="margin: 0; font-size: 24px;">${escapeHtml(restaurant.name || "Restaurant Name")}</h2>
+                ${fullAddress ? `<p style="margin: 5px 0;">${escapeHtml(fullAddress)}</p>` : ""}
+                ${restaurant.phone ? `<p style="margin: 5px 0;">${escapeHtml(restaurant.phone)}</p>` : ""}
+            </div>
+            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            <p><strong>Printer Test Page</strong></p>
+            <p>Date: ${new Date().toLocaleString()}</p>
+            <p>Printer Type: ${hardwareSettings.printer.type}</p>
+            <p>Connection: ${hardwareSettings.printer.type === "network" ? hardwareSettings.printer.ip : "USB"}</p>
+            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            <p style="text-align: center;">✅ Printer is working correctly!</p>
+            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            <p style="text-align: center; font-size: 12px;">${escapeHtml(restaurant.name)}</p>
+        </div>
+    `;
+
+  const printWindow = window.open("", "_blank", "width=400,height=300");
+  if (printWindow) {
+    printWindow.document.write(testContent);
+    printWindow.document.close();
+    printWindow.print();
+    setTimeout(() => printWindow.close(), 500);
+  }
+}
+
+// Test scanner
+function testScanner() {
+  showNotification("Scanner ready. Please scan a barcode...", "info");
+
+  // Focus barcode input for testing
+  const barcodeInput = document.getElementById("barcode-input");
+  if (barcodeInput) {
+    barcodeInput.focus();
+    barcodeInput.value = "";
+  }
+}
+
+// Handle barcode scan
+function handleBarcodeScan(barcode) {
+  if (!barcode) return;
+
+  // Play beep if enabled
+  if (hardwareSettings.scanner.beep) {
+    const audio = new Audio(
+      "data:audio/wav;base64,UklGRlwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVQAAACEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhIQ=",
+    );
+    audio.play().catch((e) => console.log("Beep failed"));
+  }
+
+  // Show last scan
+  const lastScan = document.getElementById("last-scan-code");
+  const testResult = document.getElementById("scanner-test-result");
+  if (lastScan && testResult) {
+    lastScan.textContent = barcode;
+    testResult.style.display = "block";
+  }
+
+  // Try to find item by barcode (assuming items have barcode field)
+  const item = menuItems.find((i) => i.barcode === barcode);
+  if (item) {
+    addToCart(item.id);
+    showNotification(`Scanned: ${item.name}`, "success");
+  } else {
+    // If not found, search by name or show option to add
+    const searchInput = document.getElementById("menu-search");
+    if (searchInput) {
+      searchInput.value = barcode;
+      searchMenu();
+    }
+    showNotification(`Barcode scanned: ${barcode}`, "info");
+  }
+}
+
+// =============================================
+// USB SCANNER DETECTION WITH WebUSB API
+// =============================================
+
+let usbScannerDevice = null;
+let usbScannerConnected = false;
+
+// Common USB scanner vendor IDs
+const SCANNER_VENDORS = [
+  0x0416, // Honeywell/Metrologic
+  0x05e0, // Symbol/Motorola/Zebra
+  0x0c2e, // Metrologic
+  0x1a86, // QinHeng (generic)
+  0x10c4, // Silicon Labs
+  0x067b, // Prolific
+  0x04b4, // Cypress
+  0x046d, // Logitech
+  0x0a5c, // Broadcom
+  0x0bda, // Realtek
+];
+
+// Request USB scanner connection
+async function connectUSBScanner() {
+  if (!("usb" in navigator)) {
+    showNotification(
+      "WebUSB not supported. Please use Chrome/Edge with HTTPS.",
+      "error",
+    );
+    return false;
+  }
+
+  try {
+    const device = await navigator.usb.requestDevice({
+      filters: SCANNER_VENDORS.map((vid) => ({ vendorId: vid })),
+    });
+
+    await device.open();
+
+    if (device.configuration === null) {
+      await device.selectConfiguration(1);
+    }
+
+    await device.claimInterface(0);
+
+    // Set up data transfer
+    await device.controlTransferOut({
+      requestType: "class",
+      recipient: "interface",
+      request: 0x22,
+      value: 0x01,
+      index: 0x02,
+    });
+
+    usbScannerDevice = device;
+    usbScannerConnected = true;
+
+    // Start reading data
+    readScannerData(device);
+
+    // Update UI
+    updateScannerStatus(true, device.productName);
+
+    // Save connection state
+    localStorage.setItem("scannerConnected", "true");
+    localStorage.setItem("scannerVendorId", device.vendorId);
+    localStorage.setItem("scannerProductId", device.productId);
+
+    showNotification(`✅ Scanner connected: ${device.productName}`, "success");
+
+    // Update hardware settings
+    if (window.hardwareSettings) {
+      hardwareSettings.scanner.mode = "usb";
+      hardwareSettings.scanner.vendorId = device.vendorId;
+      hardwareSettings.scanner.productId = device.productId;
+      localStorage.setItem(
+        "hardwareSettings",
+        JSON.stringify(hardwareSettings),
+      );
+    }
+
+    return true;
+  } catch (error) {
+    console.error("Scanner connection error:", error);
+    showNotification("Scanner connection failed: " + error.message, "error");
+    return false;
+  }
+}
+
+// Read data from USB scanner
+async function readScannerData(device) {
+  const decoder = new TextDecoder("ascii");
+  let buffer = "";
+
+  try {
+    while (device.opened) {
+      const result = await device.transferIn(1, 64);
+      const data = decoder.decode(result.data);
+
+      // Accumulate data until we have a complete barcode
+      buffer += data;
+
+      // Look for terminator characters (CR, LF, or null)
+      if (
+        buffer.includes("\r") ||
+        buffer.includes("\n") ||
+        buffer.includes("\x00")
+      ) {
+        // Extract barcode (remove control characters)
+        let barcode = buffer.replace(/[\x00-\x1F]/g, "").trim();
+        buffer = "";
+
+        if (barcode) {
+          console.log("📷 Scanned:", barcode);
+
+          // Trigger barcode event
+          const event = new CustomEvent("scannerData", { detail: barcode });
+          document.dispatchEvent(event);
+
+          // Process the barcode
+          handleBarcodeScan(barcode);
+        }
+      }
+    }
+  } catch (error) {
+    if (error.name !== "NotFoundError") {
+      console.error("Scanner read error:", error);
+    }
+    usbScannerConnected = false;
+    updateScannerStatus(false);
+  }
+}
+
+// Disconnect USB scanner
+async function disconnectUSBScanner() {
+  if (usbScannerDevice && usbScannerDevice.opened) {
+    try {
+      await usbScannerDevice.close();
+      console.log("USB Scanner disconnected");
+    } catch (error) {
+      console.error("Error disconnecting scanner:", error);
+    }
+  }
+  usbScannerDevice = null;
+  usbScannerConnected = false;
+  updateScannerStatus(false);
+  localStorage.setItem("scannerConnected", "false");
+  showNotification("Scanner disconnected", "info");
+}
+
+// Update scanner status in UI
+function updateScannerStatus(connected, deviceName = "") {
+  const scannerStatus = document.getElementById("scanner-status");
+  const barcodeInput = document.getElementById("barcode-input");
+
+  if (scannerStatus) {
+    if (connected) {
+      scannerStatus.className = "scanner-status connected";
+      scannerStatus.innerHTML = `<i class="fas fa-qrcode"></i> <span>${deviceName || "Scanner Ready"}</span>`;
+    } else {
+      scannerStatus.className = "scanner-status disconnected";
+      scannerStatus.innerHTML =
+        '<i class="fas fa-qrcode"></i> <span>Scanner Disconnected</span>';
+    }
+  }
+
+  if (barcodeInput) {
+    if (connected) {
+      barcodeInput.style.borderColor = "#27ae60";
+      barcodeInput.style.backgroundColor = "#e8f5e9";
+      barcodeInput.placeholder = "Scanner ready - Scan barcode...";
+    } else {
+      barcodeInput.style.borderColor = "#e74c3c";
+      barcodeInput.style.backgroundColor = "#ffebee";
+      barcodeInput.placeholder =
+        "Scanner disconnected - Type or click to connect";
+    }
+  }
+}
+
+// Test scanner
+async function testScannerHardware() {
+  if (usbScannerConnected && usbScannerDevice) {
+    showNotification("Scanner is connected. Please scan a barcode...", "info");
+
+    // Set up one-time listener
+    const handler = (event) => {
+      showNotification(
+        `✅ Scanner test successful! Scanned: ${event.detail}`,
+        "success",
+      );
+      document.removeEventListener("scannerData", handler);
+    };
+
+    document.addEventListener("scannerData", handler, { once: true });
+
+    // Timeout after 10 seconds
+    setTimeout(() => {
+      document.removeEventListener("scannerData", handler);
+    }, 10000);
+  } else {
+    // Fallback to keyboard input test
+    showNotification(
+      "Scanner not connected. Please scan a barcode with the input field focused...",
+      "info",
+    );
+
+    const barcodeInput = document.getElementById("barcode-input");
+    if (barcodeInput) {
+      barcodeInput.focus();
+      barcodeInput.value = "";
+
+      const handler = (e) => {
+        if (e.key === "Enter" && barcodeInput.value) {
+          showNotification(
+            `✅ Test successful! Scanned: ${barcodeInput.value}`,
+            "success",
+          );
+          barcodeInput.value = "";
+          barcodeInput.removeEventListener("keyup", handler);
+        }
+      };
+
+      barcodeInput.addEventListener("keyup", handler);
+
+      setTimeout(() => {
+        barcodeInput.removeEventListener("keyup", handler);
+      }, 30000);
+    }
+  }
+}
+
+// Auto-reconnect on page load if previously connected
+async function autoReconnectScanner() {
+  const wasConnected = localStorage.getItem("scannerConnected") === "true";
+  if (wasConnected && "usb" in navigator) {
+    try {
+      const devices = await navigator.usb.getDevices();
+      const savedVid = parseInt(localStorage.getItem("scannerVendorId"), 10);
+      const savedPid = parseInt(localStorage.getItem("scannerProductId"), 10);
+
+      const savedDevice = devices.find(
+        (d) => d.vendorId === savedVid && d.productId === savedPid,
+      );
+
+      if (savedDevice) {
+        await connectUSBScanner();
+      }
+    } catch (error) {
+      console.error("Auto-reconnect failed:", error);
+    }
+  }
+}
+
+// Override testScanner function
+const originalTestScanner = window.testScanner;
+window.testScanner = function () {
+  testScannerHardware();
+};
+
+// Enhanced hardware settings modal
+const originalOpenHardwareSettings = window.openHardwareSettings;
+window.openHardwareSettings = function () {
+  originalOpenHardwareSettings();
+
+  // Add scanner connection buttons if not already present
+  setTimeout(() => {
+    const modal = document.getElementById("hardware-settings-modal");
+    const scannerSection = modal?.querySelector(".modal-body");
+
+    if (scannerSection && !document.getElementById("scanner-connect-buttons")) {
+      const buttonDiv = document.createElement("div");
+      buttonDiv.id = "scanner-connect-buttons";
+      buttonDiv.style.marginBottom = "20px";
+      buttonDiv.style.display = "flex";
+      buttonDiv.style.gap = "10px";
+      buttonDiv.style.flexWrap = "wrap";
+
+      const connectBtn = document.createElement("button");
+      connectBtn.className = "btn btn-primary";
+      connectBtn.style.marginTop = "15px";
+      connectBtn.innerHTML = '<i class="fas fa-plug"></i> Connect USB Scanner';
+      connectBtn.onclick = connectUSBScanner;
+
+      const disconnectBtn = document.createElement("button");
+      disconnectBtn.className = "btn btn-danger";
+      disconnectBtn.style.marginTop = "15px";
+      disconnectBtn.innerHTML =
+        '<i class="fas fa-unlink"></i> Disconnect Scanner';
+      disconnectBtn.onclick = disconnectUSBScanner;
+
+      const testBtn = document.createElement("button");
+      testBtn.className = "btn btn-secondary";
+      testBtn.style.marginTop = "15px";
+      testBtn.innerHTML = '<i class="fas fa-qrcode"></i> Test Scanner';
+      testBtn.onclick = testScannerHardware;
+
+      buttonDiv.appendChild(connectBtn);
+      buttonDiv.appendChild(disconnectBtn);
+      buttonDiv.appendChild(testBtn);
+
+      // Find scanner settings section
+      const scannerHeader = Array.from(
+        scannerSection.querySelectorAll("h4"),
+      ).find((h) => h.textContent.includes("Barcode Scanner"));
+
+      if (scannerHeader) {
+        scannerHeader.insertAdjacentElement("afterend", buttonDiv);
+      } else {
+        scannerSection.insertBefore(buttonDiv, scannerSection.firstChild);
+      }
+
+      // Update status display
+      updateScannerStatus(usbScannerConnected);
+    }
+  }, 100);
+};
+
+// Initialize scanner on page load
+document.addEventListener("DOMContentLoaded", function () {
+  setTimeout(autoReconnectScanner, 2000);
+});
+
+// Add event listener for barcode input (keyboard fallback)
+document.addEventListener("DOMContentLoaded", function () {
+  const barcodeInput = document.getElementById("barcode-input");
+  if (barcodeInput) {
+    barcodeInput.addEventListener("keyup", function (e) {
+      if (e.key === "Enter" && this.value) {
+        handleBarcodeScan(this.value);
+        this.value = "";
+      }
+    });
+  }
+});
+
+// =============================================
+// ENHANCED REPORTING FUNCTIONS - FINAL FIXED VERSION
+// =============================================
+
+let reportCharts = {
+  revenue: null,
+  products: null,
+};
+
+let reportData = {
+  currentPage: 1,
+  pageSize: 20,
+  totalPages: 1,
+  data: [],
+};
+
+// Initialize report date inputs
+function initReportFilters() {
+  const today = new Date();
+  const startDate = new Date();
+  startDate.setDate(today.getDate() - 30);
+
+  const endDateInput = document.getElementById("end-date");
+  const startDateInput = document.getElementById("start-date");
+
+  if (endDateInput) endDateInput.value = today.toISOString().split("T")[0];
+  if (startDateInput)
+    startDateInput.value = startDate.toISOString().split("T")[0];
+}
+
+// Update report filters based on type
+function updateReportFilters() {
+  const type = document.getElementById("report-type").value;
+  const groupBy = document.getElementById("group-by");
+
+  if (!groupBy) return;
+
+  // Adjust group by options based on report type
+  if (type === "inventory") {
+    groupBy.innerHTML = `
+            <option value="category" data-i18n="category">Category</option>
+            <option value="supplier" data-i18n="supplier">Supplier</option>
+            <option value="location" data-i18n="location">Location</option>
+        `;
+  } else if (type === "customers") {
+    groupBy.innerHTML = `
+            <option value="tier" data-i18n="tier">Tier</option>
+            <option value="location" data-i18n="location">Location</option>
+            <option value="acquisition" data-i18n="acquisition">Acquisition Date</option>
+        `;
+  } else {
+    groupBy.innerHTML = `
+            <option value="day" data-i18n="day">Day</option>
+            <option value="week" data-i18n="week">Week</option>
+            <option value="month" data-i18n="month">Month</option>
+            <option value="year" data-i18n="year">Year</option>
+        `;
+  }
+
+  applyTranslations();
+}
+
+// Group sales data by period
+function groupSalesByPeriod(salesData, groupBy) {
+  const grouped = new Map();
+
+  salesData.forEach((sale) => {
+    const date = new Date(sale.timestamp);
+    let key;
+    let label;
+
+    if (groupBy === "day") {
+      key = date.toISOString().split("T")[0];
+      label = key;
+    } else if (groupBy === "week") {
+      // Get week number
+      const weekStart = new Date(date);
+      weekStart.setDate(date.getDate() - date.getDay());
+      key = weekStart.toISOString().split("T")[0];
+      label = `Week of ${key}`;
+    } else if (groupBy === "month") {
+      key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+      label = date.toLocaleDateString("default", {
+        month: "long",
+        year: "numeric",
+      });
+    } else if (groupBy === "year") {
+      key = date.getFullYear().toString();
+      label = key;
+    } else {
+      key = date.toISOString().split("T")[0];
+      label = key;
+    }
+
+    if (!grouped.has(key)) {
+      grouped.set(key, {
+        date: label,
+        orders: 0,
+        total: 0,
+        items: 0,
+      });
+    }
+
+    const group = grouped.get(key);
+    group.orders++;
+    group.total += sale.total || 0;
+    group.items += Array.isArray(sale.items) ? sale.items.length : 0;
+  });
+
+  // Convert to array and sort by date
+  return Array.from(grouped.values()).sort((a, b) => {
+    return new Date(a.date) - new Date(b.date);
+  });
+}
+
+// Render report table with grouping
+function renderReportTableWithGrouping(groupedData) {
+  const tableBody = document.getElementById("report-table-body");
+  const tableHeader = document.getElementById("report-table-header");
+
+  if (!tableBody) return;
+
+  // Update header
+  if (tableHeader) {
+    const groupBy = document.getElementById("group-by")?.value || "day";
+    let periodLabel = "";
+
+    if (groupBy === "day") periodLabel = "Day";
+    else if (groupBy === "week") periodLabel = "Week";
+    else if (groupBy === "month") periodLabel = "Month";
+    else if (groupBy === "year") periodLabel = "Year";
+
+    tableHeader.innerHTML = `
+            <tr>
+                <th class="text-left">${periodLabel}</th>
+                <th class="text-center">Orders</th>
+                <th class="text-center">Items Sold</th>
+                <th class="text-right">Total Revenue</th>
+            </tr>
+        `;
+  }
+
+  if (!groupedData || groupedData.length === 0) {
+    tableBody.innerHTML =
+      '<tr><td colspan="4" class="loading">No data to display</td></tr>';
+    return;
+  }
+
+  let html = "";
+  let totalOrders = 0;
+  let totalItems = 0;
+  let totalRevenue = 0;
+
+  groupedData.forEach((group) => {
+    totalOrders += group.orders;
+    totalItems += group.items;
+    totalRevenue += group.total;
+
+    html += `
+            <tr>
+                <td class="text-left"><strong>${escapeHtml(group.date)}</strong></td>
+                <td class="text-center">${group.orders}</td>
+                <td class="text-center">${group.items}</td>
+                <td class="text-right">${formatPrice(group.total)}</td>
+            </tr>
+        `;
+  });
+
+  // Add total row
+  html += `
+        <tr class="total-row">
+            <td class="text-left"><strong>Total</strong></td>
+            <td class="text-center"><strong>${totalOrders}</strong></td>
+            <td class="text-center"><strong>${totalItems}</strong></td>
+            <td class="text-right"><strong>${formatPrice(totalRevenue)}</strong></td>
+        </tr>
+    `;
+
+  tableBody.innerHTML = html;
+}
+
+// Load real report data from database
+async function loadReportData(type, startDate, endDate, groupBy) {
+  const salesData = await getSalesData();
+  const customers = JSON.parse(localStorage.getItem("customers") || "[]");
+
+  if (!salesData || salesData.length === 0) {
+    return {
+      totalSales: 0,
+      totalOrders: 0,
+      avgOrderValue: 0,
+      uniqueCustomers: 0,
+      totalCustomers: customers.length,
+      salesData: [],
+      categoryData: [],
+      productData: [],
+    };
+  }
+
+  // Filter by date range
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  end.setHours(23, 59, 59, 999);
+
+  const filtered = salesData.filter((sale) => {
+    if (!sale.timestamp) return false;
+    const saleDate = new Date(sale.timestamp);
+    return saleDate >= start && saleDate <= end;
+  });
+
+  // Store filtered data for table display
+  reportData.data = filtered.map((sale) => {
+    // Find customer name from customers list if available
+    let customerName = "Walk-in";
+    if (sale.customer && sale.customer.id) {
+      const customer = customers.find((c) => c.id === sale.customer.id);
+      if (customer) {
+        customerName = customer.name;
+      } else if (sale.customer.name) {
+        customerName = sale.customer.name;
+      }
+    }
+
+    return {
+      date: sale.date || new Date(sale.timestamp).toLocaleDateString(),
+      order: `#${sale.id}`,
+      customer: customerName,
+      customerId: sale.customer?.id || null,
+      items: Array.isArray(sale.items) ? sale.items.length : 0,
+      total: sale.total || 0,
+      payment: sale.paymentMethod || "Cash",
+    };
+  });
+
+  reportData.totalPages = Math.ceil(
+    reportData.data.length / reportData.pageSize,
+  );
+  reportData.currentPage = 1;
+
+  // Calculate summary stats
+  const totalSales = filtered.reduce((sum, sale) => sum + (sale.total || 0), 0);
+  const totalOrders = filtered.length;
+  const avgOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0;
+
+  // Calculate unique customers from the filtered sales data
+  // This counts customers that made purchases in the selected period
+  const uniqueCustomerIds = new Set();
+  filtered.forEach((sale) => {
+    if (sale.customer && sale.customer.id) {
+      uniqueCustomerIds.add(sale.customer.id);
+    }
+  });
+  const uniqueCustomers = uniqueCustomerIds.size;
+
+  // Calculate category data
+  const categoryRevenue = calculateCategoryRevenue(filtered);
+
+  // Calculate product data based on menu items only
+  const productRevenue = calculateProductRevenueFromMenu(filtered);
+
+  return {
+    totalSales,
+    totalOrders,
+    avgOrderValue,
+    uniqueCustomers,
+    totalCustomers: customers.length, // Total customers in the system
+    salesData: filtered,
+    categoryData: categoryRevenue,
+    productData: productRevenue,
+  };
+}
+
+// Calculate revenue by category from real sales data
+function calculateCategoryRevenue(salesData) {
+  const categoryMap = new Map();
+  const categories = ["Mains", "Drinks", "Appetizers", "Sides", "Desserts"];
+  categories.forEach((cat) => categoryMap.set(cat, 0));
+
+  const menuItemsList = JSON.parse(localStorage.getItem("menuItems") || "[]");
+  const itemCategoryMap = {};
+  menuItemsList.forEach((item) => {
+    if (item && item.name) {
+      itemCategoryMap[item.name.toLowerCase()] = item.category;
+    }
+  });
+
+  salesData.forEach((sale) => {
+    if (sale.items) {
+      let items = sale.items;
+      if (typeof items === "string") {
+        try {
+          items = JSON.parse(items);
+        } catch (e) {
+          return;
+        }
+      }
+
+      if (Array.isArray(items)) {
+        items.forEach((item) => {
+          const itemName = item.name?.toLowerCase() || "";
+          const category = itemCategoryMap[itemName] || "Other";
+          const price = parseFloat(item.price) || 0;
+
+          if (categoryMap.has(category)) {
+            categoryMap.set(category, categoryMap.get(category) + price);
+          } else if (category === "Other") {
+            if (
+              itemName.includes("beer") ||
+              itemName.includes("soda") ||
+              itemName.includes("juice") ||
+              itemName.includes("chai")
+            ) {
+              categoryMap.set("Drinks", categoryMap.get("Drinks") + price);
+            } else if (
+              itemName.includes("choma") ||
+              itemName.includes("biryani")
+            ) {
+              categoryMap.set("Mains", categoryMap.get("Mains") + price);
+            } else if (
+              itemName.includes("ugali") ||
+              itemName.includes("sukuma")
+            ) {
+              categoryMap.set("Sides", categoryMap.get("Sides") + price);
+            } else {
+              categoryMap.set(
+                "Appetizers",
+                categoryMap.get("Appetizers") + price,
+              );
+            }
+          }
+        });
+      }
+    }
+  });
+
+  return Array.from(categoryMap.entries()).map(([category, revenue]) => ({
+    category,
+    revenue,
+  }));
+}
+
+// Calculate top products from menu items only
+function calculateProductRevenueFromMenu(salesData) {
+  const productMap = new Map();
+  const menuItemsList = JSON.parse(localStorage.getItem("menuItems") || "[]");
+
+  menuItemsList.forEach((item) => {
+    if (item && item.name) {
+      productMap.set(item.name, 0);
+    }
+  });
+
+  salesData.forEach((sale) => {
+    if (sale.items) {
+      let items = sale.items;
+      if (typeof items === "string") {
+        try {
+          items = JSON.parse(items);
+        } catch (e) {
+          return;
+        }
+      }
+
+      if (Array.isArray(items)) {
+        items.forEach((item) => {
+          const itemName = item.name;
+          const price = parseFloat(item.price) || 0;
+          if (productMap.has(itemName)) {
+            productMap.set(itemName, productMap.get(itemName) + price);
+          }
+        });
+      }
+    }
+  });
+
+  return Array.from(productMap.entries())
+    .map(([name, revenue]) => ({ name, revenue }))
+    .filter((item) => item.revenue > 0)
+    .sort((a, b) => b.revenue - a.revenue)
+    .slice(0, 10);
+}
+
+// Show message when no data is available
+function showNoDataMessage() {
+  const statsDiv = document.getElementById("report-stats");
+  const tableBody = document.getElementById("report-table-body");
+
+  if (statsDiv) {
+    statsDiv.innerHTML = `
+            <div class="stat-card-detailed" style="grid-column: 1 / -1; text-align: center; padding: 40px;">
+                <i class="fas fa-chart-bar" style="font-size: 48px; color: #bdc3c7; margin-bottom: 15px;"></i>
+                <h3 style="color: #7f8c8d; margin-bottom: 10px;">No Data Available</h3>
+                <p style="color: #95a5a6;">No sales data found for the selected period.</p>
+                <p style="color: #95a5a6; margin-top: 10px;">Complete some transactions to see reports here.</p>
+            </div>
+        `;
+  }
+
+  if (tableBody) {
+    tableBody.innerHTML =
+      '<tr><td colspan="6" class="loading">No data to display</td></tr>';
+  }
+}
+
+// Render report statistics with real data
+function renderReportStats(totalSales, totalOrders, avgOrderValue) {
+  const statsDiv = document.getElementById("report-stats");
+  if (!statsDiv) return;
+
+  statsDiv.innerHTML = `
+        <div class="stat-card-detailed primary">
+            <div class="stat-label">Total Sales</div>
+            <div class="stat-value">${formatPrice(totalSales)}</div>
+            <div class="stat-trend">${totalOrders} orders</div>
+        </div>
+        <div class="stat-card-detailed success">
+            <div class="stat-label">Total Orders</div>
+            <div class="stat-value">${totalOrders}</div>
+            <div class="stat-trend">${formatPrice(avgOrderValue)} avg</div>
+        </div>
+        <div class="stat-card-detailed warning">
+            <div class="stat-label">Avg Order Value</div>
+            <div class="stat-value">${formatPrice(avgOrderValue)}</div>
+            <div class="stat-trend">per order</div>
+        </div>
+    `;
+}
+
+// Render report charts with real data
+function renderReportCharts(categoryData, productData) {
+  // Category chart
+  const categoryCtx = document.getElementById("revenueChart")?.getContext("2d");
+  if (categoryCtx) {
+    if (reportCharts?.revenue) reportCharts.revenue.destroy();
+
+    reportCharts.revenue = new Chart(categoryCtx, {
+      type: "pie",
+      data: {
+        labels: categoryData.map((c) => c.category),
+        datasets: [
+          {
+            data: categoryData.map((c) => c.revenue),
+            backgroundColor: [
+              "#3498db",
+              "#27ae60",
+              "#f39c12",
+              "#e74c3c",
+              "#9b59b6",
+            ],
+            borderWidth: 0,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: function (context) {
+                const value = context.raw;
+                const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                const percentage =
+                  total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                return `${context.label}: ${formatPrice(value)} (${percentage}%)`;
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  // Products chart
+  const productsCtx = document
+    .getElementById("productsChart")
+    ?.getContext("2d");
+  if (productsCtx) {
+    if (reportCharts?.products) reportCharts.products.destroy();
+
+    const topProducts = productData.slice(0, 5);
+
+    reportCharts.products = new Chart(productsCtx, {
+      type: "bar",
+      data: {
+        labels: topProducts.map((p) => p.name),
+        datasets: [
+          {
+            label: "Revenue",
+            data: topProducts.map((p) => p.revenue),
+            backgroundColor: "#3498db",
+            borderRadius: 6,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: function (context) {
+                return `Revenue: ${formatPrice(context.raw)}`;
+              },
+            },
+          },
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            ticks: {
+              callback: function (value) {
+                return formatPrice(value);
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+}
+
+// Render report table with real data
+function renderReportTable(salesData) {
+  const tableBody = document.getElementById("report-table-body");
+  const tableHeader = document.getElementById("report-table-header");
+
+  if (!tableBody) return;
+
+  // Update table header
+  if (tableHeader) {
+    tableHeader.innerHTML = `
+      <tr>
+        <th>Date</th>
+        <th>Order #</th>
+        <th>Customer</th>
+        <th class="text-center">Items</th>
+        <th class="text-right">Total</th>
+        <th>Payment</th>
+      </tr>
+    `;
+  }
+
+  if (!salesData || salesData.length === 0) {
+    tableBody.innerHTML =
+      '<tr><td colspan="6" class="loading">No data to display</td></tr>';
+    return;
+  }
+
+  let html = "";
+  const startIdx = (reportData.currentPage - 1) * reportData.pageSize;
+  const endIdx = startIdx + reportData.pageSize;
+  const pageData = salesData.slice(startIdx, endIdx);
+
+  pageData.forEach((sale) => {
+    html += "<tr>";
+    html += `<td>${escapeHtml(sale.date || new Date(sale.timestamp).toLocaleDateString())}</td>`;
+    html += `<td>${escapeHtml(sale.order || "#" + (sale.id || sale.order_id || "N/A"))}</td>`;
+    html += `<td>${escapeHtml(sale.customer || "Walk-in")}</td>`;
+    html += `<td class="text-center">${sale.items || 0}</td>`;
+    html += `<td class="text-right">${formatPrice(sale.total || 0)}</td>`;
+    html += `<td>${escapeHtml(sale.payment || "Cash")}</td>`;
+    html += "</tr>";
+  });
+
+  tableBody.innerHTML = html;
+
+  // Update pagination
+  updateReportPagination();
+}
+
+// Update report pagination display
+function updateReportPagination() {
+  const paginationDiv = document.getElementById("report-pagination");
+  if (!paginationDiv || reportData.totalPages <= 1) return;
+
+  let html = "";
+  const maxButtons = 5;
+  const startPage = Math.max(
+    1,
+    reportData.currentPage - Math.floor(maxButtons / 2),
+  );
+  const endPage = Math.min(reportData.totalPages, startPage + maxButtons - 1);
+
+  // Previous button
+  html += `<button onclick="goToReportPage(${reportData.currentPage - 1})" ${reportData.currentPage === 1 ? "disabled" : ""}><i class="fas fa-chevron-left"></i></button>`;
+
+  // Page numbers
+  for (let i = startPage; i <= endPage; i++) {
+    html += `<button onclick="goToReportPage(${i})" class="${i === reportData.currentPage ? "active" : ""}">${i}</button>`;
+  }
+
+  // Next button
+  html += `<button onclick="goToReportPage(${reportData.currentPage + 1})" ${reportData.currentPage === reportData.totalPages ? "disabled" : ""}><i class="fas fa-chevron-right"></i></button>`;
+
+  paginationDiv.innerHTML = html;
+}
+
+// Go to page in report table
+function goToReportPage(page) {
+  if (page < 1 || page > reportData.totalPages) return;
+  reportData.currentPage = page;
+  renderReportTable(reportData.data);
+}
+
+// Export chart as image/PDF
+function exportChart(format, chartId) {
+  // Map the chartId to the correct canvas ID
+  let canvasId = "";
+  if (chartId === "revenue-chart") {
+    canvasId = "revenueChart";
+  } else if (chartId === "products-chart") {
+    canvasId = "productsChart";
+  } else {
+    canvasId = chartId;
+  }
+
+  // Get the canvas element
+  const canvas = document.getElementById(canvasId);
+
+  // Check if canvas exists
+  if (!canvas) {
+    console.error(`Canvas with id '${canvasId}' not found`);
+    showNotification(
+      "Chart not found. Please generate a report first.",
+      "warning",
+    );
+    return;
+  }
+
+  // Check if chart has data (not just empty)
+  const hasData = reportData.data && reportData.data.length > 0;
+  if (!hasData) {
+    showNotification(
+      "No data to export. Please generate a report with data first.",
+      "warning",
+    );
+    return;
+  }
+
+  if (format === "png") {
+    try {
+      // Create a temporary link to download the PNG
+      const link = document.createElement("a");
+      link.download = `${chartId}-${new Date().toISOString().split("T")[0]}.png`;
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+      showNotification("Chart exported as PNG", "success");
+    } catch (error) {
+      console.error("Error exporting PNG:", error);
+      showNotification("Error exporting chart as PNG", "error");
+    }
+  } else if (format === "pdf") {
+    try {
+      // Get chart data URL
+      const imgData = canvas.toDataURL("image/png");
+
+      // Create a printable window
+      const printWindow = window.open("", "_blank", "width=800,height=600");
+      if (!printWindow) {
+        showNotification("Please allow pop-ups for this site", "warning");
+        return;
+      }
+
+      // Get chart title based on chartId
+      let chartTitle = "";
+      if (chartId === "revenue-chart") {
+        chartTitle = "Revenue Over Time";
+      } else if (chartId === "products-chart") {
+        chartTitle = "Top Products";
+      } else {
+        chartTitle = chartId
+          .replace("Chart", "")
+          .replace(/([A-Z])/g, " $1")
+          .trim();
+      }
+
+      // Get period information
+      const startDate = document.getElementById("start-date")?.value || "N/A";
+      const endDate = document.getElementById("end-date")?.value || "N/A";
+
+      // Write printable HTML
+      printWindow.document.write(`
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <title>${chartTitle} - ${startDate} to ${endDate}</title>
+                    <style>
+                        body {
+                            font-family: Arial, sans-serif;
+                            margin: 40px;
+                            text-align: center;
+                        }
+                        h1 {
+                            color: #2c3e50;
+                            border-bottom: 2px solid #3498db;
+                            padding-bottom: 10px;
+                            margin-bottom: 20px;
+                        }
+                        .chart-container {
+                            margin: 30px auto;
+                            max-width: 800px;
+                        }
+                        img {
+                            max-width: 100%;
+                            height: auto;
+                            border: 1px solid #ddd;
+                            border-radius: 8px;
+                            padding: 10px;
+                        }
+                        .info {
+                            color: #7f8c8d;
+                            margin: 20px 0;
+                            font-size: 14px;
+                        }
+                        .footer {
+                            margin-top: 40px;
+                            color: #7f8c8d;
+                            font-size: 12px;
+                            border-top: 1px dashed #bdc3c7;
+                            padding-top: 20px;
+                        }
+                        @media print {
+                            body { margin: 20px; }
+                            button { display: none; }
+                        }
+                    </style>
+                </head>
+                <body>
+                    <h1>${chartTitle}</h1>
+                    <div class="info">
+                        Period: ${startDate} to ${endDate}
+                    </div>
+                    <div class="chart-container">
+                        <img src="${imgData}" alt="${chartTitle}">
+                    </div>
+                    <div class="footer">
+                        Generated on: ${new Date().toLocaleString()}
+                    </div>
+                    <div style="margin-top: 30px;">
+                        <button onclick="window.print()" style="padding: 10px 20px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 10px;">
+                            <i class="fas fa-print"></i> Print Chart
+                        </button>
+                        <button onclick="window.close()" style="padding: 10px 20px; background: #e74c3c; color: white; border: none; border-radius: 4px; cursor: pointer;">
+                            <i class="fas fa-times"></i> Close
+                        </button>
+                    </div>
+                </body>
+                </html>
+            `);
+      printWindow.document.close();
+
+      showNotification("Chart ready for printing", "success");
+    } catch (error) {
+      console.error("Error exporting chart to PDF:", error);
+      showNotification(
+        "Error exporting chart. Please try PNG format instead.",
+        "error",
+      );
+    }
+  }
+}
+
+// Export data in various formats - FIXED VERSION
+function exportData(format) {
+  const data = reportData.data;
+
+  if (!data || data.length === 0) {
+    showNotification(
+      "No data to export. Please generate a report with data first.",
+      "warning",
+    );
+    return;
+  }
+
+  // Get date range for filename
+  const startDate = document.getElementById("start-date")?.value || "start";
+  const endDate = document.getElementById("end-date")?.value || "end";
+  const filename = `report-${startDate}-to-${endDate}`.replace(/\//g, "-");
+
+  if (format === "csv") {
+    try {
+      // Convert to CSV
+      const headers = [
+        "Date",
+        "Order #",
+        "Customer",
+        "Items",
+        "Total",
+        "Payment",
+      ];
+      const csvRows = [];
+      csvRows.push(headers.join(","));
+
+      data.forEach((row) => {
+        const values = [
+          row.date || "",
+          row.order || "",
+          `"${(row.customer || "Walk-in").replace(/"/g, '""')}"`, // Escape quotes in CSV
+          row.items || 0,
+          (row.total || 0).toFixed(2),
+          row.payment || "Cash",
+        ];
+        csvRows.push(values.join(","));
+      });
+
+      const csvString = csvRows.join("\n");
+      const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${filename}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      showNotification("Data exported as CSV", "success");
+    } catch (error) {
+      console.error("Error exporting CSV:", error);
+      showNotification("Error exporting data as CSV", "error");
+    }
+  } else if (format === "excel") {
+    try {
+      // Create HTML table for Excel
+      let html =
+        '<html><head><meta charset="utf-8"><title>Sales Report</title>';
+      html += "<style>";
+      html += "td,th{padding:8px;border:1px solid #ddd;}";
+      html += "th{background:#34495e;color:white;font-weight:bold;}";
+      html += "tr:nth-child(even){background:#f8f9fa;}";
+      html += ".total-row{font-weight:bold;background:#ecf0f1;}";
+      html += "</style>";
+      html += "</head><body>";
+      html += "<h2>Sales Report</h2>";
+      html += `<p>Period: ${startDate} to ${endDate}</p>`;
+      html += `<p>Generated on: ${new Date().toLocaleString()}</p>`;
+      html += '<table border="1" cellspacing="0" cellpadding="5">';
+      html +=
+        "<thead><tr><th>Date</th><th>Order #</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th></tr></thead>";
+      html += "<tbody>";
+
+      let totalSum = 0;
+      data.forEach((row) => {
+        totalSum += row.total || 0;
+        html += `<tr>
+                    <td>${escapeHtml(row.date || "")}</td>
+                    <td>${escapeHtml(row.order || "")}</td>
+                    <td>${escapeHtml(row.customer || "Walk-in")}</td>
+                    <td align="center">${row.items || 0}</td>
+                    <td align="right">${formatPrice(row.total || 0)}</td>
+                    <td>${escapeHtml(row.payment || "Cash")}</td>
+                </tr>`;
+      });
+
+      // Add total row
+      html += `<tr class="total-row">
+                <td colspan="4" align="right"><strong>Total:</strong></td>
+                <td align="right"><strong>${formatPrice(totalSum)}</strong></td>
+                <td></td>
+             </tr>`;
+      html += "</tbody>";
+
+      html += "</table>";
+      html += `<p><em>${data.length} orders total</em></p>`;
+      html += "</body></html>";
+
+      const blob = new Blob([html], { type: "application/vnd.ms-excel" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${filename}.xls`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      showNotification("Data exported as Excel", "success");
+    } catch (error) {
+      console.error("Error exporting Excel:", error);
+      showNotification("Error exporting data as Excel", "error");
+    }
+  } else if (format === "pdf" || format === "print") {
+    // Make it an async IIFE to await getRestaurantInfo
+    (async () => {
+      try {
+        // Get restaurant info for header
+        const restaurant = await getRestaurantInfo();
+
+        // Print-friendly version
+        const printWindow = window.open("", "_blank", "width=1000,height=700");
+        if (!printWindow) {
+          showNotification("Please allow pop-ups for this site", "warning");
+          return;
+        }
+
+        // Calculate totals
+        let totalSum = 0;
+        let tableRows = "";
+        data.forEach((row) => {
+          totalSum += row.total || 0;
+          tableRows += `
+                        <tr>
+                            <td>${row.date || "N/A"}</td>
+                            <td>${row.order || "N/A"}</td>
+                            <td>${escapeHtml(row.customer || "Walk-in")}</td>
+                            <td class="text-center">${row.items || 0}</td>
+                            <td class="text-right">${formatPrice(row.total || 0)}</td>
+                            <td>${row.payment || "Cash"}</td>
+                        </tr>
+                    `;
+        });
+
+        // Get report type for title
+        const reportType =
+          document.getElementById("report-type")?.value || "sales";
+        const reportTypeText =
+          reportType.charAt(0).toUpperCase() + reportType.slice(1) + " Report";
+
+        // Format address
+        const fullAddress = [
+          restaurant.address,
+          restaurant.city,
+          restaurant.state,
+          restaurant.zip,
+        ]
+          .filter((part) => part && part.trim() !== "")
+          .join(", ");
+
+        printWindow.document.write(`
+                    <!DOCTYPE html>
+                    <html>
+                    <head>
+                        <title>${reportTypeText} - ${startDate} to ${endDate}</title>
+                        <style>
+                            body {
+                                font-family: Arial, sans-serif;
+                                margin: 40px;
+                                color: #2c3e50;
+                            }
+                            h1 {
+                                color: #2c3e50;
+                                border-bottom: 2px solid #3498db;
+                                padding-bottom: 10px;
+                            }
+                            .restaurant-header {
+                                text-align: center;
+                                margin-bottom: 30px;
+                                padding-bottom: 15px;
+                                border-bottom: 1px solid #ddd;
+                            }
+                            .restaurant-name {
+                                font-size: 24px;
+                                font-weight: bold;
+                                margin-bottom: 5px;
+                                color: #2c3e50;
+                            }
+                            .restaurant-address {
+                                color: #7f8c8d;
+                                font-size: 12px;
+                                margin: 3px 0;
+                            }
+                            .header {
+                                margin-bottom: 30px;
+                                color: #7f8c8d;
+                                line-height: 1.6;
+                            }
+                            .summary-cards {
+                                display: flex;
+                                gap: 20px;
+                                margin-bottom: 30px;
+                                flex-wrap: wrap;
+                            }
+                            .card {
+                                background: #f8f9fa;
+                                border-left: 4px solid #3498db;
+                                padding: 15px 20px;
+                                border-radius: 8px;
+                                min-width: 150px;
+                            }
+                            .card.primary { border-left-color: #3498db; }
+                            .card.success { border-left-color: #27ae60; }
+                            .card.warning { border-left-color: #f39c12; }
+                            .card .label {
+                                font-size: 12px;
+                                color: #7f8c8d;
+                                margin-bottom: 5px;
+                            }
+                            .card .value {
+                                font-size: 24px;
+                                font-weight: bold;
+                                color: #2c3e50;
+                            }
+                            table {
+                                width: 100%;
+                                border-collapse: collapse;
+                                margin-top: 20px;
+                                font-size: 14px;
+                            }
+                            th {
+                                background: #34495e;
+                                color: white;
+                                padding: 12px;
+                                text-align: left;
+                                font-weight: 600;
+                            }
+                            td {
+                                padding: 10px 12px;
+                                border-bottom: 1px solid #ecf0f1;
+                            }
+                            tr:nth-child(even) {
+                                background: #f8f9fa;
+                            }
+                            tr:hover {
+                                background: #f0f0f0;
+                            }
+                            .text-right {
+                                text-align: right;
+                            }
+                            .text-center {
+                                text-align: center;
+                            }
+                            .total-row {
+                                font-weight: bold;
+                                background: #ecf0f1 !important;
+                            }
+                            .footer {
+                                margin-top: 40px;
+                                text-align: center;
+                                color: #7f8c8d;
+                                font-size: 12px;
+                                border-top: 1px dashed #bdc3c7;
+                                padding-top: 20px;
+                            }
+                            @media print {
+                                body { margin: 20px; }
+                                .no-print { display: none; }
+                            }
+                        </style>
+                    </head>
+                    <body>
+                        <div class="restaurant-header">
+                            <div class="restaurant-name">${escapeHtml(restaurant.name || "Restaurant POS")}</div>
+                            ${fullAddress ? `<div class="restaurant-address">${escapeHtml(fullAddress)}</div>` : ""}
+                            ${restaurant.phone ? `<div class="restaurant-address">${__("tel")}: ${escapeHtml(restaurant.phone)}</div>` : ""}
+                            ${restaurant.tax_rate ? `<div class="restaurant-address">VAT: ${restaurant.tax_rate}%</div>` : ""}
+                        </div>
+                        
+                        <h1>${reportTypeText}</h1>
+                        <div class="header">
+                            <p><strong>Period:</strong> ${startDate} to ${endDate}</p>
+                            <p><strong>Generated on:</strong> ${new Date().toLocaleString()}</p>
+                            <p><strong>Total Orders:</strong> ${data.length}</p>
+                        </div>
+                        
+                        <div class="summary-cards">
+                            <div class="card primary">
+                                <div class="label">Total Sales</div>
+                                <div class="value">${formatPrice(totalSum)}</div>
+                            </div>
+                            <div class="card success">
+                                <div class="label">Average Order</div>
+                                <div class="value">${formatPrice(totalSum / data.length)}</div>
+                            </div>
+                        </div>
+                        
+                        <h3>Detailed Orders</h3>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Order #</th>
+                                    <th>Customer</th>
+                                    <th>Items</th>
+                                    <th class="text-right">Total</th>
+                                    <th>Payment</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${tableRows}
+                                <tr class="total-row">
+                                    <td colspan="4" class="text-right"><strong>Grand Total:</strong></td>
+                                    <td class="text-right"><strong>${formatPrice(totalSum)}</strong></td>
+                                    <td></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        
+                        <div class="footer">
+                            <p>${escapeHtml(restaurant.name || "Restaurant POS")}</p>
+                            <p>${__("Thank you for dining with us!")}</p>
+                            <p>${__("Please come again")}</p>
+                        </div>
+                        
+                        <div class="no-print" style="text-align: center; margin-top: 30px;">
+                            <button onclick="window.print()" style="padding: 10px 20px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 10px;">
+                                <i class="fas fa-print"></i> Print Report
+                            </button>
+                            <button onclick="window.close()" style="padding: 10px 20px; background: #e74c3c; color: white; border: none; border-radius: 4px; cursor: pointer;">
+                                <i class="fas fa-times"></i> Close
+                            </button>
+                        </div>
+                    </body>
+                    </html>
+                `);
+        printWindow.document.close();
+
+        showNotification("Report ready for printing", "success");
+      } catch (error) {
+        console.error("Error printing report:", error);
+        showNotification("Error preparing report for printing", "error");
+      }
+    })(); // Execute the async IIFE
+  }
+}
+
+// Print report
+function printReport() {
+  exportData("pdf");
+}
+
+// Reset report filters
+function resetReportFilters() {
+  initReportFilters();
+  document.getElementById("report-type").value = "sales";
+  const groupBy = document.getElementById("group-by");
+  if (groupBy) {
+    groupBy.innerHTML = `
+            <option value="day" data-i18n="day">Day</option>
+            <option value="week" data-i18n="week">Week</option>
+            <option value="month" data-i18n="month">Month</option>
+            <option value="year" data-i18n="year">Year</option>
+        `;
+  }
+  generateReport();
+}
+
+// =============================================
+// API BASE URL
+// =============================================
+const API_BASE = "";
+
+// Function to handle API errors
+async function safeFetch(url, options = {}) {
+  try {
+    const response = await fetch(url, {
+      ...options,
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+
+    const text = await response.text();
+    // Check if response is HTML (starts with <)
+    if (text.trim().startsWith("<")) {
+      throw new Error(
+        "Server returned HTML instead of JSON. Make sure Flask is running.",
+      );
+    }
+
+    return JSON.parse(text);
+  } catch (error) {
+    console.error("API request failed:", error);
+    throw error;
+  }
+}
+

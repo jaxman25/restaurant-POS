@@ -1,0 +1,502 @@
+"""Validation, sanitisation, rate limiting and PIN hashing."""
+import hashlib
+import os
+import re
+import secrets
+import time
+from collections import OrderedDict
+from functools import wraps
+from threading import Lock
+
+from flask import jsonify, request
+
+from app.logging_config import logger
+from db import get_db_connection, release_db_connection
+
+class Validator:
+    """Centralized validation functions"""
+    
+    @staticmethod
+    def validate_pin(pin):
+        """Validate PIN format"""
+        if not pin:
+            return False, "PIN is required"
+        if len(pin) < 6 or len(pin) > 8:
+            return False, "PIN must be 6-8 digits"
+        if not pin.isdigit():
+            return False, "PIN must contain only digits"
+        return True, ""
+    
+    @staticmethod
+    def validate_email(email):
+        """Validate email format"""
+        if not email:
+            return True, ""  # Email is optional
+        pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+        if re.match(pattern, email):
+            return True, ""
+        return False, "Invalid email format"
+    
+    @staticmethod
+    def validate_phone(phone):
+        """Validate phone number - Kenyan format"""
+        if not phone:
+            return True, ""  # Phone is optional
+        # Allows: +254712345678, 0712345678, 254712345678
+        cleaned = re.sub(r'[\s\-\(\)]', '', phone)
+        pattern = r'^(\+?254|0)[1-9]\d{8}$'
+        if re.match(pattern, cleaned):
+            return True, ""
+        return False, "Invalid phone number format (use Kenyan format: 0712345678 or +254712345678)"
+    
+    @staticmethod
+    def validate_price(price):
+        """Validate price"""
+        try:
+            price = float(price)
+            if price < 0:
+                return False, "Price cannot be negative"
+            if price > 999999.99:
+                return False, "Price is too high"
+            return True, ""
+        except (TypeError, ValueError):
+            return False, "Invalid price format"
+    
+    @staticmethod
+    def validate_quantity(quantity):
+        """Validate quantity"""
+        try:
+            quantity = float(quantity)
+            if quantity <= 0:
+                return False, "Quantity must be greater than 0"
+            if quantity > 999999:
+                return False, "Quantity is too high"
+            return True, ""
+        except (TypeError, ValueError):
+            return False, "Invalid quantity format"
+    
+    @staticmethod
+    def validate_name(name):
+        """Validate name field"""
+        if not name or not name.strip():
+            return False, "Name is required"
+        if len(name) > 255:
+            return False, "Name is too long (max 255 characters)"
+        return True, ""
+
+
+class RateLimiter:
+    """
+    Thread-safe rate limiter with LRU cache eviction and automatic cleanup.
+    
+    Features:
+    - LRU cache eviction to prevent memory bloat
+    - Automatic expired entry cleanup
+    - Thread-safe for concurrent requests
+    - Configurable limits per endpoint
+    """
+    
+    def __init__(self, max_cache_size=10000, cleanup_interval=300):
+        """
+        Initialize the rate limiter.
+        
+        Args:
+            max_cache_size: Maximum number of clients to track (LRU eviction)
+            cleanup_interval: Seconds between automatic cleanup runs
+        """
+        self._cache = OrderedDict()
+        self._lock = Lock()
+        self._max_cache_size = max_cache_size
+        self._hit_count = 0
+        self._miss_count = 0
+        self._eviction_count = 0
+        self._last_cleanup = time.time()
+        self._cleanup_interval = cleanup_interval
+        
+        logger.info(f"✅ Rate limiter initialized: max_cache_size={max_cache_size}, cleanup_interval={cleanup_interval}s")
+    
+    def _get_client_id(self, client_ip, endpoint=None):
+        """
+        Generate a unique client identifier.
+        
+        Args:
+            client_ip: Client IP address
+            endpoint: Optional endpoint name to differentiate limits per endpoint
+        """
+        # Combine IP and endpoint for per-endpoint limiting
+        identifier = f"{client_ip}:{endpoint}" if endpoint else client_ip
+        # Hash to keep memory usage predictable
+        return hashlib.sha256(identifier.encode()).hexdigest()[:32]
+    
+    def _evict_lru_if_needed(self):
+        """Evict oldest entries if cache exceeds max size"""
+        if len(self._cache) > self._max_cache_size:
+            # Remove 20% of oldest entries (or at least 1)
+            remove_count = max(1, len(self._cache) // 5)
+            for _ in range(remove_count):
+                if self._cache:
+                    self._cache.popitem(last=False)
+                    self._eviction_count += 1
+            logger.warning(f"⚠️ Rate limiter evicted {remove_count} entries (cache size: {len(self._cache)})")
+    
+    def _cleanup_expired_if_needed(self):
+        """Periodically clean up expired entries"""
+        now = time.time()
+        if now - self._last_cleanup > self._cleanup_interval:
+            self._cleanup_expired(now)
+            self._last_cleanup = now
+    
+    def _cleanup_expired(self, now):
+        """Remove expired entries to free memory"""
+        expiry_window = 120  # 2x the max expected window
+        
+        with self._lock:
+            before_count = len(self._cache)
+            expired_ids = []
+            
+            for client_id, data in self._cache.items():
+                # Check if last request was more than expiry_window ago
+                if now - data.get('last_request', 0) > expiry_window:
+                    expired_ids.append(client_id)
+            
+            for client_id in expired_ids:
+                del self._cache[client_id]
+            
+            after_count = len(self._cache)
+            removed = before_count - after_count
+            
+            if removed > 0:
+                logger.info(f"🧹 Rate limiter cleaned up {removed} expired entries (cache size: {after_count})")
+    
+    def check(self, client_ip, endpoint=None, limit=5, window=60):
+        """
+        Check if a client has exceeded their rate limit.
+        
+        Args:
+            client_ip: Client IP address
+            endpoint: Endpoint name for per-endpoint limits
+            limit: Maximum number of requests allowed
+            window: Time window in seconds
+            
+        Returns:
+            tuple: (allowed, remaining_attempts, retry_after_seconds)
+        """
+        client_id = self._get_client_id(client_ip, endpoint)
+        now = time.time()
+        
+        # Periodic cleanup (doesn't need to be in the main lock for reads)
+        self._cleanup_expired_if_needed()
+        
+        with self._lock:
+            # Get or create client entry
+            if client_id not in self._cache:
+                self._cache[client_id] = {
+                    'count': 1,
+                    'first_request': now,
+                    'last_request': now,
+                    'requests': [(now, 1)]
+                }
+                self._miss_count += 1
+                self._evict_lru_if_needed()
+                return True, limit - 1, 0
+            
+            # Move to end (LRU - most recently used)
+            self._cache.move_to_end(client_id)
+            client_data = self._cache[client_id]
+            self._hit_count += 1
+            
+            # Clean old requests from sliding window
+            cutoff = now - window
+            valid_requests = [(ts, count) for ts, count in client_data['requests'] if ts > cutoff]
+            
+            # Calculate total requests in window
+            total_requests = sum(count for _, count in valid_requests)
+            
+            # Check if limit exceeded
+            if total_requests >= limit:
+                # Find oldest request to calculate retry after
+                if valid_requests:
+                    oldest_ts = min(ts for ts, _ in valid_requests)
+                    retry_after = int(oldest_ts + window - now) + 1
+                else:
+                    retry_after = window
+                
+                return False, 0, max(1, retry_after)
+            
+            # Add current request
+            valid_requests.append((now, 1))
+            client_data['requests'] = valid_requests
+            client_data['count'] = total_requests + 1
+            client_data['last_request'] = now
+            
+            remaining = limit - (total_requests + 1)
+            
+            return True, remaining, 0
+    
+    def get_stats(self):
+        """Get current rate limiter statistics"""
+        with self._lock:
+            total_requests = self._hit_count + self._miss_count
+            hit_rate = (self._hit_count / total_requests * 100) if total_requests > 0 else 0
+            
+            return {
+                'cache_size': len(self._cache),
+                'max_cache_size': self._max_cache_size,
+                'hit_count': self._hit_count,
+                'miss_count': self._miss_count,
+                'eviction_count': self._eviction_count,
+                'hit_rate_percent': round(hit_rate, 2)
+            }
+
+
+_rate_limiter = None
+
+
+def get_rate_limiter():
+    """Get or create the global rate limiter instance"""
+    global _rate_limiter
+    if _rate_limiter is None:
+        max_cache_size = int(os.environ.get('RATE_LIMITER_MAX_CACHE', 10000))
+        cleanup_interval = int(os.environ.get('RATE_LIMITER_CLEANUP_INTERVAL', 300))
+        _rate_limiter = RateLimiter(max_cache_size=max_cache_size, cleanup_interval=cleanup_interval)
+    return _rate_limiter
+
+
+def rate_limit(limit=5, window=60):
+    """
+    Rate limiting decorator with sliding window algorithm.
+    
+    Args:
+        limit: Maximum number of requests allowed
+        window: Time window in seconds
+    
+    Usage:
+        @bp.route('/api/login')
+        @rate_limit(limit=5, window=60)
+        def login():
+            ...
+    """
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            # Get client IP (handle proxy headers)
+            client_ip = request.remote_addr
+            
+            # Check for forwarded IP (if behind proxy)
+            forwarded_for = request.headers.get('X-Forwarded-For')
+            if forwarded_for:
+                client_ip = forwarded_for.split(',')[0].strip()
+            
+            # Determine endpoint name
+            endpoint_name = request.endpoint or request.path
+            
+            # Check rate limit
+            limiter = get_rate_limiter()
+            allowed, remaining, retry_after = limiter.check(
+                client_ip=client_ip,
+                endpoint=endpoint_name,
+                limit=limit,
+                window=window
+            )
+            
+            # Add rate limit headers to response
+            def add_rate_limit_headers(response):
+                if hasattr(response, 'headers'):
+                    response.headers['X-RateLimit-Limit'] = str(limit)
+                    response.headers['X-RateLimit-Remaining'] = str(remaining)
+                    if not allowed:
+                        response.headers['Retry-After'] = str(retry_after)
+                return response
+            
+            if not allowed:
+                logger.warning(f"⚠️ Rate limit exceeded for {client_ip} on {endpoint_name}")
+                response = jsonify({
+                    'success': False,
+                    'error': f'Too many requests. Please try again in {retry_after} seconds.',
+                    'retry_after': retry_after
+                }), 429
+                return add_rate_limit_headers(response)
+            
+            # Execute the actual function
+            result = f(*args, **kwargs)
+            
+            # Handle tuple responses (response, status_code)
+            if isinstance(result, tuple):
+                response = result[0]
+                # Add headers to the response object
+                if hasattr(response, 'headers'):
+                    response.headers['X-RateLimit-Limit'] = str(limit)
+                    response.headers['X-RateLimit-Remaining'] = str(remaining)
+                return result
+            
+            # For regular responses
+            if hasattr(result, 'headers'):
+                result.headers['X-RateLimit-Limit'] = str(limit)
+                result.headers['X-RateLimit-Remaining'] = str(remaining)
+            
+            return result
+        
+        return decorated_function
+    return decorator
+
+
+def hash_pin(pin):
+    """Hash PIN using SHA-256 with salt"""
+    return hashlib.sha256(f"{pin}POS-System-v1".encode()).hexdigest()
+
+
+def validate_positive_number(value, name, allow_zero=False):
+    """Validate that a value is a positive number"""
+    try:
+        num = float(value)
+        if allow_zero and num == 0:
+            return num, None
+        if num <= 0:
+            return None, f"{name} must be greater than 0"
+        return num, None
+    except (TypeError, ValueError):
+        return None, f"{name} must be a valid number"
+    except Exception:
+        return None, f"{name} is invalid"
+
+
+def sanitize_dict(data):
+    """Recursively sanitize all string values in a dictionary"""
+    if isinstance(data, dict):
+        return {k: sanitize_dict(v) for k, v in data.items()}
+    elif isinstance(data, list):
+        return [sanitize_dict(item) for item in data]
+    elif isinstance(data, str):
+        return sanitize_string(data)
+    else:
+        return data
+
+
+ALLOWED_COLUMNS = {
+    'users': {'name', 'email', 'role', 'pin_hash', 'permissions', 'branch_id', 'is_active'},
+    'menu_items': {'name', 'price', 'category', 'branch_id'},
+    'inventory_items': {'name', 'stock', 'unit', 'reorder', 'cost', 'status', 'supplier_id', 'expiry_date'},
+    'customers': {'name', 'phone', 'email', 'birthday', 'loyalty_points', 'total_spent', 'visit_count'},
+    'branches': {'name', 'code', 'address', 'phone', 'email', 'manager', 'is_default'},
+    'restaurant_info': {'name', 'address', 'city', 'state', 'zip', 'phone', 'tax_rate', 'logo'}
+}
+
+
+def validate_column_name(column_name, table_name, is_jsonb=False):
+    """
+    Validate that a column name is from an allowlist to prevent SQL injection.
+    
+    Args:
+        column_name: The column name to validate
+        table_name: The table name (used to look up allowed columns)
+        is_jsonb: If True, column_name can be a JSONB path like 'permissions->>key'
+    
+    Returns:
+        The validated column name (or JSONB path)
+    
+    Raises:
+        ValueError: If column name contains invalid characters or is not allowed
+    """
+    if not column_name:
+        raise ValueError("Column name cannot be empty")
+    
+    # For JSONB paths like 'permissions->>pos', extract the base column
+    base_column = column_name.split('->')[0].split(' ')[0].strip()
+    
+    # Check if this is a JSONB operation
+    if '->' in column_name or '>>' in column_name:
+        # Extract the base column name before the JSONB operator
+        base_column = column_name.split('->')[0].split('>>')[0].strip()
+        
+        # Validate the base column exists in allowed columns
+        if table_name not in ALLOWED_COLUMNS:
+            raise ValueError(f"Unknown table: {table_name}")
+        
+        if base_column not in ALLOWED_COLUMNS[table_name]:
+            raise ValueError(f"Invalid column name in JSONB path: {base_column}")
+        
+        # Validate that the rest of the path contains only safe characters
+        path_rest = column_name[len(base_column):]
+        if not re.match(r'^(\s*->>\s*\w+\s*|\s*->\s*\w+\s*)*$', path_rest):
+            raise ValueError(f"Invalid JSONB path: {path_rest}")
+        
+        return column_name
+    
+    # Regular column validation
+    if table_name not in ALLOWED_COLUMNS:
+        raise ValueError(f"Unknown table: {table_name}")
+    
+    if column_name not in ALLOWED_COLUMNS[table_name]:
+        raise ValueError(f"Invalid column name: {column_name}. Allowed: {ALLOWED_COLUMNS[table_name]}")
+    
+    return column_name
+
+
+def sanitize_sql_identifier(identifier):
+    """
+    Sanitize SQL identifiers (table names, column names) to prevent injection.
+    Only allows alphanumeric characters and underscores.
+    """
+    if not identifier:
+        raise ValueError("Identifier cannot be empty")
+    
+    # Only allow alphanumeric, underscore, and hyphen
+    if not re.match(r'^[a-zA-Z_][a-zA-Z0-9_\-]*$', identifier):
+        raise ValueError(f"Invalid SQL identifier: {identifier}")
+    
+    return identifier
+
+
+def sanitize_string(value):
+    """Sanitize string values to prevent XSS"""
+    if not isinstance(value, str):
+        return value
+    # Remove script tags and their content
+    value = re.sub(r'<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>', '', value, flags=re.IGNORECASE)
+    # Remove on* event handlers (onclick, onload, etc.)
+    value = re.sub(r'\son\w+\s*=\s*["\'][^"\']*["\']', '', value, flags=re.IGNORECASE)
+    # Remove javascript: protocol
+    value = re.sub(r'javascript\s*:', '', value, flags=re.IGNORECASE)
+    return value
+
+
+def validate_json_request():
+    """Validate that request has proper JSON content type"""
+    if not request.is_json:
+        return jsonify({'success': False, 'error': 'Content-Type must be application/json'}), 400
+    return None
+
+
+def execute_with_retry_on_deadlock(func, max_retries=3):
+    """
+    Execute a function with automatic retry on deadlock detection.
+    Uses exponential backoff to prevent contention.
+    
+    Args:
+        func: A function that takes no arguments and returns a result
+        max_retries: Maximum number of retry attempts
+    
+    Returns:
+        The result of the function call
+    
+    Raises:
+        The original exception if max_retries is exceeded or non-deadlock error
+    """
+    for attempt in range(max_retries):
+        try:
+            return func()
+        except Exception as e:
+            error_str = str(e).lower()
+            # Check if it's a deadlock error
+            if 'deadlock' in error_str or 'deadlock detected' in error_str:
+                if attempt < max_retries - 1:
+                    # Exponential backoff: 0.1s, 0.2s, 0.4s
+                    wait_time = 0.1 * (2 ** attempt)
+                    logger.warning(f"Deadlock detected in transaction, retrying in {wait_time}s (attempt {attempt + 1}/{max_retries})")
+                    time.sleep(wait_time)
+                    continue
+                else:
+                    logger.error(f"Deadlock persisted after {max_retries} retries")
+                    raise
+            # Not a deadlock, re-raise immediately
+            raise
