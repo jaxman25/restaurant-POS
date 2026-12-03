@@ -1,0 +1,861 @@
+    <!-- Dashboard -->
+    <div id="dashboard" class="dashboard" style="display: none;">
+        <div class="dashboard-container">
+            <!-- Sidebar -->
+            <aside class="sidebar" id="main-sidebar">
+                <!-- Logo Section -->
+                <div class="logo" id="sidebar-logo-container">
+                    <div class="logo-left">
+                        <div class="logo-image" id="sidebar-logo">
+                            <i class="fas fa-utensils"></i>
+                        </div>
+                        <span class="logo-text" id="restaurant-name-display"></span>
+                    </div>
+                    <button class="sidebar-toggle" id="sidebar-toggle-btn" aria-label="Toggle Sidebar" title="Collapse/Expand">
+                        <i class="fas fa-chevron-left"></i>
+                    </button>
+                </div>
+    
+                <nav class="nav-menu" aria-label="Main navigation">
+                    <button class="nav-item active" onclick="switchTab('overview', event)" id="nav-overview" aria-current="page" data-tooltip="Overview">
+                        <i class="fas fa-chart-pie" aria-hidden="true"></i>
+                        <span data-i18n="overview">Overview</span>
+                    </button>
+                    <button class="nav-item" onclick="switchTab('pos', event)" id="nav-pos" data-tooltip="Point of Sale">
+                        <i class="fas fa-cash-register" aria-hidden="true"></i>
+                        <span data-i18n="pointOfSale">Point of Sale</span>
+                    </button>
+                    <button class="nav-item" onclick="switchTab('kitchen', event)" id="nav-kitchen" data-tooltip="Kitchen Display">
+                        <i class="fas fa-kitchen-set" aria-hidden="true"></i>
+                        <span data-i18n="kitchenDisplay">Kitchen Display</span>
+                        <span class="badge warning" id="kitchen-badge" aria-label="Kitchen orders">0</span>
+                    </button>
+                    <button class="nav-item" onclick="switchTab('inventory', event)" id="nav-inventory" data-tooltip="Inventory">
+                        <i class="fas fa-boxes" aria-hidden="true"></i>
+                        <span data-i18n="inventory">Inventory</span>
+                        <span class="badge danger" id="inventory-badge" aria-label="Inventory alerts">0</span>
+                    </button>
+                    <button class="nav-item" onclick="switchTab('reports', event)" id="nav-reports" data-tooltip="Reports">
+                        <i class="fas fa-chart-line" aria-hidden="true"></i>
+                        <span data-i18n="reports">Reports</span>
+                    </button>
+                    <button class="nav-item" onclick="switchTab('settings', event)" id="nav-settings" style="display: none;" data-tooltip="Settings">
+                        <i class="fas fa-cog" aria-hidden="true"></i>
+                        <span data-i18n="settings">Settings</span>
+                    </button>
+                </nav>
+    
+                <div class="user-info">
+                    <div style="display: flex; justify-content: center; align-items: center; gap: 6px;">
+                        <div class="user-avatar" aria-hidden="true">
+                            <i class="fas fa-user-circle"></i>
+                        </div>
+                        <div class="user-details">
+                            <div class="user-name" id="staff-name">Loading...</div>
+                            <div class="user-role" id="staff-role"></div>
+                        </div>
+                    </div>
+
+                    <button class="change-pin-btn" onclick="openChangePinModal()" title="Change PIN">
+                        <i class="fas fa-key"></i>
+                    </button>
+                    <button class="logout-btn" onclick="logout()" aria-label="Logout">
+                        <i class="fas fa-sign-out-alt" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </aside>
+
+            <!-- Mobile Sidebar Overlay -->
+            <div class="sidebar-overlay" id="sidebar-overlay" onclick="closeMobileSidebar()"></div>
+
+            <!-- Main Content -->
+            <main class="main-content" id="main-content">
+                <!-- Top Bar -->
+                <div class="top-bar">
+                    <button class="mobile-hamburger" id="mobile-hamburger" onclick="toggleMobileSidebar()" aria-label="Open navigation menu">
+                        <i class="fas fa-bars"></i>
+                    </button>
+                    <div class="page-title" id="page-title" data-i18n="overview">Overview</div>
+                    <div class="top-bar-actions">
+                        <!-- Language Switcher -->
+                        <div class="language-switcher">
+                            <button class="lang-btn active" onclick="switchLanguage('en')" id="lang-en">EN</button>
+                            <button class="lang-btn" onclick="switchLanguage('sw')" id="lang-sw">SW</button>
+                            <button class="lang-btn" onclick="switchLanguage('fr')" id="lang-fr">FR</button>
+                        </div>
+
+                        <!-- Sync Status Indicator -->
+                        <div id="sync-status" class="sync-status" style="display: none;">
+                            <i class="fas fa-sync-alt fa-spin"></i>
+                            <span id="sync-count">0</span> pending sync
+                        </div>
+
+                        <!-- Branch Selector -->
+                        <div class="branch-selector-container" id="branch-selector-container" style="display: none;">
+                            <label for="branch-selector" class="sr-only">Select Branch</label>
+                            <select id="branch-selector" onchange="handleBranchChange(this.value)" class="branch-selector">
+                                <option value="">Loading branches...</option>
+                            </select>
+                        </div>
+
+                        <button class="btn-sm btn-secondary" onclick="extendSession()" title="Extend Session">
+                            <i class="fas fa-hourglass-half"></i>
+                        </button>
+
+                        <!-- Hardware Status Indicators -->
+                        <div class="hardware-status">
+                            <div class="printer-status disconnected" id="printer-status">
+                                <i class="fas fa-print"></i>
+                                <span data-i18n="printer">Printer</span>
+                            </div>
+                            <div class="scanner-status disconnected" id="scanner-status">
+                                <i class="fas fa-qrcode"></i>
+                                <span data-i18n="scanner">Scanner</span>
+                            </div>
+                        </div>
+                        
+                        <div class="session-indicator" id="session-indicator" title="Session timeout">
+                            <i class="fas fa-clock"></i>
+                            <span id="session-timer">30:00</span>
+                        </div>
+                        <div class="date-time" id="current-datetime" aria-live="polite"></div>
+                        <button class="btn btn-primary" onclick="autoSyncAllData()">
+                            <i class="fas fa-sync-alt"></i> <span data-i18n="refresh">Refresh</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Overview Tab -->
+                <div id="overview-tab" class="tab-content active">
+                    <div class="kpi-grid">
+                        <div class="kpi-card">
+                            <div class="kpi-icon" aria-hidden="true"><i class="fas fa-money-bill-wave"></i></div>
+                            <div class="kpi-info">
+                                <div class="kpi-label" data-i18n="todaysSales">Today's Sales</div>
+                                <div class="kpi-value" id="today-sales">KSh 0.00</div>
+                            </div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-icon" aria-hidden="true"><i class="fas fa-shopping-bag"></i></div>
+                            <div class="kpi-info">
+                                <div class="kpi-label" data-i18n="ordersToday">Orders Today</div>
+                                <div class="kpi-value" id="today-orders">0</div>
+                            </div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-icon" aria-hidden="true"><i class="fas fa-users"></i></div>
+                            <div class="kpi-info">
+                                <div class="kpi-label" data-i18n="activeTables">Active Tables</div>
+                                <div class="kpi-value" id="active-tables">0/8</div>
+                            </div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-icon" aria-hidden="true"><i class="fas fa-chart-line"></i></div>
+                            <div class="kpi-info">
+                                <div class="kpi-label" data-i18n="avgOrderValue">Avg Order Value</div>
+                                <div class="kpi-value" id="avg-order">KSh 0.00</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="charts-row">
+                        <div class="chart-card">
+                            <div class="chart-header">
+                                <h3 data-i18n="salesByHour">Sales by Hour</h3>
+                                <label for="hourly-period" class="sr-only" data-i18n="selectPeriod">Select period for hourly chart</label>
+                                <select id="hourly-period" onchange="updateHourlyChart()">
+                                    <option value="today" data-i18n="today">Today</option>
+                                    <option value="yesterday" data-i18n="yesterday">Yesterday</option>
+                                </select>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="hourlyChart" role="img" aria-label="Hourly sales chart"></canvas>
+                            </div>
+                        </div>
+                        
+                        <div class="chart-card">
+                            <div class="chart-header">
+                                <h3 data-i18n="salesByCategory">Sales by Category</h3>
+                                <label for="category-period" class="sr-only" data-i18n="selectPeriod">Select period for category chart</label>
+                                <select id="category-period" onchange="updateCategoryChart()">
+                                    <option value="today" data-i18n="today">Today</option>
+                                    <option value="week" data-i18n="thisWeek">This Week</option>
+                                </select>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="categoryChart" role="img" aria-label="Sales by category chart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bottom-grid">
+                        <div class="card">
+                            <div class="card-header">
+                                <h3 data-i18n="topSellingItems">Top Selling Items</h3>
+                            </div>
+                            <div class="card-body">
+                                <table class="table" aria-label="Top selling items">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col" data-i18n="item">Item</th>
+                                            <th scope="col" data-i18n="qty">Qty</th>
+                                            <th scope="col" data-i18n="revenue">Revenue</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="top-items-body">
+                                        <tr><td colspan="3" class="loading" data-i18n="noSalesData">No sales data yet</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card">
+                            <div class="card-header">
+                                <h3 data-i18n="lowStockAlerts">Low Stock Alerts</h3>
+                            </div>
+                            <div class="card-body" id="low-stock-alerts">
+                                <div class="loading" data-i18n="loadingInventory">Loading inventory...</div>
+                            </div>
+                        </div>
+                        <div class="card">
+                            <div class="card-header">
+                                <h3 data-i18n="tableMap">Table Map</h3>
+                            </div>
+                            <div class="card-body" id="tables-overview-container">
+                                <div class="loading" data-i18n="loadingTables">Loading tables...</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- POS Tab -->
+                <div id="pos-tab" class="tab-content">
+                    <div class="pos-container">
+                        <div class="pos-menu">
+                            <h2 data-i18n="menuItems">Menu Items</h2>
+                            
+                            <!-- Barcode Scanner Input -->
+                            <div class="barcode-input-container">
+                                <input type="text" id="barcode-input" class="barcode-input" placeholder="Scan barcode..." autocomplete="off">
+                                <span class="scanner-mode-badge">
+                                    <i class="fas fa-qrcode"></i> <span data-i18n="scanning">Scanning</span>
+                                </span>
+                            </div>
+                            
+                            <label for="menu-search" class="sr-only" data-i18n="searchMenu">Search menu items</label>
+                            <input type="text" id="menu-search" class="search-box" placeholder="Search menu..." onkeyup="searchMenu()" title="Search menu items">
+                            
+                            <div class="category-tabs" role="tablist" aria-label="Menu categories">
+                                <button class="category-btn active" onclick="filterMenu('all', event)" role="tab" aria-selected="true"><i class="fas fa-rectangle-list" aria-hidden="true"></i> <span data-i18n="all">All</span></button>
+                                <button class="category-btn" onclick="filterMenu('Mains', event)" role="tab" aria-selected="false"><i class="fas fa-hotdog" aria-hidden="true"></i> <span data-i18n="mains">Mains</span></button>
+                                <button class="category-btn" onclick="filterMenu('Sides', event)" role="tab" aria-selected="false"><i class="fas fa-leaf" aria-hidden="true"></i> <span data-i18n="sides">Sides</span></button>
+                                <button class="category-btn" onclick="filterMenu('Drinks', event)" role="tab" aria-selected="false"><i class="fas fa-mug-hot" aria-hidden="true"></i> <span data-i18n="drinks">Drinks</span></button>
+                                <button class="category-btn" onclick="filterMenu('Appetizers', event)" role="tab" aria-selected="false"><i class="fas fa-pepper-hot" aria-hidden="true"></i> <span data-i18n="appetizers">Appetizers</span></button>
+                                <button class="category-btn" onclick="filterMenu('Desserts', event)" role="tab" aria-selected="false"><i class="fas fa-ice-cream" aria-hidden="true"></i> <span data-i18n="desserts">Desserts</span></button>
+                            </div>
+                            
+                            <div class="menu-grid" id="menu-grid" aria-label="Menu items grid"></div>
+                        </div>
+                        
+                        <div class="pos-cart">
+                            <h2 data-i18n="currentOrder">Current Order</h2>
+                            
+                            <!-- Customer Section in POS -->
+                            <div class="customer-section" id="customer-section">
+                                <div class="customer-search-toggle" onclick="toggleCustomerSearch()" style="cursor: pointer; color: #3498db;">
+                                    <i class="fas fa-user-plus"></i> <span data-i18n="addCustomer">Add Customer</span> <span id="selected-customer-name" style="display: none;"></span>
+                                </div>
+                                
+                                <!-- Customer Search (hidden by default) -->
+                                <div id="customer-search-area" style="display: none;">
+                                    <div class="customer-search-section">
+                                        <h4><i class="fas fa-search"></i> <span data-i18n="findCustomer">Find Customer</span></h4>
+                                        <div class="customer-search-input">
+                                            <input type="text" id="customer-search" placeholder="Search by name or phone..." onkeyup="searchCustomers()">
+                                            <button class="btn btn-primary btn-sm" onclick="showAddCustomerModal()"><span data-i18n="newCustomer">New Customer</span></button>
+                                        </div>
+                                        <div id="customer-search-results" class="customer-search-results"></div>
+                                    </div>
+                                </div>
+                                
+                                <!-- Selected Customer Badge (hidden by default) -->
+                                <div id="selected-customer-badge" class="selected-customer-badge" style="display: none;">
+                                    <div class="selected-customer-info">
+                                        <span class="selected-customer-name" id="selected-customer-name-display"></span>
+                                        <span class="selected-customer-detail" id="selected-customer-phone-display"></span>
+                                    </div>
+                                    <div>
+                                        <span class="selected-customer-points" id="selected-customer-points-display">0 pts</span>
+                                        <button class="btn-sm btn-danger" onclick="removeCustomer()" style="margin-left: 10px;"><i class="fas fa-times"></i></button>
+                                    </div>
+                                </div>
+                                
+                                <!-- Loyalty Benefits Preview (hidden by default) -->
+                                <div id="loyalty-benefits" class="loyalty-benefits" style="display: none;">
+                                    <h5><i class="fas fa-gift"></i> <span data-i18n="loyaltyBenefits">Loyalty Benefits</span></h5>
+                                    <div class="benefit-item">
+                                        <span class="benefit-tier" data-i18n="bronze">Bronze (0-499 pts):</span>
+                                        <span class="benefit-discount" data-i18n="noDiscount">No discount</span>
+                                    </div>
+                                    <div class="benefit-item">
+                                        <span class="benefit-tier" data-i18n="silver">Silver (500-999 pts):</span>
+                                        <span class="benefit-discount" data-i18n="fivePercentOff">5% off</span>
+                                    </div>
+                                    <div class="benefit-item">
+                                        <span class="benefit-tier" data-i18n="gold">Gold (1000+ pts):</span>
+                                        <span class="benefit-discount" data-i18n="tenPercentOff">10% off</span>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="customer-section-divider">
+                                <span data-i18n="orderDetails">ORDER DETAILS</span>
+                            </div>
+
+                            <!-- Table Selection Section -->
+                            <div class="table-selection-section" style="display: none;">
+                                <!-- Hidden selects for backward compatibility -->
+                                <select id="table-section-select" style="display: none;">
+                                    <option value="">-- Select Section --</option>
+                                </select>
+                                <select id="table-select" style="display: none;">
+                                    <option value="">-- Select Table --</option>
+                                </select>
+                            </div>
+
+                            <!-- Occupied Tables Button -->
+                            <div style="margin-bottom: 10px;">
+                                <button id="manage-occupied-tables-btn" class="btn btn-warning btn-sm" onclick="showOccupiedTablesModal()" style="width: 100%;">
+                                    <i class="fas fa-clock"></i> Manage Occupied Tables (<span id="occupied-count">0</span>)
+                                </button>
+                            </div>
+                            <!-- Customer Notes & Quick Actions Panel -->
+                            <div id="customer-notes-panel" class="customer-notes-panel" style="display: none;">
+                                <div class="notes-header">
+                                    <div class="notes-header-info">
+                                        <i class="fas fa-sticky-note"></i>
+                                        <span>Customer Notes & Preferences</span>
+                                    </div>
+                                    <div class="notes-actions">
+                                        <button class="btn-sm btn-success" onclick="addQuickCustomerNote()" title="Add note">
+                                            <i class="fas fa-plus"></i>
+                                        </button>
+                                        <button class="btn-sm btn-info" onclick="openCustomer360FromPOS()" title="View Full Profile">
+                                            <i class="fas fa-chart-pie"></i>
+                                        </button>
+                                        <button class="btn-sm btn-secondary" onclick="toggleCustomerNotesPanel()">
+                                            <i class="fas fa-times"></i>
+                                        </button>
+                                    </div>
+                                </div>
+    
+                                <!-- Quick Allergies/Warnings -->
+                                <div id="customer-warnings" class="customer-warnings"></div>
+    
+                                <!-- Special Preferences -->
+                                <div id="customer-preferences" class="customer-preferences"></div>
+    
+                                <!-- Recent Notes -->
+                                <div id="customer-quick-notes" class="customer-quick-notes">
+                                    <h5><i class="fas fa-history"></i> Recent Notes</h5>
+                                    <div id="recent-notes-list"></div>
+                                </div>
+    
+                                <!-- Quick Add Note Input -->
+                                <div class="quick-note-input" style="margin-top: 10px;">
+                                    <div class="input-group" style="display: flex; gap: 5px;">
+                                        <select id="quick-note-category" class="form-control-sm" style="width: 100px;">
+                                            <option value="general">General</option>
+                                            <option value="allergy">Allergy</option>
+                                            <option value="preference">Preference</option>
+                                            <option value="complaint">Complaint</option>
+                                            <option value="special_occasion">Special Occasion</option>
+                                        </select>
+                                        <input type="text" id="quick-note-text" class="form-control-sm" placeholder="Add note..." style="flex: 1;">
+                                        <button class="btn-sm btn-primary" onclick="saveQuickCustomerNote()">
+                                            <i class="fas fa-save"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="cart-items" id="cart-items" aria-label="Shopping cart items">
+                                <div class="empty-cart" data-i18n="noItems">No items in order</div>
+                            </div>
+                            
+                            <div class="cart-summary">
+                                <div class="summary-row">
+                                    <span data-i18n="subtotal">Subtotal:</span>
+                                    <span id="cart-subtotal">KSh 0.00</span>
+                                </div>
+                                <!-- Loyalty Discount Row -->
+                                <div class="summary-row" id="discount-row" style="display: none; color: #27ae60;">
+                                    <span data-i18n="loyaltyDiscount">Loyalty Discount:</span>
+                                    <span id="cart-discount">-KSh 0.00</span>
+                                </div>
+                                <div class="summary-row">
+                                    <span data-i18n="tax">VAT (<span id="tax-rate-display">16</span>%):</span>
+                                    <span id="cart-tax">KSh 0.00</span>
+                                </div>
+                                <div class="summary-row total">
+                                    <span data-i18n="total">Total:</span>
+                                    <span id="cart-total">KSh 0.00</span>
+                                </div>
+                                <!-- Points to Earn -->
+                                <div class="summary-row" id="points-to-earn-row" style="display: none; font-size: 12px; color: #f39c12;">
+                                    <span><i class="fas fa-star"></i> <span data-i18n="pointsToEarn">Points to earn:</span></span>
+                                    <span id="points-to-earn">0</span>
+                                </div>
+                            </div>
+                            
+                            <div class="cart-actions">
+                                <button class="btn btn-secondary" onclick="clearCart()"><span data-i18n="clear"><i class="fas fa-trash" style="margin-right: 10px;"></i> Clear</span></button>
+                                <button class="btn btn-primary" onclick="processPayment()" id="checkout-btn" disabled><span data-i18n="processPayment"><i class="fas fa-credit-card" style="margin-right: 10px;"></i> Process Payment</span></button>
+                            </div>
+                            
+                            <div class="order-staff-info">
+                                <i class="fas fa-user" aria-hidden="true"></i>
+                                <span id="current-staff-name"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Kitchen Tab -->
+                <div id="kitchen-tab" class="tab-content">
+                    <div class="kitchen-header">
+                        <h2 data-i18n="kitchenDisplaySystem">Kitchen Display System</h2>
+                        <div class="kitchen-controls">
+                            <div class="kitchen-stats">
+                                <button class="btn btn-secondary" onclick="clearCompletedOrders()" id="clear-completed-btn" style="margin-right: 10px;">
+                                    <i class="fas fa-trash" aria-hidden="true"></i> <span data-i18n="clearCompleted">Clear Completed</span>
+                                </button>
+                                <span class="stat-badge new"><span data-i18n="new">New</span>: <span id="new-count">0</span></span>
+                                <span class="stat-badge preparing"><span data-i18n="preparing">Preparing</span>: <span id="preparing-count">0</span></span>
+                                <span class="stat-badge ready"><span data-i18n="ready">Ready</span>: <span id="ready-count">0</span></span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="kitchen-grid" id="kitchen-orders" aria-label="Kitchen orders"></div>
+                </div>
+
+                <!-- Inventory Tab -->
+                <div id="inventory-tab" class="tab-content">
+                    <div class="inventory-header">
+                        <h2 data-i18n="inventoryManagement">Inventory Management</h2>
+                        <div class="inventory-header-actions" id="inventory-actions">
+                            <button class="btn btn-secondary" onclick="showInventoryTransactions()" id="view-transactions-btn">
+                                <i class="fas fa-history"></i> <span data-i18n="viewTransactions">View Transactions</span>
+                            </button>
+                            <button class="btn btn-secondary" onclick="showAddInventoryModal()" id="add-item-btn">
+                                <i class="fas fa-plus" aria-hidden="true"></i> <span data-i18n="addItem">Add Item</span>
+                            </button>
+                            <button class="btn btn-primary" onclick="showReceiveStockModal()" id="receive-stock-btn">
+                                <i class="fas fa-truck" aria-hidden="true"></i> <span data-i18n="receiveStock">Receive Stock</span>
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="inventory-stats">
+                        <div class="stat-card">
+                            <div class="stat-value" id="total-inventory-value">KSh 0.00</div>
+                            <div class="stat-label" data-i18n="totalValue">Total Value</div>
+                        </div>
+                        <div class="stat-card warning">
+                            <div class="stat-value" id="low-stock-count">0</div>
+                            <div class="stat-label" data-i18n="lowStock">Low Stock</div>
+                        </div>
+                    </div>
+                    
+                    <div class="inventory-table-container">
+                        <table class="inventory-table" aria-label="Inventory items">
+                            <thead>
+                                <tr>
+                                    <th scope="col" data-i18n="item">Item</th>
+                                    <th scope="col" data-i18n="stock">Stock</th>
+                                    <th scope="col" data-i18n="unit">Unit</th>
+                                    <th scope="col" data-i18n="status">Status</th>
+                                    <th scope="col" id="inventory-actions-header" style="display: none;" data-i18n="actions">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="inventory-body"></tbody>
+                        </table>
+                    </div>
+
+                    <!-- Inventory Transaction History Modal -->
+                    <div id="inventory-transactions-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="transactions-title">
+                        <div class="modal-content" style="max-width: 800px;">
+                            <div class="modal-header modal-header-blue">
+                                <h3 id="transactions-title"><i class="fas fa-history"></i> <span data-i18n="inventoryTransactions">Inventory Transactions</span></h3>
+                                <button class="close" onclick="closeInventoryTransactionsModal()" aria-label="Close">&times;</button>
+                            </div>
+                            <div class="modal-body">
+                                <div class="form-group">
+                                    <input type="text" id="transaction-search" class="form-control" placeholder="Search transactions..." onkeyup="filterTransactions()">
+                                </div>
+                                <div style="overflow-x: auto; max-height: 400px;">
+                                    <table class="inventory-table">
+                                        <thead>
+                                            <tr>
+                                                <th data-i18n="date">Date</th>
+                                                <th data-i18n="item">Item</th>
+                                                <th data-i18n="type">Type</th>
+                                                <th data-i18n="quantity">Quantity</th>
+                                                <th data-i18n="staff">Staff</th>
+                                                <th data-i18n="orderId">Order ID</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="transactions-body">
+                                            <tr><td colspan="6" class="loading">Loading transactions...</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button class="btn btn-secondary" onclick="exportInventoryTransactions()">
+                                    <i class="fas fa-download"></i> <span data-i18n="export">Export</span>
+                                </button>
+                                <button class="btn btn-primary" onclick="closeInventoryTransactionsModal()">
+                                    <span data-i18n="close">Close</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Reports Tab -->
+                <div id="reports-tab" class="tab-content">
+                    <div class="reports-dashboard">
+                        <!-- Report Filters -->
+                        <div class="report-filters">
+                            <div class="filter-group">
+                                <label data-i18n="reportType">Report Type</label>
+                                <select id="report-type" onchange="updateReportFilters()">
+                                    <option value="sales" data-i18n="salesReport">Sales Report</option>
+                                    <option value="inventory" data-i18n="inventoryReport">Inventory Report</option>
+                                    <option value="customers" data-i18n="customerReport">Customer Report</option>
+                                    <option value="staff" data-i18n="staffReport">Staff Performance</option>
+                                    <option value="financial" data-i18n="financialReport">Financial Summary</option>
+                                </select>
+                            </div>
+                            
+                            <div class="filter-group">
+                                <label data-i18n="dateRange">Date Range</label>
+                                <div class="date-range">
+                                    <input type="date" id="start-date">
+                                    <span>—</span>
+                                    <input type="date" id="end-date">
+                                </div>
+                            </div>
+                            
+                            <div class="filter-group">
+                                <label data-i18n="groupBy">Group By</label>
+                                <select id="group-by">
+                                    <option value="day" data-i18n="day">Day</option>
+                                    <option value="week" data-i18n="week">Week</option>
+                                    <option value="month" data-i18n="month">Month</option>
+                                    <option value="year" data-i18n="year">Year</option>
+                                </select>
+                            </div>
+                            
+                            <div class="report-actions">
+                                <button class="btn btn-primary" onclick="generateReport()">
+                                    <i class="fas fa-chart-bar"></i> <span data-i18n="generate">Generate</span>
+                                </button>
+                                <button class="btn btn-secondary" onclick="resetReportFilters()">
+                                    <i class="fas fa-undo"></i> <span data-i18n="reset">Reset</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Stats Cards -->
+                        <div class="stats-cards" id="report-stats">
+                            <!-- Will be populated by JS -->
+                        </div>
+                        
+                        <!-- Charts Grid -->
+                        <div class="chart-grid">
+                            <div class="report-card-large">
+                                <h3>
+                                    <span data-i18n="revenueOverTime">Revenue Over Time</span>
+                                    <div class="export-options">
+                                        <button class="export-btn pdf" onclick="exportChart('pdf', 'revenueChart')" title="Export as PDF">
+                                            <i class="fas fa-file-pdf"></i>
+                                        </button>
+                                        <button class="export-btn png" onclick="exportChart('png', 'revenueChart')" title="Export as PNG">
+                                            <i class="fas fa-file-image"></i>
+                                        </button>
+                                    </div>
+                                </h3>
+                                <div class="chart-container" style="height: 300px;">
+                                    <canvas id="revenueChart"></canvas>
+                                </div>
+                            </div>
+                            
+                            <div class="report-card-large">
+                                <h3>
+                                    <span data-i18n="topProducts">Top Products</span>
+                                    <div class="export-options">
+                                        <button class="export-btn pdf" onclick="exportChart('pdf', 'productsChart')">
+                                            <i class="fas fa-file-pdf"></i>
+                                        </button>
+                                        <button class="export-btn png" onclick="exportChart('png', 'productsChart')">
+                                            <i class="fas fa-file-image"></i>
+                                        </button>
+                                    </div>
+                                </h3>
+                                <div class="chart-container" style="height: 300px;">
+                                    <canvas id="productsChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Data Table -->
+                        <div class="report-card-large">
+                            <h3>
+                                <span data-i18n="detailedData">Detailed Data</span>
+                                <div class="export-options">
+                                    <button class="export-btn excel" onclick="exportData('excel')">
+                                        <i class="fas fa-file-excel"></i> Excel
+                                    </button>
+                                    <button class="export-btn csv" onclick="exportData('csv')">
+                                        <i class="fas fa-file-csv"></i> CSV
+                                    </button>
+                                    <button class="export-btn pdf" onclick="exportData('pdf')">
+                                        <i class="fas fa-file-pdf"></i> PDF
+                                    </button>
+                                    <button class="export-btn print" onclick="printReport()">
+                                        <i class="fas fa-print"></i> <span data-i18n="print">Print</span>
+                                    </button>
+                                </div>
+                            </h3>
+                            <div style="overflow-x: auto;">
+                                <table class="data-table" id="report-data-table">
+                                    <thead id="report-table-header">
+                                        <!-- Will be populated by JS -->
+                                    </thead>
+                                    <tbody id="report-table-body">
+                                        <!-- Will be populated by JS -->
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="pagination" id="report-pagination">
+                                <!-- Will be populated by JS -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Settings Tab -->
+                <div id="settings-tab" class="tab-content">
+                    <div class="settings-header">
+                        <h2 data-i18n="systemSettings">System Settings</h2>
+                    </div>
+                    
+                    <div class="settings-grid">
+                        <!-- User Management Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-users-cog" aria-hidden="true"></i>
+                                <h3 data-i18n="userManagement">User Management</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p data-i18n="userManagementDesc">Add, edit, or remove system users. Assign roles and permissions.</p>
+                                <button class="btn btn-primary" onclick="openUserManagement()">
+                                    <i class="fas fa-user-plus" aria-hidden="true"></i> <span data-i18n="manageUsers">Manage Users</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Restaurant Info Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-store" aria-hidden="true"></i>
+                                <h3 data-i18n="restaurantInformation">Restaurant Information</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p data-i18n="restaurantInfoDesc">Update your restaurant name, address, contact details, and logo.</p>
+                                <button class="btn btn-primary" onclick="openRestaurantSettings()">
+                                    <i class="fas fa-edit" aria-hidden="true"></i> <span data-i18n="editInfo">Edit Info</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Menu Management Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-utensils" aria-hidden="true"></i>
+                                <h3 data-i18n="menuManagement">Menu Management</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p data-i18n="menuManagementDesc">Add, edit, or remove menu items and categories.</p>
+                                <button class="btn btn-primary" onclick="openMenuManagement()">
+                                    <i class="fas fa-edit" aria-hidden="true"></i> <span data-i18n="manageMenu">Manage Menu</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Tax Settings Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-percent" aria-hidden="true"></i>
+                                <h3 data-i18n="taxSettings">Tax Settings</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p data-i18n="taxSettingsDesc">Configure tax rates and apply to orders. Current rate: <strong>16%</strong></p>
+                                <button class="btn btn-primary" onclick="openTaxSettings()">
+                                    <i class="fas fa-cog" aria-hidden="true"></i> <span data-i18n="configureTax">Configure Tax</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Currency Settings Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-coins" aria-hidden="true"></i>
+                                <h3 data-i18n="currencySettings">Currency Settings</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p data-i18n="currencySettingsDesc">Configure your local currency symbol and code. Currently using <strong><span id="current-currency-display">KSh (KES)</span></strong>.</p>
+                                <button class="btn btn-primary" onclick="openCurrencySettings()">
+                                    <i class="fas fa-coins" aria-hidden="true"></i> <span data-i18n="changeCurrency">Change Currency</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Language Settings Card (NEW) -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-language" aria-hidden="true"></i>
+                                <h3 data-i18n="languageSettings">Language Settings</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p data-i18n="languageSettingsDesc">Choose your preferred language for the system interface.</p>
+                                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                                    <button class="btn btn-secondary" onclick="setDefaultLanguage('en')">
+                                        <span class="flag-icon">🇬🇧</span> English
+                                    </button>
+                                    <button class="btn btn-secondary" onclick="setDefaultLanguage('sw')">
+                                        <span class="flag-icon">🇰🇪</span> Kiswahili
+                                    </button>
+                                    <button class="btn btn-secondary" onclick="setDefaultLanguage('fr')">
+                                        <span class="flag-icon">🇫🇷</span> Français
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Hardware Settings Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-microchip" aria-hidden="true"></i>
+                                <h3 data-i18n="hardwareSettings">Hardware Settings</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p data-i18n="hardwareSettingsDesc">Configure printers, barcode scanners, and other hardware.</p>
+                                <button class="btn btn-primary" onclick="openHardwareSettings()">
+                                    <i class="fas fa-print" aria-hidden="true"></i> <span data-i18n="configureHardware">Configure Hardware</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Customer Management Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-users" aria-hidden="true"></i>
+                                <h3 data-i18n="customerManagement">Customer Management</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p data-i18n="customerManagementDesc">Manage customers, view loyalty points, and purchase history.</p>
+                                <button class="btn btn-primary" onclick="openCustomerManagement()">
+                                    <i class="fas fa-user-plus" aria-hidden="true"></i> <span data-i18n="manageCustomers">Manage Customers</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Security Settings Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-shield-alt" aria-hidden="true"></i>
+                                <h3 data-i18n="securitySettings">Security Settings</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p data-i18n="securitySettingsDesc">Configure security options, view audit logs, and manage sessions.</p>
+                                <button class="btn btn-primary" onclick="openSecuritySettings()">
+                                    <i class="fas fa-lock" aria-hidden="true"></i> <span data-i18n="securitySettings">Security Settings</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Branch Management Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-code-branch"></i>
+                                <h3>Branch Management</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p>Manage multiple restaurant branches. Switch between branches and set default branch.</p>
+
+                                <div class="branch-actions" style="margin-top: 20px; display: flex; gap: 10px; flex-wrap: wrap;">
+                                    <button class="btn btn-primary" onclick="showViewBranchesModal()">
+                                        <i class="fas fa-eye"></i> View Branches
+                                    </button>
+                                    <button class="btn btn-secondary" onclick="loadBranches()">
+                                        <i class="fas fa-sync-alt"></i> Refresh
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Table Management Card -->
+                        <div class="settings-card table-management-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-chair"></i>
+                                <h3>Table Management</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p>Manage restaurant tables, sections, and seating arrangements.</p>
+                                <button class="btn btn-primary" onclick="openTableManagement()">
+                                    <i class="fas fa-chair"></i> Manage Tables
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- M-Pesa Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-mobile-alt"></i>
+                                <h3>M-Pesa Payment Settings</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p>Configure your Paybill or Till number to receive M-Pesa payments directly.</p>
+                                <button class="btn btn-primary" onclick="openMpesaSettingsModal()">
+                                    <i class="fas fa-money-bill-wave"></i> Configure M-Pesa
+                                </button>
+                                <div id="mpesa-status-badge" style="margin-top: 15px;"></div>
+                            </div>
+                        </div>
+
+                        <!-- Backup & Restore Card -->
+                        <div class="settings-card">
+                            <div class="settings-card-header">
+                                <i class="fas fa-database" aria-hidden="true"></i>
+                                <h3 data-i18n="backupRestore">Backup & Restore</h3>
+                            </div>
+                            <div class="settings-card-body">
+                                <p data-i18n="backupRestoreDesc">Export data or restore from backup.</p>
+                                <button class="btn btn-info" onclick="viewSyncQueue()" style="width: 100%; margin-bottom: 10px;">
+                                    <i class="fas fa-clock"></i> View Sync Queue (<span id="sync-queue-count">0</span> pending)
+                                </button>       
+                                <button class="btn btn-secondary" onclick="exportAllData()">
+                                    <i class="fas fa-download" aria-hidden="true"></i> <span data-i18n="exportData">Export Data</span>
+                                </button>
+                                <button class="btn btn-warning" onclick="forceClearAndSync()" style="margin-top: 10px; width: 100%;">
+                                    <i class="fas fa-sync-alt"></i> Force Sync & Clear Queue
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>

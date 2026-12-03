@@ -1,0 +1,85 @@
+    <!-- Restaurant Settings Modal -->
+    <div id="restaurant-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="restaurant-settings-title">
+        <div class="modal-content" style="max-width: 550px;">
+            <div class="modal-header modal-header-green">
+                <h3 id="restaurant-settings-title"><span data-i18n="restaurantInformation">Restaurant Information</span></h3>
+                <button class="close" onclick="closeRestaurantSettingsModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <!-- Logo Upload Section -->
+                <div class="logo-upload-section">
+                    <h4 data-i18n="restaurantLogo">Restaurant Logo</h4>
+                    <div class="logo-preview-container">
+                        <div class="logo-preview-wrapper">
+                            <img id="logo-preview" src="" alt="Restaurant Logo Preview" class="logo-preview">
+                            <div class="logo-placeholder" id="logo-placeholder">
+                                <i class="fas fa-utensils" aria-hidden="true"></i>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="logo-upload-controls">
+                        <input type="file" id="logo-upload" accept="image/*" style="display: none;" onchange="handleLogoUpload(event)" aria-label="Upload logo image">
+                        <button class="btn btn-secondary" onclick="document.getElementById('logo-upload').click();">
+                            <i class="fas fa-upload" aria-hidden="true"></i> <span data-i18n="chooseImage">Choose Image</span>
+                        </button>
+                        <button class="btn btn-danger" onclick="removeLogo()" id="remove-logo-btn" style="display: none;">
+                            <i class="fas fa-trash" aria-hidden="true"></i> <span data-i18n="remove">Remove</span>
+                        </button>
+                    </div>
+                    <p class="input-hint-center" data-i18n="logoHint">Recommended size: 200x200px. Max file size: 2MB.</p>
+                </div>
+                
+                <div class="form-divider"></div>
+                
+                <!-- Restaurant Info Fields -->
+                <div class="form-group">
+                    <label for="settings-restaurant-name" data-i18n="restaurantName">Restaurant Name</label>
+                    <input type="text" id="settings-restaurant-name" class="form-control" title="Enter restaurant name">
+                </div>
+                <div class="form-group">
+                    <label for="settings-restaurant-address" data-i18n="streetAddress">Street Address</label>
+                    <input type="text" id="settings-restaurant-address" class="form-control" title="Enter street address">
+                </div>
+                <div class="form-row">
+                    <div class="form-group half">
+                        <label for="settings-restaurant-city" data-i18n="city">City</label>
+                        <input type="text" id="settings-restaurant-city" class="form-control" title="Enter city">
+                    </div>
+                    <div class="form-group half">
+                        <label for="settings-restaurant-state" data-i18n="state">State/County</label>
+                        <input type="text" id="settings-restaurant-state" class="form-control" title="Enter state or county">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group half">
+                        <label for="settings-restaurant-zip" data-i18n="zipCode">Postal Code</label>
+                        <input type="text" id="settings-restaurant-zip" class="form-control" title="Enter postal code">
+                    </div>
+                    <div class="form-group half">
+                        <label for="settings-restaurant-phone" data-i18n="phoneNumber">Phone</label>
+                        <input type="tel" id="settings-restaurant-phone" class="form-control" title="Enter phone number">
+                    </div>
+                </div>
+                <div class="form-group" style="margin-top: 15px;">
+                    <label for="settings-receipt-footer">
+                        <i class="fas fa-receipt"></i> 
+                        <span data-i18n="receiptFooter">Receipt Footer Message</span>
+                    </label>
+                    <textarea id="settings-receipt-footer" rows="3" class="form-control" 
+                        placeholder="Thank you for dining with us! Please come again."></textarea>
+                    <small class="input-hint" data-i18n="receiptFooterHint">This message will appear at the bottom of all receipts and kitchen tickets</small>
+                </div>
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="settings-use-branch-footer">
+                        <span>Use this footer for this branch only (overrides restaurant default)</span>
+                    </label>
+                    <small class="input-hint">If checked, this footer will only apply to the current branch</small>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeRestaurantSettingsModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveRestaurantSettings()"><span data-i18n="saveChanges">Save Changes</span></button>
+            </div>
+        </div>
+    </div>

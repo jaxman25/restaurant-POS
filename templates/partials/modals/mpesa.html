@@ -1,0 +1,176 @@
+    <!-- M-Pesa Settings Modal -->
+    <div id="mpesa-settings-modal" class="modal" role="dialog" aria-modal="true">
+        <div class="modal-content" style="max-width: 700px;">
+            <div class="modal-header modal-header-green">
+                <h3><i class="fas fa-mobile-alt"></i> M-Pesa Payment Settings</h3>
+                <button class="close" onclick="closeMpesaSettingsModal()">&times;</button>
+            </div>
+        
+            <div class="modal-body">
+                <!-- Tabs -->
+                <div class="mpesa-tabs">
+                    <button class="tab-btn active" data-tab="basic" onclick="switchMpesaTab('basic')">Basic Settings</button>
+                    <button class="tab-btn" data-tab="api" onclick="switchMpesaTab('api')">API Credentials</button>
+                    <button class="tab-btn" data-tab="advanced" onclick="switchMpesaTab('advanced')">Advanced</button>
+                </div>
+            
+                <!-- Basic Settings Tab -->
+                <div id="tab-basic" class="tab-pane active">
+                    <div class="form-group">
+                        <label><i class="fas fa-store"></i> Business Name</label>
+                        <input type="text" id="mpesa-business-name" class="form-control" 
+                           placeholder="Your Restaurant Name">
+                        <small>Appears on customer's M-Pesa statement</small>
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-globe"></i> Environment</label>
+                        <div class="env-toggle">
+                            <label class="toggle-option">
+                                <input type="radio" name="environment" value="sandbox" checked>
+                                <span>Sandbox (Testing)</span>
+                            </label>
+                            <label class="toggle-option">
+                                <input type="radio" name="environment" value="production">
+                                <span>Production (Live Money)</span>
+                            </label>
+                        </div>
+                        <small>Use Sandbox for testing, Production for real transactions</small>
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-building"></i> Payment Method</label>
+                        <div class="method-toggle">
+                            <label class="toggle-option">
+                                <input type="radio" name="payment_method" value="paybill" checked onchange="togglePaymentMethodFields('paybill')">
+                                <span>Paybill Number</span>
+                            </label>
+                            <label class="toggle-option">
+                                <input type="radio" name="payment_method" value="till" onchange="togglePaymentMethodFields('till')">
+                                <span>Till Number</span>
+                            </label>
+                        </div>
+                    </div>
+                
+                    <div class="form-group">
+                        <label id="shortcode-label"><i class="fas fa-hashtag"></i> Paybill Number</label>
+                        <input type="text" id="mpesa-shortcode" class="form-control" 
+                           placeholder="e.g., 174379" maxlength="10">
+                        <small id="shortcode-hint">Your Paybill number from Safaricom</small>
+                    </div>
+                
+                    <div id="till-fields" style="display: none;">
+                        <div class="form-group">
+                            <label><i class="fas fa-qrcode"></i> Till Number</label>
+                            <input type="text" id="mpesa-till-number" class="form-control" 
+                               placeholder="e.g., 123456">
+                        </div>
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-chart-line"></i> Transaction Limits</label>
+                        <div class="form-row">
+                            <div class="form-group half">
+                                <label>Minimum Amount (KSh)</label>
+                                <input type="number" id="mpesa-min-amount" class="form-control" value="1" min="1" title="Minimum amount customers can pay using M-Pesa">
+                            </div>
+                            <div class="form-group half">
+                                <label>Maximum Amount (KSh)</label>
+                                <input type="number" id="mpesa-max-amount" class="form-control" value="150000" min="1" title="Maximum amount customers can pay using M-Pesa">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            
+                <!-- API Credentials Tab -->
+                <div id="tab-api" class="tab-pane" style="display: none;">
+                    <div class="alert alert-info">
+                        <i class="fas fa-info-circle"></i>
+                        Get your credentials from 
+                        <a href="https://developer.safaricom.co.ke" 
+                        target="_blank" 
+                        rel="noopener noreferrer" 
+                        style="text-decoration: underline; color: #007bff;">
+                        Safaricom Daraja Portal
+                        </a>
+                        <br>
+                        <small>You need to register and create an app to get Consumer Key, Consumer Secret, and Passkey</small>
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-key"></i> Consumer Key</label>
+                        <input type="text" id="mpesa-consumer-key" class="form-control" 
+                           placeholder="Enter your Consumer Key">
+                        <small>From Daraja Portal App</small>
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-lock"></i> Consumer Secret</label>
+                        <input type="password" id="mpesa-consumer-secret" class="form-control" 
+                           placeholder="Enter your Consumer Secret">
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-shield-alt"></i> Passkey</label>
+                        <input type="password" id="mpesa-passkey" class="form-control" 
+                           placeholder="Enter your Passkey">
+                        <small>Provided when you create an app on Daraja portal</small>
+                    </div>
+                </div>
+            
+                <!-- Advanced Tab -->
+                <div id="tab-advanced" class="tab-pane" style="display: none;">
+                    <div class="form-group">
+                        <label><i class="fas fa-tunnel"></i> Ngrok Tunnel URL</label>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <input type="url" id="mpesa-ngrok-url" class="form-control" 
+                               placeholder="https://abc123.ngrok-free.app"
+                               style="flex: 1;"
+                               oninput="updateCallbackFromNgrok()">
+                            <button class="btn btn-info" onclick="detectNgrok()" type="button" style="white-space: nowrap;">
+                                <i class="fas fa-search"></i> Auto-detect
+                            </button>
+                        </div>
+                        <small>Required for local testing. Run <code>ngrok http 5001</code> then click Auto-detect.</small>
+                    </div>
+
+                    <div class="form-group">
+                        <label><i class="fas fa-link"></i> Custom Callback URL</label>
+                        <input type="url" id="mpesa-callback-url" class="form-control" 
+                           placeholder="Leave empty for auto-generated">
+                        <small>Auto-generated from ngrok URL if set, otherwise uses server URL</small>
+                    </div>
+                
+                    <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="mpesa-is-active" checked>
+                            <span>Enable M-Pesa Payments</span>
+                        </label>
+                    </div>
+                
+                    <div class="form-group">
+                        <label><i class="fas fa-tag"></i> Suggested Callback URL</label>
+                        <code id="suggested-callback-url" class="callback-display"></code>
+                        <button class="btn-sm btn-secondary" onclick="copyCallbackUrl()">
+                            <i class="fas fa-copy"></i> Copy
+                        </button>
+                    </div>
+                </div>
+            
+                <!-- Status Messages -->
+                <div id="mpesa-config-status" style="display: none;" class="alert"></div>
+            </div>
+        
+            <div class="modal-footer">
+                <button class="btn btn-danger" onclick="deleteMpesaConfig()" id="delete-mpesa-btn" style="display: none;">
+                    <i class="fas fa-trash"></i> Delete
+                </button>
+                <button class="btn btn-warning" onclick="testMpesaConfig()" id="test-mpesa-btn">
+                    <i class="fas fa-vial"></i> Test Configuration
+                </button>
+                <button class="btn btn-primary" onclick="saveMpesaConfig()">
+                    <i class="fas fa-save"></i> Save Settings
+                </button>
+            </div>
+        </div>
+    </div>

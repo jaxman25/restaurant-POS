@@ -1,0 +1,108 @@
+    <!-- Security Settings Modal -->
+    <div id="security-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="security-settings-title">
+        <div class="modal-content" style="max-width: 500px;">
+            <div class="modal-header modal-header-dark">
+                <h3 id="security-settings-title"><span data-i18n="securitySettings">Security Settings</span></h3>
+                <button class="close" onclick="closeSecuritySettingsModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <h4 data-i18n="sessionTimeout">Session Timeout</h4>
+                <div class="form-group">
+                    <label for="session-timeout" data-i18n="autoLogoutAfter">Auto-logout after (minutes)</label>
+                    <input type="number" id="session-timeout" class="form-control" min="1" max="120" value="30">
+                    <small class="input-hint" data-i18n="timeoutHint">User will be automatically logged out after inactivity</small>
+                </div>
+                
+                <div class="form-divider"></div>
+                
+                <h4 data-i18n="loginAttempts">Login Attempts</h4>
+                <div class="form-group">
+                    <label for="max-login-attempts" data-i18n="maxFailedAttempts">Max failed attempts before lockout</label>
+                    <input type="number" id="max-login-attempts" class="form-control" min="3" max="10" value="5">
+                    <small class="input-hint" data-i18n="maxAttemptsHint">User will be locked out after this many failed attempts</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="lockout-duration" data-i18n="lockoutDuration">Lockout duration (minutes)</label>
+                    <input type="number" id="lockout-duration" class="form-control" min="1" max="60" value="15">
+                </div>
+                
+                <div class="form-divider"></div>
+                
+                <h4 data-i18n="auditLog">Audit Log</h4>
+                <button class="btn btn-secondary" onclick="viewAuditLogs()" style="width: 100%; margin: 10px 0;">
+                    <i class="fas fa-history"></i> <span data-i18n="viewAuditLogs">View Audit Logs</span>
+                </button>
+                <button class="btn btn-danger" onclick="clearAuditLogs()" style="width: 100%;">
+                    <i class="fas fa-trash"></i> <span data-i18n="clearAuditLogs">Clear Audit Logs</span>
+                </button>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeSecuritySettingsModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveSecuritySettings()"><span data-i18n="saveChanges">Save Changes</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Audit Log Modal -->
+    <div id="audit-log-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="audit-log-title">
+        <div class="modal-content audit-log-modal">
+            <div class="modal-header modal-header-dark">
+                <h3 id="audit-log-title"><span data-i18n="auditLogs">Audit Logs</span></h3>
+                <button class="close" onclick="closeAuditLogModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <input type="text" id="audit-log-search" class="form-control" placeholder="Search logs..." onkeyup="filterAuditLogs()">
+                </div>
+                <div style="max-height: 400px; overflow-y: auto;">
+                    <table class="audit-log-table">
+                        <thead>
+                            <tr>
+                                <th data-i18n="time">Time</th>
+                                <th data-i18n="user">User</th>
+                                <th data-i18n="action">Action</th>
+                                <th data-i18n="details">Details</th>
+                                <th data-i18n="ip">IP</th>
+                            </tr>
+                        </thead>
+                        <tbody id="audit-log-body">
+                            <!-- Logs will be inserted here -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="exportAuditLogs()"><span data-i18n="exportLogs">Export Logs</span></button>
+                <button class="btn btn-primary" onclick="closeAuditLogModal()"><span data-i18n="close">Close</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Change PIN Modal -->
+    <div id="change-pin-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="change-pin-title">
+        <div class="modal-content" style="max-width: 400px;">
+            <div class="modal-header modal-header-orange">
+                <h3 id="change-pin-title"><span data-i18n="changePIN">Change PIN</span></h3>
+                <button class="close" onclick="closeChangePinModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="current-pin" data-i18n="currentPIN">Current PIN</label>
+                    <input type="password" id="current-pin" class="form-control" maxlength="8" placeholder="******">
+                </div>
+                <div class="form-group">
+                    <label for="new-pin" data-i18n="newPIN">New PIN</label>
+                    <input type="password" id="new-pin" class="form-control" maxlength="8" placeholder="******">
+                </div>
+                <div class="form-group">
+                    <label for="confirm-new-pin" data-i18n="confirmNewPIN">Confirm New PIN</label>
+                    <input type="password" id="confirm-new-pin" class="form-control" maxlength="8" placeholder="******">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeChangePinModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="changePIN()"><span data-i18n="updatePIN">Update PIN</span></button>
+            </div>
+        </div>
+    </div>

@@ -1,0 +1,233 @@
+    <!-- Add/Edit Customer Modal -->
+    <div id="customer-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-modal-title">
+        <div class="modal-content" style="max-width: 500px;">
+            <div class="modal-header modal-header-gold">
+                <h3 id="customer-modal-title"><span data-i18n="addNewCustomer">Add New Customer</span></h3>
+                <button class="close" onclick="closeCustomerModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="customer-id">
+                <div class="form-group">
+                    <label for="customer-name" data-i18n="fullName">Full Name *</label>
+                    <input type="text" id="customer-name" class="form-control" placeholder="e.g., John Doe" title="Enter customer full name">
+                </div>
+                <div class="form-group">
+                    <label for="customer-phone" data-i18n="phoneNumber">Phone Number</label>
+                    <input type="tel" id="customer-phone" class="form-control" placeholder="e.g., +254 712 345 678" title="Enter customer phone number">
+                </div>
+                <div class="form-group">
+                    <label for="customer-email" data-i18n="emailAddress">Email Address</label>
+                    <input type="email" id="customer-email" class="form-control" placeholder="e.g., customer@example.com" title="Enter customer email">
+                </div>
+                <div class="form-group">
+                    <label for="customer-birthday" data-i18n="birthday">Birthday</label>
+                    <input type="date" id="customer-birthday" class="form-control" title="Enter customer birthday">
+                </div>
+                <div class="form-group" id="loyalty-points-group" style="display: none;">
+                    <label for="customer-points" data-i18n="loyaltyPoints">Loyalty Points</label>
+                    <input type="number" id="customer-points" class="form-control" min="0" value="0" title="Loyalty points">
+                </div>
+                <small class="input-hint" data-i18n="pointsHint">Customers earn 1 point per 100 KSh spent</small>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeCustomerModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveCustomer()"><span data-i18n="saveCustomer">Save Customer</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Customer Management Modal -->
+    <div id="customer-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-management-title">
+        <div class="modal-content" style="max-width: 1300px; width: 95%;">
+            <div class="modal-header modal-header-gold">
+                <h3 id="customer-management-title">
+                    <i class="fas fa-users"></i> Customer Management
+                </h3>
+                <button class="close" onclick="closeCustomerManagementModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 20px;">
+            
+                <!-- Search and Actions Bar -->
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 15px;">
+                    <div style="flex: 2; min-width: 300px;">
+                        <div style="display: flex; gap: 10px;">
+                            <div style="position: relative; flex: 1;">
+                                <i class="fas fa-search" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #95a5a6; z-index: 1; pointer-events: none;"></i>
+                                <input type="text" id="customer-management-search" class="form-control" 
+                                    placeholder="Search by name, phone, or email..." 
+                                    onkeyup="searchManagementCustomers()"
+                                    style="padding-left: 35px; border-radius: 8px; border: 1px solid #ddd;">
+                            </div>
+                            <button class="btn btn-primary" onclick="showAddCustomerModal()" style="white-space: nowrap;">
+                                <i class="fas fa-user-plus"></i> Add Customer
+                            </button>
+                            <button class="btn btn-secondary" onclick="exportCustomerData()" style="white-space: nowrap;">
+                                <i class="fas fa-download"></i> Export
+                            </button>
+                        </div>
+                    </div>
+                
+                    <!-- Quick Stats -->
+                    <div style="display: flex; gap: 15px; background: #f8f9fa; padding: 8px 16px; border-radius: 40px;">
+                        <span><i class="fas fa-users" style="color: #3498db;"></i> <strong id="total-customers-stat">0</strong></span>
+                        <span><i class="fas fa-crown" style="color: #f1c40f;"></i> <span id="gold-stat-count">0</span></span>
+                        <span><i class="fas fa-medal" style="color: #bdc3c7;"></i> <span id="silver-stat-count">0</span></span>
+                        <span><i class="fas fa-medal" style="color: #cd7f32;"></i> <span id="bronze-stat-count">0</span></span>
+                    </div>
+                </div>
+            
+                <!-- Customers Table -->
+                <div style="overflow-x: auto; border-radius: 12px; border: 1px solid #e9ecef; background: white;">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 900px;">
+                        <thead>
+                            <tr style="background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%); color: white;">
+                                <th style="padding: 14px 16px; text-align: left; width: 20%;">Customer</th>
+                                <th style="padding: 14px 16px; text-align: left; width: 20%;">Contact</th>
+                                <th style="padding: 14px 16px; text-align: center; width: 10%;">Points</th>
+                                <th style="padding: 14px 16px; text-align: center; width: 10%;">Tier</th>
+                                <th style="padding: 14px 16px; text-align: right; width: 12%;">Total Spent</th>
+                                <th style="padding: 14px 16px; text-align: center; width: 8%;">Visits</th>
+                                <th style="padding: 14px 16px; text-align: right; width: 10%;">Avg Order</th>
+                                <th style="padding: 14px 16px; text-align: center; width: 10%;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="customers-table-body" style="background: white;">
+                            <tr>
+                                <td colspan="8" style="text-align: center; padding: 60px 20px; color: #95a5a6;">
+                                    <i class="fas fa-spinner fa-spin" style="font-size: 32px; margin-bottom: 15px; display: block;"></i>
+                                    Loading customers...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            
+                <!-- Customer CLV Analytics Modal -->
+                <div id="customer-clv-modal" class="modal" role="dialog" aria-modal="true">
+                    <div class="modal-content" style="max-width: 800px;">
+                        <div class="modal-header modal-header-gold">
+                            <h3><i class="fas fa-chart-line"></i> Customer Lifetime Value Analytics</h3>
+                            <button class="close" onclick="closeCustomerCLVModal()">&times;</button>
+                        </div>
+                        <div class="modal-body" id="customer-clv-content">
+                            <div style="text-align: center; padding: 40px;">
+                                <i class="fas fa-spinner fa-spin" style="font-size: 32px; color: #3498db;"></i>
+                                <p style="margin-top: 15px;">Loading customer analytics...</p>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn btn-secondary" onclick="closeCustomerCLVModal()">Close</button>
+                            <button class="btn btn-primary" onclick="printCustomerCLVReport()">
+                                <i class="fas fa-print"></i> Print Report
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 15px 20px; border-top: 1px solid #e9ecef;">
+                <button class="btn btn-secondary" onclick="closeCustomerManagementModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Customer 360° Profile Modal -->
+<div id="customer-360-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-360-title">
+    <div class="modal-content" style="max-width: 1200px; width: 95%; max-height: 90vh; overflow-y: auto;">
+        <div class="modal-header" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
+            <h3 id="customer-360-title">
+                <i class="fas fa-user-circle"></i> Customer 360° Profile
+            </h3>
+            <button class="close" onclick="closeCustomer360Modal()" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body" id="customer-360-content">
+            <div style="text-align: center; padding: 60px;">
+                <i class="fas fa-spinner fa-spin" style="font-size: 48px; color: #3498db;"></i>
+                <p style="margin-top: 20px;">Loading customer profile...</p>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeCustomer360Modal()">Close</button>
+            <button class="btn btn-primary" onclick="exportCustomer360Report()">
+                <i class="fas fa-download"></i> Export Report
+            </button>
+            <button class="btn btn-info" onclick="printCustomer360Report()">
+                <i class="fas fa-print"></i> Print
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Add Note Modal -->
+<div id="customer-note-modal" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-content" style="max-width: 500px;">
+        <div class="modal-header modal-header-blue">
+            <h3><i class="fas fa-sticky-note"></i> Add Staff Note</h3>
+            <button class="close" onclick="closeCustomerNoteModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="note-customer-id">
+            <div class="form-group">
+                <label>Note <span class="required">*</span></label>
+                <textarea id="customer-note-text" class="form-control" rows="4" placeholder="e.g., Prefers window table, allergic to nuts, celebrating birthday..."></textarea>
+            </div>
+            <div class="form-group">
+                <label>Category</label>
+                <select id="customer-note-category" class="form-control" title="Select a category for this note to help organize customer information">
+                    <option value="general">General</option>
+                    <option value="preference">Preference</option>
+                    <option value="allergy">Allergy/Dietary</option>
+                    <option value="compliment">Compliment</option>
+                    <option value="complaint">Complaint</option>
+                    <option value="special_occasion">Special Occasion</option>
+                </select>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeCustomerNoteModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="saveCustomerNote()">Save Note</button>
+        </div>
+    </div>
+</div>
+
+<!-- Feedback Modal -->
+<div id="customer-feedback-modal" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-content" style="max-width: 500px;">
+        <div class="modal-header modal-header-green">
+            <h3><i class="fas fa-star"></i> Customer Feedback</h3>
+            <button class="close" onclick="closeCustomerFeedbackModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="feedback-customer-id">
+            <input type="hidden" id="feedback-order-id">
+            <div class="form-group">
+                <label>Rating <span class="required">*</span></label>
+                <div class="rating-input" style="display: flex; gap: 5px; font-size: 24px;">
+                    <i class="far fa-star" data-rating="1" onclick="setRating(1)"></i>
+                    <i class="far fa-star" data-rating="2" onclick="setRating(2)"></i>
+                    <i class="far fa-star" data-rating="3" onclick="setRating(3)"></i>
+                    <i class="far fa-star" data-rating="4" onclick="setRating(4)"></i>
+                    <i class="far fa-star" data-rating="5" onclick="setRating(5)"></i>
+                </div>
+                <input type="hidden" id="feedback-rating" value="0">
+            </div>
+            <div class="form-group">
+                <label>Category</label>
+                <select id="feedback-category" class="form-control" title="Select the category that best describes your feedback to help us improve">
+                    <option value="overall">Overall Experience</option>
+                    <option value="food">Food Quality</option>
+                    <option value="service">Service</option>
+                    <option value="ambiance">Ambiance</option>
+                    <option value="value">Value for Money</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Comment</label>
+                <textarea id="feedback-comment" class="form-control" rows="3" placeholder="Share your experience..."></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeCustomerFeedbackModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="saveCustomerFeedback()">Submit Feedback</button>
+        </div>
+    </div>
+</div>

@@ -120,7 +120,12 @@ restaurant-pos/
 │   └── manual/
 │       └── auth_console_tests.js # Paste into browser console to run
 ├── templates/
-│   └── dashboard.html      # Single-page application template
+│   ├── dashboard.html      # SPA shell: head, include list, script tags
+│   └── partials/           # Screens and modal groups included in order
+│       ├── startup.html
+│       ├── login.html
+│       ├── dashboard-main.html
+│       └── modals/         # users, settings, customers, tables, mpesa, ...
 ├── static/
 │   ├── logo.png            # App icon used by browser notifications
 │   ├── css/                # 8 ordered stylesheets (01-base-pos … 08-polish-responsive)

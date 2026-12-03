@@ -1,0 +1,363 @@
+    <!-- Tax Settings Modal -->
+    <div id="tax-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="tax-settings-title">
+        <div class="modal-content" style="max-width: 400px;">
+            <div class="modal-header modal-header-purple">
+                <h3 id="tax-settings-title"><span data-i18n="taxSettings">Tax Settings</span></h3>
+                <button class="close" onclick="closeTaxSettingsModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="tax-rate" data-i18n="taxRate">Tax Rate (%)</label>
+                    <input type="number" id="tax-rate" class="form-control" step="0.1" min="0" max="100" value="16.0" title="Enter tax rate percentage">
+                    <small class="input-hint" data-i18n="vatHint">Kenya VAT is 16%</small>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeTaxSettingsModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveTaxSettings()"><span data-i18n="saveChanges">Save Changes</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Currency Settings Modal -->
+    <div id="currency-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="currency-settings-title">
+        <div class="modal-content" style="max-width: 450px;">
+            <div class="modal-header modal-header-brown">
+                <h3 id="currency-settings-title"><span data-i18n="currencySettings">Currency Settings</span></h3>
+                <button class="close" onclick="closeCurrencySettingsModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="currency-symbol" data-i18n="currencySymbol">Currency Symbol</label>
+                    <input type="text" id="currency-symbol" class="form-control" placeholder="e.g., KSh, $, €" value="KSh" title="Enter currency symbol">
+                    <small class="input-hint" data-i18n="symbolHint">The symbol that appears before prices</small>
+                </div>
+                <div class="form-group">
+                    <label for="currency-code" data-i18n="currencyCode">Currency Code</label>
+                    <input type="text" id="currency-code" class="form-control" placeholder="e.g., KES, USD, EUR" value="KES" maxlength="3" style="text-transform: uppercase;" title="Enter 3-letter currency code">
+                    <small class="input-hint" data-i18n="codeHint">3-letter currency code (KES for Kenya Shilling)</small>
+                </div>
+                
+                <!-- Exchange Rate Field -->
+                <div class="form-group">
+                    <label for="exchange-rate" data-i18n="exchangeRate">Exchange Rate (1 KES = ?)</label>
+                    <input type="number" id="exchange-rate" class="form-control" step="0.0001" min="0.0001" value="1.0000" title="Enter exchange rate relative to KES">
+                    <small class="input-hint" data-i18n="rateHint">How many units of this currency equal 1 Kenyan Shilling (KES)</small>
+                </div>
+                
+                <div class="currency-presets">
+                    <h4 data-i18n="quickSelect">Quick Select with Exchange Rates:</h4>
+                    <div class="currency-presets-buttons">
+                        <button class="btn-sm btn-secondary" onclick="setCurrencyWithRate('KSh', 'KES', 1.0000)">🇰🇪 KES (KSh) - <span data-i18n="base">Base</span></button>
+                        <button class="btn-sm btn-secondary" onclick="setCurrencyWithRate('$', 'USD', 0.0067)">🇺🇸 USD ($) - 1 KES = $0.0067</button>
+                        <button class="btn-sm btn-secondary" onclick="setCurrencyWithRate('€', 'EUR', 0.0062)">🇪🇺 EUR (€) - 1 KES = €0.0062</button>
+                        <button class="btn-sm btn-secondary" onclick="setCurrencyWithRate('£', 'GBP', 0.0053)">🇬🇧 GBP (£) - 1 KES = £0.0053</button>
+                    </div>
+                </div>
+                
+                <!-- Preview with conversion -->
+                <div class="form-group" style="margin-top: 15px; padding: 10px; background: #f8f9fa; border-radius: 5px;">
+                    <label data-i18n="preview">Preview (1000 KES):</label>
+                    <div style="font-size: 18px; font-weight: bold; text-align: center;" id="currency-preview">KSh 1,000.00</div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeCurrencySettingsModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveCurrencySettings()"><span data-i18n="saveChanges">Save Changes</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Language Settings Modal (NEW) -->
+    <div id="language-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="language-settings-title">
+        <div class="modal-content" style="max-width: 500px;">
+            <div class="modal-header modal-header-blue">
+                <h3 id="language-settings-title"><span data-i18n="languageSettings">Language Settings</span></h3>
+                <button class="close" onclick="closeLanguageSettingsModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label data-i18n="selectLanguage">Select System Language</label>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-top: 15px;">
+                        <div class="language-option" onclick="selectLanguage('en')" style="cursor: pointer; padding: 15px; border: 2px solid #ddd; border-radius: 8px; text-align: center;" id="lang-option-en">
+                            <div style="font-size: 48px; margin-bottom: 10px;"><i class="fas fa-language" style="color: #1a5d9c;"></i></div>
+                            <div style="font-weight: bold;">English</div>
+                            <div style="font-size: 12px; color: #7f8c8d;">English</div>
+                        </div>
+                        <div class="language-option" onclick="selectLanguage('sw')" style="cursor: pointer; padding: 15px; border: 2px solid #ddd; border-radius: 8px; text-align: center;" id="lang-option-sw">
+                            <div style="font-size: 48px; margin-bottom: 10px;"><i class="fas fa-flag-checkered" style="color: #000000;"></i></div>
+                            <div style="font-weight: bold;">Kiswahili</div>
+                            <div style="font-size: 12px; color: #7f8c8d;">Swahili</div>
+                        </div>
+                        <div class="language-option" onclick="selectLanguage('fr')" style="cursor: pointer; padding: 15px; border: 2px solid #ddd; border-radius: 8px; text-align: center;" id="lang-option-fr">
+                            <div style="font-size: 48px; margin-bottom: 10px;"><i class="fas fa-flag" style="color: #0055a4;"></i></div>
+                            <div style="font-weight: bold;">Français</div>
+                            <div style="font-size: 12px; color: #7f8c8d;">French</div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="form-divider"></div>
+                
+                <div class="form-group">
+                    <label data-i18n="translationContributors">Translation Contributors</label>
+                    <p style="font-size: 13px; color: #7f8c8d; margin-top: 5px;">
+                        English: System Default<br>
+                        Kiswahili: Community Translation<br>
+                        Français: Community Translation
+                    </p>
+                </div>
+                
+                <div class="form-group">
+                    <label data-i18n="missingTranslations">Missing Translations</label>
+                    <p style="font-size: 13px; color: #7f8c8d; margin-top: 5px;" data-i18n="missingTranslationsHint">
+                        Any text not translated will default to English. You can contribute translations by exporting the language file.
+                    </p>
+                    <button class="btn btn-secondary" onclick="exportLanguageFile()" style="width: 100%; margin-top: 10px;">
+                        <i class="fas fa-download"></i> <span data-i18n="exportLanguageFile">Export Language File</span>
+                    </button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeLanguageSettingsModal()"><span data-i18n="close">Close</span></button>
+                <button class="btn btn-primary" onclick="saveLanguageSettings()"><span data-i18n="applyLanguage">Apply Language</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hardware Settings Modal (NEW) -->
+    <div id="hardware-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="hardware-settings-title">
+        <div class="modal-content" style="max-width: 600px;">
+            <div class="modal-header modal-header-dark">
+                <h3 id="hardware-settings-title"><span data-i18n="hardwareSettings">Hardware Settings</span></h3>
+                <button class="close" onclick="closeHardwareSettingsModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <!-- Printer Settings -->
+                <h4><i class="fas fa-print"></i> <span data-i18n="printerSettings">Printer Settings</span></h4>
+                <div class="form-group">
+                    <label for="printer-type" data-i18n="printerType">Printer Type</label>
+                    <select id="printer-type" class="form-control" onchange="updatePrinterSettings()">
+                        <option value="none" data-i18n="noPrinter">No Printer</option>
+                        <option value="thermal" data-i18n="thermalPrinter">Thermal Printer (80mm)</option>
+                        <option value="thermal-58" data-i18n="thermalPrinter58">Thermal Printer (58mm)</option>
+                        <option value="usb" data-i18n="usbPrinter">USB Printer</option>
+                        <option value="network" data-i18n="networkPrinter">Network Printer</option>
+                        <option value="bluetooth" data-i18n="bluetoothPrinter">Bluetooth Printer</option>
+                    </select>
+                </div>
+                
+                <div id="printer-network-settings" style="display: none;">
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="printer-ip" data-i18n="printerIP">Printer IP Address</label>
+                            <input type="text" id="printer-ip" class="form-control" placeholder="192.168.1.100">
+                        </div>
+                        <div class="form-group half">
+                            <label for="printer-port" data-i18n="printerPort">Port</label>
+                            <input type="number" id="printer-port" class="form-control" value="9100">
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="printer-usb-settings" style="display: none;">
+                    <div class="form-group">
+                        <label for="printer-vid" data-i18n="vendorID">Vendor ID</label>
+                        <input type="text" id="printer-vid" class="form-control" placeholder="e.g., 0x0416">
+                    </div>
+                    <div class="form-group">
+                        <label for="printer-pid" data-i18n="productID">Product ID</label>
+                        <input type="text" id="printer-pid" class="form-control" placeholder="e.g., 0x5011">
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="receipt-copies" data-i18n="receiptCopies">Receipt Copies</label>
+                    <input type="number" id="receipt-copies" class="form-control" min="1" max="5" value="1">
+                </div>
+                
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="auto-print-receipt" checked>
+                        <span data-i18n="autoPrintReceipt">Automatically print receipt after payment</span>
+                    </label>
+                </div>
+                
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="auto-print-kitchen" checked>
+                        <span data-i18n="autoPrintKitchen">Automatically print kitchen tickets</span>
+                    </label>
+                </div>
+                
+                <button class="btn btn-secondary" onclick="testPrinter()" style="width: 100%; margin-bottom: 20px;">
+                    <i class="fas fa-print"></i> <span data-i18n="testPrinter">Test Printer</span>
+                </button>
+                
+                <!-- Divider -->
+                <div class="form-divider"></div>
+
+                <!-- Cash Drawer Settings -->
+                <h4><i class="fas fa-cash-register"></i> Cash Drawer Settings</h4>
+
+                <div class="form-group">
+                    <label for="drawer-type" style="margin: 5px 0;">Drawer Type</label>
+                    <select id="drawer-type" class="form-control" onchange="updateDrawerSettings()">
+                        <option value="none">No Cash Drawer</option>
+                        <option value="usb">USB Cash Drawer (WebUSB)</option>
+                        <option value="serial">Serial/COM Port Drawer</option>
+                        <option value="network">Network/Ethernet Drawer</option>
+                        <option value="printer">Printer-Connected Drawer (ESC/POS)</option>
+                    </select>
+                </div>
+
+                <div id="drawer-usb-settings" style="display: none;">
+                    <div class="form-group">
+                        <label>USB Drawer Connection</label>
+                        <button class="btn btn-primary" onclick="connectUSBDrawer()" id="connect-usb-drawer-btn">
+                            <i class="fas fa-plug"></i> Connect USB Drawer
+                        </button>
+                        <button class="btn btn-danger" onclick="disconnectUSBDrawer()" id="disconnect-usb-drawer-btn" style="display: none;">
+                            <i class="fas fa-unlink"></i> Disconnect
+                        </button>
+                        <div id="usb-drawer-status" class="drawer-status disconnected" style="margin-top: 10px;">
+                            <i class="fas fa-circle"></i> Not connected
+                        </div>
+                    </div>
+                </div>
+
+                <div id="drawer-serial-settings" style="display: none;">
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="drawer-com-port">COM Port</label>
+                            <select id="drawer-com-port" class="form-control">
+                                <option value="COM1">COM1</option>
+                                <option value="COM2">COM2</option>
+                                <option value="COM3">COM3</option>
+                                <option value="COM4">COM4</option>
+                                <option value="COM5">COM5</option>
+                            </select>
+                        </div>
+                        <div class="form-group half">
+                            <label for="drawer-baud-rate">Baud Rate</label>
+                            <select id="drawer-baud-rate" class="form-control">
+                                <option value="9600">9600</option>
+                                <option value="19200">19200</option>
+                                <option value="38400">38400</option>
+                                <option value="57600">57600</option>
+                                <option value="115200">115200</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="drawer-network-settings" style="display: none;">
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="drawer-ip">Drawer IP Address</label>
+                            <input type="text" id="drawer-ip" class="form-control" placeholder="192.168.1.100">
+                        </div>
+                        <div class="form-group half">
+                            <label for="drawer-port">Port</label>
+                            <input type="number" id="drawer-port" class="form-control" value="80">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="drawer-api-endpoint">API Endpoint (optional)</label>
+                        <input type="text" id="drawer-api-endpoint" class="form-control" placeholder="/open">
+                    </div>
+                </div>
+
+                <div id="drawer-printer-settings" style="display: none;">
+                    <div class="form-group">
+                        <label>Printer Connection</label>
+                        <p class="input-hint">Uses the same printer configured above to send ESC/POS open drawer command</p>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="auto-open-drawer" checked>
+                        <span>Automatically open drawer on cash payment</span>
+                    </label>
+                </div>
+
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="open-drawer-only-on-change">
+                        <span>Only open drawer when change is due (not for exact amount)</span>
+                    </label>
+                </div>
+
+                <button class="btn btn-secondary" onclick="testCashDrawer()" style="width: 100%; margin-top: 10px;">
+                    <i class="fas fa-cash-register"></i> Test Cash Drawer
+                </button>
+                
+                <!-- Divider -->
+                <div class="form-divider"></div>
+
+                <!-- Barcode Scanner Settings -->
+                <h4><i class="fas fa-qrcode"></i> <span data-i18n="scannerSettings">Barcode Scanner Settings</span></h4>
+                
+                <div class="form-group">
+                    <label for="scanner-mode" data-i18n="scannerMode">Scanner Mode</label>
+                    <select id="scanner-mode" class="form-control" onchange="updateScannerMode()">
+                        <option value="usb" data-i18n="usbScanner">USB Scanner (Keyboard Emulation)</option>
+                        <option value="bluetooth" data-i18n="bluetoothScanner">Bluetooth Scanner</option>
+                        <option value="serial" data-i18n="serialScanner">Serial/COM Port</option>
+                    </select>
+                </div>
+                
+                <div id="scanner-serial-settings" style="display: none;">
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="scanner-port" data-i18n="comPort">COM Port</label>
+                            <select id="scanner-port" class="form-control">
+                                <option value="COM1">COM1</option>
+                                <option value="COM2">COM2</option>
+                                <option value="COM3">COM3</option>
+                                <option value="COM4">COM4</option>
+                                <option value="COM5">COM5</option>
+                            </select>
+                        </div>
+                        <div class="form-group half">
+                            <label for="scanner-baud" data-i18n="baudRate">Baud Rate</label>
+                            <select id="scanner-baud" class="form-control">
+                                <option value="9600">9600</option>
+                                <option value="19200">19200</option>
+                                <option value="38400">38400</option>
+                                <option value="57600">57600</option>
+                                <option value="115200">115200</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="scanner-add-line" checked>
+                        <span data-i18n="scannerAddLine">Add Enter key after scan</span>
+                    </label>
+                </div>
+                
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="scanner-beep" checked>
+                        <span data-i18n="scannerBeep">Beep on successful scan</span>
+                    </label>
+                </div>
+                
+                <button class="btn btn-secondary" onclick="testScanner()" style="width: 100%;">
+                    <i class="fas fa-qrcode"></i> <span data-i18n="testScanner">Test Scanner</span>
+                </button>
+                
+                <div id="scanner-test-result" style="margin-top: 15px; padding: 10px; background: #f8f9fa; border-radius: 5px; display: none;">
+                    <strong data-i18n="lastScan">Last Scan:</strong> <span id="last-scan-code">-</span>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeHardwareSettingsModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveHardwareSettings()"><span data-i18n="saveChanges">Save Changes</span></button>
+            </div>
+        </div>
+    </div>

@@ -1,0 +1,225 @@
+    <!-- Delete Confirmation Modal -->
+    <div id="delete-confirm-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title">
+        <div class="modal-content" style="max-width: 400px;">
+            <div class="modal-header modal-header-red">
+                <h3 id="delete-confirm-title"><span data-i18n="confirmDelete">Confirm Delete</span></h3>
+                <button class="close" onclick="closeDeleteModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p id="delete-message" data-i18n="deleteMessage">Are you sure you want to delete this item?</p>
+                <p class="delete-warning" data-i18n="deleteWarning">This action cannot be undone.</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeDeleteModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-danger" onclick="confirmDelete()"><span data-i18n="delete">Delete</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Payment Modal -->
+    <div id="payment-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="payment-title">
+        <div class="modal-content">
+            <div class="modal-header modal-header-dark">
+                <h3 id="payment-title"><i class="fas fa-credit-card" style="margin-right: 10px;"></i> <span data-i18n="processPayment">Process Payment</span></h3>
+                <button class="close" onclick="closePaymentModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <!-- Selected Customer Summary in Payment -->
+                <div id="payment-customer-info" style="display: none; background: #f1c40f; padding: 10px; border-radius: 5px; margin-bottom: 15px; color: #2c3e50;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <strong><i class="fas fa-user"></i> <span id="payment-customer-name"></span></strong>
+                            <div style="font-size: 12px;" id="payment-customer-tier"></div>
+                        </div>
+                        <div>
+                            <span class="badge-warning" style="padding: 5px 10px;" id="payment-customer-points"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Order Summary -->
+                <div class="payment-order-summary">
+                    <h4 data-i18n="orderSummary">Order Summary</h4>
+                    <div class="payment-items" id="payment-items" aria-live="polite"></div>
+                    <div class="payment-totals">
+                        <div class="payment-row">
+                            <span data-i18n="subtotal">Subtotal:</span>
+                            <span id="payment-subtotal">KSh 0.00</span>
+                        </div>
+                        <!-- Discount Row -->
+                        <div class="payment-row" id="payment-discount-row" style="display: none; color: #27ae60;">
+                            <span data-i18n="loyaltyDiscount">Loyalty Discount:</span>
+                            <span id="payment-discount">-KSh 0.00</span>
+                        </div>
+                        <div class="payment-row">
+                            <span data-i18n="tax">Tax:</span>
+                            <span id="payment-tax">KSh 0.00</span>
+                        </div>
+                        <div class="payment-row total">
+                            <span data-i18n="total">Total:</span>
+                            <span id="payment-total">KSh 0.00</span>
+                        </div>
+                        <!-- Points to Earn -->
+                        <div class="payment-row" id="payment-points-row" style="display: none; font-size: 12px; color: #f39c12;">
+                            <span><i class="fas fa-star"></i> <span data-i18n="pointsToEarn">Points to earn:</span></span>
+                            <span id="payment-points">0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Payment Method Selection -->
+                <div class="payment-method-section">
+                    <h4 data-i18n="paymentMethod">Payment Method</h4>
+                    <div class="payment-methods" role="radiogroup" aria-label="Payment method">
+                        <button class="payment-method-btn active" onclick="selectPaymentMethod('cash')" id="method-cash" aria-pressed="true">
+                            <i class="fas fa-money-bill-wave" aria-hidden="true"></i>
+                            <span data-i18n="cash">Cash</span>
+                        </button>
+                        <button class="payment-method-btn" onclick="selectPaymentMethod('card')" id="method-card" aria-pressed="false">
+                            <i class="fas fa-credit-card" aria-hidden="true"></i>
+                            <span data-i18n="card">Card</span>
+                        </button>
+                        <button class="payment-method-btn" onclick="selectPaymentMethod('gift')" id="method-gift" aria-pressed="false">
+                            <i class="fas fa-gift" aria-hidden="true"></i>
+                            <span data-i18n="giftCard">Gift Card</span>
+                        </button>
+                        <button class="payment-method-btn" onclick="selectPaymentMethod('mpesa')" id="method-mpesa" style="display: none;">
+                            <i class="fab fa-m-pesa"></i>
+                            <span>M-Pesa</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Cash Payment Fields -->
+                <div id="cash-payment-fields" class="payment-fields">
+                    <div class="form-group">
+                        <label for="amount-tendered" data-i18n="amountTendered">Amount Tendered</label>
+                        <input type="number" id="amount-tendered" class="form-control" step="0.01" min="0" oninput="calculateChange()" placeholder="0.00" title="Enter amount tendered">
+                    </div>
+                    <div class="form-group">
+                        <label for="change-amount" data-i18n="changeDue">Change Due</label>
+                        <input type="text" id="change-amount" class="form-control" readonly value="KSh 0.00" title="Change due">
+                    </div>
+                </div>
+
+                <!-- Card Payment Fields -->
+                <div id="card-payment-fields" class="payment-fields" style="display: none;">
+                    <div class="card-icons" aria-hidden="true">
+                        <i class="fab fa-cc-visa"></i>
+                        <i class="fab fa-cc-mastercard"></i>
+                        <i class="fab fa-cc-amex"></i>
+                        <i class="fab fa-cc-discover"></i>
+                    </div>
+                    <div class="form-group">
+                        <label for="card-number" data-i18n="cardNumber">Card Number</label>
+                        <input type="text" id="card-number" class="form-control" placeholder="**** **** **** ****" maxlength="19" title="Enter card number">
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="card-expiry" data-i18n="expiry">Expiry</label>
+                            <input type="text" id="card-expiry" class="form-control" placeholder="MM/YY" maxlength="5" title="Enter expiry date (MM/YY)">
+                        </div>
+                        <div class="form-group half">
+                            <label for="card-cvv" data-i18n="cvv">CVV</label>
+                            <input type="text" id="card-cvv" class="form-control" placeholder="***" maxlength="3" title="Enter CVV">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Gift Card Fields -->
+                <div id="gift-payment-fields" class="payment-fields" style="display: none;">
+                    <div class="form-group">
+                        <label for="gift-card-number" data-i18n="giftCardNumber">Gift Card Number</label>
+                        <input type="text" id="gift-card-number" class="form-control" placeholder="Enter gift card number" title="Enter gift card number">
+                    </div>
+                </div>
+
+                <!-- M-Pesa Fields -->
+                <div id="mpesa-payment-fields" class="payment-fields" style="display: none;">
+                    <div class="form-group">
+                        <label for="mpesa-phone"><i class="fas fa-phone"></i> Customer Phone Number</label>
+                        <input type="tel" id="mpesa-phone" class="form-control" 
+                        placeholder="0712345678 or 254712345678">
+                        <small>Customer will receive a payment prompt on this phone</small>
+                    </div>
+    
+                    <div class="alert alert-info" id="mpesa-payment-info">
+                        <i class="fas fa-info-circle"></i>
+                        <span id="mpesa-payment-details">Customer will be prompted to enter M-Pesa PIN</span>
+                    </div>
+    
+                    <button class="btn btn-primary" onclick="initiateMpesaPayment()" id="mpesa-pay-btn" style="width: 100%;">
+                        <i class="fas fa-paper-plane"></i> Send Payment Request
+                    </button>
+    
+                    <div id="mpesa-payment-status" style="display: none; margin-top: 15px;" class="alert"></div>
+                </div>
+
+                <!-- Redeem Points -->
+                <div class="payment-section" style="margin-top: 15px; border-top: 1px solid #e0e0e0; padding-top: 15px;">
+                    <div class="points-redemption-section" id="points-redemption-section" style="display: none;">
+                        <h4 style="margin-bottom: 10px;">
+                            <i class="fas fa-star" style="color: #f39c12;"></i> 
+                            Redeem Loyalty Points
+                        </h4>
+                        <div class="points-summary" style="background: #f8f9fa; padding: 12px; border-radius: 8px; margin-bottom: 12px;">
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                                <span>Available Points:</span>
+                                <span id="payment-available-points" style="font-weight: bold; color: #f39c12;">0</span>
+                            </div>
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                                <span>Points Value (100 pts = KSh 50):</span>
+                                <span id="payment-points-value" style="font-weight: bold; color: #27ae60;">KSh 0.00</span>
+                            </div>
+                            <div class="points-conversion-info" style="font-size: 11px; color: #7f8c8d; margin-top: 8px;">
+                                <i class="fas fa-info-circle"></i> 100 loyalty points = KSh 50 off your order
+                            </div>
+                        </div>
+        
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label for="points-to-redeem" style="display: flex; align-items: center; gap: 8px;">
+                                <input type="checkbox" id="use-points-checkbox" onchange="togglePointsRedemption()">
+                                <span><i class="fas fa-gift"></i> Use points for discount</span>
+                            </label>
+                        </div>
+        
+                        <div id="points-redeem-controls" style="display: none;">
+                            <div class="form-row">
+                                <div class="form-group half">
+                                    <label for="points-to-redeem-input">Points to Redeem</label>
+                                    <input type="number" id="points-to-redeem-input" class="form-control" min="100" step="100" value="0" onchange="calculatePointsDiscount()" oninput="calculatePointsDiscount()">
+                                </div>
+                                <div class="form-group half">
+                                    <label>Discount Amount</label>
+                                    <div id="points-discount-preview" style="font-size: 18px; font-weight: bold; color: #27ae60; margin-top: 5px;">KSh 0.00</div>
+                                </div>
+                            </div>
+                            <button type="button" class="btn-sm btn-success" onclick="applyPointsDiscount()" style="width: 100%; margin-top: 5px;">
+                                <i class="fas fa-check-circle"></i> Apply Points Discount
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tip Section -->
+                <div class="tip-section">
+                    <h4 data-i18n="addTip">Add Tip</h4>
+                    <div class="tip-buttons">
+                        <button class="tip-btn" onclick="addTip(0)" data-i18n="noTip">No Tip</button>
+                        <button class="tip-btn" onclick="addTip(15)">15%</button>
+                        <button class="tip-btn" onclick="addTip(18)">18%</button>
+                        <button class="tip-btn" onclick="addTip(20)">20%</button>
+                        <button class="tip-btn" onclick="customTip()" data-i18n="custom">Custom</button>
+                    </div>
+                    <div id="custom-tip-field" style="display: none;">
+                        <label for="custom-tip-amount" class="sr-only" data-i18n="customTipAmount">Custom tip amount</label>
+                        <input type="number" id="custom-tip-amount" class="form-control" step="0.01" min="0" placeholder="Enter amount" onchange="applyCustomTip()" title="Enter custom tip amount">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closePaymentModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" id="submit-payment-btn" onclick="completePayment()"><i class="fas fa-credit-card"></i> <span data-i18n="completePayment">Complete Payment</span></button>
+            </div>
+        </div>
+    </div>

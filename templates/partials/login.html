@@ -1,0 +1,48 @@
+    <!-- Login Screen -->
+    <div id="login-screen" class="login-screen" style="display: none;">
+        <div class="login-box">
+            <div class="login-header">
+                <div class="login-logo" id="login-logo">
+                    <i class="fas fa-utensils"></i>
+                </div>
+                <h2 id="login-restaurant-name"></h2>
+                <p data-i18n="enterPIN">Enter your 6-8 digit PIN</p>
+            </div>
+            
+            <div class="pin-display" id="pin-display" aria-label="PIN display">○○○○○○○○</div>
+
+            <!-- Keyboard hint -->
+            <div style="text-align: center; margin: 5px 0 15px 0; font-size: 11px; color: #95a5a6;">
+                <i class="fas fa-keyboard"></i> 
+                <span>Use keyboard or click buttons</span>
+                <br>
+                <small>Press <strong>Enter ↵</strong> to login | <strong>Backspace ⌫</strong> to delete | <strong>Esc</strong> to clear</small>
+            </div>
+            
+            <div class="pin-pad" role="group" aria-label="PIN keypad">
+                <div class="pin-row">
+                    <button class="pin-btn" onclick="addPin(1)" aria-label="1">1</button>
+                    <button class="pin-btn" onclick="addPin(2)" aria-label="2">2</button>
+                    <button class="pin-btn" onclick="addPin(3)" aria-label="3">3</button>
+                </div>
+                <div class="pin-row">
+                    <button class="pin-btn" onclick="addPin(4)" aria-label="4">4</button>
+                    <button class="pin-btn" onclick="addPin(5)" aria-label="5">5</button>
+                    <button class="pin-btn" onclick="addPin(6)" aria-label="6">6</button>
+                </div>
+                <div class="pin-row">
+                    <button class="pin-btn" onclick="addPin(7)" aria-label="7">7</button>
+                    <button class="pin-btn" onclick="addPin(8)" aria-label="8">8</button>
+                    <button class="pin-btn" onclick="addPin(9)" aria-label="9">9</button>
+                </div>
+                <div class="pin-row">
+                    <button class="pin-btn" onclick="clearPin()" aria-label="Clear">C</button>
+                    <button class="pin-btn" onclick="addPin(0)" aria-label="0">0</button>
+                    <button class="pin-btn" onclick="deletePin()" aria-label="Delete">⌫</button>
+                </div>
+            </div>
+            
+            <button class="login-btn" onclick="login()"><span data-i18n="login">Login</span></button>
+            <div class="login-error" id="login-error" role="alert"></div>
+        </div>
+    </div>

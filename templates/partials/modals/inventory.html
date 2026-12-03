@@ -1,0 +1,77 @@
+    <!-- Add Inventory Item Modal -->
+    <div id="add-inventory-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="add-inventory-title">
+        <div class="modal-content">
+            <div class="modal-header modal-header-green">
+                <h3 id="add-inventory-title"><span data-i18n="addInventoryItem">Add Inventory Item</span></h3>
+                <button class="close" onclick="closeAddInventoryModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="new-item-name" data-i18n="itemName">Item Name</label>
+                    <input type="text" id="new-item-name" class="form-control" placeholder="e.g., Beef, Maize Flour" title="Enter inventory item name">
+                </div>
+                <div class="form-group">
+                    <label for="new-item-unit" data-i18n="unit">Unit</label>
+                    <select id="new-item-unit" class="form-control" title="Select unit of measurement">
+                        <option value="kg" data-i18n="kilograms">Kilograms (kg) - Meat, Flour, Sugar</option>
+                        <option value="g" data-i18n="grams">Grams (g) - Spices, Tea Leaves</option>
+                        <option value="liter" data-i18n="liters">Liters - Milk, Oil, Juice</option>
+                        <option value="ml" data-i18n="milliliters">Milliliters - Soda, Syrup</option>
+                        <option value="piece" data-i18n="pieces">Piece - Sausages, Fish, Eggs</option>
+                        <option value="bunch" data-i18n="bunches">Bunch - Sukuma Wiki, Coriander</option>
+                        <option value="head" data-i18n="heads">Head - Cabbage, Lettuce</option>
+                        <option value="crate" data-i18n="crates">Crate - Beers, Sodas (12 pieces)</option>
+                        <option value="bottle" data-i18n="bottles">Bottle - Soda, Beer, Water</option>
+                        <option value="pack" data-i18n="packs">Pack - Sausages, Samosa Pastry</option>
+                        <option value="whole" data-i18n="whole">Whole - Fish, Pineapple, Chicken</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="new-item-stock" data-i18n="initialStock">Initial Stock</label>
+                    <input type="number" id="new-item-stock" class="form-control" step="0.01" min="0" value="0" placeholder="e.g., 50" title="Enter initial stock amount">
+                    <small class="input-hint">Current stock on hand</small>
+                </div>
+                <div class="form-group">
+                    <label for="new-item-reorder" data-i18n="reorderLevel">Reorder Level</label>
+                    <input type="number" id="new-item-reorder" class="form-control" placeholder="e.g., 10" min="1" value="10" title="Enter reorder level">
+                    <small class="input-hint" data-i18n="reorderHint">Minimum stock before warning</small>
+                </div>
+                <div class="form-group">
+                    <label for="new-item-cost" data-i18n="costPerUnit">Cost per Unit (KSh)</label>
+                    <input type="number" id="new-item-cost" class="form-control" step="0.01" min="0.01" placeholder="e.g., 600" title="Enter cost per unit in KSh">
+                    <small class="input-hint" data-i18n="costHint">Your purchase price per unit</small>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeAddInventoryModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="addInventoryItem()"><span data-i18n="addItem">Add Item</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Receive Stock Modal -->
+    <div id="receive-stock-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="receive-stock-title">
+        <div class="modal-content">
+            <div class="modal-header modal-header-blue">
+                <h3 id="receive-stock-title"><span data-i18n="receiveStock">Receive Stock</span></h3>
+                <button class="close" onclick="closeReceiveStockModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="receive-item" data-i18n="selectItem">Select Item</label>
+                    <select id="receive-item" class="form-control" title="Select item to receive">
+                        <option value="" data-i18n="selectItem">-- Select Item --</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="receive-quantity" data-i18n="quantityReceived">Quantity Received</label>
+                    <input type="number" id="receive-quantity" class="form-control" placeholder="Enter quantity" min="0.1" step="0.1" title="Enter quantity received">
+                    <small class="input-hint" data-i18n="quantityHint">Enter amount in the item's unit</small>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeReceiveStockModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="receiveStock()"><span data-i18n="receiveStock">Receive Stock</span></button>
+            </div>
+        </div>
+    </div>

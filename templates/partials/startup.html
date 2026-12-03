@@ -1,0 +1,269 @@
+    <!-- Startup Setup Screen - First time only -->
+    <div id="startup-screen" class="startup-screen">
+        <div class="startup-container">
+            <div class="startup-header">
+                <div class="startup-logo">
+                    <i class="fas fa-utensils"></i>
+                </div>
+                <h1 data-i18n="welcome">Welcome to Your POS System!</h1>
+                <p class="startup-subtitle" data-i18n="setupSubtitle">Let's get your restaurant set up in just a few steps</p>
+            </div>
+            
+            <!-- Progress Bar -->
+            <div class="setup-progress">
+                <div class="progress-step active" id="step1-indicator">
+                    <div class="step-number">1</div>
+                    <div class="step-label" data-i18n="adminAccount">Admin Account</div>
+                </div>
+                <div class="progress-line" id="progress-line-1"></div>
+                <div class="progress-step" id="step2-indicator">
+                    <div class="step-number">2</div>
+                    <div class="step-label" data-i18n="restaurantInfo">Restaurant Info</div>
+                </div>
+                <div class="progress-line" id="progress-line-2"></div>
+                <div class="progress-step" id="step3-indicator">
+                    <div class="step-number">3</div>
+                    <div class="step-label" data-i18n="quickSetup">Quick Setup</div>
+                </div>
+            </div>
+            
+            <!-- Step 1: Admin Account -->
+            <div id="step1" class="setup-step active">
+                <h2 data-i18n="createAdminAccount">Create Admin Account</h2>
+                <p class="step-description" data-i18n="adminAccountDesc">This account will have full access to all system features.</p>
+                
+                <div class="setup-form">
+                    <div class="form-group">
+                        <label for="admin-full-name">
+                            <i class="fas fa-user"></i>
+                            <span data-i18n="fullName">Full Name</span>
+                        </label>
+                        <input type="text" id="admin-full-name" class="form-control" 
+                               placeholder="e.g., John Smith" 
+                               value=""  
+                               autocomplete="off"
+                               title="Enter the admin full name">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="admin-email">
+                            <i class="fas fa-envelope"></i>
+                            <span data-i18n="emailOptional">Email Address (optional)</span>
+                        </label>
+                        <input type="email" id="admin-email" class="form-control" 
+                               placeholder="e.g., admin@restaurant.com"
+                               value=""
+                               autocomplete="off"
+                               title="Enter admin email address (optional)">
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="admin-pin">
+                                <i class="fas fa-key"></i>
+                                <span data-i18n="pin6-8Digit">6-8 Digit PIN</span>
+                            </label>
+                            <input type="password" id="admin-pin" class="form-control" 
+                                   placeholder="********" 
+                                   maxlength="8" 
+                                   pattern="\d*" 
+                                   inputmode="numeric"
+                                   value=""
+                                   title="Enter a 6-8 digit PIN">
+                        </div>
+                        
+                        <div class="form-group half">
+                            <label for="admin-confirm-pin">
+                                <i class="fas fa-check-circle"></i>
+                                <span data-i18n="confirmPIN">Confirm PIN</span>
+                            </label>
+                            <input type="password" id="admin-confirm-pin" class="form-control" 
+                                   placeholder="********" 
+                                   maxlength="8" 
+                                   pattern="\d*" 
+                                   inputmode="numeric"
+                                   value=""
+                                   title="Confirm your 6-8 digit PIN">
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="setup-navigation">
+                    <button class="btn btn-primary" onclick="nextStep()" id="step1-next">
+                        <span data-i18n="nextStep">Next Step</span> <i class="fas fa-arrow-right"></i>
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Step 2: Restaurant Information -->
+            <div id="step2" class="setup-step">
+                <h2 data-i18n="restaurantInfo">Restaurant Information</h2>
+                <p class="step-description" data-i18n="restaurantInfoDesc">This information will appear on receipts and reports.</p>
+                
+                <div class="setup-form">
+                    <div class="form-group">
+                        <label for="restaurant-name">
+                            <i class="fas fa-store"></i>
+                            <span data-i18n="restaurantName">Restaurant Name</span>
+                        </label>
+                        <input type="text" id="restaurant-name" class="form-control" 
+                               placeholder="e.g., Sunset Eats" 
+                               value=""
+                               title="Enter your restaurant name">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="restaurant-address">
+                            <i class="fas fa-map-marker-alt"></i>
+                            <span data-i18n="streetAddress">Street Address</span>
+                        </label>
+                        <input type="text" id="restaurant-address" class="form-control" 
+                               placeholder="e.g., 123 Main Street"
+                               value=""
+                               title="Enter your restaurant street address">
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="restaurant-city">
+                                <i class="fas fa-city"></i>
+                                <span data-i18n="city">City</span>
+                            </label>
+                            <input type="text" id="restaurant-city" class="form-control" 
+                                   placeholder="e.g., Miami"
+                                   value=""
+                                   title="Enter your city">
+                        </div>
+                        
+                        <div class="form-group half">
+                            <label for="restaurant-state">
+                                <i class="fas fa-flag"></i>
+                                <span data-i18n="state">State/County</span>
+                            </label>
+                            <input type="text" id="restaurant-state" class="form-control" 
+                                   placeholder="e.g., FL"
+                                   value=""
+                                   title="Enter your state or county">
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="restaurant-zip">
+                                <i class="fas fa-mail-bulk"></i>
+                                <span data-i18n="zipCode">ZIP/Postal Code</span>
+                            </label>
+                            <input type="text" id="restaurant-zip" class="form-control" 
+                                   placeholder="e.g., 33101"
+                                   value=""
+                                   title="Enter your postal code">
+                        </div>
+                        
+                        <div class="form-group half">
+                            <label for="restaurant-phone">
+                                <i class="fas fa-phone"></i>
+                                <span data-i18n="phoneNumber">Phone Number</span>
+                            </label>
+                            <input type="tel" id="restaurant-phone" class="form-control" 
+                                   placeholder="e.g., (305) 555-0123"
+                                   value=""
+                                   title="Enter your restaurant phone number">
+                        </div>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="restaurant-tax-rate">
+                            <i class="fas fa-percent"></i>
+                            <span data-i18n="taxRate">Tax Rate (%)</span>
+                        </label>
+                        <input type="number" id="restaurant-tax-rate" class="form-control" 
+                               placeholder="e.g., 8.5" 
+                               step="0.1" 
+                               min="0" 
+                               max="100"
+                               value="16.0"
+                               title="Enter your local tax rate percentage">
+                        <small class="input-hint" data-i18n="vatHint">Kenya VAT is 16%</small>
+                    </div>
+                </div>
+                
+                <div class="setup-navigation">
+                    <button class="btn btn-secondary" onclick="prevStep()">
+                        <i class="fas fa-arrow-left"></i> <span data-i18n="back">Back</span>
+                    </button>
+                    <button class="btn btn-primary" onclick="nextStep()" id="step2-next">
+                        <span data-i18n="nextStep">Next Step</span> <i class="fas fa-arrow-right"></i>
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Step 3: Quick Setup Options -->
+            <div id="step3" class="setup-step">
+                <h2 data-i18n="quickSetup">Quick Setup Options</h2>
+                <p class="step-description" data-i18n="quickSetupDesc">Choose how you want to start with your menu and inventory.</p>
+                
+                <div class="setup-options">
+                    <div class="setup-option-card selected" onclick="selectSetupOption('empty')" id="option-empty">
+                        <div class="option-icon">
+                            <i class="fas fa-file"></i>
+                        </div>
+                        <div class="options">
+                            <div class="option-content">
+                                <h3 data-i18n="startFresh">Start Fresh</h3>
+                                <p data-i18n="startFreshDesc">Begin with an empty system. Add your menu items and inventory manually.</p>
+                            </div>
+                            <div class="option-radio">
+                                <input type="radio" name="setup-option" value="empty" checked id="setup-empty">
+                                <label for="setup-empty" class="sr-only" data-i18n="startFresh">Start Fresh</label>
+                            </div>
+                        </div>    
+                    </div>
+                    
+                    <div class="setup-option-card" onclick="selectSetupOption('minimal')" id="option-minimal">
+                        <div class="option-icon">
+                            <i class="fas fa-leaf"></i>
+                        </div>
+                        <div class="options">
+                            <div class="option-content">
+                                <h3 data-i18n="minimalSetup">Minimal Setup</h3>
+                                <p data-i18n="minimalSetupDesc">Start with basic categories and a few essential items.</p>
+                            </div>
+                            <div class="option-radio">
+                                <input type="radio" name="setup-option" value="minimal" id="setup-minimal">
+                                <label for="setup-minimal" class="sr-only" data-i18n="minimalSetup">Minimal Setup</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="setup-summary" id="setup-summary">
+                    <h4 data-i18n="setupSummary">Setup Summary</h4>
+                    <div class="summary-item">
+                        <span data-i18n="adminAccount">Admin Account:</span>
+                        <span id="summary-admin">Admin</span>
+                    </div>
+                    <div class="summary-item">
+                        <span data-i18n="restaurant">Restaurant:</span>
+                        <span id="summary-restaurant"></span>
+                    </div>
+                    <div class="summary-item">
+                        <span data-i18n="taxRate">Tax Rate:</span>
+                        <span id="summary-tax">16.0%</span>
+                    </div>
+                    <div class="summary-item">
+                        <span data-i18n="setupOption">Setup Option:</span>
+                        <span id="summary-option">Start Fresh</span>
+                    </div>
+                </div>
+                
+                <div class="setup-navigation">
+                    <button class="btn btn-secondary" onclick="prevStep()">
+                        <i class="fas fa-arrow-left"></i> <span data-i18n="back">Back</span>
+                    </button>
+                    <button class="btn btn-success" onclick="completeSetup()" id="complete-setup-btn">
+                        <i class="fas fa-check-circle"></i> <span data-i18n="completeSetup">Complete Setup</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>

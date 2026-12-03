@@ -1,0 +1,202 @@
+    <!-- User Management Modal -->
+    <div id="user-management-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="user-management-title">
+        <div class="modal-content large">
+            <div class="modal-header modal-header-blue">
+                <h3 id="user-management-title"><span data-i18n="userManagement">User Management</span></h3>
+                <button class="close" onclick="closeUserManagementModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <!-- Add New User Form -->
+                <div class="user-management-section">
+                    <h4 data-i18n="addNewUser">Add New User</h4>
+                
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="new-user-name" data-i18n="fullName">Full Name</label>
+                            <input type="text" id="new-user-name" class="form-control" placeholder="e.g., Sarah Johnson" title="Enter new user's full name">
+                        </div>
+                        <div class="form-group half">
+                            <label for="new-user-pin" data-i18n="pin6-8Digit">6-8 Digit PIN</label>
+                            <input type="password" id="new-user-pin" class="form-control" maxlength="8" placeholder="******" title="Enter a 6-8 digit PIN">
+                        </div>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="new-user-role" data-i18n="role">Role</label>
+                            <select id="new-user-role" class="form-control" onchange="updateRolePreview()" title="Select user role">
+                                <option value="staff" data-i18n="staff">Staff - POS Only</option>
+                                <option value="cook" data-i18n="cook">Cook - Kitchen Only</option>
+                                <option value="manager" data-i18n="manager">Manager - Inventory & Reports</option>
+                                <option value="admin" data-i18n="admin">Admin - Full Access</option>
+                            </select>
+                        </div>
+                        <div class="form-group half">
+                            <label data-i18n="quickPreview">Quick Preview</label>
+                            <div class="permission-preview" id="role-permissions" aria-live="polite">
+                                <span class="permission-badge pos"> POS</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Role Preset Badges -->
+                    <div style="margin-bottom: 15px;">
+                        <span class="role-preset-badge admin" onclick="setRolePreset('admin')">Admin</span>
+                        <span class="role-preset-badge manager" onclick="setRolePreset('manager')">Manager</span>
+                        <span class="role-preset-badge cook" onclick="setRolePreset('cook')">Cook</span>
+                        <span class="role-preset-badge staff" onclick="setRolePreset('staff')">Staff</span>
+                    </div>
+
+                    <!-- Branch Permissions Section -->
+                    <div class="branch-permissions-container">
+                        <h4>
+                            <i class="fas fa-code-branch"></i> Branch Permissions
+                        </h4>
+
+                        <!-- Permission Checkboxes -->
+                        <div class="permission-checkboxes">
+                            <div class="permission-checkbox-item">
+                                <input type="checkbox" id="new-user-view-all-branches">
+                                <label for="new-user-view-all-branches">Can view all branches</label>
+                                <span class="permission-badge admin">Admin</span>
+                            </div>
+
+                            <div class="permission-checkbox-item">
+                                <input type="checkbox" id="new-user-switch-branch">
+                                <label for="new-user-switch-branch">Can switch between branches</label>
+                                <span class="permission-badge manager">Manager+</span>
+                            </div>
+
+                            <div class="permission-checkbox-item">
+                                <input type="checkbox" id="new-user-manage-branches">
+                                <label for="new-user-manage-branches">Can manage branches (add/edit/delete)</label>
+                                <span class="permission-badge admin">Admin only</span>
+                            </div>
+                        </div>
+
+                        <!-- Assigned Branches -->
+                        <div class="assigned-branches-section">
+                            <label>
+                                <i class="fas fa-building"></i> Assigned Branches
+                            </label>
+                            <select id="new-user-assigned-branches" class="branch-multi-select" multiple size="4" title="Automatically assigned branches"></select>
+                                <!-- Branches will be loaded dynamically -->
+                            </select>
+                            <div class="select-hint">
+                                <i class="fas fa-info-circle"></i> Hold Ctrl/Cmd to select multiple branches
+                            </div>
+                        </div>
+
+                        <!-- Selected Branches Tags (will be populated by JS) -->
+                        <div class="selected-branches-list" id="new-user-selected-branches" style="display: none;"></div>
+                    </div>
+
+                    <!-- Add User Button -->
+                    <button class="btn btn-primary" onclick="addNewUser()" style="margin-top: 20px;">
+                        <i class="fas fa-user-plus" aria-hidden="true"></i> <span data-i18n="addUser">Add User</span>
+                    </button>
+                </div>
+                
+                <!-- Divider -->
+                <div class="user-management-divider">
+                    <span data-i18n="currentUsers">Current Users</span>
+                </div>
+                
+                <!-- Users List -->
+                <div class="users-list" id="users-list" aria-label="List of current users">
+                    <!-- Users will be loaded here -->
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeUserManagementModal()"><span data-i18n="close">Close</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit User Modal -->
+    <div id="edit-user-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="edit-user-title">
+        <div class="modal-content" style="max-width: 500px;">
+            <div class="modal-header modal-header-orange">
+                <h3 id="edit-user-title"><span data-i18n="editUser">Edit User</span></h3>
+                <button class="close" onclick="closeEditUserModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="edit-user-id">
+                
+                <div class="form-group">
+                    <label for="edit-user-name" data-i18n="fullName">Full Name</label>
+                    <input type="text" id="edit-user-name" class="form-control" title="Edit user's full name">
+                </div>
+                
+                <div class="form-group">
+                    <label for="edit-user-pin" data-i18n="pinLeaveBlank">PIN (leave blank to keep current)</label>
+                    <input type="password" id="edit-user-pin" class="form-control" maxlength="8" placeholder="******" title="Enter a new 6-8 digit PIN or leave blank">
+                </div>
+                
+                <div class="form-group">
+                    <label for="edit-user-role" data-i18n="role">Role</label>
+                    <select id="edit-user-role" class="form-control" title="Select user role">
+                        <option value="staff" data-i18n="staff">Staff - POS Only</option>
+                        <option value="cook" data-i18n="cook">Cook - Kitchen Only</option>
+                        <option value="manager" data-i18n="manager">Manager - Inventory & Reports</option>
+                        <option value="admin" data-i18n="admin">Admin - Full Access</option>
+                    </select>
+                </div>
+
+                <!-- Role Preset Badges for Edit -->
+                <div style="margin-bottom: 15px;">
+                    <span class="role-preset-badge admin" onclick="setEditRolePreset('admin')">Admin</span>
+                    <span class="role-preset-badge manager" onclick="setEditRolePreset('manager')">Manager</span>
+                    <span class="role-preset-badge cook" onclick="setEditRolePreset('cook')">Cook</span>
+                    <span class="role-preset-badge staff" onclick="setEditRolePreset('staff')">Staff</span>
+                </div>
+
+                <!-- Branch Permissions Section for Edit -->
+                <div class="branch-permissions-container">
+                    <h4>
+                        <i class="fas fa-code-branch"></i> Branch Permissions
+                    </h4>
+
+                    <!-- Permission Checkboxes -->
+                    <div class="permission-checkboxes">
+                        <div class="permission-checkbox-item">
+                            <input type="checkbox" id="edit-user-view-all-branches">
+                            <label for="edit-user-view-all-branches">Can view all branches</label>
+                            <span class="permission-badge admin">Admin</span>
+                        </div>
+
+                        <div class="permission-checkbox-item">
+                            <input type="checkbox" id="edit-user-switch-branch">
+                            <label for="edit-user-switch-branch">Can switch between branches</label>
+                            <span class="permission-badge manager">Manager+</span>
+                        </div>
+
+                        <div class="permission-checkbox-item">
+                            <input type="checkbox" id="edit-user-manage-branches">
+                            <label for="edit-user-manage-branches">Can manage branches (add/edit/delete)</label>
+                            <span class="permission-badge admin">Admin only</span>
+                        </div>
+                    </div>
+
+                    <!-- Assigned Branches -->
+                    <div class="assigned-branches-section">
+                        <label>
+                            <i class="fas fa-building"></i> Assigned Branches
+                        </label>
+                        <select id="edit-user-assigned-branches" class="branch-multi-select" multiple size="4" title="Select assigned branches"></select>
+                        <div class="select-hint">
+                            <i class="fas fa-info-circle"></i> Hold Ctrl/Cmd to select multiple branches
+                        </div>
+                    </div>
+
+                    <!-- Selected Branches Tags (will be populated by JS) -->
+                    <div class="selected-branches-list" id="edit-user-selected-branches" style="display: none;"></div>
+                </div>
+
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeEditUserModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button class="btn btn-primary" onclick="saveUserChanges()"><span data-i18n="saveChanges">Save Changes</span></button>
+            </div>
+        </div>
+    </div>
