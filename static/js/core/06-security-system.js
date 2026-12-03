@@ -843,6 +843,12 @@ function updateAllCurrencyDisplays() {
     }
   }
 
+  // Settings card label
+  const currencyDisplay = document.getElementById("current-currency-display");
+  if (currencyDisplay && currencySymbol && currencyCode) {
+    currencyDisplay.textContent = `${currencySymbol} (${currencyCode})`;
+  }
+
   // Update reports if visible
   if (document.getElementById("reports-tab").classList.contains("active")) {
     loadReports();

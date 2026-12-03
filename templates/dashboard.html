@@ -597,7 +597,7 @@
                             <!-- Barcode Scanner Input -->
                             <div class="barcode-input-container">
                                 <input type="text" id="barcode-input" class="barcode-input" placeholder="Scan barcode..." autocomplete="off">
-                                <span class="scanner-mode-badge" id="scanner-mode">
+                                <span class="scanner-mode-badge">
                                     <i class="fas fa-qrcode"></i> <span data-i18n="scanning">Scanning</span>
                                 </span>
                             </div>
@@ -3230,31 +3230,6 @@
             </div>
         </div>
     </div>
-
-    <!-- Script for Currency Display Update -->
-    <script>
-        // Update currency display in settings card
-        function updateCurrencyDisplay() {
-            const display = document.getElementById('current-currency-display');
-            if (display && typeof currencySymbol !== 'undefined' && typeof currencyCode !== 'undefined') {
-                display.textContent = `${currencySymbol} (${currencyCode})`;
-            }
-        }
-        
-        // Override setCurrency to update display
-        if (typeof setCurrency !== 'undefined') {
-            const originalSetCurrency = setCurrency;
-            setCurrency = function(symbol, code) {
-                originalSetCurrency(symbol, code);
-                updateCurrencyDisplay();
-            };
-        }
-        
-        // Initialize on load
-        document.addEventListener('DOMContentLoaded', function() {
-            setTimeout(updateCurrencyDisplay, 500);
-        });
-    </script>
 
     <!-- Load order matters: these are classic scripts sharing one global scope. -->
     <script src="/static/js/core/01-base.js"></script>
