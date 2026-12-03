@@ -3,8 +3,18 @@ from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
 
 bp = Blueprint('auth', __name__)
 
+# 5 logins per minute per IP. Local development legitimately exceeds that
+# (scripted logins, reruns), so it can be raised without touching the code:
+#
+#     LOGIN_RATE_LIMIT=1000 python run.py
+#
+# The default is what production gets; neither value weakens anything else.
+LOGIN_RATE_LIMIT = int(os.environ.get('LOGIN_RATE_LIMIT', '5'))
+LOGIN_RATE_WINDOW = int(os.environ.get('LOGIN_RATE_WINDOW', '60'))
+
+
 @bp.route('/api/auth/login', methods=['POST'])
-@rate_limit(limit=5, window=60)
+@rate_limit(limit=LOGIN_RATE_LIMIT, window=LOGIN_RATE_WINDOW)
 def login():
     """Login with granular permissions and legacy compatibility - FIXED"""
     conn = None

@@ -118,6 +118,8 @@ restaurant-pos/
 │   ├── test_permissions.py # Locks permission categories + decorators
 │   ├── test_pos_flow.py    # Login + POS order smoke tests
 │   ├── url_map_snapshot.txt
+│   ├── browser/
+│   │   └── topbar_layout.js      # Headless top-bar overflow check
 │   └── manual/
 │       └── auth_console_tests.js # Paste into browser console to run
 ├── templates/
@@ -251,9 +253,8 @@ psql -U postgres -d restaurant_pos -f schema.sql
 | `REDIS_URL` | No | Redis URL for caching and rate limiting |
 | `DB_MIN_CONNECTIONS` | No | Min connection pool size (default: 2) |
 | `DB_MAX_CONNECTIONS` | No | Max connection pool size (default: 20) |
-| `RATE_LIMIT_ENABLED` | No | Enable rate limiting (default: true) |
-| `RATE_LIMIT_ATTEMPTS` | No | Max requests per window (default: 5) |
-| `RATE_LIMIT_WINDOW` | No | Rate limit window in seconds (default: 60) |
+| `LOGIN_RATE_LIMIT` | No | Login attempts allowed per IP per window (default: 5) |
+| `LOGIN_RATE_WINDOW` | No | Login rate limit window in seconds (default: 60) |
 | `LOG_LEVEL` | No | Logging level (default: INFO) |
 | `SMTP_SERVER` | No | Email SMTP server |
 | `MPESA_DEFAULT_ENVIRONMENT` | No | M-Pesa sandbox or production |
@@ -359,6 +360,37 @@ database-gated tests report as skipped rather than failing.
 
 `tests/manual/auth_console_tests.js` is separate: paste it into the browser
 console while the app is running.
+
+### Layout check (browser)
+
+`tests/browser/topbar_layout.js` drives headless Chrome over the DevTools
+protocol (no npm install, no test framework) and fails if the dashboard top bar
+overflows its card, pushes a chip outside it, clips a label, or overlaps the
+page title at any of nine widths from 1920px down to 360px. Point it at a
+running app:
+
+```bash
+node tests/browser/topbar_layout.js                 # APP_URL defaults to :5001
+APP_URL=http://127.0.0.1:5001 node tests/browser/topbar_layout.js
+```
+
+It exits 0 when clean, 1 with the offending widths, and 2 when it cannot run.
+`CHROME_PATH` overrides the browser binary if the default locations miss it.
+
+### Release checklist
+
+Run through this before tagging a release:
+
+1. `python -m unittest discover` — green (database-gated tests may be skipped).
+2. `node tests/browser/topbar_layout.js` — OK at all widths.
+3. `POS_SMOKE_PIN=<pin> python -m unittest tests.test_pos_flow -v` — the full
+   sale path runs against a real database.
+4. URL map unchanged, or the snapshot regenerated deliberately.
+5. No new file in `static/` without a load-order prefix, and the guardrails
+   prove the order still matches `dashboard.html`.
+6. Tag the last commit before the change for rollback — `pre-partials` and
+   `pre-topbar-fix` follow that naming.
+7. Any credential that touched a log, script or commit is rotated.
 
 ## User Guide
 
