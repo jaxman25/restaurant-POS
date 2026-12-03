@@ -205,7 +205,8 @@
 
   .top-bar-actions {
     width: auto;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 6px;
   }
 
@@ -538,6 +539,8 @@
   .top-bar {
     padding: 8px 10px;
     gap: 6px;
+    /* Let the actions drop to their own line rather than spilling past the card. */
+    flex-wrap: wrap;
   }
 
   .top-bar-actions {

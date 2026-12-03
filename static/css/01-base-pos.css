@@ -529,6 +529,7 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: var(--spacing-lg);
   margin-bottom: var(--spacing-xxl);
   background: white;
   padding: var(--spacing-lg) var(--spacing-xxl);
@@ -540,12 +541,16 @@ body {
   font-size: var(--font-size-xxl);
   font-weight: bold;
   color: var(--primary);
+  flex-shrink: 0;
 }
 
 .top-bar-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--spacing-lg);
   align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 .date-time {

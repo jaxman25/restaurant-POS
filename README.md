@@ -114,6 +114,7 @@ restaurant-pos/
 ├── tests/
 │   ├── test_url_map.py     # Locks every route + method
 │   ├── test_assets.py      # Locks dashboard CSS/JS load order
+│   ├── test_partials.py    # Locks dashboard shell ↔ partials
 │   ├── test_permissions.py # Locks permission categories + decorators
 │   ├── test_pos_flow.py    # Login + POS order smoke tests
 │   ├── url_map_snapshot.txt
@@ -144,6 +145,10 @@ restaurant-pos/
 ├── logs/                   # Application logs
 └── venv/                   # Python virtual environment
 ```
+
+The dashboard is a shell plus ordered partials. The last commit before that
+split is tagged `pre-partials`, so `git checkout pre-partials` restores the
+single-file version if the split ever needs to be backed out.
 
 ## Installation
 
@@ -322,7 +327,7 @@ to `requirements.txt`:
 python -m unittest discover -v
 ```
 
-Three contracts are pinned:
+Four contracts are pinned:
 
 - **`test_url_map.py`** — every route and method, compared against
   `tests/url_map_snapshot.txt`. If a route change is intentional, regenerate
@@ -330,6 +335,9 @@ Three contracts are pinned:
 - **`test_assets.py`** — the dashboard's `<link>`/`<script>` order must match the
   numeric file prefixes, every referenced asset must exist, and stylesheets must
   not use `@import`.
+- **`test_partials.py`** — `dashboard.html` stays a shell: every `{% include %}`
+  resolves, every partial is included exactly once, and no inline
+  `<style>`/`<script>` block creeps back in.
 - **`test_permissions.py`** — the permission→category mapping and the
   consolidated `permission_required` behaviour (401 / 403 / 200).
 
