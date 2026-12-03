@@ -589,3 +589,18 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Supersedes the .sr-only rule in 04-features.css (1px instead of 2px).
+   Lives last in the chain so it keeps winning the cascade as it did when this
+   was declared in an inline <style> block. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
