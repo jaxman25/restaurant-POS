@@ -141,6 +141,7 @@ restaurant-pos/
 ├── docs/
 │   ├── BUGS.md             # Bug documentation
 │   ├── BUG_FIXES.md        # Proposed bug fixes
+│   ├── TESTING_STRATEGY.md # Phased plan per feature area
 │   ├── TEST_PROGRESS.md    # Test results (258 tests)
 │   ├── FUNCTION_REFERENCE.md # Function reference
 │   └── assets/             # Logo and printable documentation

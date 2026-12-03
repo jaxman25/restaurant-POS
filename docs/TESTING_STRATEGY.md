@@ -1,0 +1,227 @@
+# Testing Strategy
+
+How the POS is tested, feature by feature, and in which order. The phases are
+risk-ordered: a phase only starts once the one before it is green, because every
+later phase logs in, charges money or moves stock through the machinery the
+earlier phases prove.
+
+Route counts and module names below are the real ones (`app/api/`, `static/js/`).
+
+## Test tiers
+
+| Tier | What it is | Where | Needs DB | Runs in CI |
+|---|---|---|---|---|
+| T1 — Structural | Route map, asset load order, template split, permission map | `tests/test_*.py` | No | Yes |
+| T2 — API integration | Flask test client against PostgreSQL | `tests/test_pos_flow.py` | Yes | Skipped |
+| T3 — Browser | Headless Chrome over DevTools protocol | `tests/browser/` | No (shell only) | No |
+| T4 — Manual | Console harness, device checks | `tests/manual/`, checklist below | Sometimes | No |
+| T5 — Soak | Repetition, concurrency, long sessions | Scripted, opt-in | Yes | No |
+
+T1 is cheap and runs on every push. T2–T5 are opt-in; they are the ones that
+catch money bugs, so they belong in the release checklist, not in the hot loop.
+
+## Phase 0 — Structural gate (T1)
+
+**Covers:** the refactor itself — 95 routes and methods, the 8-file CSS chain,
+the 18-module JS chain, the `dashboard.html` + 14-partial split, the derived
+permission→category map.
+
+**Cases:** route added/removed without a snapshot update; asset renamed or
+reordered; a partial orphaned or included twice; an inline `<style>`/`<script>`
+reappearing; `@import` sneaking into a stylesheet.
+
+**Tooling:** `python -m unittest discover` (34 tests, 3 skipped).
+
+**Exit criteria:** all green. Regenerate the URL map only with
+`UPDATE_URL_MAP=1`, in the same commit as the intentional route change.
+
+## Phase 1 — Authentication and session
+
+**Features:** `/api/auth/login`, logout, change PIN, session timeout, lockout.
+`app/api/auth.py`, `app/api/setup.py`, `static/js/features/07-setup-auth.js`,
+`static/js/core/06-security-system.js`.
+
+**Cases:** 6–8 digit PIN accepted, 5 digits and 9 digits rejected (400); unknown
+PIN rejects (401) without revealing whether the PIN exists; 6th attempt in 60s
+hits the limiter (429); `LOGIN_RATE_LIMIT` raises it for scripted runs; failed
+attempts lock the UI at `maxLoginAttempts` and clear on reload; idle session
+expires and returns to the login screen; change PIN requires the old PIN and
+invalidates the old one.
+
+**Tooling:** T2 read-only tier (already automated), T3 for the keypad and
+lockout banner, T4 console harness for session timers.
+
+**Exit criteria:** no way to reach a `/api/*` route without a session; lockout
+recovers without a restart.
+
+## Phase 2 — Authorization matrix
+
+**Features:** the 13 role templates, `permission_required(category)`, the
+settings UI for granular permissions. `app/api/users.py`,
+`app/permissions.py`, `static/js/features/14-analytics-permissions.js`.
+
+**Cases:** every role × every guarded endpoint — staff gets 403 where admin gets
+200; a self-edited permission set cannot lock the last admin out; a role's
+template maps to the same permissions the UI preview claims
+(`getPermissionsForRole`); the new-user form's `role_template` value is one of
+the 13 backend names (this was a real 400 bug).
+
+**Tooling:** T2 (currently covers 401/403/200 for a sample), plus a generated
+role × endpoint matrix as the next step.
+
+**Exit criteria:** no endpoint reachable by a role the UI says cannot see it.
+
+## Phase 3 — The money path
+
+**Features:** menu browse, cart, order create, cash/split payment, sale persist,
+kitchen ticket, idempotency. `app/api/orders.py`, `app/api/menu.py`,
+`app/api/kitchen.py`, `static/js/features/12-sales.js`,
+`static/js/features/11-customers-payments.js`.
+
+**Cases:** order totals equal the sum of line items including tax and discount;
+paying less than the total is rejected; change is computed correctly; the same
+idempotency key replayed does not double-charge; a sale appears in the kitchen
+feed once; voiding an order reverses stock and totals; two cashiers selling the
+last unit — one succeeds, one is rejected.
+
+**Tooling:** T2 opt-in (`POS_SMOKE_PIN`), extended to a cash/split/void matrix;
+T3 for the cart and payment modal.
+
+**Exit criteria:** no path adjusts a total without a persisted line-item trail.
+
+## Phase 4 — Inventory integrity
+
+**Features:** stock levels, receive stock, unit conversion, low-stock alerts,
+stock movements. `app/api/inventory.py`,
+`static/js/features/10-pos-inventory.js`.
+
+**Cases:** a sale decrements exactly the recipe quantities; receiving stock
+writes a movement row; negative stock is either blocked or explicitly allowed
+and flagged; low-stock threshold boundaries (`<` vs `<=`); concurrent decrements
+never produce a lost update.
+
+**Tooling:** T2 with row-level assertions before/after; T5 concurrency loop.
+
+**Exit criteria:** ledger sum equals current stock for every item.
+
+## Phase 5 — Catalog and configuration
+
+**Features:** restaurant settings, menu CRUD, categories, modifiers, tax rates,
+currency, branches, user administration. `app/api/restaurant.py`,
+`app/api/menu.py`, `app/api/branches.py`, `app/api/users.py`,
+`static/js/features/09-settings.js`, `08-users.js`.
+
+**Cases:** required fields and length limits; duplicate names; deleting a
+category with items; changing currency relabels every formatted amount; branch
+scoping (an order belongs to exactly one branch); every settings modal opens and
+saves without a page reload; the `role_template` mapping from the dropdown.
+
+**Tooling:** T1 for the templates, T3 for each modal (modals are already probed
+for overflow), T2 for persistence.
+
+**Exit criteria:** every settings screen round-trips its values through the API.
+
+## Phase 6 — Customers and CRM
+
+**Features:** create/search customers, phone validation, order history, notes,
+feedback, Customer 360. `app/api/customers.py`,
+`static/js/features/15-customer360-ui.js`, `11-customers-payments.js`.
+
+**Cases:** duplicate phone rejected or merged by policy; a customer with no
+orders renders an empty 360 without console errors; notes and feedback are
+scoped to the customer; deleting a customer with history is blocked.
+
+**Tooling:** T2 for the boundary rules, T3 for empty-state rendering.
+
+## Phase 7 — Reporting and analytics
+
+**Features:** sales by hour/category, top items, KPIs, reports tab.
+`app/api/reports.py`, `static/js/features/05-hardware-reports.js`.
+
+**Cases:** each KPI equals the same figure computed directly in SQL for a known
+fixture; date-range boundaries are inclusive/exclusive consistently; timezone
+handling around midnight; empty data renders "No Data" rather than NaN;
+exports match the on-screen table.
+
+**Tooling:** T2 fixture-driven comparison against raw SQL. This is the tier with
+the largest current gap.
+
+## Phase 8 — Integrations
+
+**Features:** M-Pesa STK push, callback, status, reversal; SMTP receipts.
+`app/api/mpesa.py`, `static/js/features/17-mpesa.js`, `email_service` helpers.
+
+**Cases:** callback idempotency (a retried callback must not double-credit);
+signature/secret validation; timeout and `pending` states surfaced in the UI;
+reversal of an already-reversed transaction refused; credentials never logged;
+the sandbox never reaches production endpoints.
+
+**Tooling:** T2 with a stubbed HTTP layer, never live credentials. Any key that
+appears in a log or commit gets rotated — this has already happened once in this
+repo's history.
+
+## Phase 9 — Resilience and offline
+
+**Features:** offline queue, reconnect sync, tables state, idempotent replay.
+`static/js/features/13-offline-tables.js`, `16-tax-offline.js`,
+`app/idempotency.py`.
+
+**Cases:** sell offline, reload, reconnect — each queued order is posted exactly
+once; a duplicate submit from a double-click is collapsed; hardware absent
+(no printer/drawer/scanner) degrades without blocking a sale; clock skew does
+not corrupt timestamps.
+
+**Tooling:** T4 with DevTools offline mode, T5 for replay loops.
+
+## Phase 10 — Interface and accessibility
+
+**Features:** the shell and partials, the 8-file CSS chain, i18n (EN/SW/FR),
+keyboard shortcuts, responsive layout. `static/js/core/04-i18n.js`,
+`shortcuts.js`, `tests/browser/topbar_layout.js`.
+
+**Cases:** nine widths from 1920 to 360 with no overflow, clipped labels or
+title collision (automated); every modal opens and fits the viewport; language
+switch re-renders labels without a reload; currency change relabels every
+amount; PIN pad usable by keyboard only; focus visible on the primary buttons.
+
+**Tooling:** T3 (top bar automated; extend to modals per width), T4 for
+accessibility.
+
+## Phase 11 — Performance and soak
+
+**Features:** the whole sale path under repetition.
+
+**Cases:** 100 sequential sales keep latency flat and connections pooled; 10
+concurrent cashiers on the last item (one winner); a session left open for 8
+hours still times out cleanly; dashboard boot stays under a couple of seconds
+with a realistic menu size; no memory growth across a shift.
+
+**Tooling:** T5 scripts; measure before claiming a speedup.
+
+## Coverage today
+
+| Phase | Automated | Gap |
+|---|---|---|
+| 0 Structural | Complete (34 tests) | — |
+| 1 Auth | Login rejection only | Lockout, session expiry, change PIN |
+| 2 Authorization | Sample 401/403/200 | Full role × endpoint matrix |
+| 3 Money path | Opt-in sale smoke | Split payment, void, concurrency |
+| 4 Inventory | None | All of it |
+| 5 Config | Templates only | Save round-trips |
+| 6 Customers | None | Duplicates, empty states |
+| 7 Reports | None | KPI vs SQL |
+| 8 Integrations | None | Callback idempotency |
+| 9 Resilience | None | Offline replay |
+| 10 Interface | Top bar at 9 widths | Modals at 9 widths, i18n |
+| 11 Performance | None | All of it |
+
+## Conventions
+
+- One assertion per risk, named for the user-visible behaviour, not the function.
+- Regression tests cite the bug they lock: `test_partials.py` exists because the
+  split fails silently; `topbar_layout.js` exists because the bar overflowed.
+- Tests that write data are opt-in and say so in the docstring; read-only tests
+  run by default.
+- Never weaken an assertion to make a suite pass. A failing check is a finding.
+- Database-dependent tests skip rather than fail when PostgreSQL is absent, so
+  CI stays honest about what it did not run.
