@@ -672,7 +672,8 @@ async function addNewUser() {
     email: document.getElementById("new-user-email")?.value || "",
     role: role,
     permissions: permissions,
-    role_template: role, // Store the template for reference
+    // 'staff' is a UI-only label; the API only accepts role templates.
+    role_template: getTemplateNameFromRole(role),
     branchPermissions: {
       viewAllBranches: viewAllBranches,
       canSwitchBranch: canSwitchBranch,
