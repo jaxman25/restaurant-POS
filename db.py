@@ -39,7 +39,9 @@ def init_connection_pool(max_retries=3, retry_delay=2):
     if max_connections > 50:
         max_connections = 50
 
-    print(f"📊 DB Pool config: min={min_connections}, max={max_connections}, timeout={connection_timeout}s")
+    # ASCII only: these prints run before logging is configured, and a Windows
+    # console or redirected file using cp1252 raises on emoji.
+    print(f"[DB] Pool config: min={min_connections}, max={max_connections}, timeout={connection_timeout}s")
 
     for attempt in range(max_retries):
         try:
@@ -54,14 +56,14 @@ def init_connection_pool(max_retries=3, retry_delay=2):
                 cursor_factory=RealDictCursor,
                 connect_timeout=connection_timeout
             )
-            print(f"✅ Database connection pool initialized (min={min_connections}, max={max_connections})")
+            print(f"[DB] Connection pool initialized (min={min_connections}, max={max_connections})")
             return True
         except OperationalError as e:
-            print(f"❌ Failed to initialize connection pool (attempt {attempt + 1}/{max_retries}): {e}")
+            print(f"[DB] Failed to initialize connection pool (attempt {attempt + 1}/{max_retries}): {e}")
             if attempt < max_retries - 1:
                 time.sleep(retry_delay)
             else:
-                print("❌ Could not connect to database after multiple attempts")
+                print("[DB] Could not connect to database after multiple attempts")
                 return False
     return False
 
@@ -99,7 +101,7 @@ def get_db_connection():
 
         return conn
     except Exception as e:
-        print(f"❌ Failed to get connection: {e}")
+        print(f"[DB] Failed to get connection: {e}")
         return None
 
 
@@ -111,7 +113,7 @@ def release_db_connection(conn):
             reset_connection(conn)
             _connection_pool.putconn(conn)
         except Exception as e:
-            print(f"❌ Failed to release connection: {e}")
+            print(f"[DB] Failed to release connection: {e}")
             try:
                 conn.close()
             except Exception:
@@ -124,9 +126,9 @@ def close_all_connections():
     if _connection_pool:
         try:
             _connection_pool.closeall()
-            print("✅ All database connections closed")
+            print("[DB] All database connections closed")
         except Exception as e:
-            print(f"❌ Error closing connection pool: {e}")
+            print(f"[DB] Error closing connection pool: {e}")
 
 
 @contextmanager
@@ -153,10 +155,10 @@ def test_connection():
     """Test if we can connect to the database"""
     conn = get_db_connection()
     if conn:
-        print("✅ Successfully connected to PostgreSQL!")
+        print("[DB] Successfully connected to PostgreSQL")
         release_db_connection(conn)
         return True
-    print("❌ Database connection failed")
+    print("[DB] Database connection failed")
     return False
 
 

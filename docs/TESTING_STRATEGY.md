@@ -86,8 +86,9 @@ idempotency key replayed does not double-charge; a sale appears in the kitchen
 feed once; voiding an order reverses stock and totals; two cashiers selling the
 last unit — one succeeds, one is rejected.
 
-**Tooling:** T2 opt-in (`POS_SMOKE_PIN`), extended to a cash/split/void matrix;
-T3 for the cart and payment modal.
+**Tooling:** `tests/test_sales_phase3.py` (T2, opt-in, writes one sale per case)
+and the existing smoke. There is no void endpoint, so that case has nothing to
+call; split payment and concurrency remain open.
 
 **Exit criteria:** no path adjusts a total without a persisted line-item trail.
 
@@ -207,7 +208,7 @@ with a realistic menu size; no memory growth across a shift.
 | 0 Structural | Complete (34 tests) | — |
 | 1 Auth | Login, formats, limits, lockout, expiry, change PIN | Session re-auth after PIN change |
 | 2 Authorization | Role × endpoint matrix, review allowlists, preview parity | Endpoint-level write paths |
-| 3 Money path | Opt-in sale smoke | Split payment, void, concurrency |
+| 3 Money path | Totals, quantity, tender, replay, discounts | Split payment, void (no endpoint), concurrency |
 | 4 Inventory | None | All of it |
 | 5 Config | Templates only | Save round-trips |
 | 6 Customers | None | Duplicates, empty states |

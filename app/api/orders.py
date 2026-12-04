@@ -10,25 +10,55 @@ def apply_discount():
     """Apply discount to a POS order"""
     conn = None
     try:
-        data = request.json
+        data = request.get_json(silent=True) or {}
         order_id = data.get('order_id')
-        discount_amount = data.get('discount_amount')
+        try:
+            discount_amount = float(data.get('discount_amount') or 0)
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'error': 'Invalid discount amount'}), 400
+
+        if not order_id:
+            return jsonify({'success': False, 'error': 'order_id is required'}), 400
+        if discount_amount < 0:
+            return jsonify({'success': False, 'error': 'Discount cannot be negative'}), 400
 
         conn = get_db_connection()
         if not conn:
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
 
         cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        cur.execute("""
+            SELECT id, total FROM daily_sales
+            WHERE id = %s AND branch_id = %s
+            FOR UPDATE
+        """, (order_id, branch_id))
+        sale = cur.fetchone()
+        if not sale:
+            cur.close()
+            return jsonify({'success': False, 'error': 'Sale not found'}), 404
+
+        # The amount used to be whatever the client sent, which could exceed the
+        # sale and drive the total below zero.
+        current_total = float(sale['total'] or 0)
+        if discount_amount > current_total + 0.01:
+            cur.close()
+            return jsonify({
+                'success': False,
+                'error': f'Discount ({discount_amount:.2f}) exceeds the sale total ({current_total:.2f})'
+            }), 400
+
+        new_total = round(max(0, current_total - discount_amount), 2)
         cur.execute("""
             UPDATE daily_sales 
             SET loyalty_discount = %s,
-                total = subtotal - %s
-            WHERE id = %s
-        """, (discount_amount, discount_amount, order_id))
+                total = %s
+            WHERE id = %s AND branch_id = %s
+        """, (discount_amount, new_total, order_id, branch_id))
         conn.commit()
         cur.close()
 
-        return jsonify({'success': True})
+        return jsonify({'success': True, 'total': new_total})
 
     except Exception as e:
         logger.error(f"Error applying discount: {e}")
@@ -80,7 +110,7 @@ def create_order():
         
         try:
             # Process the order
-            result = _process_order_transaction(request.json, idempotency_key, conn)
+            result = _process_order_transaction(request.get_json(silent=True) or {}, idempotency_key, conn)
             
             if result.get('success'):
                 # Store in idempotency store with both IDs
@@ -181,13 +211,24 @@ def _process_order_transaction(data, idempotency_key, conn=None):
             if not db_item:
                 return {'success': False, 'error': f'Item {item.get("name")} not found in menu'}
             
+            # The POS sends one line per tap, but the API accepts a quantity, so
+            # honour it: pricing, the kitchen ticket and stock all depend on it.
+            raw_quantity = item.get('quantity', 1)
+            try:
+                quantity = int(raw_quantity)
+            except (TypeError, ValueError):
+                return {'success': False, 'error': f'Invalid quantity for {db_item["name"]}'}
+            if quantity < 1 or quantity > 100:
+                return {'success': False, 'error': f'Invalid quantity for {db_item["name"]}: {raw_quantity}'}
+            
             price = float(db_item['price'])
-            subtotal_calc += price
+            subtotal_calc += price * quantity
             
             validated_items.append({
                 'id': menu_item_id,
                 'name': db_item['name'],
                 'price': price,
+                'quantity': quantity,
                 'category': db_item['category']
             })
         
@@ -256,12 +297,27 @@ def _process_order_transaction(data, idempotency_key, conn=None):
         after_points = round(max(0, after_loyalty - points_discount), 2)
         total_calc = round(after_points + vat_amount + tip_amount, 2)
         
-        # Validate client total (allow 1 cent rounding difference)
-        client_total = float(data.get('total', 0))
+        # Validate client total (allow 1 cent rounding difference). The client
+        # total is never adopted: a difference under one currency unit used to
+        # be trusted, which let a till underpay by 0.99 per sale.
+        try:
+            client_total = float(data.get('total') or 0)
+        except (TypeError, ValueError):
+            client_total = 0
         if abs(client_total - total_calc) > 0.01:
-            logger.warning(f"Total mismatch: client={client_total}, server={total_calc}")
-            # Use server-calculated total (don't trust client)
-            total_calc = client_total if abs(client_total - total_calc) < 1 else total_calc
+            logger.warning(f"Total mismatch: client={client_total}, server={total_calc} (keeping server)")
+        
+        # A cash sale must cover the total; the change is derived from this.
+        if str(data.get('paymentMethod', '')).lower() == 'cash' and data.get('tendered') is not None:
+            try:
+                tendered = float(data['tendered'])
+            except (TypeError, ValueError):
+                return {'success': False, 'error': 'Invalid amount tendered'}
+            if tendered + 0.01 < total_calc:
+                return {
+                    'success': False,
+                    'error': f'Amount tendered ({tendered:.2f}) is less than the total ({total_calc:.2f})'
+                }
         
         # =============================================
         # 2. CHECK AND RESERVE TABLE (if dine-in)
@@ -317,7 +373,7 @@ def _process_order_transaction(data, idempotency_key, conn=None):
         item_map = {}
         for item in validated_items:
             name = item['name']
-            item_map[name] = item_map.get(name, 0) + 1
+            item_map[name] = item_map.get(name, 0) + item['quantity']
         
         kitchen_items = [{'name': name, 'quantity': qty} for name, qty in item_map.items()]
         
@@ -454,7 +510,7 @@ def _process_order_transaction(data, idempotency_key, conn=None):
         # Get recipe ingredients for ordered items
         menu_item_quantities = {}
         for item in validated_items:
-            menu_item_quantities[item['id']] = menu_item_quantities.get(item['id'], 0) + 1
+            menu_item_quantities[item['id']] = menu_item_quantities.get(item['id'], 0) + item['quantity']
         
         if menu_item_quantities:
             ingredient_requirements = {}
