@@ -119,6 +119,7 @@ restaurant-pos/
 │   ├── test_authz_matrix.py # Role × endpoint authorization matrix
 │   ├── test_auth_phase1.py # PIN formats, limits, session, change PIN
 │   ├── test_sales_phase3.py # Money path: totals, quantity, tender, replay
+│   ├── test_inventory_phase4.py # Recipe deduction, receiving, last-unit race
 │   ├── test_pos_flow.py    # Login + POS order smoke tests
 │   ├── url_map_snapshot.txt
 │   ├── browser/
@@ -359,6 +360,10 @@ Two tiers need a database:
   items, quantities are charged and cooked, the client cannot shave a total, a
   cash tender below the total is refused, a replayed key charges once, and a
   discount cannot exceed the sale. Run with `POS_SMOKE_PIN=<pin>`.
+- `test_inventory_phase4.py` — **opt-in**, creates and removes its own stock:
+  a sale removes exactly the recipe quantity, receiving leaves a visible
+  movement, an oversell is refused, the low-stock boundary is inclusive, and two
+  tills selling the last unit cannot both succeed.
 - `test_auth_phase1.py` — **always on**, read-only: PIN formats, unknown PINs,
   the rate limiter, and (with a PIN) session expiry, logout and change-PIN
   validation. Run it with `POS_SMOKE_PIN=<pin>` to exercise the gated half.

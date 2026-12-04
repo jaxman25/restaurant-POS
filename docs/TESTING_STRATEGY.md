@@ -103,7 +103,9 @@ writes a movement row; negative stock is either blocked or explicitly allowed
 and flagged; low-stock threshold boundaries (`<` vs `<=`); concurrent decrements
 never produce a lost update.
 
-**Tooling:** T2 with row-level assertions before/after; T5 concurrency loop.
+**Tooling:** `tests/test_inventory_phase4.py` (T2/T5, opt-in, builds its own
+inventory item + menu item + recipe per case): row-level assertions before and
+after, plus a two-thread race for the last unit.
 
 **Exit criteria:** ledger sum equals current stock for every item.
 
@@ -209,7 +211,7 @@ with a realistic menu size; no memory growth across a shift.
 | 1 Auth | Login, formats, limits, lockout, expiry, change PIN | Session re-auth after PIN change |
 | 2 Authorization | Role × endpoint matrix, review allowlists, preview parity | Endpoint-level write paths |
 | 3 Money path | Totals, quantity, tender, replay, discounts | Split payment, void (no endpoint), concurrency |
-| 4 Inventory | None | All of it |
+| 4 Inventory | Recipe decrement, receive movements, oversell, boundary, last-unit race | Adjustments and waste (no endpoint) |
 | 5 Config | Templates only | Save round-trips |
 | 6 Customers | None | Duplicates, empty states |
 | 7 Reports | None | KPI vs SQL |

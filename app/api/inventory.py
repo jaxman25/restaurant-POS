@@ -1,4 +1,6 @@
 """Inventory, stock receiving and transactions."""
+import uuid
+
 from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
 
 bp = Blueprint('inventory', __name__)
@@ -209,12 +211,17 @@ def receive_inventory_granular(item_id):
                 raise Exception("Inventory conflict - someone else updated this item")
             
             # Record transaction
-            transaction_id = f"{int(datetime.now().timestamp() * 1000)}{item_id}"
+            # Millisecond + item id collides when the same item is received twice
+            # in one millisecond, which is a double submit away.
+            transaction_id = f"{int(datetime.now().timestamp() * 1000)}{item_id}{uuid.uuid4().hex[:8]}"
             timestamp_str = datetime.now().strftime('%m/%d/%Y, %I:%M:%S %p')
             
+            # branch_id is required here: the history view filters by it, so a
+            # received row without one never appears.
             cur.execute("""
-                INSERT INTO inventory_transactions (id, item_id, item_name, quantity, type, staff, timestamp, unit, cost_per_unit)
-                VALUES (%s, %s, %s, %s, 'received', %s, %s, %s, %s)
+                INSERT INTO inventory_transactions
+                    (id, item_id, item_name, quantity, type, staff, timestamp, unit, cost_per_unit, branch_id)
+                VALUES (%s, %s, %s, %s, 'received', %s, %s, %s, %s, %s)
             """, (
                 transaction_id,
                 item_id,
@@ -223,7 +230,8 @@ def receive_inventory_granular(item_id):
                 staff_name,
                 timestamp_str,
                 item['unit'],
-                float(str(item['cost'])) if item['cost'] else 0
+                float(str(item['cost'])) if item['cost'] else 0,
+                session.get('branch_id')
             ))
             
             # Commit transaction - release lock
