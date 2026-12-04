@@ -48,8 +48,8 @@ attempts lock the UI at `maxLoginAttempts` and clear on reload; idle session
 expires and returns to the login screen; change PIN requires the old PIN and
 invalidates the old one.
 
-**Tooling:** T2 read-only tier (already automated), T3 for the keypad and
-lockout banner, T4 console harness for session timers.
+**Tooling:** `tests/test_auth_phase1.py` (T2, read-only; gated cases need
+``POS_SMOKE_PIN``) and `tests/browser/login_lockout.js` (T3, keypad and lockout).
 
 **Exit criteria:** no way to reach a `/api/*` route without a session; lockout
 recovers without a restart.
@@ -203,7 +203,7 @@ with a realistic menu size; no memory growth across a shift.
 | Phase | Automated | Gap |
 |---|---|---|
 | 0 Structural | Complete (34 tests) | — |
-| 1 Auth | Login rejection only | Lockout, session expiry, change PIN |
+| 1 Auth | Login, formats, limits, lockout, expiry, change PIN | Session re-auth after PIN change |
 | 2 Authorization | Sample 401/403/200 | Full role × endpoint matrix |
 | 3 Money path | Opt-in sale smoke | Split payment, void, concurrency |
 | 4 Inventory | None | All of it |
@@ -212,7 +212,7 @@ with a realistic menu size; no memory growth across a shift.
 | 7 Reports | None | KPI vs SQL |
 | 8 Integrations | None | Callback idempotency |
 | 9 Resilience | None | Offline replay |
-| 10 Interface | Top bar at 9 widths | Modals at 9 widths, i18n |
+| 10 Interface | Top bar at 9 widths, login screen | Modals at 9 widths, i18n |
 | 11 Performance | None | All of it |
 
 ## Conventions

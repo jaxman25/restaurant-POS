@@ -14,13 +14,14 @@ LOGIN_RATE_WINDOW = int(os.environ.get('LOGIN_RATE_WINDOW', '60'))
 
 
 @bp.route('/api/auth/login', methods=['POST'])
-@rate_limit(limit=LOGIN_RATE_LIMIT, window=LOGIN_RATE_WINDOW)
+@rate_limit(limit=LOGIN_RATE_LIMIT, window=LOGIN_RATE_WINDOW, count_failures_only=True)
 def login():
-    """Login with granular permissions and legacy compatibility - FIXED"""
+    """Log in with a PIN and start a session."""
     conn = None
     try:
-        data = request.json
-        pin = data.get('pin')
+        # A body of `null` or a non-JSON request must be a 400, not a 500.
+        data = request.get_json(silent=True) or {}
+        pin = data.get('pin') if isinstance(data, dict) else None
         
         is_valid, error = Validator.validate_pin(pin)
         if not is_valid:
@@ -223,7 +224,9 @@ def change_pin():
     """Change user PIN with verification"""
     conn = None
     try:
-        data = request.json
+        data = request.get_json(silent=True) or {}
+        if not isinstance(data, dict):
+            data = {}
         current_pin = data.get('currentPin')
         new_pin = data.get('newPin')
         user_id = session['user_id']
@@ -231,7 +234,9 @@ def change_pin():
         if not current_pin or not new_pin:
             return jsonify({'success': False, 'error': 'Current PIN and new PIN required'}), 400
         
-        if len(new_pin) < 6 or len(new_pin) > 8 or not new_pin.isdigit():
+        # Same rules as login, so a number or non-ASCII digits are a 400 here too.
+        new_pin_valid, _ = Validator.validate_pin(new_pin)
+        if not new_pin_valid:
             return jsonify({'success': False, 'error': 'New PIN must be 6-8 digits'}), 400
         
         conn = get_db_connection()

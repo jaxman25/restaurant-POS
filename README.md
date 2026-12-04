@@ -119,7 +119,8 @@ restaurant-pos/
 │   ├── test_pos_flow.py    # Login + POS order smoke tests
 │   ├── url_map_snapshot.txt
 │   ├── browser/
-│   │   └── topbar_layout.js      # Headless top-bar overflow check
+│   │   ├── topbar_layout.js      # Headless top-bar overflow check
+│   │   └── login_lockout.js      # Keypad validation and lockout check
 │   └── manual/
 │       └── auth_console_tests.js # Paste into browser console to run
 ├── templates/
@@ -347,6 +348,9 @@ Two tiers need a database:
 
 - `test_pos_flow.py` — **always on**, read-only: the login endpoint must reject
   malformed and unknown PINs. Skips when PostgreSQL is unreachable.
+- `test_auth_phase1.py` — **always on**, read-only: PIN formats, unknown PINs,
+  the rate limiter, and (with a PIN) session expiry, logout and change-PIN
+  validation. Run it with `POS_SMOKE_PIN=<pin>` to exercise the gated half.
 - `test_pos_flow.py` — **opt-in**, writes one real sale: logs in with a real PIN,
   lists the menu, places an order, replays it to check idempotency, and confirms
   it reaches the kitchen feed. Runs only when a PIN is supplied:
@@ -377,6 +381,11 @@ APP_URL=http://127.0.0.1:5001 node tests/browser/topbar_layout.js
 
 It exits 0 when clean, 1 with the offending widths, and 2 when it cannot run.
 `CHROME_PATH` overrides the browser binary if the default locations miss it.
+
+`tests/browser/login_lockout.js` uses the same approach for the login screen:
+a five-digit PIN is refused before any request, five wrong PINs lock the till,
+a locked screen sends nothing, and a reload clears the lock. It only submits
+wrong PINs, so it is safe to point at a live account.
 
 ### Release checklist
 

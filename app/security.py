@@ -18,12 +18,19 @@ class Validator:
     
     @staticmethod
     def validate_pin(pin):
-        """Validate PIN format"""
+        """Validate PIN format.
+
+        ``str.isdigit`` alone accepts non-ASCII digits such as '١٢٣٤٥٦', which can
+        never match a stored PIN, and a JSON number would raise on ``len()``. Both
+        are rejected here so callers always get a clean 400.
+        """
         if not pin:
             return False, "PIN is required"
+        if not isinstance(pin, str):
+            return False, "PIN must be 6-8 digits"
         if len(pin) < 6 or len(pin) > 8:
             return False, "PIN must be 6-8 digits"
-        if not pin.isdigit():
+        if not (pin.isascii() and pin.isdigit()):
             return False, "PIN must contain only digits"
         return True, ""
     
@@ -112,6 +119,9 @@ class RateLimiter:
         self._eviction_count = 0
         self._last_cleanup = time.time()
         self._cleanup_interval = cleanup_interval
+        # Largest window any caller has used. Cleanup must never evict an entry
+        # that is still inside someone's window (LOGIN_RATE_WINDOW can raise it).
+        self._observed_window = 0
         
         logger.info(f"✅ Rate limiter initialized: max_cache_size={max_cache_size}, cleanup_interval={cleanup_interval}s")
     
@@ -148,7 +158,7 @@ class RateLimiter:
     
     def _cleanup_expired(self, now):
         """Remove expired entries to free memory"""
-        expiry_window = 120  # 2x the max expected window
+        expiry_window = max(120, self._observed_window * 2)
         
         with self._lock:
             before_count = len(self._cache)
@@ -168,9 +178,9 @@ class RateLimiter:
             if removed > 0:
                 logger.info(f"🧹 Rate limiter cleaned up {removed} expired entries (cache size: {after_count})")
     
-    def check(self, client_ip, endpoint=None, limit=5, window=60):
+    def peek(self, client_ip, endpoint=None, limit=5, window=60):
         """
-        Check if a client has exceeded their rate limit.
+        Report a client's standing without recording a request.
         
         Args:
             client_ip: Client IP address
@@ -183,12 +193,44 @@ class RateLimiter:
         """
         client_id = self._get_client_id(client_ip, endpoint)
         now = time.time()
+        if window > self._observed_window:
+            self._observed_window = window
         
         # Periodic cleanup (doesn't need to be in the main lock for reads)
         self._cleanup_expired_if_needed()
         
         with self._lock:
-            # Get or create client entry
+            client_data = self._cache.get(client_id)
+            if client_data is None:
+                return True, limit, 0
+            
+            # Move to end (LRU - most recently used)
+            self._cache.move_to_end(client_id)
+            
+            cutoff = now - window
+            valid_requests = [(ts, count) for ts, count in client_data['requests'] if ts > cutoff]
+            total_requests = sum(count for _, count in valid_requests)
+            
+            if total_requests >= limit:
+                oldest_ts = min(ts for ts, _ in valid_requests)
+                retry_after = max(1, int(oldest_ts + window - now) + 1)
+                return False, 0, retry_after
+            
+            return True, limit - total_requests, 0
+    
+    def consume(self, client_ip, endpoint=None, window=60):
+        """
+        Record one request in the client's sliding window.
+        
+        ``peek`` decides and ``consume`` records, so a caller can count only the
+        requests it considers failures.
+        """
+        client_id = self._get_client_id(client_ip, endpoint)
+        now = time.time()
+        if window > self._observed_window:
+            self._observed_window = window
+        
+        with self._lock:
             if client_id not in self._cache:
                 self._cache[client_id] = {
                     'count': 1,
@@ -198,40 +240,37 @@ class RateLimiter:
                 }
                 self._miss_count += 1
                 self._evict_lru_if_needed()
-                return True, limit - 1, 0
+                return
             
-            # Move to end (LRU - most recently used)
             self._cache.move_to_end(client_id)
             client_data = self._cache[client_id]
             self._hit_count += 1
             
-            # Clean old requests from sliding window
             cutoff = now - window
             valid_requests = [(ts, count) for ts, count in client_data['requests'] if ts > cutoff]
-            
-            # Calculate total requests in window
-            total_requests = sum(count for _, count in valid_requests)
-            
-            # Check if limit exceeded
-            if total_requests >= limit:
-                # Find oldest request to calculate retry after
-                if valid_requests:
-                    oldest_ts = min(ts for ts, _ in valid_requests)
-                    retry_after = int(oldest_ts + window - now) + 1
-                else:
-                    retry_after = window
-                
-                return False, 0, max(1, retry_after)
-            
-            # Add current request
             valid_requests.append((now, 1))
             client_data['requests'] = valid_requests
-            client_data['count'] = total_requests + 1
+            client_data['count'] = sum(count for _, count in valid_requests)
             client_data['last_request'] = now
+    
+    def check(self, client_ip, endpoint=None, limit=5, window=60):
+        """
+        Check the limit and record the request when it is allowed.
+        
+        Args:
+            client_ip: Client IP address
+            endpoint: Endpoint name for per-endpoint limits
+            limit: Maximum number of requests allowed
+            window: Time window in seconds
             
-            remaining = limit - (total_requests + 1)
-            
-            return True, remaining, 0
+        Returns:
+            tuple: (allowed, remaining_attempts, retry_after_seconds)
+        """
+        allowed, remaining, retry_after = self.peek(client_ip, endpoint, limit, window)
+        if not allowed:
+            return False, 0, retry_after
+        self.consume(client_ip, endpoint, window)
+        return True, max(0, remaining - 1), 0
     
     def get_stats(self):
         """Get current rate limiter statistics"""
@@ -262,13 +301,16 @@ def get_rate_limiter():
     return _rate_limiter
 
 
-def rate_limit(limit=5, window=60):
+def rate_limit(limit=5, window=60, count_failures_only=False):
     """
     Rate limiting decorator with sliding window algorithm.
     
     Args:
         limit: Maximum number of requests allowed
         window: Time window in seconds
+        count_failures_only: Record only responses with a status of 400 or above.
+            Login uses this: staff may switch users as often as a busy shift needs,
+            while wrong PINs are still throttled.
     
     Usage:
         @bp.route('/api/login')
@@ -290,9 +332,9 @@ def rate_limit(limit=5, window=60):
             # Determine endpoint name
             endpoint_name = request.endpoint or request.path
             
-            # Check rate limit
+            # Decide first, record later: a successful login must not spend quota.
             limiter = get_rate_limiter()
-            allowed, remaining, retry_after = limiter.check(
+            allowed, remaining, retry_after = limiter.peek(
                 client_ip=client_ip,
                 endpoint=endpoint_name,
                 limit=limit,
@@ -303,38 +345,36 @@ def rate_limit(limit=5, window=60):
             def add_rate_limit_headers(response):
                 if hasattr(response, 'headers'):
                     response.headers['X-RateLimit-Limit'] = str(limit)
-                    response.headers['X-RateLimit-Remaining'] = str(remaining)
+                    response.headers['X-RateLimit-Remaining'] = str(max(0, remaining))
                     if not allowed:
                         response.headers['Retry-After'] = str(retry_after)
                 return response
             
             if not allowed:
                 logger.warning(f"⚠️ Rate limit exceeded for {client_ip} on {endpoint_name}")
+                # Build the response first: the tuple below has no .headers, which
+                # used to drop Retry-After from every 429.
                 response = jsonify({
                     'success': False,
                     'error': f'Too many requests. Please try again in {retry_after} seconds.',
                     'retry_after': retry_after
-                }), 429
+                })
+                response.status_code = 429
                 return add_rate_limit_headers(response)
             
             # Execute the actual function
             result = f(*args, **kwargs)
             
+            status = result[1] if isinstance(result, tuple) and len(result) > 1 else getattr(result, 'status_code', 200)
+            if not count_failures_only or status >= 400:
+                limiter.consume(client_ip=client_ip, endpoint=endpoint_name, window=window)
+                remaining = max(0, remaining - 1)
+            
             # Handle tuple responses (response, status_code)
             if isinstance(result, tuple):
-                response = result[0]
-                # Add headers to the response object
-                if hasattr(response, 'headers'):
-                    response.headers['X-RateLimit-Limit'] = str(limit)
-                    response.headers['X-RateLimit-Remaining'] = str(remaining)
-                return result
+                return add_rate_limit_headers(result[0]), result[1]
             
-            # For regular responses
-            if hasattr(result, 'headers'):
-                result.headers['X-RateLimit-Limit'] = str(limit)
-                result.headers['X-RateLimit-Remaining'] = str(remaining)
-            
-            return result
+            return add_rate_limit_headers(result)
         
         return decorated_function
     return decorator
