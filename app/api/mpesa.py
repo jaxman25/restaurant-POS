@@ -461,6 +461,7 @@ def delete_mpesa_config():
 
 @bp.route('/api/mpesa/stk-push', methods=['POST'])
 @login_required
+@permission_required('pos.process_payment')
 def initiate_mpesa_payment():
     """Initiate STK push payment using stored configuration"""
     conn = None

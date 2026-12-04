@@ -486,6 +486,7 @@ def get_customer_clv_history(customer_id):
 
 @bp.route('/api/customers/<int:customer_id>/preferences', methods=['GET'])
 @login_required
+@granular_permission_required('customers.view')
 def get_customer_preferences(customer_id):
     """Get customer preferences"""
     conn = None
@@ -518,6 +519,7 @@ def get_customer_preferences(customer_id):
 
 @bp.route('/api/customers/<int:customer_id>/notes', methods=['GET'])
 @login_required
+@granular_permission_required('customers.view')
 def get_customer_notes(customer_id):
     """Get customer visit notes"""
     conn = None
@@ -562,6 +564,7 @@ def get_customer_notes(customer_id):
 
 @bp.route('/api/customers/<int:customer_id>/notes', methods=['POST'])
 @login_required
+@any_granular_permission_required('customers.edit', 'pos.manage_customers')
 def add_customer_note(customer_id):
     """Add a customer note"""
     conn = None
@@ -606,6 +609,7 @@ def add_customer_note(customer_id):
 
 @bp.route('/api/customers/<int:customer_id>/feedback', methods=['GET'])
 @login_required
+@granular_permission_required('customers.view')
 def get_customer_feedback(customer_id):
     """Get customer feedback"""
     conn = None
@@ -637,6 +641,7 @@ def get_customer_feedback(customer_id):
 
 @bp.route('/api/customers/<int:customer_id>/feedback', methods=['POST'])
 @login_required
+@any_granular_permission_required('customers.edit', 'pos.manage_customers')
 def add_customer_feedback(customer_id):
     """Add customer feedback"""
     conn = None
@@ -684,6 +689,7 @@ def add_customer_feedback(customer_id):
 
 @bp.route('/api/customers/<int:customer_id>/purchases', methods=['GET'])
 @login_required
+@granular_permission_required('customers.view')
 def get_customer_purchases(customer_id):
     """Get customer purchase history"""
     conn = None
@@ -724,6 +730,7 @@ def get_customer_purchases(customer_id):
 
 @bp.route('/api/customers/<int:customer_id>/communications', methods=['GET'])
 @login_required
+@granular_permission_required('customers.view')
 def get_customer_communications(customer_id):
     """Get customer communications history"""
     conn = None
@@ -756,6 +763,7 @@ def get_customer_communications(customer_id):
 
 @bp.route('/api/customers/<int:customer_id>/churn-risk', methods=['GET'])
 @login_required
+@granular_permission_required('customers.view')
 def get_customer_churn_risk(customer_id):
     """Get customer churn risk assessment"""
     conn = None
@@ -787,6 +795,7 @@ def get_customer_churn_risk(customer_id):
 
 @bp.route('/api/customers/<int:customer_id>/segment', methods=['GET'])
 @login_required
+@granular_permission_required('customers.view')
 def get_customer_segment(customer_id):
     """Get customer segment information"""
     conn = None

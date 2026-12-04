@@ -323,6 +323,7 @@ def granular_permission_required(permission):
                 return jsonify({'success': False, 'error': f'Permission denied: {permission}'}), 403
             
             return f(*args, **kwargs)
+        decorated_function.required_permission = permission
         return decorated_function
     return decorator
 
@@ -347,6 +348,7 @@ def any_granular_permission_required(*permissions):
             
             logger.warning(f"Permission denied for {session.get('user_name')}: none of {permissions}")
             return jsonify({'success': False, 'error': 'Permission denied'}), 403
+        decorated_function.required_any_permissions = tuple(permissions)
         return decorated_function
     return decorator
 
@@ -358,6 +360,7 @@ def login_required(f):
         if 'user_id' not in session:
             return jsonify({'success': False, 'error': 'Not authenticated'}), 401
         return f(*args, **kwargs)
+    decorated_function.requires_login = True
     return decorated_function
 
 
@@ -388,6 +391,7 @@ def permission_required(permission):
                 return jsonify({'success': False, 'error': f'Permission denied: {permission}'}), 403
 
             return f(*args, **kwargs)
+        decorated_function.required_permission = permission
         return decorated_function
     return decorator
 

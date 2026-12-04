@@ -66,8 +66,10 @@ template maps to the same permissions the UI preview claims
 (`getPermissionsForRole`); the new-user form's `role_template` value is one of
 the 13 backend names (this was a real 400 bug).
 
-**Tooling:** T2 (currently covers 401/403/200 for a sample), plus a generated
-role × endpoint matrix as the next step.
+**Tooling:** `tests/test_authz_matrix.py` (T1/T2) generates the matrix from the
+decorators themselves: 13 templates × 71 guarded endpoints, plus reviewed
+allowlists for the 8 public and 11 login-only routes so a route cannot ship
+unguarded unnoticed.
 
 **Exit criteria:** no endpoint reachable by a role the UI says cannot see it.
 
@@ -204,7 +206,7 @@ with a realistic menu size; no memory growth across a shift.
 |---|---|---|
 | 0 Structural | Complete (34 tests) | — |
 | 1 Auth | Login, formats, limits, lockout, expiry, change PIN | Session re-auth after PIN change |
-| 2 Authorization | Sample 401/403/200 | Full role × endpoint matrix |
+| 2 Authorization | Role × endpoint matrix, review allowlists, preview parity | Endpoint-level write paths |
 | 3 Money path | Opt-in sale smoke | Split payment, void, concurrency |
 | 4 Inventory | None | All of it |
 | 5 Config | Templates only | Save round-trips |

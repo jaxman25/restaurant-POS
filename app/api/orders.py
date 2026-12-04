@@ -40,6 +40,7 @@ def apply_discount():
 
 @bp.route('/api/orders', methods=['POST'])
 @login_required
+@permission_required('pos.process_payment')
 def create_order():
     """Create order with idempotency protection, table locking, and atomic transaction"""
     conn = None

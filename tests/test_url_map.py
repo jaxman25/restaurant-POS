@@ -44,7 +44,7 @@ class UrlMapTest(unittest.TestCase):
 
     def test_rule_count(self):
         """The route count is pinned so accidental additions are visible."""
-        self.assertEqual(len(list(self.app.url_map.iter_rules())), 93)
+        self.assertEqual(len(list(self.app.url_map.iter_rules())), 92)
 
     def test_snapshot_matches(self):
         if os.environ.get('UPDATE_URL_MAP') == '1':

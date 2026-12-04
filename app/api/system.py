@@ -9,6 +9,15 @@ from app import shutdown as _shutdown
 
 bp = Blueprint('system', __name__)
 
+
+def _flask_version():
+    """Flask 3 dropped ``Flask.__version__``; read the installed metadata."""
+    try:
+        from importlib.metadata import version
+        return version('flask')
+    except Exception:
+        return getattr(Flask, '__version__', 'unknown')
+
 @bp.route('/api/admin/rate-limiter/stats', methods=['GET'])
 @login_required
 @granular_permission_required('settings.security')
@@ -83,7 +92,7 @@ def detailed_health_check():
             },
             'environment': {
                 'python_version': sys.version,
-                'flask_version': Flask.__version__
+                'flask_version': _flask_version()
             }
         })
     except Exception as e:
@@ -126,27 +135,6 @@ def db_health():
             'error': str(e),
             'status': 'unhealthy'
         }), 500
-
-
-@bp.route('/api/test-delete/<int:item_id>', methods=['DELETE', 'OPTIONS'])
-@login_required
-def test_delete(item_id):
-    """Test endpoint for debugging DELETE requests"""
-    if request.method == 'OPTIONS':
-        response = jsonify({'success': True})
-        response.headers.add('Access-Control-Allow-Methods', 'DELETE, OPTIONS')
-        response.headers.add('Access-Control-Allow-Headers', 'Content-Type')
-        return response, 200
-    
-    logger.info(f"TEST DELETE called for item {item_id}")
-    logger.info(f"Request method: {request.method}")
-    logger.info(f"Session user_id: {session.get('user_id')}")
-    return jsonify({
-        'success': True, 
-        'message': 'Test endpoint working', 
-        'item_id': item_id,
-        'user_id': session.get('user_id')
-    })
 
 
 @bp.route('/', defaults={'path': ''})

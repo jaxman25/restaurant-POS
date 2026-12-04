@@ -363,14 +363,6 @@ def update_user(user_id):
             if data['role_template'] not in valid_templates:
                 return jsonify({'success': False, 'error': f'Invalid role template'}), 400
             
-            update_fields.append("role_template = %s")
-            params.append(data['role_template'])
-            
-            # Update permissions based on new template
-            new_permissions = get_permissions_for_template(data['role_template'])
-            update_fields.append("permissions_granular = %s::jsonb")
-            params.append(json.dumps(new_permissions))
-            
             # Update legacy role
             role_mapping = {
                 'admin': 'admin', 'manager': 'manager', 'supervisor': 'manager',
@@ -379,8 +371,23 @@ def update_user(user_id):
                 'stock_manager': 'manager', 'stock_assistant': 'staff',
                 'accountant': 'staff', 'auditor': 'staff'
             }
+            new_role = role_mapping.get(data['role_template'], 'staff')
+            
+            # Demoting the only admin leaves nobody who can open these screens.
+            if new_role != 'admin' and user['role'] == 'admin' and count_other_active_admins(cur, user_id) == 0:
+                cur.close()
+                return jsonify({'success': False, 'error': 'Cannot remove the last admin'}), 400
+            
+            update_fields.append("role_template = %s")
+            params.append(data['role_template'])
+            
+            # Update permissions based on new template
+            new_permissions = get_permissions_for_template(data['role_template'])
+            update_fields.append("permissions_granular = %s::jsonb")
+            params.append(json.dumps(new_permissions))
+            
             update_fields.append("role = %s")
-            params.append(role_mapping.get(data['role_template'], 'staff'))
+            params.append(new_role)
         
         # Update granular permissions directly
         if 'permissions_granular' in data and user_id != session.get('user_id'):
@@ -445,6 +452,21 @@ def update_user(user_id):
             release_db_connection(conn)
 
 
+def count_other_active_admins(cur, user_id):
+    """Number of active admins besides ``user_id``.
+
+    The primary-admin check (id 1) is not enough: id 1 can be demoted, and any
+    other admin can be the last one. Removing every admin locks the settings,
+    users and permissions screens away from everyone.
+    """
+    cur.execute(
+        "SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND is_active = TRUE AND id != %s",
+        (user_id,)
+    )
+    row = cur.fetchone()
+    return int(row['n']) if row else 0
+
+
 @bp.route('/api/users/<int:user_id>', methods=['DELETE'])
 @login_required
 @granular_permission_required('users.delete')
@@ -461,6 +483,15 @@ def delete_user(user_id):
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
         cur = conn.cursor()
+        cur.execute("SELECT role FROM users WHERE id = %s", (user_id,))
+        target = cur.fetchone()
+        if not target:
+            cur.close()
+            return jsonify({'success': False, 'error': 'User not found'}), 404
+        if target['role'] == 'admin' and count_other_active_admins(cur, user_id) == 0:
+            cur.close()
+            return jsonify({'success': False, 'error': 'Cannot delete the last admin'}), 400
+        
         cur.execute("DELETE FROM users WHERE id = %s", (user_id,))
         if cur.rowcount == 0:
             cur.close()

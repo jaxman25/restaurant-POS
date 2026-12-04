@@ -735,13 +735,16 @@ function getPermissionsForRole(role) {
         manageUsers: true,
       };
     case "manager":
+      // Matches the manager template in app/permissions.py, which grants the
+      // settings and users categories. tests/test_authz_matrix.py keeps the two
+      // in step: a preview that understates real access is a security illusion.
       return {
         pos: true,
         kitchen: true,
         inventory: true,
         reports: true,
-        settings: false,
-        manageUsers: false,
+        settings: true,
+        manageUsers: true,
       };
     case "cook":
       return {

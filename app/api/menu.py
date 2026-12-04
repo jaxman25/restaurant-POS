@@ -209,6 +209,7 @@ def delete_menu_item(item_id):
 
 @bp.route('/api/menu-items/<int:menu_item_id>/ingredients', methods=['GET'])
 @login_required
+@granular_permission_required('menu.view')
 def get_menu_item_ingredients(menu_item_id):
     """Get all ingredients for a menu item"""
     conn = None
@@ -357,6 +358,7 @@ def delete_recipe_ingredient(ingredient_id):
 
 @bp.route('/api/menu-items/suggested-inventory', methods=['GET'])
 @login_required
+@granular_permission_required('menu.view')
 def get_suggested_inventory_items():
     """Get menu items that need inventory/recipe setup"""
     conn = None

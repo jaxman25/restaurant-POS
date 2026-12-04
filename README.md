@@ -116,6 +116,8 @@ restaurant-pos/
 │   ├── test_assets.py      # Locks dashboard CSS/JS load order
 │   ├── test_partials.py    # Locks dashboard shell ↔ partials
 │   ├── test_permissions.py # Locks permission categories + decorators
+│   ├── test_authz_matrix.py # Role × endpoint authorization matrix
+│   ├── test_auth_phase1.py # PIN formats, limits, session, change PIN
 │   ├── test_pos_flow.py    # Login + POS order smoke tests
 │   ├── url_map_snapshot.txt
 │   ├── browser/
@@ -343,6 +345,10 @@ Four contracts are pinned:
   `<style>`/`<script>` block creeps back in.
 - **`test_permissions.py`** — the permission→category mapping and the
   consolidated `permission_required` behaviour (401 / 403 / 200).
+- **`test_authz_matrix.py`** — every role template against every guarded
+  endpoint (403 where the template lacks the permission, never 403 where it has
+  it), plus reviewed allowlists for the routes that are public or login-only and
+  a check that the new-user form's role preview matches the enforced template.
 
 Two tiers need a database:
 

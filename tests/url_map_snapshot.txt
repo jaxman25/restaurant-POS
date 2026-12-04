@@ -8,7 +8,6 @@ DELETE /api/mpesa/config/delete
 DELETE /api/recipe-ingredients/<int:ingredient_id>
 DELETE /api/restaurant-tables/<int:table_id>
 DELETE /api/table-sections/<int:section_id>
-DELETE /api/test-delete/<int:item_id>
 DELETE /api/users/<int:user_id>
 GET /
 GET /<path:path>

@@ -112,6 +112,7 @@ def update_order_status(order_id):
 
 @bp.route('/api/kitchen-orders/completed', methods=['DELETE'])
 @login_required
+@permission_required('kitchen.update_status')
 @granular_permission_required('reports.print')
 def clear_completed_orders():
     """Clear completed kitchen orders"""
