@@ -120,6 +120,7 @@ restaurant-pos/
 │   ├── test_auth_phase1.py # PIN formats, limits, session, change PIN
 │   ├── test_sales_phase3.py # Money path: totals, quantity, tender, replay
 │   ├── test_inventory_phase4.py # Recipe deduction, receiving, last-unit race
+│   ├── test_config_phase5.py # Settings, menu rules, branches, role templates
 │   ├── test_pos_flow.py    # Login + POS order smoke tests
 │   ├── url_map_snapshot.txt
 │   ├── browser/
@@ -364,6 +365,10 @@ Two tiers need a database:
   a sale removes exactly the recipe quantity, receiving leaves a visible
   movement, an oversell is refused, the low-stock boundary is inclusive, and two
   tills selling the last unit cannot both succeed.
+- `test_config_phase5.py` — **opt-in**, edits real settings: the settings
+  round-trip, tax-rate and field-length validation, duplicate/category rules on
+  menu items, branch scoping, the `role_template` contract, and that creating a
+  second branch still works.
 - `test_auth_phase1.py` — **always on**, read-only: PIN formats, unknown PINs,
   the rate limiter, and (with a PIN) session expiry, logout and change-PIN
   validation. Run it with `POS_SMOKE_PIN=<pin>` to exercise the gated half.

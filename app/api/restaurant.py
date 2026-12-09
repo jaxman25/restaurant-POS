@@ -76,12 +76,39 @@ def update_restaurant_info():
     """Update restaurant information for current branch with sanitization"""
     conn = None
     try:
-        data = request.json
+        data = request.get_json(silent=True) or {}
         
         # Sanitize all string fields
         name = sanitize_string(data.get('name', ''))
         if not name:
             return jsonify({'success': False, 'error': 'Restaurant name is required'}), 400
+        
+        # Column limits, so an over-long value is a 400 instead of a database
+        # error that leaks the constraint name back to the browser.
+        limits = {'name': 255, 'address': 255, 'city': 100, 'state': 50, 'zip': 20, 'phone': 50}
+        values = {
+            'name': name,
+            'address': data.get('address', ''),
+            'city': data.get('city', ''),
+            'state': data.get('state', ''),
+            'zip': data.get('zip', ''),
+            'phone': data.get('phone', ''),
+        }
+        for field, limit in limits.items():
+            if len(values[field] or '') > limit:
+                return jsonify({
+                    'success': False,
+                    'error': f'{field} must be {limit} characters or fewer'
+                }), 400
+        
+        # Every subsequent sale computes its VAT from this number.
+        tax_rate = data.get('tax_rate', 16.0)
+        try:
+            tax_rate = float(tax_rate)
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'error': 'Tax rate must be a number'}), 400
+        if tax_rate < 0 or tax_rate > 100:
+            return jsonify({'success': False, 'error': 'Tax rate must be between 0 and 100'}), 400
         address = sanitize_string(data.get('address', ''))
         city = sanitize_string(data.get('city', ''))
         state = sanitize_string(data.get('state', ''))
@@ -113,6 +140,19 @@ def update_restaurant_info():
         cur.execute("SELECT id FROM restaurant_info WHERE branch_id = %s", (branch_id,))
         existing = cur.fetchone()
         
+        if not existing:
+            # schema.sql still pins restaurant_info to a single row
+            # (CHECK (id = 1)), so a second branch cannot store its own row yet.
+            # migrations/010 lifts that; until it runs, say so plainly instead of
+            # returning a primary-key traceback.
+            cur.execute("SELECT COUNT(*) AS n FROM restaurant_info")
+            if (cur.fetchone() or {}).get('n'):
+                cur.close()
+                return jsonify({
+                    'success': False,
+                    'error': 'Restaurant details are limited to one branch until migration 010 is applied'
+                }), 409
+        
         if existing:
             # Update existing record
             cur.execute("""
@@ -123,7 +163,7 @@ def update_restaurant_info():
                 WHERE branch_id = %s
             """, (
                 name, address, city, state, zip_code, phone,
-                data.get('tax_rate', 16.0), logo, receipt_footer, branch_id
+                tax_rate, logo, receipt_footer, branch_id
             ))
         else:
             # Insert new record
@@ -132,7 +172,7 @@ def update_restaurant_info():
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """, (
                 branch_id, name, address, city, state, zip_code, phone,
-                data.get('tax_rate', 16.0), logo, receipt_footer
+                tax_rate, logo, receipt_footer
             ))
         
         conn.commit()
@@ -145,7 +185,8 @@ def update_restaurant_info():
         logger.error(f"Error updating restaurant info: {e}")
         if conn:
             conn.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
+        # Not str(e): it carried SQL constraint text to the client.
+        return jsonify({'success': False, 'error': 'Could not save restaurant details'}), 500
     finally:
         if conn:
             release_db_connection(conn)

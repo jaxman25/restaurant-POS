@@ -121,8 +121,9 @@ category with items; changing currency relabels every formatted amount; branch
 scoping (an order belongs to exactly one branch); every settings modal opens and
 saves without a page reload; the `role_template` mapping from the dropdown.
 
-**Tooling:** T1 for the templates, T3 for each modal (modals are already probed
-for overflow), T2 for persistence.
+**Tooling:** `tests/test_config_phase5.py` (T2, opt-in: it edits settings and
+creates/removes menu items, users and branches) plus the T1 template guards.
+Each settings modal is still only proven to open (T3 overflow probe), not to save.
 
 **Exit criteria:** every settings screen round-trips its values through the API.
 
@@ -212,7 +213,7 @@ with a realistic menu size; no memory growth across a shift.
 | 2 Authorization | Role × endpoint matrix, review allowlists, preview parity | Endpoint-level write paths |
 | 3 Money path | Totals, quantity, tender, replay, discounts | Split payment, void (no endpoint), concurrency |
 | 4 Inventory | Recipe decrement, receive movements, oversell, boundary, last-unit race | Adjustments and waste (no endpoint) |
-| 5 Config | Templates only | Save round-trips |
+| 5 Config | Settings validation and round-trip, menu rules, branch scoping, role templates | Currency relabel (browser), per-branch settings (migration 010) |
 | 6 Customers | None | Duplicates, empty states |
 | 7 Reports | None | KPI vs SQL |
 | 8 Integrations | None | Callback idempotency |

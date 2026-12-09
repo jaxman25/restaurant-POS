@@ -3,6 +3,38 @@ from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
 
 bp = Blueprint('branches', __name__)
 
+
+def copy_restaurant_info(cur, branch_id, existing, data):
+    """Give a new branch its own restaurant_info row, copied where possible."""
+    if existing:
+        source = dict(existing)
+    else:
+        source = {
+            'name': data['name'],
+            'address': data.get('address', ''),
+            'city': '', 'state': '', 'zip': '',
+            'phone': data.get('phone', ''),
+            'tax_rate': 16.0,
+            'logo': None,
+            'receipt_footer': 'Thank you for dining with us! Please come again.',
+        }
+    cur.execute("""
+        INSERT INTO restaurant_info (branch_id, name, address, city, state, zip, phone, tax_rate, logo, receipt_footer)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (branch_id) DO NOTHING
+    """, (
+        branch_id,
+        source.get('name') or data['name'],
+        source.get('address', ''),
+        source.get('city', ''),
+        source.get('state', ''),
+        source.get('zip', ''),
+        source.get('phone', ''),
+        source.get('tax_rate', 16.0),
+        source.get('logo'),
+        source.get('receipt_footer', 'Thank you for dining with us! Please come again.'),
+    ))
+
 @bp.route('/api/branches', methods=['GET'])
 @login_required
 @granular_permission_required('branches.view')
@@ -99,42 +131,17 @@ def create_branch():
             """)
             default_restaurant = cur.fetchone()
             
-            if default_restaurant:
-                # Copy restaurant info from the existing branch
-                cur.execute("""
-                    INSERT INTO restaurant_info (branch_id, name, address, city, state, zip, phone, tax_rate, logo, receipt_footer)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (branch_id) DO NOTHING
-                """, (
-                    branch_id,
-                    default_restaurant.get('name', data['name']),
-                    default_restaurant.get('address', ''),
-                    default_restaurant.get('city', ''),
-                    default_restaurant.get('state', ''),
-                    default_restaurant.get('zip', ''),
-                    default_restaurant.get('phone', ''),
-                    default_restaurant.get('tax_rate', 16.0),
-                    default_restaurant.get('logo'),
-                    default_restaurant.get('receipt_footer', 'Thank you for dining with us! Please come again.')
-                ))
-            else:
-                # Create default restaurant info if none exists
-                cur.execute("""
-                    INSERT INTO restaurant_info (branch_id, name, address, city, state, zip, phone, tax_rate, logo, receipt_footer)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (branch_id) DO NOTHING
-                """, (
-                    branch_id,
-                    data['name'],
-                    data.get('address', ''),
-                    '',
-                    '',
-                    '',
-                    data.get('phone', ''),
-                    16.0,
-                    None,
-                    'Thank you for dining with us! Please come again.'
-                ))
+            # Until migration 010 runs, restaurant_info still carries
+            # CHECK (id = 1), so the copy below cannot succeed for a second
+            # branch. Guard it in a savepoint: creating the branch matters more
+            # than copying its details, and an aborted transaction would lose it.
+            cur.execute("SAVEPOINT restaurant_info_copy")
+            try:
+                copy_restaurant_info(cur, branch_id, default_restaurant, data)
+            except Exception as copy_error:
+                logger.warning(f"Could not copy restaurant info to branch {branch_id}: {copy_error}")
+                cur.execute("ROLLBACK TO SAVEPOINT restaurant_info_copy")
+            cur.execute("RELEASE SAVEPOINT restaurant_info_copy")
             
             # Create default table sections for the new branch
             cur.execute("""
