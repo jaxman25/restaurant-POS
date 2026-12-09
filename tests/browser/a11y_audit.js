@@ -1,0 +1,425 @@
+#!/usr/bin/env node
+/**
+ * Accessibility and i18n audit for the POS shell.
+ *
+ * Checks the things a machine can judge honestly, on the real page:
+ *   - every control has an accessible name (text, aria-label or title)
+ *   - every form field has a label
+ *   - no duplicate ids, no <img> without alt, <html lang> is set
+ *   - the focus ring is actually visible on the primary buttons
+ *   - every modal fits the viewport at nine widths (360 to 1920) and the page
+ *     does not scroll sideways while it is open
+ *   - the PIN pad is reachable and operable with the keyboard (real buttons)
+ *   - EN/SW/FR have the same keys, and switching language re-renders labels
+ *     without a reload
+ *
+ * It is not a WCAG audit: contrast, screen-reader output and reading order
+ * need a human with a screen reader.
+ *
+ * Needs the app running; it launches its own headless Chrome:
+ *
+ *     python run.py            # in another terminal
+ *     node tests/browser/a11y_audit.js
+ *
+ * Optional env: APP_URL (default http://127.0.0.1:5001), CHROME_PATH.
+ */
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5001').replace(/\/$/, '');
+const PORT = 9334;
+const WIDTHS = [1920, 1600, 1440, 1280, 1024, 900, 768, 480, 360];
+
+const CANDIDATES = [
+  process.env.CHROME_PATH,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+].filter(Boolean);
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function findChrome() {
+  const found = CANDIDATES.find(p => { try { return fs.existsSync(p); } catch { return false; } });
+  if (!found) {
+    console.error('Could not find Chrome. Set CHROME_PATH to the browser binary.');
+    process.exit(2);
+  }
+  return found;
+}
+
+const PROBE = `(() => {
+  const visible = el => {
+    if (!el.getClientRects().length) return false;
+    const s = getComputedStyle(el);
+    return s.visibility !== 'hidden' && s.display !== 'none';
+  };
+  const name = el =>
+    (el.getAttribute('aria-label') || el.getAttribute('title') ||
+     (el.getAttribute('aria-labelledby') ? document.getElementById(el.getAttribute('aria-labelledby'))?.textContent : '') ||
+     el.textContent || el.value || '').trim();
+
+  const describe = el =>
+    el.tagName.toLowerCase() +
+    (el.id ? '#' + el.id : '') +
+    (el.className && typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/)[0] : '');
+
+  const namelessButtons = [];
+  const unlabelledFields = [];
+  const labelledBy = el => {
+    if (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title')) return true;
+    if (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) return true;
+    if (el.closest('label')) return true;
+    return false;
+  };
+
+  document.querySelectorAll('button, a[href], [role="button"]').forEach(el => {
+    if (!visible(el)) return;
+    if (!name(el)) namelessButtons.push(describe(el));
+  });
+
+  document.querySelectorAll('input:not([type="hidden"]), select, textarea').forEach(el => {
+    if (!visible(el)) return;
+    if (!labelledBy(el) && !el.placeholder) unlabelledFields.push(describe(el));
+  });
+
+  const seen = new Map();
+  const duplicateIds = [];
+  document.querySelectorAll('[id]').forEach(el => {
+    const n = (seen.get(el.id) || 0) + 1;
+    seen.set(el.id, n);
+    if (n === 2) duplicateIds.push(el.id);
+  });
+
+  const images = [...document.querySelectorAll('img')]
+    .filter(img => visible(img) && !img.hasAttribute('alt'))
+    .map(img => img.getAttribute('src') || '(no src)');
+
+  return {
+    namelessButtons: [...new Set(namelessButtons)],
+    unlabelledFields: [...new Set(unlabelledFields)],
+    duplicateIds: [...new Set(duplicateIds)],
+    imagesWithoutAlt: images,
+    lang: document.documentElement.lang || null,
+    vw: window.innerWidth,
+    pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+  };
+})()`;
+
+// Reading the focused element is left to the caller: the ring must be checked
+// after real Tab presses, because programmatic focus() does not match
+// :focus-visible and would report a ring that a keyboard user never sees.
+const ACTIVE_PROBE = `(() => {
+  const el = document.activeElement;
+  if (!el || el === document.body) return null;
+  const s = getComputedStyle(el);
+  const ring = (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0) ||
+    (s.boxShadow && s.boxShadow !== 'none');
+  return {
+    el: el.tagName.toLowerCase() +
+      (el.id ? '#' + el.id : '') +
+      (el.className && typeof el.className === 'string' && el.className.trim()
+        ? '.' + el.className.trim().split(/\\s+/)[0] : ''),
+    text: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 24),
+    ring,
+    outline: [s.outlineStyle, s.outlineWidth].join(' '),
+  };
+})()`;
+
+const MODAL_PROBE = `(() => {
+  const modals = [...document.querySelectorAll('.modal')].filter(m => m.querySelector('.modal-content'));
+  const results = [];
+  const restore = [];
+  for (const modal of modals) {
+    const prior = modal.style.display;
+    restore.push([modal, prior]);
+    modal.style.display = 'flex';
+    const content = modal.querySelector('.modal-content');
+    // Modals animate in (slideUp/scaleIn). Measuring mid-animation reports a
+    // translated box and invents an overflow that a user never sees.
+    try {
+      content.getAnimations({ subtree: true }).forEach(a => {
+        try { if (typeof a.finish === 'function') a.finish(); } catch { /* infinite or already finished */ }
+      });
+    } catch { /* no Web Animations here */ }
+    const box = content.getBoundingClientRect();
+    const offenders = [...content.querySelectorAll('*')]
+      .filter(el => el.getBoundingClientRect().right > box.right + 1)
+      .map(el => el.tagName.toLowerCase() +
+        (el.id ? '#' + el.id : '') +
+        (el.className && typeof el.className === 'string' && el.className.trim()
+          ? '.' + el.className.trim().split(/\\s+/)[0] : ''))
+      .slice(0, 4);
+    results.push({
+      id: modal.id || '(no id)',
+      width: Math.round(box.width),
+      left: Math.round(box.left),
+      right: Math.round(box.right),
+      top: Math.round(box.top),
+      bottom: Math.round(box.bottom),
+      scrollOverflowX: content.scrollWidth - content.clientWidth,
+      offenders: [...new Set(offenders)],
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+    });
+  }
+  for (const [modal, prior] of restore) modal.style.display = prior;
+  return results;
+})()`;
+
+const I18N_PROBE = `(() => {
+  const langs = Object.keys(languageData);
+  const en = Object.keys(languageData.en);
+  const missing = {};
+  for (const lang of langs) {
+    if (lang === 'en') continue;
+    const codes = new Set(Object.keys(languageData[lang]));
+    missing[lang] = en.filter(k => !codes.has(k));
+  }
+  return { langs, enKeys: en.length, missing };
+})()`;
+
+(async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-a11y-'));
+  const chrome = spawn(findChrome(), [
+    '--headless=new',
+    `--remote-debugging-port=${PORT}`,
+    `--user-data-dir=${profile}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-gpu',
+    '--window-size=1440,900',
+    'about:blank',
+  ], { stdio: 'ignore' });
+
+  let ws;
+  const failures = [];
+  try {
+    for (let i = 0; i < 60; i++) {
+      try { if ((await fetch(`http://127.0.0.1:${PORT}/json/version`)).ok) break; } catch { /* not up yet */ }
+      await sleep(250);
+    }
+    const target = await (await fetch(`http://127.0.0.1:${PORT}/json/new?about:blank`, { method: 'PUT' })).json();
+    ws = new WebSocket(target.webSocketDebuggerUrl);
+    const pending = new Map();
+    let nextId = 1;
+    const pageErrors = [];
+    const send = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+    ws.onmessage = ev => {
+      const m = JSON.parse(ev.data);
+      if (m.method === 'Runtime.exceptionThrown') pageErrors.push(m.params.exceptionDetails.text);
+      if (m.id && pending.has(m.id)) {
+        const { resolve, reject } = pending.get(m.id);
+        pending.delete(m.id);
+        m.error ? reject(new Error(JSON.stringify(m.error))) : resolve(m.result);
+      }
+    };
+    await new Promise(r => { ws.onopen = r; });
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Page.navigate', { url: APP_URL + '/' });
+
+    const evaluate = async expression => {
+      const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true });
+      if (exceptionDetails) throw new Error(exceptionDetails.text);
+      return result.value;
+    };
+
+    // Wait for the document and the app's first render (the login screen).
+    let rendered = false;
+    for (let i = 0; i < 30; i++) {
+      await sleep(500);
+      const state = await evaluate("document.readyState === 'complete' && !!document.querySelector('#login-screen')");
+      if (state) { rendered = true; break; }
+    }
+    if (!rendered) throw new Error('the app never finished loading');
+
+    // ---- login screen -------------------------------------------------
+    const login = await evaluate(PROBE);
+    const loginProblems = (label, r) => {
+      r.namelessButtons.forEach(v => failures.push(`${label}: control with no accessible name -> ${v}`));
+      r.unlabelledFields.forEach(v => failures.push(`${label}: form field with no label -> ${v}`));
+      r.imagesWithoutAlt.forEach(v => failures.push(`${label}: image without alt -> ${v}`));
+      r.duplicateIds.forEach(v => failures.push(`${label}: duplicate id -> ${v}`));
+      if (!r.lang) failures.push(`${label}: <html> has no lang attribute`);
+    };
+
+    // Prove the checks can fail: plant one of each violation, confirm the probe
+    // sees them, then take them away again. An audit that cannot detect a
+    // planted problem is reporting nothing.
+    const planted = await evaluate(`((probe) => {
+      const btn = document.createElement('button');
+      btn.className = 'audit-selftest-button';
+      const field = document.createElement('input');
+      field.type = 'text';
+      field.className = 'audit-selftest-input';
+      const dup = document.createElement('div');
+      dup.id = 'login-screen';
+      dup.className = 'audit-selftest-dup';
+      document.body.append(btn, field, dup);
+      const found = eval(probe);
+      [btn, field, dup].forEach(el => el.remove());
+      return found;
+    })(${JSON.stringify(PROBE)})`);
+    const selfTest = [
+      ['nameless button', planted.namelessButtons.some(v => v.includes('audit-selftest-button'))],
+      ['unlabelled input', planted.unlabelledFields.some(v => v.includes('audit-selftest-input'))],
+      ['duplicate id', planted.duplicateIds.includes('login-screen')],
+    ];
+    for (const [what, caught] of selfTest) {
+      if (!caught) failures.push(`audit self-test: the detector missed a planted ${what}`);
+    }
+
+    loginProblems('login', login);
+
+    // The PIN pad must be real buttons, reachable by Tab.
+    const pinPad = await evaluate(`(() => {
+      const pad = document.querySelector('.pin-pad');
+      if (!pad) return { missing: true };
+      const keys = [...pad.querySelectorAll('button, [role="button"], div[onclick]')];
+      return {
+        total: keys.length,
+        notButtons: keys.filter(k => k.tagName !== 'BUTTON').length,
+        untabbable: keys.filter(k => k.tabIndex < 0).length,
+        unnamed: keys.filter(k => !((k.getAttribute('aria-label') || k.textContent || '').trim())).length,
+      };
+    })()`);
+    if (pinPad.missing) failures.push('login: no PIN pad found');
+    else {
+      if (pinPad.notButtons) failures.push(`login: ${pinPad.notButtons} PIN keys are not <button> elements`);
+      if (pinPad.untabbable) failures.push(`login: ${pinPad.untabbable} PIN keys cannot be reached with Tab`);
+      if (pinPad.unnamed) failures.push(`login: ${pinPad.unnamed} PIN keys have no accessible name`);
+    }
+
+    // Language switch must re-render labels without a reload.
+    const langSwitch = await evaluate(`(() => {
+      const el = document.querySelector('[data-i18n="login"]') || document.querySelector('[data-i18n]');
+      if (!el) return { skipped: true };
+      const key = el.getAttribute('data-i18n');
+      switchLanguage('en');
+      const en = el.textContent.trim();
+      switchLanguage('sw');
+      const sw = el.textContent.trim();
+      switchLanguage('fr');
+      const fr = el.textContent.trim();
+      switchLanguage('en');
+      return { key, en, sw, fr, restored: el.textContent.trim() };
+    })()`);
+    if (langSwitch.skipped) failures.push('i18n: no [data-i18n] element to switch');
+    else {
+      if (langSwitch.sw === langSwitch.en) failures.push(`i18n: "${langSwitch.key}" did not change in Swahili`);
+      if (langSwitch.fr === langSwitch.en) failures.push(`i18n: "${langSwitch.key}" did not change in French`);
+    }
+
+    const i18n = await evaluate(I18N_PROBE);
+    for (const [lang, keys] of Object.entries(i18n.missing || {})) {
+      if (keys.length) {
+        failures.push(`i18n: ${keys.length} key(s) missing in ${lang} (e.g. ${keys.slice(0, 5).join(', ')})`);
+      }
+    }
+
+    // ---- dashboard ----------------------------------------------------
+    await evaluate(`(() => {
+      const login = document.querySelector('#login-screen');
+      if (login) login.style.display = 'none';
+      const dash = document.querySelector('#dashboard');
+      if (dash) dash.style.display = 'block';
+      return true;
+    })()`);
+    let laidOut = false;
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      const h = await evaluate("(()=>{const b=document.querySelector('.top-bar');return b?Math.round(b.getBoundingClientRect().height):0;})()");
+      if (h > 0) { laidOut = true; break; }
+    }
+    if (!laidOut) throw new Error('dashboard never laid out');
+
+    const dash = await evaluate(PROBE);
+    loginProblems('dashboard', dash);
+
+    // Walk the page with Tab, the way a keyboard-only cashier does.
+    const tab = async () => {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      await sleep(60);
+      return evaluate(ACTIVE_PROBE);
+    };
+    await evaluate('document.body.focus()');
+    const focus = [];
+    for (let i = 0; i < 12; i++) {
+      const active = await tab();
+      if (!active) continue;
+      if (!focus.some(f => f.el === active.el && f.text === active.text)) focus.push(active);
+    }
+    if (!focus.length) failures.push('focus: Tab reached no control on the dashboard');
+    for (const f of focus) {
+      if (!f.ring) failures.push(`focus: ${f.el} ("${f.text}") has no visible focus ring (outline ${f.outline})`);
+    }
+
+    // ---- modals per width --------------------------------------------
+    const modalRows = [];
+    for (const width of WIDTHS) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
+      await sleep(300);
+      const page = await evaluate(PROBE);
+      if (page.pageOverflow > 0) failures.push(`${width}px: page scrolls sideways by ${page.pageOverflow}px`);
+
+      const modals = await evaluate(MODAL_PROBE);
+      for (const m of modals) {
+        const tooWide = m.right > m.vw + 1 || m.left < -1;
+        const tooTall = m.bottom > m.vh + 1 || m.top < -1;
+        if (tooWide || tooTall || m.scrollOverflowX > 0) {
+          modalRows.push({ width, ...m, tooWide, tooTall });
+          failures.push(
+            `${width}px: modal ${m.id} does not fit ` +
+            `(box ${m.width}x${m.bottom - m.top}px at ${m.left},${m.top}; viewport ${m.vw}x${m.vh}` +
+            `${m.scrollOverflowX > 0 ? `, overflows internally by ${m.scrollOverflowX}px` : ''}` +
+            `${m.offenders.length ? ` -> ${m.offenders.join(', ')}` : ''})`,
+          );
+        }
+      }
+    }
+
+    // ---- report -------------------------------------------------------
+    console.log(`login     nameless=${login.namelessButtons.length} unlabelled=${login.unlabelledFields.length} ` +
+      `dupIds=${login.duplicateIds.length} noAlt=${login.imagesWithoutAlt.length} lang=${login.lang}`);
+    console.log(`self-test ${selfTest.filter(([, caught]) => caught).length}/${selfTest.length} planted violations detected`);
+    console.log(`PIN pad   keys=${pinPad.total} notButtons=${pinPad.notButtons || 0} untabbable=${pinPad.untabbable || 0} unnamed=${pinPad.unnamed || 0}`);
+    console.log(`i18n      ${i18n.langs.join('/')} en=${i18n.enKeys} missing=` +
+      Object.entries(i18n.missing || {}).map(([l, k]) => `${l}:${k.length}`).join(' '));
+    console.log(`language  "${langSwitch.key}": en="${langSwitch.en}" sw="${langSwitch.sw}" fr="${langSwitch.fr}"`);
+    console.log(`dashboard nameless=${dash.namelessButtons.length} unlabelled=${dash.unlabelledFields.length} ` +
+      `dupIds=${dash.duplicateIds.length} noAlt=${dash.imagesWithoutAlt.length}`);
+    console.log(`focus     ${focus.filter(f => f.ring).length}/${focus.length} tab stops show a ring` +
+      (focus.length ? ` (${focus.map(f => f.text || f.el).slice(0, 5).join(', ')}...)` : ''));
+    console.log(`modals    ${modalRows.length} fitting problem(s) across ${WIDTHS.length} widths`);
+    if (dash.duplicateIds.length) console.log(`  duplicate ids: ${dash.duplicateIds.slice(0, 8).join(', ')}`);
+    if (pageErrors.length) console.log(`page errors: ${pageErrors.slice(0, 3).join(' | ')}`);
+
+    if (failures.length) {
+      console.error(`\n${failures.length} accessibility problem(s):`);
+      failures.slice(0, 40).forEach(f => console.error('  ' + f));
+      process.exitCode = 1;
+    } else {
+      console.log('\nOK: no violations in the checks above.');
+    }
+  } catch (err) {
+    console.error('Audit failed to run:', err.message);
+    process.exitCode = 2;
+  } finally {
+    if (ws) ws.close();
+    chrome.kill();
+    try {
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch { /* leave the temp dir rather than fail the run */ }
+  }
+})();

@@ -129,6 +129,7 @@ restaurant-pos/
 │   ├── url_map_snapshot.txt
 │   ├── browser/
 │   │   ├── topbar_layout.js      # Headless top-bar overflow check
+│   │   ├── a11y_audit.js         # Accessible names, focus, modals, i18n
 │   │   └── login_lockout.js      # Keypad validation and lockout check
 │   └── manual/
 │       └── auth_console_tests.js # Paste into browser console to run
@@ -424,6 +425,25 @@ APP_URL=http://127.0.0.1:5001 node tests/browser/topbar_layout.js
 
 It exits 0 when clean, 1 with the offending widths, and 2 when it cannot run.
 `CHROME_PATH` overrides the browser binary if the default locations miss it.
+
+### Accessibility audit (browser)
+
+`tests/browser/a11y_audit.js` uses the same harness to check what a machine can
+judge on the real page: every control has an accessible name, every field has a
+label, ids are unique, images have `alt`, `<html lang>` is set, the focus ring is
+visible on the twelve stops `Tab` reaches, every modal fits the viewport at the
+same nine widths, the PIN pad is built from real buttons, and EN/SW/FR carry the
+same keys — switching language re-renders labels (`Login` → `Ingia` →
+`Connexion`) without a reload. It plants a nameless button, an unlabelled input
+and a duplicate id on every run and fails if it cannot detect them, so a clean
+report means something.
+
+```bash
+node tests/browser/a11y_audit.js                    # APP_URL defaults to :5001
+```
+
+It does not judge contrast, screen-reader output or reading order; those still
+need a person.
 
 `tests/browser/login_lockout.js` uses the same approach for the login screen:
 a five-digit PIN is refused before any request, five wrong PINs lock the till,

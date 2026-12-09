@@ -206,8 +206,16 @@ title collision (automated); every modal opens and fits the viewport; language
 switch re-renders labels without a reload; currency change relabels every
 amount; PIN pad usable by keyboard only; focus visible on the primary buttons.
 
-**Tooling:** T3 (top bar automated; extend to modals per width), T4 for
-accessibility.
+**Tooling:** `tests/browser/topbar_layout.js` (T3, top bar) and
+`tests/browser/a11y_audit.js` (T3/T4, everything in the row above). Both drive
+their own headless Chrome and need the app running.
+
+Two measuring traps the audit now handles: programmatic `focus()` does not match
+`:focus-visible`, so the focus ring is read after real `Tab` presses; and modals
+animate in, so they are measured once their animations are finished or the
+slide-in translation reads as overflow. The audit also plants a nameless button,
+an unlabelled input and a duplicate id on each run and fails if it cannot find
+them.
 
 ## Phase 11 — Performance and soak
 
@@ -234,7 +242,7 @@ with a realistic menu size; no memory growth across a shift.
 | 7 Reports | Summary vs SQL, inclusive ranges, midnight, empty ranges, branch scoping | Staff/customer reports, exports (no endpoint) |
 | 8 Integrations | Callback idempotency, secret, underpayment, crash ordering, sandbox URLs, credential encryption | STK push against stubbed HTTP, SMTP receipts, reversals (no endpoint) |
 | 9 Resilience | Replay: booked once, double-click threads, branch scoping, expiry, first-write-wins | Offline queue has no producer; skew simulated only by reading; hardware absence |
-| 10 Interface | Top bar at 9 widths, login screen | Modals at 9 widths, i18n |
+| 10 Interface | Top bar at 9 widths; accessible names, labels, duplicate ids, alt text, `<html lang>`; focus ring over 12 tab stops; every modal at 9 widths; PIN pad keyboard reach; EN/SW/FR key parity and live language switch | Contrast, screen-reader output, reading order, currency relabel |
 | 11 Performance | None | All of it |
 
 ## Conventions
