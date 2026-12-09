@@ -121,6 +121,7 @@ restaurant-pos/
 │   ├── test_sales_phase3.py # Money path: totals, quantity, tender, replay
 │   ├── test_inventory_phase4.py # Recipe deduction, receiving, last-unit race
 │   ├── test_config_phase5.py # Settings, menu rules, branches, role templates
+│   ├── test_customers_phase6.py # Profiles, notes, feedback, deletion, scoping
 │   ├── test_pos_flow.py    # Login + POS order smoke tests
 │   ├── url_map_snapshot.txt
 │   ├── browser/
@@ -369,6 +370,10 @@ Two tiers need a database:
   round-trip, tax-rate and field-length validation, duplicate/category rules on
   menu items, branch scoping, the `role_template` contract, and that creating a
   second branch still works.
+- `test_customers_phase6.py` — **opt-in**, writes real customers: name and phone
+  rules, one profile per phone per branch, empty counters and an empty 360 for a
+  new customer, notes and feedback staying with their customer, deletion blocked
+  once there is sales history, and no cross-branch editing.
 - `test_auth_phase1.py` — **always on**, read-only: PIN formats, unknown PINs,
   the rate limiter, and (with a PIN) session expiry, logout and change-PIN
   validation. Run it with `POS_SMOKE_PIN=<pin>` to exercise the gated half.

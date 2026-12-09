@@ -42,7 +42,27 @@ def create_customer():
     """Create a new customer"""
     conn = None
     try:
-        data = request.json
+        data = request.get_json(silent=True) or {}
+        
+        name = (data.get('name') or '').strip()
+        if not name:
+            return jsonify({'success': False, 'error': 'Customer name is required'}), 400
+        if len(name) > 255:
+            return jsonify({'success': False, 'error': 'Customer name must be 255 characters or fewer'}), 400
+        
+        phone = (data.get('phone') or '').strip() or None
+        if phone:
+            is_valid, error = Validator.validate_phone(phone)
+            if not is_valid:
+                return jsonify({'success': False, 'error': error}), 400
+        
+        email = (data.get('email') or '').strip() or None
+        if email:
+            is_valid, error = Validator.validate_email(email)
+            if not is_valid:
+                return jsonify({'success': False, 'error': error}), 400
+        
+        birthday = (data.get('birthday') or '').strip() or None
         
         conn = get_db_connection()
         if not conn:
@@ -55,23 +75,31 @@ def create_customer():
         if not branch_id:
             return jsonify({'success': False, 'error': 'No branch selected'}), 400
         
-        customer_id = int(datetime.now().timestamp() * 1000)
+        # One profile per phone per branch, otherwise the history splits in two.
+        if phone:
+            cur.execute(
+                "SELECT id FROM customers WHERE phone = %s AND branch_id = %s",
+                (phone, branch_id)
+            )
+            if cur.fetchone():
+                cur.close()
+                return jsonify({
+                    'success': False,
+                    'error': 'A customer with this phone already exists in this branch'
+                }), 400
         
+        # Points and totals are earned by sales, not typed in at creation, and a
+        # millisecond id collides when two customers are added in the same tick.
         cur.execute("""
-            INSERT INTO customers (id, name, phone, email, birthday, loyalty_points, total_spent, visit_count, branch_id)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """, (
-            customer_id,
-            data['name'],
-            data.get('phone'),
-            data.get('email'),
-            data.get('birthday'),
-            data.get('loyaltyPoints', 0),
-            data.get('totalSpent', 0),
-            data.get('visitCount', 0),
-            branch_id  # Use branch_id from session
-        ))
+            INSERT INTO customers (id, name, phone, email, birthday, branch_id)
+            VALUES (
+                GREATEST(%s, COALESCE((SELECT MAX(id) FROM customers), 0) + 1),
+                %s, %s, %s, %s, %s
+            )
+            RETURNING id
+        """, (int(datetime.now().timestamp() * 1000), name, phone, email, birthday, branch_id))
         
+        customer_id = cur.fetchone()['id']
         conn.commit()
         cur.close()
         
@@ -123,11 +151,22 @@ def update_customer(customer_id):
         if not update_fields:
             return jsonify({'success': False, 'error': 'No fields to update'}), 400
         
+        # Scoped to the caller's branch, like delete: without this a till in one
+        # branch could rewrite another branch's customer.
+        branch_id = session.get('branch_id')
         params.append(customer_id)
         query = f"UPDATE customers SET {', '.join(update_fields)} WHERE id = %s"
+        if branch_id:
+            query += " AND branch_id = %s"
+            params.append(branch_id)
         
         cur.execute(query, params)
         conn.commit()
+        
+        if cur.rowcount == 0:
+            cur.close()
+            return jsonify({'success': False, 'error': 'Customer not found'}), 404
+        
         cur.close()
         
         return jsonify({'success': True})
@@ -160,6 +199,16 @@ def delete_customer(customer_id):
         branch_id = session.get('branch_id')
         if not branch_id:
             return jsonify({'success': False, 'error': 'No branch selected'}), 400
+        
+        # sales rows carry customer_id without a foreign key, so deleting the
+        # profile would leave the money history pointing at nobody.
+        cur.execute("SELECT COUNT(*) AS n FROM daily_sales WHERE customer_id = %s", (customer_id,))
+        if (cur.fetchone() or {}).get('n'):
+            cur.close()
+            return jsonify({
+                'success': False,
+                'error': 'Customer has sales history and cannot be deleted'
+            }), 409
         
         # Delete customer only if they belong to current branch
         cur.execute("DELETE FROM customers WHERE id = %s AND branch_id = %s", (customer_id, branch_id))
@@ -585,6 +634,13 @@ def add_customer_note(customer_id):
         
         branch_id = session.get('branch_id')
         
+        # Notes belong to a real customer of this branch; otherwise the write
+        # lands on a row nobody can reach.
+        cur.execute("SELECT 1 FROM customers WHERE id = %s AND branch_id = %s", (customer_id, branch_id))
+        if not cur.fetchone():
+            cur.close()
+            return jsonify({'success': False, 'error': 'Customer not found'}), 404
+        
         cur.execute("""
             INSERT INTO customer_visit_notes (customer_id, staff_name, note, category, branch_id)
             VALUES (%s, %s, %s, %s, %s)
@@ -662,6 +718,11 @@ def add_customer_feedback(customer_id):
         cur = conn.cursor()
         branch_id = session.get('branch_id')
         staff_name = session.get('user_name', 'System')
+        
+        cur.execute("SELECT 1 FROM customers WHERE id = %s AND branch_id = %s", (customer_id, branch_id))
+        if not cur.fetchone():
+            cur.close()
+            return jsonify({'success': False, 'error': 'Customer not found'}), 404
         
         cur.execute("""
             INSERT INTO customer_feedback 

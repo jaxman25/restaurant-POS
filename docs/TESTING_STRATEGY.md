@@ -137,7 +137,10 @@ feedback, Customer 360. `app/api/customers.py`,
 orders renders an empty 360 without console errors; notes and feedback are
 scoped to the customer; deleting a customer with history is blocked.
 
-**Tooling:** T2 for the boundary rules, T3 for empty-state rendering.
+**Tooling:** `tests/test_customers_phase6.py` (T2, opt-in, creates and removes
+real customers plus one synthetic sales row). T3 empty-state rendering is still
+manual: the API proves the lists are empty, not that the 360 shows a blank state
+without console errors.
 
 ## Phase 7 — Reporting and analytics
 
@@ -214,7 +217,7 @@ with a realistic menu size; no memory growth across a shift.
 | 3 Money path | Totals, quantity, tender, replay, discounts | Split payment, void (no endpoint), concurrency |
 | 4 Inventory | Recipe decrement, receive movements, oversell, boundary, last-unit race | Adjustments and waste (no endpoint) |
 | 5 Config | Settings validation and round-trip, menu rules, branch scoping, role templates | Currency relabel (browser), per-branch settings (migration 010) |
-| 6 Customers | None | Duplicates, empty states |
+| 6 Customers | Phone/name rules, duplicates, empty 360, note and feedback scoping, delete with history, branch scoping | 360 rendering in the browser |
 | 7 Reports | None | KPI vs SQL |
 | 8 Integrations | None | Callback idempotency |
 | 9 Resilience | None | Offline replay |
