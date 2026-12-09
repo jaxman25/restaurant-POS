@@ -429,8 +429,11 @@ console while the app is running.
 `tests/browser/topbar_layout.js` drives headless Chrome over the DevTools
 protocol (no npm install, no test framework) and fails if the dashboard top bar
 overflows its card, pushes a chip outside it, clips a label, or overlaps the
-page title at any of nine widths from 1920px down to 360px. Point it at a
-running app:
+page title at any of nine widths from 1920px down to 360px. Whole chips that
+do not fit move into the overflow menu behind a three-dot button (Refresh,
+the session timer and the branch stay on the bar), with a red badge on the dot
+when a hidden chip is in an error state; the check also opens the menu, hits
+the dot, and confirms Escape closes it. Point it at a running app:
 
 ```bash
 node tests/browser/topbar_layout.js                 # APP_URL defaults to :5001

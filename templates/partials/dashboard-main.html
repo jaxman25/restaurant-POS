@@ -76,34 +76,34 @@
                         <i class="fas fa-bars"></i>
                     </button>
                     <div class="page-title" id="page-title" data-i18n="overview">Overview</div>
-                    <div class="top-bar-actions">
+                    <div class="top-bar-actions" id="top-bar-actions">
                         <!-- Language Switcher -->
-                        <div class="language-switcher">
+                        <div class="language-switcher" data-topbar-priority="40">
                             <button class="lang-btn active" onclick="switchLanguage('en')" id="lang-en">EN</button>
                             <button class="lang-btn" onclick="switchLanguage('sw')" id="lang-sw">SW</button>
                             <button class="lang-btn" onclick="switchLanguage('fr')" id="lang-fr">FR</button>
                         </div>
 
                         <!-- Sync Status Indicator -->
-                        <div id="sync-status" class="sync-status" style="display: none;">
+                        <div id="sync-status" class="sync-status" data-topbar-priority="95" style="display: none;">
                             <i class="fas fa-sync-alt fa-spin"></i>
                             <span id="sync-count">0</span> pending sync
                         </div>
 
                         <!-- Branch Selector -->
-                        <div class="branch-selector-container" id="branch-selector-container" style="display: none;">
+                        <div class="branch-selector-container" id="branch-selector-container" data-topbar-priority="80" style="display: none;">
                             <label for="branch-selector" class="sr-only">Select Branch</label>
                             <select id="branch-selector" onchange="handleBranchChange(this.value)" class="branch-selector">
                                 <option value="">Loading branches...</option>
                             </select>
                         </div>
 
-                        <button class="btn-sm btn-secondary" onclick="extendSession()" title="Extend Session">
+                        <button class="btn-sm btn-secondary" data-topbar-priority="89" onclick="extendSession()" title="Extend Session">
                             <i class="fas fa-hourglass-half"></i>
                         </button>
 
                         <!-- Hardware Status Indicators -->
-                        <div class="hardware-status">
+                        <div class="hardware-status" data-topbar-priority="70">
                             <div class="printer-status disconnected" id="printer-status">
                                 <i class="fas fa-print"></i>
                                 <span data-i18n="printer">Printer</span>
@@ -114,15 +114,29 @@
                             </div>
                         </div>
                         
-                        <div class="session-indicator" id="session-indicator" title="Session timeout">
+                        <div class="session-indicator" id="session-indicator" data-topbar-priority="90" title="Session timeout">
                             <i class="fas fa-clock"></i>
                             <span id="session-timer">30:00</span>
                         </div>
-                        <div class="date-time" id="current-datetime" aria-live="polite"></div>
-                        <button class="btn btn-primary" onclick="autoSyncAllData()">
+                        <div class="date-time" id="current-datetime" data-topbar-priority="50" aria-live="polite"></div>
+                        <button class="btn btn-primary" data-topbar-priority="100" onclick="autoSyncAllData()">
                             <i class="fas fa-sync-alt"></i> <span data-i18n="refresh">Refresh</span>
                         </button>
                     </div>
+
+                    <!-- Three-dot button for the chips that do not fit.
+                         It stays a sibling of the actions row, not inside it,
+                         so it cannot be clipped by the row's overflow. -->
+                    <button type="button" class="topbar-overflow-btn" id="topbar-overflow-btn"
+                            aria-label="More status and actions" aria-haspopup="true"
+                            aria-expanded="false" aria-controls="topbar-overflow-menu">
+                        <i class="fas fa-ellipsis-h" aria-hidden="true"></i>
+                        <span class="topbar-overflow-badge" id="topbar-overflow-badge" hidden></span>
+                    </button>
+
+                    <!-- Menu for the chips that do not fit; filled by topbar-overflow.js -->
+                    <div class="topbar-overflow-menu" id="topbar-overflow-menu" role="menu"
+                         aria-label="Hidden status and actions" hidden></div>
                 </div>
 
                 <!-- Overview Tab -->

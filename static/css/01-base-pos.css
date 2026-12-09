@@ -526,6 +526,7 @@ body {
 }
 
 .top-bar {
+  position: relative;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -546,11 +547,101 @@ body {
 
 .top-bar-actions {
   display: flex;
-  flex-wrap: wrap;
+  /* One row: chips that do not fit move into the overflow menu
+     (top-bar-actions logic lives in core/02-events.js) instead of wrapping
+     into a tall block that pushes the page title around. */
+  flex-wrap: nowrap;
   gap: var(--spacing-lg);
   align-items: center;
   justify-content: flex-end;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
+}
+
+.topbar > .topbar-overflow-btn {
+  align-self: center;
+}
+
+.topbar-overflow-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid #e3e6ea;
+  border-radius: 10px;
+  background: #f7f8fa;
+  color: #4a5568;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+  /* The action chips can overhang the dot's column at very narrow widths;
+     the dot itself must still be the thing a pointer hits. */
+  z-index: var(--z-sidebar-pop);
+}
+
+.topbar-overflow-btn:hover {
+  background: #eef1f4;
+  border-color: #cfd6dd;
+}
+
+.topbar-overflow-btn.has-alert {
+  border-color: #e74c3c;
+  color: #c0392b;
+}
+
+.topbar-overflow-btn[hidden] {
+  display: none;
+}
+
+.topbar-overflow-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: #e74c3c;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+.topbar-overflow-badge[hidden] {
+  display: none;
+}
+
+.topbar-overflow-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: var(--z-sidebar-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 240px;
+  max-width: min(340px, 90vw);
+  padding: 10px;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+}
+
+.topbar-overflow-menu[hidden] {
+  display: none;
+}
+
+.topbar-overflow-menu > * {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
 }
 
 .date-time {

@@ -804,6 +804,9 @@ function addDrawerIndicator() {
   const drawerIndicator = document.createElement("div");
   drawerIndicator.id = "drawer-indicator";
   drawerIndicator.className = "cash-drawer-indicator";
+  // Ranked below the printer/scanner chips: a drawer that is not wired up is
+  // rarely the thing a cashier is looking for at a glance.
+  drawerIndicator.setAttribute("data-topbar-priority", "60");
   drawerIndicator.innerHTML = `
         <i class="fas fa-cash-register"></i>
         <span>Drawer: <span id="drawer-status-text">${drawerSettings.type !== "none" ? "Ready" : "Not Configured"}</span></span>
@@ -813,7 +816,9 @@ function addDrawerIndicator() {
     drawerIndicator.classList.add("connected");
   }
 
-  topBarActions.insertBefore(drawerIndicator, topBarActions.firstChild);
+  // The overflow button is a sibling of this row, not inside it, so the
+  // drawer indicator joins the row at its natural position (after the chips).
+  topBarActions.appendChild(drawerIndicator);
 }
 
 // Update drawer indicator

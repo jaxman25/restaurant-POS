@@ -604,3 +604,44 @@
   white-space: nowrap;
   border-width: 0;
 }
+
+/* ============================================
+   TOP BAR: one row, overflow into the menu
+   Earlier breakpoints made the action chips wrap - and at the smallest widths
+   stack them in a column - which is what made the bar 300px tall and shoved the
+   page title around. The chips now leave the row for the three-dot menu, so the
+   row has to stay a row at every width.
+   ============================================ */
+
+.top-bar {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.top-bar .top-bar-actions {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  width: auto;
+  max-width: 100%;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.top-bar .page-title {
+  /* A title can shrink, but not under the action chips: the three-dot
+     button and the visible chips must stay clickable. */
+  min-width: 120px;
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Chips keep their width; squashing them hid the overflow from the measuring
+   code and clipped their labels in place. */
+.top-bar .top-bar-actions > * {
+  flex: 0 0 auto;
+}
