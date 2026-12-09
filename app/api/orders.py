@@ -447,14 +447,11 @@ def _process_order_transaction(data, idempotency_key, conn=None):
                     SET sale_id = %s, order_id = %s
                     WHERE checkout_request_id = %s
                 """, (daily_sales_id, order_display_id, checkout_request_id))
-                # Callback already arrived (rare ordering): stamp sale now
-                if mpesa_txn['status'] == 'completed':
-                    cur.execute("""
-                        UPDATE daily_sales
-                        SET payment_status = 'paid', mpesa_receipt = %s,
-                            mpesa_paid_at = CURRENT_TIMESTAMP
-                        WHERE id = %s
-                    """, (mpesa_txn['receipt_number'], daily_sales_id))
+                # A callback may already have arrived (rare ordering). The
+                # payment state lives in mpesa_transactions, linked by sale_id
+                # above; daily_sales has no payment_status/receipt columns, and
+                # this UPDATE used to raise inside the order transaction and
+                # roll the whole sale back.
         
         # =============================================
         # 4. UPDATE CUSTOMER POINTS

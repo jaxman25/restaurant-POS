@@ -1,4 +1,9 @@
 """M-Pesa configuration, STK push and callbacks."""
+import hmac
+import os
+
+from flask import current_app
+
 from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
 
 from app.services.mpesa import (
@@ -466,7 +471,7 @@ def initiate_mpesa_payment():
     """Initiate STK push payment using stored configuration"""
     conn = None
     try:
-        data = request.json
+        data = request.get_json(silent=True) or {}
         amount = data.get('amount')
         phone_number = data.get('phone_number')
         order_id = data.get('order_id')
@@ -578,12 +583,36 @@ def initiate_mpesa_payment():
             release_db_connection(conn)
 
 
+def _callback_token_state():
+    """True/False when a callback secret is configured, None when it is not.
+
+    Safaricom does not sign callbacks, so the only cheap protection is a secret
+    in the callback URL. Without one anybody can POST a "paid" callback for any
+    CheckoutRequestID they can guess or observe.
+    """
+    secret = os.environ.get('MPESA_CALLBACK_SECRET') or current_app.config.get('MPESA_CALLBACK_SECRET')
+    if not secret:
+        return None
+    supplied = request.args.get('token') or request.headers.get('X-Mpesa-Callback-Token') or ''
+    return hmac.compare_digest(str(supplied), str(secret))
+
+
 @bp.route('/api/mpesa/callback', methods=['POST'])
 def mpesa_callback():
     """Handle M-Pesa STK push callback"""
     conn = None
     try:
-        callback_data = request.get_json()
+        token_state = _callback_token_state()
+        if token_state is False:
+            logger.warning("M-Pesa callback rejected: bad or missing token")
+            return jsonify({'ResultCode': 1, 'ResultDesc': 'Unauthorized'}), 401
+        if token_state is None:
+            logger.warning(
+                "M-Pesa callback accepted without MPESA_CALLBACK_SECRET; "
+                "set it and append ?token=... to the callback URL"
+            )
+        
+        callback_data = request.get_json(silent=True) or {}
         logger.info(f"📞 M-Pesa callback received: {callback_data}")
         
         # Extract callback data
@@ -644,51 +673,63 @@ def mpesa_callback():
             mpesa_receipt = payment_details.get('MpesaReceiptNumber')
             transaction_date = payment_details.get('TransactionDate')
             
+            # The amount in the callback is the money that actually moved; the
+            # stored amount is only what we asked for. A smaller payment must not
+            # settle the sale, and a missing or unreadable amount is unverified.
+            expected_amount = float(amount or 0)
+            paid_amount = payment_details.get('Amount')
+            mismatch_note = None
+            try:
+                if paid_amount is None or abs(float(paid_amount) - expected_amount) > 0.01:
+                    mismatch_note = (
+                        f"Amount mismatch: paid {paid_amount} of {expected_amount:.2f}"
+                    )
+            except (TypeError, ValueError):
+                mismatch_note = f"Amount mismatch: unreadable amount {paid_amount!r}"
+            
             logger.info(f"✅ Payment successful! Receipt: {mpesa_receipt}, Amount: {amount}")
+            if mismatch_note:
+                logger.warning(f"⚠️ {mismatch_note} for {checkout_request_id}")
             
             # Update transaction status
             cur.execute("""
                 UPDATE mpesa_transactions 
                 SET status = 'completed',
-                    payment_status = 'paid',
+                    payment_status = %s,
                     receipt_number = %s,
                     transaction_date = %s,
                     result_code = %s,
                     result_desc = %s,
+                    transaction_desc = COALESCE(%s, transaction_desc),
                     completed_at = CURRENT_TIMESTAMP,
                     callback_data = %s::jsonb
                 WHERE checkout_request_id = %s
-            """, (mpesa_receipt, transaction_date, result_code, result_desc, 
+            """, ('unpaid' if mismatch_note else 'paid', mpesa_receipt, transaction_date,
+                  result_code, result_desc, mismatch_note,
                   json.dumps(callback_data), checkout_request_id))
             conn.commit()
             
-            # Update order status if order_id exists
-            if order_id:
-                try:
-                    cur.execute("""
-                        UPDATE daily_sales 
-                        SET payment_status = 'paid', 
-                            mpesa_receipt = %s,
-                            mpesa_paid_at = CURRENT_TIMESTAMP
-                        WHERE id = (
-                            SELECT sale_id FROM mpesa_transactions
-                            WHERE checkout_request_id = %s AND sale_id IS NOT NULL
-                        )
-                    """, (mpesa_receipt, checkout_request_id))
-                    conn.commit()
-                    logger.info(f"✅ Order {order_id} marked as paid")
-                except Exception as e:
-                    logger.error(f"Failed to update order: {e}")
+            # daily_sales has no payment columns; this transaction row is the
+            # record of the payment, and it links to the sale through sale_id.
+            if order_id and not mismatch_note:
+                logger.info(f"✅ Order {order_id} settled by {checkout_request_id}")
             
             # Emit WebSocket event
-            socketio.emit('payment_success', {
-                'checkout_request_id': checkout_request_id,
-                'receipt_number': mpesa_receipt,
-                'amount': float(amount),
-                'phone': phone_number,
-                'branch_id': branch_id,
-                'order_id': order_id
-            }, room=f'pos_{branch_id}')
+            if mismatch_note:
+                socketio.emit('payment_failed', {
+                    'checkout_request_id': checkout_request_id,
+                    'error': mismatch_note,
+                    'branch_id': branch_id
+                }, room=f'pos_{branch_id}')
+            else:
+                socketio.emit('payment_success', {
+                    'checkout_request_id': checkout_request_id,
+                    'receipt_number': mpesa_receipt,
+                    'amount': float(amount),
+                    'phone': phone_number,
+                    'branch_id': branch_id,
+                    'order_id': order_id
+                }, room=f'pos_{branch_id}')
             
         else:  # Payment failed or cancelled
             logger.warning(f"❌ Payment failed: {result_desc}")

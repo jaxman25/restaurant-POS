@@ -123,6 +123,7 @@ restaurant-pos/
 │   ├── test_config_phase5.py # Settings, menu rules, branches, role templates
 │   ├── test_customers_phase6.py # Profiles, notes, feedback, deletion, scoping
 │   ├── test_reports_phase7.py # Period windows, totals vs SQL, midnight, scoping
+│   ├── test_mpesa_phase8.py # Callbacks, secret, underpayment, encryption
 │   ├── test_pos_flow.py    # Login + POS order smoke tests
 │   ├── url_map_snapshot.txt
 │   ├── browser/
@@ -379,6 +380,11 @@ Two tiers need a database:
   reports with the same figures computed in SQL: today/yesterday/week/month
   windows, inclusive ranges, the midnight boundary, empty ranges reporting zero,
   and no sales leaking across branches.
+- `test_mpesa_phase8.py` — **opt-in**, inserts pending M-Pesa transactions and
+  drives the callback locally: paid/failed/replayed callbacks, an underpayment
+  that must not settle the sale, the shared secret when configured, the
+  callback-before-sale ordering, and credential encryption plus sandbox vs
+  production URLs (those two always run, no database needed).
 - `test_auth_phase1.py` — **always on**, read-only: PIN formats, unknown PINs,
   the rate limiter, and (with a PIN) session expiry, logout and change-PIN
   validation. Run it with `POS_SMOKE_PIN=<pin>` to exercise the gated half.

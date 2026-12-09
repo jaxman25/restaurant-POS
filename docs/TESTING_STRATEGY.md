@@ -169,9 +169,13 @@ signature/secret validation; timeout and `pending` states surfaced in the UI;
 reversal of an already-reversed transaction refused; credentials never logged;
 the sandbox never reaches production endpoints.
 
-**Tooling:** T2 with a stubbed HTTP layer, never live credentials. Any key that
-appears in a log or commit gets rotated — this has already happened once in this
-repo's history.
+**Tooling:** `tests/test_mpesa_phase8.py` (T2, opt-in) inserts pending
+transactions and drives the real callback locally — no network, no credentials.
+The service helpers (URL selection, credential encryption) are pure and always
+run. STK push itself is still untested because it needs a stubbed HTTP layer.
+
+Any key that appears in a log or commit gets rotated — this has already happened
+once in this repo's history.
 
 ## Phase 9 — Resilience and offline
 
@@ -223,7 +227,7 @@ with a realistic menu size; no memory growth across a shift.
 | 5 Config | Settings validation and round-trip, menu rules, branch scoping, role templates | Currency relabel (browser), per-branch settings (migration 010) |
 | 6 Customers | Phone/name rules, duplicates, empty 360, note and feedback scoping, delete with history, branch scoping | 360 rendering in the browser |
 | 7 Reports | Summary vs SQL, inclusive ranges, midnight, empty ranges, branch scoping | Staff/customer reports, exports (no endpoint) |
-| 8 Integrations | None | Callback idempotency |
+| 8 Integrations | Callback idempotency, secret, underpayment, crash ordering, sandbox URLs, credential encryption | STK push against stubbed HTTP, SMTP receipts, reversals (no endpoint) |
 | 9 Resilience | None | Offline replay |
 | 10 Interface | Top bar at 9 widths, login screen | Modals at 9 widths, i18n |
 | 11 Performance | None | All of it |

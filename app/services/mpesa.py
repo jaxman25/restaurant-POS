@@ -42,7 +42,13 @@ def create_requests_session(retries=3, backoff_factor=0.5, status_forcelist=(429
 ENCRYPTION_KEY = os.getenv('MPESA_ENCRYPTION_KEY')
 if not ENCRYPTION_KEY:
     ENCRYPTION_KEY = Fernet.generate_key().decode()
-    logger.warning(f"Generated new encryption key. Save this to .env: MPESA_ENCRYPTION_KEY={ENCRYPTION_KEY}")
+    # Never log the key itself: anything written to a log is a leaked secret.
+    # This ephemeral key is lost on restart, which makes previously stored
+    # credentials undecryptable, so say what to set rather than what it is.
+    logger.warning(
+        "MPESA_ENCRYPTION_KEY is not set; using a temporary key. Set it in .env "
+        "or stored M-Pesa credentials will not decrypt after a restart."
+    )
 
 cipher = Fernet(ENCRYPTION_KEY.encode() if isinstance(ENCRYPTION_KEY, str) else ENCRYPTION_KEY)
 
