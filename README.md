@@ -127,6 +127,7 @@ restaurant-pos/
 │   ├── test_idempotency_phase9.py # Replay, double-click, branch scoping
 │   ├── test_perf_phase11.py    # Order cost, latency, races, session age
 │   ├── test_pos_flow.py    # Login + POS order smoke tests
+│   ├── support.py          # Cleans up what the writing suites create
 │   ├── url_map_snapshot.txt
 │   ├── browser/
 │   │   ├── topbar_layout.js      # Headless top-bar overflow check
@@ -383,6 +384,10 @@ Two tiers need a database:
   reports with the same figures computed in SQL: today/yesterday/week/month
   windows, inclusive ranges, the midnight boundary, empty ranges reporting zero,
   and no sales leaking across branches.
+- Every suite that writes cleans up after itself through `tests/support.py`, and
+a full run leaves every table unchanged (checked by comparing row counts before
+and after). Without `POS_SMOKE_PIN` the run is 63 tests with 77 skipped, so a
+green CI build means the read-only checks passed, not that the sale path ran.
 - `test_perf_phase11.py` — **opt-in**, asserts that the cost of an order does
 not grow with its line count (measured as table reads, not wall clock), that a
 hundred sequential sales stay flat and give their connections back, that ten

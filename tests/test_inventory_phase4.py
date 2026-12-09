@@ -18,6 +18,7 @@ import uuid
 
 from app import create_app
 from db import get_db_connection, release_db_connection
+from tests.support import purge_test_sales
 
 PIN = os.environ.get('POS_SMOKE_PIN')
 
@@ -77,6 +78,12 @@ class InventoryTest(unittest.TestCase):
         self.assertTrue(recipe.get('success'), recipe)
         self.fixtures['recipe_id'] = recipe['id']
         return self.fixtures
+
+    @classmethod
+    def tearDownClass(cls):
+        # Every fixture in this suite is named "P4 ..."; remove the sales they
+        # booked so a run does not leave phantom trading behind.
+        purge_test_sales(['P4 '])
 
     def tearDown(self):
         # Recipe first: the inventory item is referenced by it.

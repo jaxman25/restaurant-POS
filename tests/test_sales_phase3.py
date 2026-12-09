@@ -20,6 +20,7 @@ import uuid
 
 from app import create_app
 from db import get_db_connection, release_db_connection
+from tests.support import purge_test_sales
 
 PIN = os.environ.get('POS_SMOKE_PIN')
 
@@ -75,6 +76,9 @@ class MoneyPathTest(unittest.TestCase):
     def tearDownClass(cls):
         for item_id in getattr(cls, 'created', []):
             cls.client.delete(f'/api/menu-items/{item_id}')
+        # The sales these items produced would otherwise show up as today's
+        # trading for the next suite that reads the reports.
+        purge_test_sales(['Phase3 Test Item'])
 
     # ---- helpers -------------------------------------------------------
 

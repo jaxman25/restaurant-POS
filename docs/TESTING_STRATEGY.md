@@ -235,10 +235,10 @@ measured; timings are asserted only as order-of-magnitude bounds.
 
 | Phase | Automated | Gap |
 |---|---|---|
-| 0 Structural | Complete (34 tests) | — |
+| 0 Structural | Complete (29 tests) | — |
 | 1 Auth | Login, formats, limits, lockout, expiry, change PIN | Session re-auth after PIN change |
 | 2 Authorization | Role × endpoint matrix, review allowlists, preview parity | Endpoint-level write paths |
-| 3 Money path | Totals, quantity, tender, replay, discounts | Split payment, void (no endpoint), concurrency |
+| 3 Money path | Totals, quantity, tender, replay, discounts | Split payment, void (no endpoint) |
 | 4 Inventory | Recipe decrement, receive movements, oversell, boundary, last-unit race | Adjustments and waste (no endpoint) |
 | 5 Config | Settings validation and round-trip, menu rules, branch scoping, role templates | Currency relabel (browser), per-branch settings (migration 010) |
 | 6 Customers | Phone/name rules, duplicates, empty 360, note and feedback scoping, delete with history, branch scoping | 360 rendering in the browser |
@@ -258,3 +258,39 @@ measured; timings are asserted only as order-of-magnitude bounds.
 - Never weaken an assertion to make a suite pass. A failing check is a finding.
 - Database-dependent tests skip rather than fail when PostgreSQL is absent, so
   CI stays honest about what it did not run.
+- Suites that write talk to the database and put it back: `tests/support.py`
+  removes the sales a suite created and any idempotency key left pointing at no
+  sale. A full run is expected to leave every table unchanged, which is checked
+  by comparing row counts before and after.
+
+## Status
+
+All eleven phases have been worked through; there is no Phase 12 in this
+document. Where each phase stands is the table above; what was found and fixed
+along the way is recorded in the commits, one phase per commit.
+
+### Running
+
+```bash
+python -m unittest discover                    # read-only checks, CI's run
+POS_SMOKE_PIN=123456 python -m unittest discover   # plus everything that writes
+node tests/browser/topbar_layout.js            # needs the app running
+node tests/browser/a11y_audit.js               # needs the app running
+```
+
+Without `POS_SMOKE_PIN` the count is 63 running and 77 skipped: most of the value
+in phases 3-11 only exists against a real database, so a green CI run means "the
+read-only checks pass", not "the money path is verified".
+
+### Open items, by weight
+
+1. The offline queue has no producer: `OfflineSyncManager.addToQueue` is never
+   called, so a sale that fails offline is retried by the cashier, not queued.
+2. `MPESA_CALLBACK_SECRET` is optional, so a callback is only authenticated once
+   a deployment sets it.
+3. Migration `010_fix_restaurant_info_per_branch.sql` is written but unapplied,
+   because `schema_migrations` is empty and the runner would replay 001-009.
+4. No endpoint exists for voids, reversals, waste or stock adjustments, so those
+   cases in phases 3, 4 and 8 are unwritable rather than untested.
+5. Nothing verifies contrast, screen-reader output or reading order.
+6. STK push and SMTP receipts are untested: both need a stubbed HTTP/SMTP layer.
