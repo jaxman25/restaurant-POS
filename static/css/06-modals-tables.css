@@ -1688,17 +1688,19 @@
 }
 
 .sidebar.collapsed .nav-item {
+  /* Icon-only items get a uniform, comfortable touch target instead of
+     varying padding with whatever the full labels leave behind. */
+  width: 44px;
+  height: 44px;
   justify-content: center;
-  padding: var(--spacing-lg) 8px;
-  margin: 4px 8px;
+  padding: 0;
+  margin: 4px 0;
+  box-sizing: border-box;
 }
 
 .sidebar.collapsed .nav-item.active {
-  width: calc(100% - 16px);
+  width: 44px;
   box-sizing: border-box;
-  padding-left: 8px;
-  padding-right: 8px;
-  margin: 4px 8px;
 }
 
 .sidebar.collapsed .nav-item.active::before {

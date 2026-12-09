@@ -1078,10 +1078,19 @@ body {
 }
 
 .empty-cart {
-  text-align: center;
+  /* Empty state of the order panel: centered, with room reserved so the
+     summary does not jump when the first item arrives. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  margin: var(--spacing-sm) 0;
+  padding: var(--spacing-md) var(--spacing-lg);
   color: #95a5a6;
-  padding: var(--spacing-xxl) var(--spacing-xl);
   font-size: var(--font-size-sm);
+  border: 1px dashed #dfe3e8;
+  border-radius: var(--radius-md);
+  background: #fafbfc;
 }
 
 .cart-item {
