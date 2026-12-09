@@ -122,6 +122,7 @@ restaurant-pos/
 │   ├── test_inventory_phase4.py # Recipe deduction, receiving, last-unit race
 │   ├── test_config_phase5.py # Settings, menu rules, branches, role templates
 │   ├── test_customers_phase6.py # Profiles, notes, feedback, deletion, scoping
+│   ├── test_reports_phase7.py # Period windows, totals vs SQL, midnight, scoping
 │   ├── test_pos_flow.py    # Login + POS order smoke tests
 │   ├── url_map_snapshot.txt
 │   ├── browser/
@@ -374,6 +375,10 @@ Two tiers need a database:
   rules, one profile per phone per branch, empty counters and an empty 360 for a
   new customer, notes and feedback staying with their customer, deletion blocked
   once there is sales history, and no cross-branch editing.
+- `test_reports_phase7.py` — **opt-in**, inserts dated sales and compares the
+  reports with the same figures computed in SQL: today/yesterday/week/month
+  windows, inclusive ranges, the midnight boundary, empty ranges reporting zero,
+  and no sales leaking across branches.
 - `test_auth_phase1.py` — **always on**, read-only: PIN formats, unknown PINs,
   the rate limiter, and (with a PIN) session expiry, logout and change-PIN
   validation. Run it with `POS_SMOKE_PIN=<pin>` to exercise the gated half.

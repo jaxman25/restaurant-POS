@@ -152,7 +152,11 @@ fixture; date-range boundaries are inclusive/exclusive consistently; timezone
 handling around midnight; empty data renders "No Data" rather than NaN;
 exports match the on-screen table.
 
-**Tooling:** T2 fixture-driven comparison against raw SQL. This is the tier with
+**Tooling:** `tests/test_reports_phase7.py` (T2, opt-in) inserts dated sales
+under a reserved `order_number` range and compares every figure against the same
+query run directly in SQL.
+
+**Tooling (original note):** T2 fixture-driven comparison against raw SQL. This is the tier with
 the largest current gap.
 
 ## Phase 8 — Integrations
@@ -218,7 +222,7 @@ with a realistic menu size; no memory growth across a shift.
 | 4 Inventory | Recipe decrement, receive movements, oversell, boundary, last-unit race | Adjustments and waste (no endpoint) |
 | 5 Config | Settings validation and round-trip, menu rules, branch scoping, role templates | Currency relabel (browser), per-branch settings (migration 010) |
 | 6 Customers | Phone/name rules, duplicates, empty 360, note and feedback scoping, delete with history, branch scoping | 360 rendering in the browser |
-| 7 Reports | None | KPI vs SQL |
+| 7 Reports | Summary vs SQL, inclusive ranges, midnight, empty ranges, branch scoping | Staff/customer reports, exports (no endpoint) |
 | 8 Integrations | None | Callback idempotency |
 | 9 Resilience | None | Offline replay |
 | 10 Interface | Top bar at 9 widths, login screen | Modals at 9 widths, i18n |

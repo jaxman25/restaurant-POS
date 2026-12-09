@@ -28,10 +28,14 @@ def apply_discount():
 
         cur = conn.cursor()
         branch_id = session.get('branch_id')
+        # order_id is the order_internal_id the sale endpoint hands out, which
+        # is the kitchen order's id; the two sequences drift apart, so looking it
+        # up in daily_sales directly only worked while they happened to line up.
         cur.execute("""
-            SELECT id, total FROM daily_sales
-            WHERE id = %s AND branch_id = %s
-            FOR UPDATE
+            SELECT ds.id, ds.total FROM daily_sales ds
+            JOIN kitchen_orders ko ON ko.order_number = ds.order_number
+            WHERE ko.id = %s AND ds.branch_id = %s
+            FOR UPDATE OF ds
         """, (order_id, branch_id))
         sale = cur.fetchone()
         if not sale:
@@ -54,7 +58,7 @@ def apply_discount():
             SET loyalty_discount = %s,
                 total = %s
             WHERE id = %s AND branch_id = %s
-        """, (discount_amount, new_total, order_id, branch_id))
+        """, (discount_amount, new_total, sale['id'], branch_id))
         conn.commit()
         cur.close()
 

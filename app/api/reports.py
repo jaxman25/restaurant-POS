@@ -20,27 +20,49 @@ def get_sales():
         
         now = datetime.now()
         
+        # Dates are stored zero padded (%m/%d/%Y). They used to be built here
+        # unpadded and compared as text, so "today" matched nothing on days 1-9
+        # and the week window lost rows across a month boundary. Compare as
+        # dates instead of strings.
+        def day(days_ago=0):
+            return (now - timedelta(days=days_ago)).date()
+        
+        # Sales belong to a branch; without this every till saw every branch.
+        branch_id = session.get('branch_id')
+        scope = " AND branch_id = %s" if branch_id else ""
+        scope_params = (branch_id,) if branch_id else ()
+        
         if period == 'today':
-            today = f"{now.month}/{now.day}/{now.year}"
-            cur.execute("SELECT * FROM daily_sales WHERE date = %s ORDER BY timestamp DESC", (today,))
+            cur.execute(
+                "SELECT * FROM daily_sales WHERE TO_DATE(date, 'MM/DD/YYYY') = %s" + scope
+                + " ORDER BY timestamp DESC",
+                (day(),) + scope_params
+            )
             
         elif period == 'yesterday':
-            yesterday = now - timedelta(days=1)
-            yesterday_str = f"{yesterday.month}/{yesterday.day}/{yesterday.year}"
-            cur.execute("SELECT * FROM daily_sales WHERE date = %s ORDER BY timestamp DESC", (yesterday_str,))
+            cur.execute(
+                "SELECT * FROM daily_sales WHERE TO_DATE(date, 'MM/DD/YYYY') = %s" + scope
+                + " ORDER BY timestamp DESC",
+                (day(1),) + scope_params
+            )
             
         elif period == 'week':
-            week_ago = now - timedelta(days=7)
-            week_ago_str = f"{week_ago.month}/{week_ago.day}/{week_ago.year}"
-            cur.execute("SELECT * FROM daily_sales WHERE date >= %s ORDER BY date DESC, timestamp DESC", (week_ago_str,))
+            cur.execute(
+                "SELECT * FROM daily_sales WHERE TO_DATE(date, 'MM/DD/YYYY') >= %s" + scope
+                + " ORDER BY date DESC, timestamp DESC",
+                (day(7),) + scope_params
+            )
             
         elif period == 'month':
-            month_ago = now - timedelta(days=30)
-            month_ago_str = f"{month_ago.month}/{month_ago.day}/{month_ago.year}"
-            cur.execute("SELECT * FROM daily_sales WHERE date >= %s ORDER BY date DESC, timestamp DESC", (month_ago_str,))
+            cur.execute(
+                "SELECT * FROM daily_sales WHERE TO_DATE(date, 'MM/DD/YYYY') >= %s" + scope
+                + " ORDER BY date DESC, timestamp DESC",
+                (day(30),) + scope_params
+            )
             
         else:
-            cur.execute("SELECT * FROM daily_sales ORDER BY timestamp DESC LIMIT 100")
+            cur.execute("SELECT * FROM daily_sales WHERE TRUE" + scope
+                        + " ORDER BY timestamp DESC LIMIT 100", scope_params)
         
         sales = cur.fetchall()
         cur.close()
