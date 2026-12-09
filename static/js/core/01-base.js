@@ -272,6 +272,21 @@ function showNotification(message, type = "info") {
 const ModalManager = {
   openModals: [],
   baseZIndex: Z_LAYERS.MODAL_BASE,
+  // Highest z-index handed out. It only ever increases: computing it from the
+  // stack length reused numbers after a middle modal closed, so the next modal
+  // shared a level with one still open and which of the two won came down to
+  // document order - the new modal could open behind the one it was launched
+  // from.
+  topZIndex: Z_LAYERS.MODAL_BASE,
+
+  /**
+   * Next z-index, strictly above every modal opened or raised so far.
+   * @returns {number}
+   */
+  nextZIndex() {
+    this.topZIndex = Math.max(this.topZIndex, this.baseZIndex) + 1;
+    return this.topZIndex;
+  },
 
   /**
    * Open a modal with proper z-index stacking
@@ -295,8 +310,7 @@ const ModalManager = {
       return true;
     }
 
-    // Calculate new z-index based on stack depth
-    const newZIndex = this.baseZIndex + this.openModals.length + 1;
+    const newZIndex = this.nextZIndex();
 
     // Store modal data
     this.openModals.push({
@@ -440,7 +454,9 @@ const ModalManager = {
     const modalEntry = this.openModals.find((m) => m.id === modalId);
     if (!modalEntry) return false;
 
-    const newZIndex = this.baseZIndex + this.openModals.length;
+    // Must be above the modal that is currently on top, not level with it:
+    // this used base + length, which is exactly the top modal's own z-index.
+    const newZIndex = this.nextZIndex();
     modalEntry.modal.style.zIndex = newZIndex;
     modalEntry.zIndex = newZIndex;
 
@@ -487,7 +503,7 @@ const ModalManager = {
 
       if (isShown && !isTracked) {
         // Modal was shown via direct DOM — auto-track it with proper z-index
-        const newZIndex = ModalManager.baseZIndex + ModalManager.openModals.length + 1;
+        const newZIndex = ModalManager.nextZIndex();
         el.style.zIndex = newZIndex;
         ModalManager.openModals.push({
           id: el.id,

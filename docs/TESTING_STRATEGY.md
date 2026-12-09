@@ -206,9 +206,10 @@ title collision (automated); every modal opens and fits the viewport; language
 switch re-renders labels without a reload; currency change relabels every
 amount; PIN pad usable by keyboard only; focus visible on the primary buttons.
 
-**Tooling:** `tests/browser/topbar_layout.js` (T3, top bar) and
-`tests/browser/a11y_audit.js` (T3/T4, everything in the row above). Both drive
-their own headless Chrome and need the app running.
+**Tooling:** `tests/browser/topbar_layout.js` (T3, top bar),
+`tests/browser/a11y_audit.js` (T3/T4, everything in the row above) and
+`tests/browser/modal_stack.js` (a modal opened from another must sit in front of
+it). All three drive their own headless Chrome and need the app running.
 
 Two measuring traps the audit now handles: programmatic `focus()` does not match
 `:focus-visible`, so the focus ring is read after real `Tab` presses; and modals

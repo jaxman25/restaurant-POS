@@ -26,9 +26,11 @@ async function openCustomer360(customerId) {
     return;
   }
 
-  // IMPORTANT: Set z-index and display BEFORE loading content
-  modal.style.zIndex = String(Z_LAYERS.MODAL_BASE);
-  modal.style.display = "flex";
+  // Open through the manager so the profile lands above the modal it was
+  // launched from. This used to pin the z-index to the base layer (10000), the
+  // bottom of the stack, so opening a profile from the customer list put it
+  // behind the list.
+  ModalManager.open("customer-360-modal");
 
   // Prevent modal from closing when clicking inside content
   const modalContent = modal.querySelector(".modal-content");
@@ -93,13 +95,11 @@ async function openCustomer360(customerId) {
 
 // Close Customer 360 Modal
 function closeCustomer360Modal() {
-  const modal = document.getElementById("customer-360-modal");
-  if (modal) {
-    modal.style.display = "none";
-  }
+  // The manager hides it, untracks it, and only restores page scrolling when no
+  // other modal is open; clearing modal-open here re-enabled scrolling behind
+  // the customer list.
+  ModalManager.close("customer-360-modal");
   currentCustomer360Data = null;
-  // Remove body class to restore scrolling
-  document.body.classList.remove("modal-open");
 }
 
 // Fetch customer purchase history

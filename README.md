@@ -132,6 +132,7 @@ restaurant-pos/
 │   ├── browser/
 │   │   ├── topbar_layout.js      # Headless top-bar overflow check
 │   │   ├── a11y_audit.js         # Accessible names, focus, modals, i18n
+│   │   ├── modal_stack.js        # Every modal opens in front of its parent
 │   │   └── login_lockout.js      # Keypad validation and lockout check
 │   └── manual/
 │       └── auth_console_tests.js # Paste into browser console to run
@@ -457,6 +458,21 @@ node tests/browser/a11y_audit.js                    # APP_URL defaults to :5001
 
 It does not judge contrast, screen-reader output or reading order; those still
 need a person.
+
+### Modal stacking (browser)
+
+`tests/browser/modal_stack.js` opens each dialog on top of the one it is opened
+from and asks the browser which element is actually at the centre of the second
+dialog, so a modal that renders behind its parent is caught rather than assumed.
+It covers ten real parent/child flows, the open-open-close-open case, raising a
+lower modal, dialogs shown by direct DOM (the inline handlers), and a modal
+nested in another modal's markup. It also fails if any script outside the modal
+manager assigns `style.zIndex` itself, which is how the 360 profile came to be
+pinned to the bottom of the stack.
+
+```bash
+node tests/browser/modal_stack.js                    # APP_URL defaults to :5001
+```
 
 `tests/browser/login_lockout.js` uses the same approach for the login screen:
 a five-digit PIN is refused before any request, five wrong PINs lock the till,

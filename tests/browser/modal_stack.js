@@ -1,0 +1,391 @@
+#!/usr/bin/env node
+/**
+ * Stacking check for modals.
+ *
+ * A modal opened from another modal has to paint in front of the one it came
+ * from. When it does not, the user sees a backdrop that cannot be dismissed and
+ * no dialog: the app looks frozen. The z-index of every modal is assigned in JS,
+ * so the order is testable without looking at pixels: for each pair, open both
+ * and ask the browser which element is actually at the point where the second
+ * dialog's content sits.
+ *
+ * Checks, in the order a cashier would hit them:
+ *   - parent then child, for the flows that really nest (payment -> customers,
+ *     settings -> change PIN, tables -> sections, ...)
+ *   - open A, open B, close A, open C: C must still be in front of B
+ *   - bring a lower modal to the front: it must get above the top one
+ *   - a modal shown by direct DOM (what the inline onclick handlers do) must be
+ *     auto-tracked in front of its parent
+ *   - a modal nested in the markup must not be clipped by its parent
+ *
+ * Needs the app running; it launches its own headless Chrome:
+ *
+ *     python run.py
+ *     node tests/browser/modal_stack.js
+ *
+ * Optional env: APP_URL (default http://127.0.0.1:5001), CHROME_PATH.
+ */
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5001').replace(/\/$/, '');
+const PORT = 9336;
+
+// Flows where one modal opens another, taken from the screens that do it.
+const PAIRS = [
+  ['payment-modal', 'customer-management-modal'],
+  ['customer-management-modal', 'customer-clv-modal'],
+  ['user-management-modal', 'edit-user-modal'],
+  ['table-management-modal', 'section-modal'],
+  ['table-management-modal', 'table-item-modal'],
+  ['security-settings-modal', 'change-pin-modal'],
+  ['menu-management-modal', 'quick-add-ingredient-modal'],
+  ['add-inventory-modal', 'receive-stock-modal'],
+  ['view-branches-modal', 'edit-branch-modal'],
+  ['restaurant-settings-modal', 'currency-settings-modal'],
+];
+
+// A modal whose z-index is written by hand outruns the manager: 15-customer360-ui
+// pinned its dialog to MODAL_BASE, which is the bottom of the stack. The manager
+// owns stacking, so scan for the pattern instead of trusting it stays gone.
+function handwrittenZIndexFailures() {
+  const dir = path.join(__dirname, '..', '..', 'static', 'js');
+  const owner = new Set(['01-base.js', '02-events.js']);
+  const problems = [];
+  const walk = folder => {
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      const full = path.join(folder, entry.name);
+      if (entry.isDirectory()) { walk(full); continue; }
+      if (!entry.name.endsWith('.js') || owner.has(entry.name)) continue;
+      fs.readFileSync(full, 'utf8').split(/\r?\n/).forEach((line, index) => {
+        if (/\.style\.zIndex\s*=/.test(line) && !/^\s*\/\//.test(line)) {
+          problems.push(
+            `${path.relative(path.join(__dirname, '..', '..'), full)}:${index + 1} sets z-index directly ` +
+            `(${line.trim().slice(0, 70)}) - open the modal through ModalManager instead`,
+          );
+        }
+      });
+    }
+  };
+  walk(dir);
+  return problems;
+}
+
+const CANDIDATES = [
+  process.env.CHROME_PATH,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+].filter(Boolean);
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function findChrome() {
+  const found = CANDIDATES.find(p => { try { return fs.existsSync(p); } catch { return false; } });
+  if (!found) {
+    console.error('Could not find Chrome. Set CHROME_PATH to the browser binary.');
+    process.exit(2);
+  }
+  return found;
+}
+
+// Runs inside the page. Returns, for every scenario, which modal is on top at
+// the point where the modal that should be on top is drawn.
+const SUITE = pairs => `(async () => {
+  const out = { pairs: [], afterMiddleClose: null, bringToFront: null, directShow: null, nested: [] };
+  // One paint's worth of waiting: the auto-tracker is a MutationObserver, so a
+  // modal shown by direct DOM is only stacked on the next microtask.
+  const frame = () => new Promise(r => requestAnimationFrame(() => r()));
+
+  const hitAt = el => {
+    const box = (el.querySelector('.modal-content') || el).getBoundingClientRect();
+    if (!box.width || !box.height) return { who: 'no-content', zIndex: getComputedStyle(el).zIndex };
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    const owner = top && top.closest ? top.closest('.modal') : null;
+    return {
+      who: owner ? owner.id : (top ? 'outside-modals' : 'nothing'),
+      zIndex: getComputedStyle(el).zIndex,
+    };
+  };
+  const closeAll = () => { for (const m of ModalManager.getStack()) ModalManager.close(m.id); };
+
+  for (const [parentId, childId] of ${JSON.stringify(PAIRS)}) {
+    const parent = document.getElementById(parentId);
+    const child = document.getElementById(childId);
+    if (!parent || !child) { out.pairs.push({ parentId, childId, skipped: 'missing' }); continue; }
+
+    closeAll();
+    ModalManager.open(parentId);
+    ModalManager.open(childId);
+    const childHit = hitAt(child);
+    const parentHit = hitAt(parent);
+    out.pairs.push({
+      parentId, childId,
+      onTop: childHit.who,
+      childZ: childHit.zIndex,
+      parentZ: parentHit.zIndex,
+      // A modal nested in the markup can only be clipped by its own parent.
+      clipped: (() => {
+        if (!child.parentElement || !child.parentElement.closest('.modal')) return false;
+        const c = child.querySelector('.modal-content') || child;
+        const p = parent.getBoundingClientRect();
+        const r = c.getBoundingClientRect();
+        return r.top < p.top - 1 || r.bottom > p.bottom + 1;
+      })(),
+    });
+    closeAll();
+  }
+
+  // Modals are display:none until opened, so a modal can only be judged to have
+  // something to click by opening it first. (Filtering while hidden silently
+  // skipped the next three checks, which are the ones this file exists for.)
+  const pickVisible = () => {
+    const found = [];
+    for (const m of document.querySelectorAll('.modal[id]')) {
+      if (found.length === 3) break;
+      ModalManager.open(m.id);
+      const box = (m.querySelector('.modal-content') || m).getBoundingClientRect();
+      ModalManager.close(m.id);
+      if (box.width && box.height) found.push(m.id);
+    }
+    closeAll();
+    return found;
+  };
+
+  {
+    const [a, b, c] = pickVisible();
+    out.picked = [a, b, c];
+    if (a && b && c) {
+      closeAll();
+      ModalManager.open(a); ModalManager.open(b); ModalManager.close(a); ModalManager.open(c);
+      out.afterMiddleClose = {
+        opened: [a, b], closed: a, then: c,
+        onTop: hitAt(document.getElementById(c)).who,
+        thirdZ: getComputedStyle(document.getElementById(c)).zIndex,
+        secondZ: getComputedStyle(document.getElementById(b)).zIndex,
+      };
+
+      closeAll();
+      ModalManager.open(a); ModalManager.open(b);
+      ModalManager.bringToFront(a);
+      out.bringToFront = {
+        raised: a, other: b,
+        onTop: hitAt(document.getElementById(a)).who,
+        raisedZ: getComputedStyle(document.getElementById(a)).zIndex,
+        otherZ: getComputedStyle(document.getElementById(b)).zIndex,
+      };
+
+      closeAll();
+      ModalManager.open(a);
+      const shown = document.getElementById(b);
+      shown.style.display = 'flex';   // what an inline onclick="...style.display" does
+      const immediately = hitAt(shown).who;
+      await frame();
+      await frame();
+      out.directShow = { parent: a, shown: b, immediately, onTopAfterShow: hitAt(shown).who };
+      closeAll();
+    }
+  }
+
+  // The real code path that was broken: opening the 360 profile from the
+  // customer list pinned it to the base layer. Stub one customer and call the
+  // app's own function, then look at where it actually landed.
+  if (typeof openCustomer360 === 'function' && typeof customers !== 'undefined') {
+    closeAll();
+    ModalManager.open('customer-management-modal');
+    const stub = { id: 'modal-check-1', name: 'Modal Check', phone: '0700000000' };
+    customers.push(stub);
+    try {
+      openCustomer360(stub.id);
+    } catch (e) { /* the fetch behind it may fail; the stacking is already set */ }
+    out.realFlow = {
+      parent: 'customer-management-modal',
+      child: 'customer-360-modal',
+      childZ: getComputedStyle(document.getElementById('customer-360-modal')).zIndex,
+      parentZ: getComputedStyle(document.getElementById('customer-management-modal')).zIndex,
+      onTop: hitAt(document.getElementById('customer-360-modal')).who,
+    };
+    customers.pop();
+    closeAll();
+  }
+
+  for (const m of document.querySelectorAll('.modal[id]')) {
+    const parent = m.parentElement && m.parentElement.closest('.modal');
+    if (parent) out.nested.push([m.id, parent.id]);
+  }
+
+  return out;
+})()`;
+
+(async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-modals-'));
+  const chrome = spawn(findChrome(), [
+    '--headless=new',
+    `--remote-debugging-port=${PORT}`,
+    `--user-data-dir=${profile}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-gpu',
+    '--window-size=1440,900',
+    'about:blank',
+  ], { stdio: 'ignore' });
+
+  let ws;
+  const failures = [];
+  try {
+    for (let i = 0; i < 60; i++) {
+      try { if ((await fetch(`http://127.0.0.1:${PORT}/json/version`)).ok) break; } catch { /* not up yet */ }
+      await sleep(250);
+    }
+    const target = await (await fetch(`http://127.0.0.1:${PORT}/json/new?about:blank`, { method: 'PUT' })).json();
+    ws = new WebSocket(target.webSocketDebuggerUrl);
+    const pending = new Map();
+    let nextId = 1;
+    const send = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+    ws.onmessage = ev => {
+      const m = JSON.parse(ev.data);
+      if (m.id && pending.has(m.id)) {
+        const { resolve, reject } = pending.get(m.id);
+        pending.delete(m.id);
+        m.error ? reject(new Error(JSON.stringify(m.error))) : resolve(m.result);
+      }
+    };
+    await new Promise(r => { ws.onopen = r; });
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Page.navigate', { url: APP_URL + '/' });
+
+    const evaluate = async expression => {
+      const { result, exceptionDetails } = await send('Runtime.evaluate', {
+        expression, returnByValue: true, awaitPromise: true,
+      });
+      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
+      return result.value;
+    };
+
+    let ready = false;
+    for (let i = 0; i < 30; i++) {
+      await sleep(500);
+      if (await evaluate("document.readyState === 'complete' && typeof ModalManager !== 'undefined'")) { ready = true; break; }
+    }
+    if (!ready) throw new Error('the app never finished loading');
+
+    // The dashboard holds the modals; the login screen hides it, so reveal it the
+    // way a logged-in browser would.
+    await evaluate(`(() => {
+      const login = document.querySelector('#login-screen');
+      if (login) login.style.display = 'none';
+      const dash = document.querySelector('#dashboard');
+      if (dash) dash.style.display = 'block';
+      return true;
+    })()`);
+    await sleep(1500);
+
+    handwrittenZIndexFailures().forEach(f => failures.push(f));
+
+    const r = await evaluate(SUITE(PAIRS));
+
+    for (const pair of r.pairs) {
+      if (pair.skipped) continue;
+      if (pair.onTop === 'no-content') continue;   // an empty dialog cannot be hit-tested
+      if (pair.clipped) failures.push(`${pair.childId}: clipped by its parent ${pair.parentId}`);
+      // Same z-index would "work" only while document order happens to agree.
+      if (!(parseInt(pair.childZ) > parseInt(pair.parentZ))) {
+        failures.push(`${pair.childId} reused its parent's z-index (${pair.childZ} vs ${pair.parentZ})`);
+      }
+      if (pair.onTop !== pair.childId) {
+        failures.push(
+          `${pair.childId} opened from ${pair.parentId} is not in front: ` +
+          `the point at its centre belongs to ${pair.onTop} (z ${pair.childZ} vs ${pair.parentZ})`,
+        );
+      }
+    }
+
+    const afterClose = r.afterMiddleClose;
+    if (!afterClose) failures.push('could not run the open-open-close-open check (not enough dialog content)');
+    else if (!(parseInt(afterClose.thirdZ) > parseInt(afterClose.secondZ))) {
+      failures.push(
+        `${afterClose.then} got z-index ${afterClose.thirdZ}, the same as the still-open ` +
+        `${afterClose.opened[1]} (${afterClose.secondZ}): which one is in front depends on document order`,
+      );
+    } else if (afterClose.onTop !== afterClose.then) {
+      failures.push(
+        `${afterClose.then} is not in front after closing ${afterClose.closed}: ` +
+        `the top there is ${afterClose.onTop} (z ${afterClose.thirdZ} vs ${afterClose.secondZ})`,
+      );
+    }
+
+    const raised = r.bringToFront;
+    if (!raised) failures.push('could not run the bringToFront check (not enough dialog content)');
+    else if (!(parseInt(raised.raisedZ) > parseInt(raised.otherZ))) {
+      failures.push(
+        `bringToFront(${raised.raised}) did not raise it: z ${raised.raisedZ} against the open ` +
+        `${raised.other} at ${raised.otherZ}`,
+      );
+    } else if (raised.onTop !== raised.raised) {
+      failures.push(
+        `bringToFront(${raised.raised}) left it behind ${raised.onTop} ` +
+        `(z ${raised.raisedZ} vs ${raised.otherZ})`,
+      );
+    }
+
+    const realFlow = r.realFlow;
+    if (realFlow) {
+      if (!(parseInt(realFlow.childZ) > parseInt(realFlow.parentZ))) {
+        failures.push(
+          `the 360 profile opened from the customer list has z ${realFlow.childZ} against the list's ` +
+          `${realFlow.parentZ}: it is pinned below the modal it was launched from`,
+        );
+      }
+      if (realFlow.onTop !== realFlow.child) {
+        failures.push(`the 360 profile opened from the customer list is behind ${realFlow.onTop}`);
+      }
+    }
+
+    const direct = r.directShow;
+    if (!direct) failures.push('could not run the direct-DOM show check (not enough dialog content)');
+    else if (direct.onTopAfterShow !== direct.shown) {
+      failures.push(
+        `${direct.shown} shown by direct DOM is behind ${direct.onTopAfterShow} instead of on top of ${direct.parent}`,
+      );
+    }
+
+    console.log(`pairs      ${r.pairs.filter(p => !p.skipped && p.onTop !== 'no-content').length} tested, ` +
+      `${r.pairs.filter(p => p.onTop === p.childId).length} in front`);
+    for (const p of r.pairs) {
+      if (p.skipped) continue;
+      console.log(`  ${p.parentId} -> ${p.childId}: ${p.onTop}${p.onTop === 'no-content' ? ' (nothing to hit-test)' : ''}`);
+    }
+    if (afterClose) console.log(`after close ${afterClose.closed}, opened ${afterClose.then}: top is ${afterClose.onTop}`);
+    if (raised) console.log(`bringToFront ${raised.raised}: top is ${raised.onTop}`);
+    if (realFlow) console.log(`customer list -> 360 profile: top is ${realFlow.onTop} (z ${realFlow.childZ} vs ${realFlow.parentZ})`);
+    if (direct) console.log(`direct DOM ${direct.shown}: on top after a frame = ${direct.onTopAfterShow} (before the frame: ${direct.immediately})`);
+    console.log(`nested     ${r.nested.length ? r.nested.map(([c, p]) => `${c} in ${p}`).join(', ') : 'none'}`);
+
+    if (failures.length) {
+      console.error(`\n${failures.length} stacking problem(s):`);
+      failures.forEach(f => console.error('  ' + f));
+      process.exitCode = 1;
+    } else {
+      console.log('\nOK: every modal opens in front of the one it came from.');
+    }
+  } catch (err) {
+    console.error('Modal check failed to run:', err.message);
+    process.exitCode = 2;
+  } finally {
+    if (ws) ws.close();
+    chrome.kill();
+    try {
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch { /* leave the temp dir rather than fail the run */ }
+  }
+})();
