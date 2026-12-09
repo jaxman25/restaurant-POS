@@ -517,39 +517,39 @@ def _process_order_transaction(data, idempotency_key, conn=None):
             ingredient_requirements = {}
             menu_item_ids = list(menu_item_quantities.keys())
             
-            for menu_item_id in menu_item_ids:
-                cur.execute("""
-                    SELECT 
-                        ri.inventory_item_id,
-                        ri.quantity as recipe_quantity,
-                        ri.unit,
-                        ii.name as inventory_name,
-                        ii.stock as current_stock,
-                        ii.unit as inventory_unit,
-                        ii.cost,
-                        ii.reorder
-                    FROM recipe_ingredients ri
-                    JOIN inventory_items ii ON ri.inventory_item_id = ii.id
-                    WHERE ri.menu_item_id = %s AND ri.branch_id = %s
-                """, (menu_item_id, branch_id))
+            # One query for the whole order: this used to run once per menu item,
+            # so a 30-line order cost 30 extra round trips before any stock moved.
+            cur.execute("""
+                SELECT
+                    ri.menu_item_id,
+                    ri.inventory_item_id,
+                    ri.quantity as recipe_quantity,
+                    ri.unit,
+                    ii.name as inventory_name,
+                    ii.stock as current_stock,
+                    ii.unit as inventory_unit,
+                    ii.cost,
+                    ii.reorder
+                FROM recipe_ingredients ri
+                JOIN inventory_items ii ON ri.inventory_item_id = ii.id
+                WHERE ri.menu_item_id = ANY(%s) AND ri.branch_id = %s
+            """, (menu_item_ids, branch_id))
+            
+            for ingredient in cur.fetchall():
+                inv_id = ingredient['inventory_item_id']
+                order_qty = menu_item_quantities.get(ingredient['menu_item_id'], 1)
+                required_qty = float(ingredient['recipe_quantity']) * order_qty
                 
-                recipe_items = cur.fetchall()
-                order_qty = menu_item_quantities.get(menu_item_id, 1)
-                
-                for ingredient in recipe_items:
-                    inv_id = ingredient['inventory_item_id']
-                    required_qty = float(ingredient['recipe_quantity']) * order_qty
-                    
-                    if inv_id not in ingredient_requirements:
-                        ingredient_requirements[inv_id] = {
-                            'name': ingredient['inventory_name'],
-                            'required': 0.0,
-                            'current_stock': float(ingredient['current_stock']) if ingredient['current_stock'] else 0,
-                            'unit': ingredient['inventory_unit'],
-                            'cost': float(ingredient['cost']) if ingredient['cost'] else 0,
-                            'reorder': ingredient['reorder']
-                        }
-                    ingredient_requirements[inv_id]['required'] += required_qty
+                if inv_id not in ingredient_requirements:
+                    ingredient_requirements[inv_id] = {
+                        'name': ingredient['inventory_name'],
+                        'required': 0.0,
+                        'current_stock': float(ingredient['current_stock']) if ingredient['current_stock'] else 0,
+                        'unit': ingredient['inventory_unit'],
+                        'cost': float(ingredient['cost']) if ingredient['cost'] else 0,
+                        'reorder': ingredient['reorder']
+                    }
+                ingredient_requirements[inv_id]['required'] += required_qty
             
             if ingredient_requirements:
                 # Deduct inventory

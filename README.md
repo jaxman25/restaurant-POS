@@ -125,6 +125,7 @@ restaurant-pos/
 │   ├── test_reports_phase7.py # Period windows, totals vs SQL, midnight, scoping
 │   ├── test_mpesa_phase8.py # Callbacks, secret, underpayment, encryption
 │   ├── test_idempotency_phase9.py # Replay, double-click, branch scoping
+│   ├── test_perf_phase11.py    # Order cost, latency, races, session age
 │   ├── test_pos_flow.py    # Login + POS order smoke tests
 │   ├── url_map_snapshot.txt
 │   ├── browser/
@@ -382,6 +383,13 @@ Two tiers need a database:
   reports with the same figures computed in SQL: today/yesterday/week/month
   windows, inclusive ranges, the midnight boundary, empty ranges reporting zero,
   and no sales leaking across branches.
+- `test_perf_phase11.py` — **opt-in**, asserts that the cost of an order does
+not grow with its line count (measured as table reads, not wall clock), that a
+hundred sequential sales stay flat and give their connections back, that ten
+cashiers racing for the last unit produce one winner, that a nine-hour-old
+session cookie is refused while a fresh one works, that the list endpoints answer
+under two seconds with forty extra menu items, and that fifty sales do not grow
+the process by more than 10MB.
 - `test_idempotency_phase9.py` — **opt-in**, sells real menu items and replays
 the same idempotency key: twice in sequence, from three threads at once, from
 another branch (which must not receive this branch's order), after the key has

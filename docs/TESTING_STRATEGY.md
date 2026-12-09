@@ -226,7 +226,10 @@ concurrent cashiers on the last item (one winner); a session left open for 8
 hours still times out cleanly; dashboard boot stays under a couple of seconds
 with a realistic menu size; no memory growth across a shift.
 
-**Tooling:** T5 scripts; measure before claiming a speedup.
+**Tooling:** `tests/test_perf_phase11.py` (opt-in). Round trips are counted
+from `pg_stat_user_tables` after `pg_stat_force_next_flush()` (PostgreSQL 15+),
+because wall-clock on a busy laptop swings far more than the thing being
+measured; timings are asserted only as order-of-magnitude bounds.
 
 ## Coverage today
 
@@ -243,7 +246,7 @@ with a realistic menu size; no memory growth across a shift.
 | 8 Integrations | Callback idempotency, secret, underpayment, crash ordering, sandbox URLs, credential encryption | STK push against stubbed HTTP, SMTP receipts, reversals (no endpoint) |
 | 9 Resilience | Replay: booked once, double-click threads, branch scoping, expiry, first-write-wins | Offline queue has no producer; skew simulated only by reading; hardware absence |
 | 10 Interface | Top bar at 9 widths; accessible names, labels, duplicate ids, alt text, `<html lang>`; focus ring over 12 tab stops; every modal at 9 widths; PIN pad keyboard reach; EN/SW/FR key parity and live language switch | Contrast, screen-reader output, reading order, currency relabel |
-| 11 Performance | None | All of it |
+| 11 Performance | Recipe reads constant per order, 100 sales flat with connections returned, 10-cashier last-unit race, 9-hour-old session refused, list endpoints under 2s, 50-sale memory growth | Long-shift soak (hours), real-network latency, dashboard paint (browser) |
 
 ## Conventions
 
