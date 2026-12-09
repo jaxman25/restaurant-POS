@@ -124,6 +124,7 @@ restaurant-pos/
 │   ├── test_customers_phase6.py # Profiles, notes, feedback, deletion, scoping
 │   ├── test_reports_phase7.py # Period windows, totals vs SQL, midnight, scoping
 │   ├── test_mpesa_phase8.py # Callbacks, secret, underpayment, encryption
+│   ├── test_idempotency_phase9.py # Replay, double-click, branch scoping
 │   ├── test_pos_flow.py    # Login + POS order smoke tests
 │   ├── url_map_snapshot.txt
 │   ├── browser/
@@ -380,6 +381,11 @@ Two tiers need a database:
   reports with the same figures computed in SQL: today/yesterday/week/month
   windows, inclusive ranges, the midnight boundary, empty ranges reporting zero,
   and no sales leaking across branches.
+- `test_idempotency_phase9.py` — **opt-in**, sells real menu items and replays
+the same idempotency key: twice in sequence, from three threads at once, from
+another branch (which must not receive this branch's order), after the key has
+expired, and with no key at all; plus the store's first-write-wins rule and the
+24-hour expiry measured against the database clock.
 - `test_mpesa_phase8.py` — **opt-in**, inserts pending M-Pesa transactions and
   drives the callback locally: paid/failed/replayed callbacks, an underpayment
   that must not settle the sale, the shared secret when configured, the

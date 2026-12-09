@@ -188,7 +188,12 @@ once; a duplicate submit from a double-click is collapsed; hardware absent
 (no printer/drawer/scanner) degrades without blocking a sale; clock skew does
 not corrupt timestamps.
 
-**Tooling:** T4 with DevTools offline mode, T5 for replay loops.
+**Tooling:** `tests/test_idempotency_phase9.py` (T2, opt-in) covers the replay
+contract the queue depends on: the same key posted twice, from several threads,
+from another branch, after expiry, and first-write-wins in the store. The
+browser half (DevTools offline mode, T4) is not available here: `addToQueue` on
+`OfflineSyncManager` still has no callers, so an order is never actually queued
+when a sale fails offline — the cashier retries by hand.
 
 ## Phase 10 — Interface and accessibility
 
@@ -228,7 +233,7 @@ with a realistic menu size; no memory growth across a shift.
 | 6 Customers | Phone/name rules, duplicates, empty 360, note and feedback scoping, delete with history, branch scoping | 360 rendering in the browser |
 | 7 Reports | Summary vs SQL, inclusive ranges, midnight, empty ranges, branch scoping | Staff/customer reports, exports (no endpoint) |
 | 8 Integrations | Callback idempotency, secret, underpayment, crash ordering, sandbox URLs, credential encryption | STK push against stubbed HTTP, SMTP receipts, reversals (no endpoint) |
-| 9 Resilience | None | Offline replay |
+| 9 Resilience | Replay: booked once, double-click threads, branch scoping, expiry, first-write-wins | Offline queue has no producer; skew simulated only by reading; hardware absence |
 | 10 Interface | Top bar at 9 widths, login screen | Modals at 9 widths, i18n |
 | 11 Performance | None | All of it |
 

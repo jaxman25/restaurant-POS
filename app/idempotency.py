@@ -3,7 +3,6 @@ import hashlib
 import json
 import secrets
 import time
-from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from flask import request, session
@@ -47,15 +46,23 @@ class IdempotencyStore:
             if conn:
                 release_db_connection(conn)
     
-    def _hash_key(self, key):
-        """Hash the idempotency key for storage"""
-        return hashlib.sha256(key.encode()).hexdigest()
+    def _hash_key(self, key, branch_id=None):
+        """Hash the idempotency key for storage.
+
+        Keys are scoped to the branch: a key is generated per payment attempt in
+        one shop's browser, and replaying it elsewhere must not hand back (and
+        silently accept) another branch's order, leaving the sale unrecorded.
+        """
+        if branch_id is None:
+            branch_id = session.get('branch_id')
+        scoped = f"{branch_id}:{key}" if branch_id is not None else key
+        return hashlib.sha256(scoped.encode()).hexdigest()
     
-    def get(self, key):
+    def get(self, key, branch_id=None):
         """Get stored order_id for idempotency key"""
         conn = None
         try:
-            key_hash = self._hash_key(key)
+            key_hash = self._hash_key(key, branch_id)
             conn = get_db_connection()
             if not conn:
                 return None
@@ -83,30 +90,35 @@ class IdempotencyStore:
                 release_db_connection(conn)
     
     def set(self, key, order_id, order_number=None, user_id=None, branch_id=None):
-        """Store order_id for idempotency key"""
+        """Store order_id for idempotency key (first write wins)."""
         conn = None
         try:
-            key_hash = self._hash_key(key)
-            expires_at = datetime.now() + timedelta(hours=24)
             user_id = user_id or session.get('user_id')
             branch_id = branch_id or session.get('branch_id')
+            key_hash = self._hash_key(key, branch_id)
             
             conn = get_db_connection()
             if not conn:
                 return False
             
             cur = conn.cursor()
+            # expires_at comes from the database clock, never from this process:
+            # a skewed app clock could otherwise store a key that is already
+            # expired and let the same sale be posted twice.
+            # DO NOTHING: a key that already points at an order must keep
+            # pointing at it; repointing it would make a genuine duplicate look
+            # like a different sale.
             cur.execute("""
                 INSERT INTO idempotency_keys (key_hash, order_id, order_number, expires_at, user_id, branch_id)
-                VALUES (%s, %s, %s, %s, %s, %s)
-                ON CONFLICT (key_hash) DO UPDATE SET
-                    order_id = EXCLUDED.order_id,
-                    order_number = EXCLUDED.order_number,
-                    expires_at = EXCLUDED.expires_at
-            """, (key_hash, order_id, order_number, expires_at, user_id, branch_id))
+                VALUES (%s, %s, %s, CURRENT_TIMESTAMP + INTERVAL '24 hours', %s, %s)
+                ON CONFLICT (key_hash) DO NOTHING
+            """, (key_hash, order_id, order_number, user_id, branch_id))
+            inserted = cur.rowcount
             
             conn.commit()
             cur.close()
+            if not inserted:
+                logger.info(f"Idempotency key {key_hash[:12]} already stored; kept the first order")
             return True
             
         except Exception as e:

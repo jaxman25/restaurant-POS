@@ -140,7 +140,14 @@ class PosOrderFlowSmokeTest(unittest.TestCase):
         orders = kitchen.get_json().get('orders') or []
         self.assertTrue(orders, 'kitchen feed is empty after creating an order')
 
-        ids = {str(order.get('id') or order.get('order_id')) for order in orders}
+        # The kitchen feed carries its own row id plus the display order number;
+        # the API's order_id is the display number, not the primary key.
+        ids = {
+            str(value)
+            for order in orders
+            for value in (order.get('order_number'), order.get('id'), order.get('order_id'))
+            if value is not None
+        }
         self.assertIn(str(created['order_id']), ids)
 
 
