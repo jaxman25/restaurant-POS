@@ -205,7 +205,16 @@ const MENU_PROBE = `(() => {
     if (!ready) throw new Error('dashboard top bar never laid out');
 
     // Every chip the bar owns has to end up somewhere: on the bar or in the menu.
-    const totalChips = await evaluate("(()=>{const a=document.getElementById('top-bar-actions');const b=document.getElementById('topbar-overflow-btn');const m=document.getElementById('topbar-overflow-menu');return a?[...a.children].filter(el=>el!==b).length+(m?m.children.length:0):0;})()");
+    // The drawer chip is injected by the app's hardware poll, so counting before
+    // it lands makes the total one short and fails every width.
+    const CHIP_TOTAL = "(()=>{const a=document.getElementById('top-bar-actions');const b=document.getElementById('topbar-overflow-btn');const m=document.getElementById('topbar-overflow-menu');return a?[...a.children].filter(el=>el!==b).length+(m?m.children.length:0):0;})()";
+    let totalChips = 0;
+    for (let i = 0; i < 40; i++) {
+      await evaluate("(() => { if (typeof window.addDrawerIndicator === 'function' && !document.getElementById('drawer-indicator')) window.addDrawerIndicator(); return true; })()");
+      totalChips = await evaluate(CHIP_TOTAL);
+      if (await evaluate("!!document.getElementById('drawer-indicator')")) break;
+      await sleep(250);
+    }
 
     const failures = [];
     const rows = [];
