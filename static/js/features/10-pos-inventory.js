@@ -97,7 +97,7 @@ function renderMenu() {
 
   if (filtered.length === 0) {
     grid.innerHTML =
-      '<div class="loading">' +
+      '<div class="empty-state">' +
       escapeHtml(__("No Menu Items Found")) +
       "</div>";
     return;
@@ -1902,7 +1902,9 @@ function renderKitchenOrders() {
 
   if (!kitchenOrders || kitchenOrders.length === 0) {
     container.innerHTML =
-      '<div class="loading">' + escapeHtml(__("No Active Orders")) + "</div>";
+      '<div class="empty-state">' +
+      escapeHtml(__("No Active Orders")) +
+      "</div>";
     updateKitchenBadges();
     return;
   }

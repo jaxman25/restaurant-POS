@@ -978,6 +978,11 @@ body {
   gap: var(--spacing-lg);
 }
 
+/* The empty placeholder is one message, not a menu card: let it fill the row. */
+.menu-grid > .empty-state {
+  grid-column: 1 / -1;
+}
+
 .menu-item {
   background: #f8f9fa;
   border-radius: var(--radius-md);

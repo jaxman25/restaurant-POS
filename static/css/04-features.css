@@ -910,12 +910,19 @@
 }
 
 .empty-state {
-  text-align: center;
+  /* Shared placeholder for an empty list, matching the order panel's
+     .empty-cart: centered, with room reserved so the layout does not jump. */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
   padding: 30px;
-  color: #7f8c8d;
-  background: #f8f9fa;
-  border-radius: 8px;
-  border: 1px dashed #bdc3c7;
+  text-align: center;
+  color: #95a5a6;
+  background: #fafbfc;
+  border-radius: var(--radius-md);
+  border: 1px dashed #dfe3e8;
 }
 
 .required {
