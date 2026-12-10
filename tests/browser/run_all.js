@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+/**
+ * Runs every headless-Chrome check in tests/browser/ in one pass.
+ *
+ * The checks launch their own Chrome on their own debug port, so running them
+ * one at a time is all that is needed; this just gives a single command and a
+ * single exit status. Pass a substring to run only the matching files:
+ *
+ *     python run.py                     # in another terminal
+ *     node tests/browser/run_all.js
+ *     node tests/browser/run_all.js topbar
+ *
+ * Optional env: APP_URL (default http://127.0.0.1:5001), CHROME_PATH.
+ */
+const { spawnSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const CHECKS = [
+  'login_lockout.js',
+  'topbar_layout.js',
+  'modal_stack.js',
+  'a11y_audit.js',
+  'sidebar_empty_state.js',
+];
+
+const filter = process.argv[2];
+const files = filter ? CHECKS.filter(f => f.includes(filter)) : CHECKS;
+if (files.length === 0) {
+  console.error(`No check matches "${filter}". Known: ${CHECKS.join(', ')}`);
+  process.exit(2);
+}
+
+const here = __dirname;
+const results = [];
+for (const file of files) {
+  const started = Date.now();
+  console.log(`\n=== ${file} ===`);
+  const run = spawnSync(process.execPath, [path.join(here, file)], {
+    stdio: 'inherit',
+    env: process.env,
+  });
+  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  results.push({ file, status: run.status, seconds });
+}
+
+console.log('\n=== summary ===');
+let failed = 0;
+for (const r of results) {
+  const ok = r.status === 0;
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${r.file}  (${r.seconds}s)`);
+}
+
+if (failed) {
+  console.error(`\n${failed} of ${results.length} browser checks failed.`);
+  process.exit(1);
+}
+console.log(`\n${results.length} browser checks passed.`);

@@ -482,12 +482,27 @@ a five-digit PIN is refused before any request, five wrong PINs lock the till,
 a locked screen sends nothing, and a reload clears the lock. It only submits
 wrong PINs, so it is safe to point at a live account.
 
+### All browser checks
+
+`tests/browser/run_all.js` runs every check in `tests/browser/` one after
+another and gives one exit status, so a release pass is a single command:
+
+```bash
+node tests/browser/run_all.js                       # APP_URL defaults to :5001
+node tests/browser/run_all.js sidebar               # only matching files
+```
+
+It prints PASS/FAIL per file and exits 1 if any of them failed.
+`tests/browser/sidebar_empty_state.js` is the sidebar and order-panel check: it
+pins the collapsed sidebar's 44px icon-only nav button and the "No items in
+order" placeholder (centered, dashed, 120px of reserved height).
+
 ### Release checklist
 
 Run through this before tagging a release:
 
 1. `python -m unittest discover` — green (database-gated tests may be skipped).
-2. `node tests/browser/topbar_layout.js` — OK at all widths.
+2. `node tests/browser/run_all.js` — every browser check passes.
 3. `POS_SMOKE_PIN=<pin> python -m unittest tests.test_pos_flow -v` — the full
    sale path runs against a real database.
 4. URL map unchanged, or the snapshot regenerated deliberately.
