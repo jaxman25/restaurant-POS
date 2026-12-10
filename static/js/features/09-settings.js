@@ -409,6 +409,12 @@ function loadMenuItemsForDisplay() {
         localStorage.setItem("menuItems", JSON.stringify(data.items));
       } else if (data.success === false) {
         console.log("API returned error, using localStorage");
+      } else {
+        // An empty menu is a real answer, so show the placeholder instead of
+        // leaving "Loading menu items..." on screen forever.
+        menuItems = [];
+        localStorage.setItem("menuItems", JSON.stringify([]));
+        displayMenuItems([]);
       }
     })
     .catch((error) => {
