@@ -225,12 +225,44 @@ const MENU_PROBE = `(() => {
       failures.push('collapsed nav item is ' + JSON.stringify(navBox) + ', expected ~44x44');
     }
 
+    // 3. The menu's "no items" placeholder fills the grid instead of sitting
+    //    in one narrow auto-fill column. Empty the menu in the page and run
+    //    the real render, so the result does not depend on the seeded data.
+    await reveal();
+    const menu = await evaluate(`(() => {
+      const tab = document.getElementById('pos-tab');
+      if (tab) tab.classList.add('active');
+      const grid = document.getElementById('menu-grid');
+      if (!grid) return { missing: 'grid' };
+      menuItems = [];
+      renderMenu();
+      const el = grid.querySelector('.empty-state');
+      if (!el) return { missing: 'placeholder', rendered: grid.innerHTML.slice(0, 80) };
+      const cs = getComputedStyle(el);
+      return {
+        display: cs.display,
+        border: cs.borderTopStyle,
+        gridWidth: Math.round(grid.getBoundingClientRect().width),
+        width: Math.round(el.getBoundingClientRect().width),
+      };
+    })()`);
+    if (menu.missing) {
+      failures.push('menu empty placeholder missing: ' + JSON.stringify(menu));
+    } else {
+      if (menu.display !== 'flex') failures.push('menu placeholder display is ' + menu.display + ', expected flex');
+      if (menu.border !== 'dashed') failures.push('menu placeholder border is ' + menu.border + ', expected dashed');
+      if (menu.gridWidth < 100) failures.push('menu grid is ' + menu.gridWidth + 'px wide, too narrow to measure');
+      else if (Math.abs(menu.width - menu.gridWidth) > 2) {
+        failures.push('menu placeholder is ' + menu.width + 'px in a ' + menu.gridWidth + 'px grid, expected to fill it');
+      }
+    }
+
     if (failures.length) {
       console.error('Sidebar/empty-state check failed:');
       failures.forEach(f => console.error(f));
       process.exitCode = 1;
     } else {
-      console.log('OK: collapsed nav item touch target and empty-cart placeholder.');
+      console.log('OK: collapsed nav item touch target, empty-cart placeholder, menu placeholder width.');
     }
   } catch (err) {
     console.error('Sidebar/empty-state check failed to run:', err.message);
