@@ -713,7 +713,7 @@ function searchCustomers() {
 
   if (!customers || customers.length === 0) {
     resultsDiv.innerHTML = safeHtml(
-      '<div style="padding: 10px; text-align: center; color: #7f8c8d;">No customers found. Click "New Customer" to add one.</div>',
+      '<div class="empty-state">No customers found. Click "New Customer" to add one.</div>',
     );
     return;
   }
@@ -744,7 +744,7 @@ function searchCustomers() {
 
   if (filteredCustomers.length === 0) {
     resultsDiv.innerHTML = safeHtml(
-      '<div style="padding: 10px; text-align: center; color: #7f8c8d;">No customers found. <a href="#" onclick="showAddCustomerModal(); return false;">Add New Customer</a>?</div>',
+      '<div class="empty-state">No customers found. <a href="#" onclick="showAddCustomerModal(); return false;">Add New Customer</a>?</div>',
     );
     return;
   }
