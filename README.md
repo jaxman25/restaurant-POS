@@ -507,7 +507,8 @@ placeholder — it fails if the panel is left on "Loading menu items...". Set
 Run through this before tagging a release:
 
 1. `python -m unittest discover` — green (database-gated tests may be skipped).
-2. `node tests/browser/run_all.js` — every browser check passes.
+2. `node tests/browser/run_all.js` — every browser check passes, including the
+   menu manager's empty state (`menu_manager_empty.js`).
 3. `POS_SMOKE_PIN=<pin> python -m unittest tests.test_pos_flow -v` — the full
    sale path runs against a real database.
 4. URL map unchanged, or the snapshot regenerated deliberately.
