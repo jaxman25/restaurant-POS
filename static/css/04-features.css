@@ -911,7 +911,9 @@
 
 /* The same placeholder for a message that has to live in a table row: a flex
    box cannot sit inside a <td>, so match the colors and the room reserved. */
-td.empty-state-cell {
+/* The `table` prefix outranks the per-table `td` padding rules, including the
+   inline <style> block that repeats them. */
+table td.empty-state-cell {
   padding: 30px;
   text-align: center;
   color: #95a5a6;
