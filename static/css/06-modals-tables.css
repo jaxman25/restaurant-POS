@@ -1015,6 +1015,11 @@
   padding: 5px;
 }
 
+/* The placeholder is one message, not a table card: let it fill the row. */
+.table-select-grid > .empty-state {
+  grid-column: 1 / -1;
+}
+
 .table-select-option {
   display: flex !important;
   flex-direction: column !important;

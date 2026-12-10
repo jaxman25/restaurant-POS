@@ -392,7 +392,7 @@ window.processPayment = function () {
 
   const tablesGrid = document.getElementById("tables-selection-grid");
   if (tablesGrid)
-    tablesGrid.innerHTML = '<div class="loading">Select a section first</div>';
+    tablesGrid.innerHTML = '<div class="empty-state">Select a section first</div>';
 
   // Update order preview
   updateOrderPreviewInModal();

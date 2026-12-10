@@ -2622,7 +2622,7 @@ function displayMenuItems(items) {
 
   if (!items || items.length === 0) {
     list.innerHTML =
-      '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
+      '<div class="empty-state">No menu items yet. Add your first item above.</div>';
     return;
   }
 

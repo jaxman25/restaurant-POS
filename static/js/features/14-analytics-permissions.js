@@ -4179,7 +4179,7 @@ function selectOrderType(type) {
     const tablesGrid = document.getElementById("tables-selection-grid");
     if (tablesGrid)
       tablesGrid.innerHTML =
-        '<div class="loading">Select a section first</div>';
+        '<div class="empty-state">Select a section first</div>';
 
     document.getElementById("confirm-selection-btn").disabled = true;
   } else {
@@ -4324,7 +4324,7 @@ async function loadTablesForSelection() {
     const tablesGrid = document.getElementById("tables-selection-grid");
     if (tablesGrid)
       tablesGrid.innerHTML =
-        '<div class="loading">Select a section first</div>';
+        '<div class="empty-state">Select a section first</div>';
     selectedSectionId = null;
     return;
   }
@@ -4348,7 +4348,7 @@ async function loadTablesForSelection() {
 
       if (sectionTables.length === 0) {
         tablesGrid.innerHTML =
-          '<div class="loading">No tables in this section. Please add tables in Settings.</div>';
+          '<div class="empty-state">No tables in this section. Please add tables in Settings.</div>';
         return;
       }
 
@@ -4404,13 +4404,13 @@ async function loadTablesForSelection() {
         `✅ Loaded ${sectionTables.length} tables in horizontal layout`,
       );
     } else {
-      tablesGrid.innerHTML = '<div class="loading">No tables available</div>';
+      tablesGrid.innerHTML = '<div class="empty-state">No tables available</div>';
     }
   } catch (error) {
     console.error("Error loading tables:", error);
     const tablesGrid = document.getElementById("tables-selection-grid");
     if (tablesGrid)
-      tablesGrid.innerHTML = '<div class="loading">Error loading tables</div>';
+      tablesGrid.innerHTML = '<div class="empty-state">Error loading tables</div>';
   }
 }
 
@@ -4536,7 +4536,7 @@ function resetTableSelection() {
   // Reset tables grid
   const tablesGrid = document.getElementById("tables-selection-grid");
   if (tablesGrid) {
-    tablesGrid.innerHTML = '<div class="loading">Select a section first</div>';
+    tablesGrid.innerHTML = '<div class="empty-state">Select a section first</div>';
   }
 }
 

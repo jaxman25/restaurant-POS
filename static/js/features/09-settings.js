@@ -423,7 +423,7 @@ function displayMenuItems(items) {
 
   if (!items || items.length === 0) {
     list.innerHTML =
-      '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
+      '<div class="empty-state">No menu items yet. Add your first item above.</div>';
     return;
   }
 
@@ -545,7 +545,7 @@ async function addMenuItem() {
         if (listContainer) {
           if (currentItems.length === 0) {
             listContainer.innerHTML =
-              '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
+              '<div class="empty-state">No menu items yet. Add your first item above.</div>';
           } else {
             displayMenuItems(currentItems);
           }
@@ -667,7 +667,7 @@ async function deleteMenuItem(itemId) {
         if (listContainer) {
           if (menuItems.length === 0) {
             listContainer.innerHTML =
-              '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
+              '<div class="empty-state">No menu items yet. Add your first item above.</div>';
           } else {
             // Use displayMenuItems to rebuild with proper event binding
             displayMenuItems(menuItems);
@@ -705,7 +705,7 @@ async function deleteMenuItem(itemId) {
           if (listContainer) {
             if (menuItems.length === 0) {
               listContainer.innerHTML =
-                '<div class="loading" style="text-align: center; padding: 30px; color: #7f8c8d;">No menu items yet. Add your first item above.</div>';
+                '<div class="empty-state">No menu items yet. Add your first item above.</div>';
             } else {
               displayMenuItems(menuItems);
             }
