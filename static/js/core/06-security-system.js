@@ -445,7 +445,7 @@ function renderAuditLogs(filter = "") {
 
   if (filtered.length === 0) {
     tbody.innerHTML =
-      '<tr><td colspan="5" class="loading">' + __("noAuditLogs") + "</td></tr>";
+      '<tr><td colspan="5" class="empty-state-cell">' + __("noAuditLogs") + "</td></tr>";
     return;
   }
 

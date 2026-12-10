@@ -927,7 +927,7 @@ function renderReportTableWithGrouping(groupedData) {
 
   if (!groupedData || groupedData.length === 0) {
     tableBody.innerHTML =
-      '<tr><td colspan="4" class="loading">No data to display</td></tr>';
+      '<tr><td colspan="4" class="empty-state-cell">No data to display</td></tr>';
     return;
   }
 
@@ -1183,7 +1183,7 @@ function showNoDataMessage() {
 
   if (tableBody) {
     tableBody.innerHTML =
-      '<tr><td colspan="6" class="loading">No data to display</td></tr>';
+      '<tr><td colspan="6" class="empty-state-cell">No data to display</td></tr>';
   }
 }
 
@@ -1328,7 +1328,7 @@ function renderReportTable(salesData) {
 
   if (!salesData || salesData.length === 0) {
     tableBody.innerHTML =
-      '<tr><td colspan="6" class="loading">No data to display</td></tr>';
+      '<tr><td colspan="6" class="empty-state-cell">No data to display</td></tr>';
     return;
   }
 

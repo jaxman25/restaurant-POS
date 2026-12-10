@@ -410,7 +410,7 @@ function renderInventory(items) {
 
   if (!items || items.length === 0) {
     tbody.innerHTML =
-      '<tr><td colspan="5" class="loading">' +
+      '<tr><td colspan="5" class="empty-state-cell">' +
       escapeHtml(__("No Inventory Items Found")) +
       "</td></tr>";
     updateInventoryStats(0, 0);
@@ -1362,7 +1362,7 @@ function renderInventoryTransactions() {
 
   if (!inventoryTransactions || inventoryTransactions.length === 0) {
     tbody.innerHTML =
-      '<tr><td colspan="6" class="loading">No transactions found</td></tr>';
+      '<tr><td colspan="6" class="empty-state-cell">No transactions found</td></tr>';
     return;
   }
 
@@ -1598,13 +1598,13 @@ async function updateTopItems() {
 
   if (!menuItems || menuItems.length === 0) {
     tbody.innerHTML =
-      '<tr><td colspan="3" class="loading">No menu items</td></tr>';
+      '<tr><td colspan="3" class="empty-state-cell">No menu items</td></tr>';
     return;
   }
 
   if (!salesData || salesData.length === 0) {
     tbody.innerHTML =
-      '<tr><td colspan="3" class="loading">No sales data</td></tr>';
+      '<tr><td colspan="3" class="empty-state-cell">No sales data</td></tr>';
     return;
   }
 
@@ -1657,7 +1657,7 @@ async function updateTopItems() {
 
   if (itemsWithSales.length === 0) {
     tbody.innerHTML =
-      '<tr><td colspan="3" class="loading">No sales data</td></tr>';
+      '<tr><td colspan="3" class="empty-state-cell">No sales data</td></tr>';
     return;
   }
 

@@ -1725,7 +1725,7 @@ function renderReportTableByType(type, reportData) {
 
     if (!reportData.raw_data || reportData.raw_data.length === 0) {
       tableBody.innerHTML =
-        '<tr><td colspan="6" class="loading">No data to display</td></tr>';
+        '<tr><td colspan="6" class="empty-state-cell">No data to display</td></tr>';
       return;
     }
 
@@ -1760,7 +1760,7 @@ function renderReportTableByType(type, reportData) {
       reportData.current_inventory.length === 0
     ) {
       tableBody.innerHTML =
-        '<tr><td colspan="6" class="loading">No inventory data</td></tr>';
+        '<tr><td colspan="6" class="empty-state-cell">No inventory data</td></tr>';
       return;
     }
 
@@ -1805,7 +1805,7 @@ function renderReportTableByType(type, reportData) {
 
     if (!reportData.customers || reportData.customers.length === 0) {
       tableBody.innerHTML =
-        '<tr><td colspan="6" class="loading">No customer data</td></tr>';
+        '<tr><td colspan="6" class="empty-state-cell">No customer data</td></tr>';
       return;
     }
 
@@ -1846,7 +1846,7 @@ function renderReportTableByType(type, reportData) {
       reportData.staff_performance.length === 0
     ) {
       tableBody.innerHTML =
-        '<tr><td colspan="6" class="loading">No staff data</td></tr>';
+        '<tr><td colspan="6" class="empty-state-cell">No staff data</td></tr>';
       return;
     }
 
@@ -1880,7 +1880,7 @@ function renderReportTableByType(type, reportData) {
       reportData.daily_breakdown.length === 0
     ) {
       tableBody.innerHTML =
-        '<tr><td colspan="5" class="loading">No financial data</td></tr>';
+        '<tr><td colspan="5" class="empty-state-cell">No financial data</td></tr>';
       return;
     }
 
@@ -2437,7 +2437,7 @@ function renderCustomerCLVModal(customer, historyData) {
 // Render purchase history rows
 function renderPurchaseHistoryRows(purchases) {
   if (!purchases || purchases.length === 0) {
-    return '<tr class="empty-row"><td colspan="3" class="loading">No purchase history available</td></tr>';
+    return '<tr class="empty-row"><td colspan="3" class="empty-state-cell">No purchase history available</td></tr>';
   }
 
   let html = "";

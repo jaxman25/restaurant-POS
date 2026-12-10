@@ -909,6 +909,15 @@
   font-size: 11px;
 }
 
+/* The same placeholder for a message that has to live in a table row: a flex
+   box cannot sit inside a <td>, so match the colors and the room reserved. */
+td.empty-state-cell {
+  padding: 30px;
+  text-align: center;
+  color: #95a5a6;
+  background: #fafbfc;
+}
+
 .empty-state {
   /* Shared placeholder for an empty list, matching the order panel's
      .empty-cart: centered, with room reserved so the layout does not jump. */
