@@ -497,6 +497,11 @@ It prints PASS/FAIL per file and exits 1 if any of them failed.
 pins the collapsed sidebar's 44px icon-only nav button and the "No items in
 order" placeholder (centered, dashed, 120px of reserved height).
 
+`tests/browser/menu_manager_empty.js` logs in, opens Menu Management and
+requires the list to settle on either its rows or the shared `.empty-state`
+placeholder — it fails if the panel is left on "Loading menu items...". Set
+`LOGIN_PIN` if the admin PIN is not the development default.
+
 ### Release checklist
 
 Run through this before tagging a release:

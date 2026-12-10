@@ -22,6 +22,7 @@ const CHECKS = [
   'modal_stack.js',
   'a11y_audit.js',
   'sidebar_empty_state.js',
+  'menu_manager_empty.js',
 ];
 
 const filter = process.argv[2];
