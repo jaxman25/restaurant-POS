@@ -890,7 +890,7 @@ function calculateNextTierMessage(points) {
 
 function renderPurchaseHistoryTable(purchases, clvHistory) {
   if (!purchases || purchases.length === 0) {
-    return '<tr class="empty-row"><td colspan="5" style="text-align: center; padding: 40px; color: #95a5a6;">No purchase history available</td></tr>';
+    return '<tr class="empty-row"><td colspan="5" class="empty-state-cell">No purchase history available</td></tr>';
   }
 
   // Create a map of purchase dates to CLV values
@@ -923,7 +923,7 @@ function renderPurchaseHistoryTable(purchases, clvHistory) {
 
 function renderFeedbackList(feedback) {
   if (!feedback || feedback.length === 0) {
-    return '<div style="text-align: center; padding: 40px; color: #95a5a6;">No feedback recorded</div>';
+    return '<div class="empty-state">No feedback recorded</div>';
   }
 
   let html = "";
@@ -946,7 +946,7 @@ function renderFeedbackList(feedback) {
 
 function renderStaffNotesList(notes) {
   if (!notes || notes.length === 0) {
-    return '<div style="text-align: center; padding: 40px; color: #95a5a6;">No staff notes yet. Click "Add Note" to create one.</div>';
+    return '<div class="empty-state">No staff notes yet. Click "Add Note" to create one.</div>';
   }
 
   let html = "";
@@ -1729,7 +1729,7 @@ function renderCustomerNotesPanel(customerId, preferences, notes, feedback) {
 
   if (recentNotes.length === 0) {
     notesHtml =
-      '<div style="text-align: center; padding: 15px; color: #95a5a6;">No notes yet. Add a note above.</div>';
+      '<div class="empty-state empty-state--compact">No notes yet. Add a note above.</div>';
   } else {
     recentNotes.forEach((note) => {
       const categoryClass =

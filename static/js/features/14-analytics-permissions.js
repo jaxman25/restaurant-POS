@@ -2117,7 +2117,7 @@ function updateCLVInsights(summary, goldCount, silverCount, bronzeCount) {
   insightsContainer.innerHTML = `
     <div style="display: flex; flex-direction: column; gap: 8px;">
       ${insights.map((insight) => `<div class="insight-item" style="padding: 8px; background: #f8f9fa; border-radius: 6px; border-left: 3px solid #3498db;">${insight}</div>`).join("")}
-      ${insights.length === 0 ? '<div style="color: #95a5a6; text-align: center;">Add more customer data to see insights</div>' : ""}
+      ${insights.length === 0 ? '<div class="empty-state empty-state--compact">Add more customer data to see insights</div>' : ""}
     </div>
   `;
 }
@@ -3086,7 +3086,7 @@ function renderPurchaseHistoryRows(purchaseHistory) {
   if (!purchaseHistory || purchaseHistory.length === 0) {
     return `
             <tr class="empty-row">
-                <td colspan="3" style="text-align: center; padding: 30px; color: #95a5a6;">
+                <td colspan="3" class="empty-state-cell">
                     <span>No purchase history available</span>
                 </td>
             </tr>
@@ -4585,7 +4585,7 @@ function updateOrderPreviewInModal() {
   const previewItems = document.getElementById("preview-items");
   if (previewItems) {
     previewItems.innerHTML =
-      itemsHtml || '<div style="color: #95a5a6;">No items</div>';
+      itemsHtml || '<div class="empty-state empty-state--compact">No items</div>';
   }
 
   const previewSubtotal = document.getElementById("preview-subtotal");

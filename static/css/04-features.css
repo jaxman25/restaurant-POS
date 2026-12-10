@@ -910,8 +910,8 @@
 }
 
 /* The same placeholder for a message that has to live in a table row: a flex
-   box cannot sit inside a <td>, so match the colors and the room reserved. */
-/* The `table` prefix outranks the per-table `td` padding rules, including the
+   box cannot sit inside a <td>, so match the colors and the room reserved.
+   The `table` prefix outranks the per-table `td` padding rules, including the
    inline <style> block that repeats them. */
 table td.empty-state-cell {
   padding: 30px;
@@ -934,6 +934,13 @@ table td.empty-state-cell {
   background: #fafbfc;
   border-radius: var(--radius-md);
   border: 1px dashed #dfe3e8;
+}
+
+/* Inside a form panel, where 120px of reserved height would push the rest of
+   the form down. */
+.empty-state--compact {
+  min-height: 0;
+  padding: 16px;
 }
 
 .required {

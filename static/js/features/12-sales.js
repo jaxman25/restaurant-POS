@@ -2423,7 +2423,7 @@ function renderTempIngredients() {
     window.tempNewItemIngredients.length === 0
   ) {
     container.innerHTML =
-      '<div class="empty-ingredients" style="text-align: center; padding: 10px; color: #95a5a6;">No ingredients added yet. Click "Add Ingredient" below.</div>';
+      '<div class="empty-ingredients empty-state empty-state--compact">No ingredients added yet. Click "Add Ingredient" below.</div>';
     return;
   }
 
@@ -2990,7 +2990,7 @@ window.loadRecipeIngredients = async function (menuItemId) {
 
     if (!data.ingredients || data.ingredients.length === 0) {
       container.innerHTML = `
-        <div style="text-align: center; padding: 20px; color: #95a5a6;">
+        <div class="empty-state empty-state--compact">
           <i class="fas fa-info-circle" style="font-size: 24px; margin-bottom: 10px; display: block;"></i>
           No ingredients added yet. Add ingredients below.
         </div>
