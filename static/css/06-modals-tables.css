@@ -792,8 +792,13 @@
 
 /* Empty State */
 .simple-empty-state {
+  /* The customer list keeps its icon and call to action, but sits in the same
+     dashed box as the shared .empty-state placeholder. */
   text-align: center;
-  padding: 50px 20px;
+  padding: 40px 20px;
+  background: #fafbfc;
+  border: 1px dashed #dfe3e8;
+  border-radius: var(--radius-md);
 }
 
 .simple-empty-icon {
