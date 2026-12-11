@@ -750,7 +750,7 @@ function renderEnhancedCustomer360Profile(data) {
                                 <th style="padding: 10px; text-align: center;"><i class="fas fa-receipt"></i> Items</th>
                                 <th style="padding: 10px; text-align: center;"><i class="fas fa-credit-card"></i> Payment</th>
                                 <th style="padding: 10px; text-align: right;"><i class="fas fa-chart-line"></i> Running CLV</th>
-                            </table>
+                            </tr>
                         </thead>
                         <tbody id="purchase-history-table">
                             ${renderPurchaseHistoryTable(purchases, clvHistory)}
