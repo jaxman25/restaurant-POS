@@ -502,6 +502,10 @@ requires the list to settle on either its rows or the shared `.empty-state`
 placeholder — it fails if the panel is left on "Loading menu items...". Set
 `LOGIN_PIN` if the admin PIN is not the development default.
 
+`tests/browser/reports_empty_row.js` generates a report for a range with no
+sales and requires the Detailed Data table to show its placeholder row, with the
+reserved padding and background. It skips itself if that range holds a sale.
+
 ### Release checklist
 
 Run through this before tagging a release:

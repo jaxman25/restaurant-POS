@@ -23,6 +23,7 @@ const CHECKS = [
   'a11y_audit.js',
   'sidebar_empty_state.js',
   'menu_manager_empty.js',
+  'reports_empty_row.js',
 ];
 
 const filter = process.argv[2];
