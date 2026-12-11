@@ -890,7 +890,7 @@ function calculateNextTierMessage(points) {
 
 function renderPurchaseHistoryTable(purchases, clvHistory) {
   if (!purchases || purchases.length === 0) {
-    return '<tr class="empty-row"><td colspan="5" class="empty-state-cell">No purchase history available</td></tr>';
+    return '<tr><td colspan="5" class="empty-state-cell">No purchase history available</td></tr>';
   }
 
   // Create a map of purchase dates to CLV values

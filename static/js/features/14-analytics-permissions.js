@@ -2437,7 +2437,7 @@ function renderCustomerCLVModal(customer, historyData) {
 // Render purchase history rows
 function renderPurchaseHistoryRows(purchases) {
   if (!purchases || purchases.length === 0) {
-    return '<tr class="empty-row"><td colspan="3" class="empty-state-cell">No purchase history available</td></tr>';
+    return '<tr><td colspan="3" class="empty-state-cell">No purchase history available</td></tr>';
   }
 
   let html = "";
@@ -3085,7 +3085,7 @@ function generateCustomerInsights(
 function renderPurchaseHistoryRows(purchaseHistory) {
   if (!purchaseHistory || purchaseHistory.length === 0) {
     return `
-            <tr class="empty-row">
+            <tr>
                 <td colspan="3" class="empty-state-cell">
                     <span>No purchase history available</span>
                 </td>
