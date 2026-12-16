@@ -1,0 +1,66 @@
+# Restaurant POS — local container stack.
+#
+#   cp .env.example .env      # then fill in the secrets
+#   docker compose up -d db redis
+#   docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=0 \
+#     < schema.sql                          # first start: base tables
+#   docker compose run --rm app python tools/manage_db.py init
+#   docker compose run --rm migrate        # applies migrations/001..010
+#   docker compose up -d app
+#
+# The schema is not part of the image. The `migrate` service lives in
+# docker-compose.override.yml and runs `python tools/manage_db.py migrate`.
+
+services:
+  db:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: restaurant_pos
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d restaurant_pos"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    # Compose service names win over the values in .env, so the app reaches the
+    # containers and not a database on the host. DB_PASSWORD comes from the same
+    # POSTGRES_PASSWORD variable the db service is created with, so the two
+    # cannot drift apart.
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: restaurant_pos
+      DB_USER: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      REDIS_HOST: redis
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "5000:5000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  db_data:

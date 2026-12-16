@@ -58,7 +58,7 @@ A modern, feature-rich Point of Sale system designed specifically for restaurant
 | Authentication | PIN-based with SHA-256 hashing |
 | Realtime | WebSocket (Flask-SocketIO + eventlet) |
 | Payments | Safaricom M-Pesa STK Push (encrypted) |
-| Task Queue | Celery with Redis broker |
+| Message Queue | Redis (Socket.IO events across Gunicorn workers) |
 | Rate Limiting | Flask-Limiter with Redis backend |
 | Security | Flask-Talisman, Flask-WTF, bleach, cryptography |
 | Icons | Font Awesome 6 |
@@ -102,7 +102,7 @@ restaurant-pos/
 ├── schema.sql              # Full database schema (bootstrap only)
 ├── requirements.txt        # Python dependencies
 ├── .env.example            # Environment variable template
-├── migrations/             # SQL migration scripts (001–009)
+├── migrations/             # SQL migration scripts (001–010)
 ├── migrations.py           # Migration runner (version-tracked)
 ├── tools/                  # One-off admin scripts (run from repo root)
 │   ├── check_pins.py       # PIN management utility
@@ -156,7 +156,7 @@ restaurant-pos/
 │   ├── BUGS.md             # Bug documentation
 │   ├── BUG_FIXES.md        # Proposed bug fixes
 │   ├── TESTING_STRATEGY.md # Phased plan per feature area
-│   ├── TEST_PROGRESS.md    # Test results (258 tests)
+│   ├── TEST_PROGRESS.md    # Test results (140 tests)
 │   ├── FUNCTION_REFERENCE.md # Function reference
 │   └── assets/             # Logo and printable documentation
 ├── logs/                   # Application logs
@@ -173,8 +173,12 @@ single-file version if the split ever needs to be backed out.
 
 - Python 3.11 or higher
 - PostgreSQL 14 or higher
-- Redis (for Celery, rate limiting, and caching)
+- Redis (Socket.IO message queue, rate limiting, and caching)
 - Git (optional)
+
+To deploy with Docker, the Python and PostgreSQL steps below are not needed:
+Compose builds the app image and starts PostgreSQL and Redis for you. Follow
+[Production Mode](#production-mode) instead.
 
 ### Step 1: Clone the Repository
 
@@ -221,7 +225,7 @@ DB_PASSWORD=your_secure_password
 SECRET_KEY=your_secret_key_here
 PRODUCTION=false
 
-# Redis (for caching, rate limiting, Celery)
+# Redis (for caching, rate limiting, Socket.IO message queue)
 REDIS_HOST=localhost
 REDIS_PORT=6379
 REDIS_URL=redis://localhost:6379/0
@@ -287,6 +291,41 @@ The application will be available at `http://127.0.0.1:5001`.
 
 ### Production Mode
 
+Docker Compose is the deployment path. `docker-compose.yml` runs PostgreSQL 15,
+Redis 7 and the app on port 5000. The database schema is not part of the image,
+so a new volume needs the bootstrap steps below one time.
+
+```bash
+cp .env.example .env                 # fill in the secrets, incl. POSTGRES_PASSWORD
+docker compose up -d                 # db, redis and app
+
+# New volume only. schema.sql creates the database itself, so its CREATE
+# DATABASE line reports "already exists" on the volume Compose made.
+# ON_ERROR_STOP=0 skips that one message; the rest of the file loads cleanly.
+docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=0 < schema.sql
+docker compose run --rm app python tools/manage_db.py init   # tracking table
+docker compose run --rm migrate      # applies migrations 001–010
+```
+
+The app answers on `http://127.0.0.1:5000`. It uses Gunicorn with the eventlet
+worker. `gunicorn==23.0.0` is pinned in `requirements.txt` because Gunicorn 26
+removed the eventlet worker, and `-k eventlet` fails on it.
+
+On PowerShell, `<` does not feed a file into `docker compose exec`. Pipe the
+file instead:
+
+```powershell
+Get-Content schema.sql | docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=0
+```
+
+Compose passes `DB_HOST=db`, `DB_PASSWORD=${POSTGRES_PASSWORD}` and
+`REDIS_HOST=redis` to the app container, so the app and the database always use
+the same password. To migrate inside an
+already running container instead, use
+`docker compose exec app python tools/manage_db.py migrate`.
+
+To run without Docker:
+
 ```bash
 # Using Gunicorn + eventlet (Linux/Mac)
 gunicorn -w 4 -k eventlet -b 0.0.0.0:5000 run:app
@@ -332,14 +371,21 @@ python tools/manage_db.py create --name add_x  # scaffold the next migration
 python tools/manage_db.py migrate --version 5  # migrate up to a version
 ```
 
-Migrations are in the `migrations/` directory (001–009), covering user preferences, barcodes, suppliers, email notifications, multi-branch fixes, and granular permissions.
+Migrations are in the `migrations/` directory (001–010), covering user preferences, barcodes, suppliers, email notifications, multi-branch fixes, granular permissions, and the per-branch restaurant info fix.
 
 ## Automated Tests
 
-The structural guardrails use the standard-library runner, so nothing is added
-to `requirements.txt`:
+The suite has 140 tests. The structural guardrails use the standard-library
+runner, so nothing is added to `requirements.txt`:
 
 ```bash
+python -m unittest discover -v
+```
+
+On PowerShell, set the PIN with `$env:POS_SMOKE_PIN = "<pin>"`. The `set POS_SMOKE_PIN=<pin>` form is CMD syntax and silently does nothing in PowerShell.
+
+```powershell
+$env:POS_SMOKE_PIN = "<pin>"
 python -m unittest discover -v
 ```
 
@@ -387,8 +433,9 @@ Two tiers need a database:
   and no sales leaking across branches.
 - Every suite that writes cleans up after itself through `tests/support.py`, and
 a full run leaves every table unchanged (checked by comparing row counts before
-and after). Without `POS_SMOKE_PIN` the run is 63 tests with 77 skipped, so a
-green CI build means the read-only checks passed, not that the sale path ran.
+and after). The full run is 140 tests. Without `POS_SMOKE_PIN` it is 63 tests
+with 77 skipped, so a green CI build means the read-only checks passed, not that
+the sale path ran.
 - `test_perf_phase11.py` — **opt-in**, asserts that the cost of an order does
 not grow with its line count (measured as table reads, not wall clock), that a
 hundred sequential sales stay flat and give their connections back, that ten

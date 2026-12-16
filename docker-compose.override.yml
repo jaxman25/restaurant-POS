@@ -1,0 +1,30 @@
+# Development helpers on top of docker-compose.yml.
+#
+# Apply the schema and every pending migration (001..010) with:
+#
+#   docker compose run --rm migrate
+#
+# To run the migrations against an already running app container instead:
+#
+#   docker compose exec app python tools/manage_db.py migrate
+#
+# The app itself never runs migrations on start.
+
+services:
+  migrate:
+    build: .
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: restaurant_pos
+      DB_USER: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      REDIS_HOST: redis
+      REDIS_URL: redis://redis:6379/0
+    command: ["python", "tools/manage_db.py", "migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"

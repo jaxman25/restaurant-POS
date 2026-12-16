@@ -4,6 +4,11 @@
 **Server:** `http://localhost:5001`
 **Admin PIN:** `00000000` (User: JAX, Role: admin)
 
+> **Note:** the counts below are the manual browser audit of 31 August 2026, not
+> the automated suite. A full automated run (`python -m unittest discover`) with
+> `POS_SMOKE_PIN` set is 140 tests, all passing. Without the PIN, the
+> database-gated tests are skipped, not failed.
+
 ---
 
 ## ✅ COMPLETED CATEGORIES
@@ -756,3 +761,33 @@ Backup/restore is frontend-only:
 
 - **[BUGS.md](BUGS.md)** — Full bug documentation
 - **[BUG_FIXES.md](BUG_FIXES.md)** — Proposed code fixes for all bugs
+
+---
+
+## FIX VERIFICATION — December 16, 2026
+
+All 15 bugs were fixed in the refactored codebase (`app/api/*.py`, `static/js/features/*.js`) and re-tested against the running server.
+
+| Bug | Fix Location | Re-test Result |
+|-----|--------------|----------------|
+| #1 | `app/api/orders.py` — portable `strftime('%m/%d/%Y')`, commit only on success | ✅ PASS — order created `{success: true, order_id: ...}` |
+| #2 | `static/js/features/11-customers-payments.js` — `vatFraction = taxRate/(100+taxRate)` | ✅ PASS — grep confirms correct formula |
+| #3 | `app/api/mpesa.py` — till_number required when `payment_method == 'till'` | ✅ PASS — `"Till number is required when payment method is till"` |
+| #4 | `app/api/customers.py` POST feedback + `15-customer360-ui.js` saves to API | ✅ PASS — POST endpoint exists and frontend calls it |
+| #5 | `static/js/features/15-customer360-ui.js` — `saveCustomerNote()` POSTs to API | ✅ PASS — code review confirms |
+| #6 | `static/js/features/14-analytics-permissions.js` — `vatFraction` formula | ✅ PASS — grep confirms correct formula |
+| #7 | `app/api/orders.py` — checks `startswith('Table ')` before prefix | ✅ PASS — dine-in shows `Table 5`, not `Table Table 5` |
+| #8 | `app/api/kitchen.py` — `status IN ('new','preparing','ready')` | ✅ PASS — ready order remains in GET |
+| #9 | `app/api/kitchen.py` — validates status + order existence | ✅ PASS — invalid status 400, missing order 404 |
+| #10 | `static/js/features/10-pos-inventory.js` — localStorage only on API error | ✅ PASS — code review confirms |
+| #11 | `app/api/inventory.py` — `GET /api/inventory/transactions` | ✅ PASS — returns transactions list |
+| #12 | `app/api/restaurant.py` — name required | ✅ PASS — `"Restaurant name is required"` |
+| #13 | `migrations/009`, `010` + `app/api/branches.py` | ✅ PASS — branch created `{id: 54, success: true}` |
+| #14 | `app/api/users.py` — rowcount check | ✅ PASS — `"User not found"` for ID 99999 |
+| #15 | `migrations/009` — users id sequence | ✅ PASS — user created `{id: 10, success: true}` |
+
+**Environment notes:**
+- Project path moved to `/c/Users/jane/restaurant-POS` (was `F:\programing projects\restaurant-pos`)
+- Server restarted with refactored entry point `run.py` (no longer `app.py`)
+- Admin user is now **John** with PIN `11111111` (old JAX/00000000 no longer exists)
+- Test data created during verification (branch 54, user 10) was cleaned up

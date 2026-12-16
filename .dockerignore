@@ -1,0 +1,15 @@
+# Keep the image small and secrets out of it.
+.git
+.gitignore
+venv/
+env/
+__pycache__/
+*.pyc
+.pytest_cache/
+logs/
+screenshots/
+reports/
+node_modules/
+.env
+.env.local
+*.log

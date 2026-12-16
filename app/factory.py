@@ -284,7 +284,11 @@ def create_app():
         ping_interval=25,
         max_http_buffer_size=1e8,
         allow_upgrades=True,
-        always_connect=True
+        always_connect=True,
+        # Without a message queue each Gunicorn worker keeps its own client
+        # list, so an emit on one worker never reaches clients on another.
+        # Redis fans the emits out to every worker.
+        message_queue=os.environ.get('REDIS_URL')
     )
 
     register_blueprints(app)

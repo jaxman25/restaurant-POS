@@ -510,28 +510,20 @@ CREATE TABLE IF NOT EXISTS mpesa_webhook_logs (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = CURRENT_TIMESTAMP;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
 -- Update trigger for updated_at
 DROP TRIGGER IF EXISTS trigger_update_mpesa_config_updated_at ON mpesa_config;
 CREATE TRIGGER trigger_update_mpesa_config_updated_at
     BEFORE UPDATE ON mpesa_config
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
-
--- =============================================
--- EMAIL ACTIVATION CODES TABLE
--- =============================================
-CREATE TABLE IF NOT EXISTS activation_codes (
-    id SERIAL PRIMARY KEY,
-    email VARCHAR(255) NOT NULL,
-    code VARCHAR(10) NOT NULL,
-    purpose VARCHAR(50) DEFAULT 'setup',
-    expires_at TIMESTAMP NOT NULL,
-    used BOOLEAN DEFAULT FALSE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_activation_email (email),
-    INDEX idx_activation_code (code),
-    INDEX idx_activation_expires (expires_at)
-);
 
 -- =============================================
 -- INDEXES
@@ -735,14 +727,6 @@ CREATE TRIGGER trigger_update_inventory_status
     EXECUTE FUNCTION update_inventory_status();
 
 -- Updated_at triggers
-CREATE OR REPLACE FUNCTION update_updated_at_column()
-RETURNS TRIGGER AS $$
-BEGIN
-    NEW.updated_at = CURRENT_TIMESTAMP;
-    RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
 CREATE TRIGGER trigger_update_users_updated_at
     BEFORE UPDATE ON users
     FOR EACH ROW
