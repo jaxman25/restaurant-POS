@@ -21,14 +21,14 @@
  *     python run.py            # in another terminal
  *     node tests/browser/a11y_audit.js
  *
- * Optional env: APP_URL (default http://127.0.0.1:5001), CHROME_PATH.
+ * Optional env: APP_URL (default http://127.0.0.1:5000), CHROME_PATH.
  */
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5001').replace(/\/$/, '');
+const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
 const PORT = 9334;
 const WIDTHS = [1920, 1600, 1440, 1280, 1024, 900, 768, 480, 360];
 
@@ -235,11 +235,15 @@ const I18N_PROBE = `(() => {
     };
 
     // Wait for the document and the app's first render (the login screen).
+    // Poll for the real condition and allow a slow single-worker boot to finish.
     let rendered = false;
-    for (let i = 0; i < 30; i++) {
-      await sleep(500);
-      const state = await evaluate("document.readyState === 'complete' && !!document.querySelector('#login-screen')");
-      if (state) { rendered = true; break; }
+    const bootDeadline = Date.now() + 45000;
+    while (Date.now() < bootDeadline) {
+      try {
+        const state = await evaluate("document.readyState === 'complete' && !!document.querySelector('#login-screen') && typeof login === 'function'");
+        if (state) { rendered = true; break; }
+      } catch { /* the page may still be navigating */ }
+      await sleep(250);
     }
     if (!rendered) throw new Error('the app never finished loading');
 
@@ -328,7 +332,9 @@ const I18N_PROBE = `(() => {
     }
 
     // ---- dashboard ----------------------------------------------------
-    await evaluate(`(() => {
+    // Reveal the shell before each poll: a boot tick may hide it again while
+    // the app is still loading.
+    const revealDashboard = () => evaluate(`(() => {
       const login = document.querySelector('#login-screen');
       if (login) login.style.display = 'none';
       const dash = document.querySelector('#dashboard');
@@ -336,10 +342,14 @@ const I18N_PROBE = `(() => {
       return true;
     })()`);
     let laidOut = false;
-    for (let i = 0; i < 40; i++) {
+    const layoutDeadline = Date.now() + 45000;
+    while (Date.now() < layoutDeadline) {
+      await revealDashboard();
+      try {
+        const h = await evaluate("(()=>{const b=document.querySelector('.top-bar');return b?Math.round(b.getBoundingClientRect().height):0;})()");
+        if (h > 0) { laidOut = true; break; }
+      } catch { /* the page may still be navigating */ }
       await sleep(250);
-      const h = await evaluate("(()=>{const b=document.querySelector('.top-bar');return b?Math.round(b.getBoundingClientRect().height):0;})()");
-      if (h > 0) { laidOut = true; break; }
     }
     if (!laidOut) throw new Error('dashboard never laid out');
 

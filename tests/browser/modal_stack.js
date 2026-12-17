@@ -23,14 +23,14 @@
  *     python run.py
  *     node tests/browser/modal_stack.js
  *
- * Optional env: APP_URL (default http://127.0.0.1:5001), CHROME_PATH.
+ * Optional env: APP_URL (default http://127.0.0.1:5000), CHROME_PATH.
  */
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5001').replace(/\/$/, '');
+const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
 const PORT = 9336;
 
 // Flows where one modal opens another, taken from the screens that do it.
@@ -97,7 +97,7 @@ function findChrome() {
 // Runs inside the page. Returns, for every scenario, which modal is on top at
 // the point where the modal that should be on top is drawn.
 const SUITE = pairs => `(async () => {
-  const out = { pairs: [], afterMiddleClose: null, bringToFront: null, directShow: null, nested: [] };
+  const out = { pairs: [], afterMiddleClose: null, bringToFront: null, directShow: null, nested: [], recipeFlow: null };
   // One paint's worth of waiting: the auto-tracker is a MutationObserver, so a
   // modal shown by direct DOM is only stacked on the next microtask.
   const frame = () => new Promise(r => requestAnimationFrame(() => r()));
@@ -129,6 +129,8 @@ const SUITE = pairs => `(async () => {
       onTop: childHit.who,
       childZ: childHit.zIndex,
       parentZ: parentHit.zIndex,
+      focus: document.activeElement && document.activeElement.closest
+        ? (document.activeElement.closest('.modal') || {}).id || null : null,
       // A modal nested in the markup can only be clipped by its own parent.
       clipped: (() => {
         if (!child.parentElement || !child.parentElement.closest('.modal')) return false;
@@ -211,6 +213,37 @@ const SUITE = pairs => `(async () => {
       onTop: hitAt(document.getElementById('customer-360-modal')).who,
     };
     customers.pop();
+    closeAll();
+  }
+
+  // Menu Management -> Manage Recipe: the dialog is built dynamically and was
+  // shown before it was added to the page, so it stayed at the base z-index
+  // under the parent and never received focus.
+  if (typeof manageRecipe === 'function') {
+    closeAll();
+    ModalManager.open('menu-management-modal');
+    let pending = null;
+    try {
+      pending = Promise.resolve(manageRecipe('modal-check', 'Modal Check'));
+    } catch (e) { /* the fetch behind it may fail; the stacking is already set */ }
+    await frame();
+    await frame();
+    const recipe = document.getElementById('recipe-management-modal');
+    if (!recipe) {
+      out.recipeFlow = { missing: true };
+    } else {
+      out.recipeFlow = {
+        parent: 'menu-management-modal',
+        child: 'recipe-management-modal',
+        childZ: getComputedStyle(recipe).zIndex,
+        parentZ: getComputedStyle(document.getElementById('menu-management-modal')).zIndex,
+        onTop: hitAt(recipe).who,
+        focus: document.activeElement && document.activeElement.closest
+          ? (document.activeElement.closest('.modal') || {}).id || null : null,
+      };
+    }
+    if (pending) { try { await pending; } catch (e) {} }
+    if (typeof closeRecipeManagementModal === 'function') closeRecipeManagementModal();
     closeAll();
   }
 
@@ -308,6 +341,12 @@ const SUITE = pairs => `(async () => {
           `the point at its centre belongs to ${pair.onTop} (z ${pair.childZ} vs ${pair.parentZ})`,
         );
       }
+      if (pair.focus !== pair.childId) {
+        failures.push(
+          `${pair.childId} opened from ${pair.parentId} did not receive focus ` +
+          `(focus is in ${pair.focus || 'no modal'})`,
+        );
+      }
     }
 
     const afterClose = r.afterMiddleClose;
@@ -351,6 +390,29 @@ const SUITE = pairs => `(async () => {
       }
     }
 
+    const recipe = r.recipeFlow;
+    if (recipe) {
+      if (recipe.missing) {
+        failures.push('Manage Recipe modal was not created when opened from Menu Management');
+      } else {
+        if (!(parseInt(recipe.childZ) > parseInt(recipe.parentZ))) {
+          failures.push(
+            `the Manage Recipe modal opened from Menu Management has z ${recipe.childZ} against the ` +
+            `${recipe.parentZ} of the parent: it opens behind it`,
+          );
+        }
+        if (recipe.onTop !== recipe.child) {
+          failures.push(`the Manage Recipe modal opened from Menu Management is behind ${recipe.onTop}`);
+        }
+        if (recipe.focus !== recipe.child) {
+          failures.push(
+            `the Manage Recipe modal opened from Menu Management did not receive focus ` +
+            `(focus is in ${recipe.focus || 'no modal'})`,
+          );
+        }
+      }
+    }
+
     const direct = r.directShow;
     if (!direct) failures.push('could not run the direct-DOM show check (not enough dialog content)');
     else if (direct.onTopAfterShow !== direct.shown) {
@@ -368,6 +430,11 @@ const SUITE = pairs => `(async () => {
     if (afterClose) console.log(`after close ${afterClose.closed}, opened ${afterClose.then}: top is ${afterClose.onTop}`);
     if (raised) console.log(`bringToFront ${raised.raised}: top is ${raised.onTop}`);
     if (realFlow) console.log(`customer list -> 360 profile: top is ${realFlow.onTop} (z ${realFlow.childZ} vs ${realFlow.parentZ})`);
+    if (recipe) {
+      console.log(recipe.missing
+        ? 'menu management -> manage recipe: modal missing'
+        : `menu management -> manage recipe: top is ${recipe.onTop} (z ${recipe.childZ} vs ${recipe.parentZ}), focus in ${recipe.focus}`);
+    }
     if (direct) console.log(`direct DOM ${direct.shown}: on top after a frame = ${direct.onTopAfterShow} (before the frame: ${direct.immediately})`);
     console.log(`nested     ${r.nested.length ? r.nested.map(([c, p]) => `${c} in ${p}`).join(', ') : 'none'}`);
 

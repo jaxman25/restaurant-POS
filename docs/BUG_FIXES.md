@@ -144,5 +144,202 @@ curl -s -b cookies.txt \
 
 ---
 
-**Document Version:** 1.0
-**Last Updated:** August 31, 2026
+## Bugs Found and Fixed During Verification (December 2026)
+
+### 1. schema.sql trigger defined before its function
+
+**File:** `schema.sql`
+
+**Symptom:** a strict load of `schema.sql` aborted with
+`function update_updated_at_column() does not exist`.
+
+**Root cause:** `trigger_update_mpesa_config_updated_at` referred to
+`update_updated_at_column()`, but the function was defined later in the file.
+
+**Fix:** moved `CREATE OR REPLACE FUNCTION update_updated_at_column()` above the
+first trigger that calls it, next to the M-Pesa tables.
+
+**Verified:** `schema.sql` loads cleanly on a fresh volume.
+
+---
+
+### 2. schema.sql activation_codes table with MySQL syntax
+
+**File:** `schema.sql`
+
+**Symptom:** the PostgreSQL schema load aborted and `activation_codes` was
+never created.
+
+**Root cause:** `activation_codes` used MySQL-style inline `INDEX name (col)`
+lines inside `CREATE TABLE`, which PostgreSQL does not accept. The table was not
+used by the app.
+
+**Fix:** removed the unreferenced `activation_codes` table from `schema.sql`.
+
+**Verified:** the schema loads cleanly on a fresh volume.
+
+---
+
+### 3. Gunicorn 26 removed the eventlet worker
+
+**File:** `Dockerfile`, `requirements.txt`
+
+**Symptom:** the app container failed to boot after installing the latest
+Gunicorn.
+
+**Root cause:** Gunicorn 26 removed the eventlet worker, so `-k eventlet`
+failed at startup.
+
+**Fix:** pinned `gunicorn==23.0.0` in `requirements.txt`.
+
+**Verified:** the image builds and the container starts and serves requests.
+
+---
+
+### 4. Socket.IO emits missed tills on other workers
+
+**File:** `app/factory.py`
+
+**Symptom:** with `-w 4`, Socket.IO emits from one worker never reached
+browsers connected to another worker. Kitchen and order updates were missed on
+some tills.
+
+**Root cause:** `socketio.init_app` passed no `message_queue`, so each worker
+kept its own client list and emits stayed inside the worker that sent them.
+
+**Fix:** the app now runs `-w 1`. For multi-worker scaling, `message_queue` is
+passed only when `REDIS_URL` is a non-empty string, and the README documents the
+Redis path.
+
+**Verified:** Docker container runs with one worker and real-time updates
+reach the browser.
+
+---
+
+### 5. Menu Manager double-render
+
+**Files:** `static/js/features/09-settings.js`,
+`static/js/features/12-sales.js`
+
+**Symptom:** `tests/browser/menu_manager_empty.js` reported 6 rows for 3 API
+items in the Menu Management list.
+
+**Root cause:** the row count did not match the API count because each row and
+its delete button both carried `data-item-id`, and the check counts
+`[data-item-id]` elements. The list was not rendered twice.
+
+**Fix:** delete buttons now use `data-delete-item-id`; the row keeps
+`data-item-id`. The click handler and delete lookup read the new attribute.
+
+**Verified:** `menu_manager_empty.js` passes and the row count matches the API
+count.
+
+---
+
+### 6. Setup `ON CONFLICT (id)` did not match the primary key
+
+**File:** `app/api/setup.py`
+
+**Symptom:** `POST /api/setup/init` returned 500 with
+`there is no unique or exclusion constraint matching the ON CONFLICT specification`.
+
+**Root cause:** migration 005 made `branch_id` the primary key of
+`restaurant_info`, but setup used `ON CONFLICT (id)`. No unique constraint
+exists on `id` after that migration.
+
+**Fix:** the setup insert no longer sets `id` explicitly and uses
+`ON CONFLICT (branch_id) DO UPDATE`.
+
+**Verified:** checked against the live database in a rolled-back transaction,
+and setup completes without a 500.
+
+---
+
+### 7. Recipe quantity could not be edited
+
+**Files:** `app/api/menu.py`, `static/js/features/12-sales.js`
+
+**Symptom:** Manage Recipe offered only Add and Remove. A wrong quantity meant
+removing the ingredient and adding it again.
+
+**Root cause:** no edit UI and no update route existed for an existing recipe
+line.
+
+**Fix:** added `PUT /api/recipe-ingredients/<int:ingredient_id>` with
+permission check (`menu.manage_recipes`), branch scoping, and a positive finite
+number check. The recipe modal now shows a per-row quantity input and Save
+button. Added 4 tests in `tests/test_recipe_ingredients.py`.
+
+**Verified:** the 4 new DB-gated tests pass, related unit tests pass, the URL map
+snapshot includes the new route, and the edit was checked through the API on
+the live database (0.15 kg Maize Flour persisted).
+
+---
+
+### 8. Manage Recipe modal rendered behind Menu Management
+
+**Files:** `static/js/core/01-base.js`,
+`static/js/features/12-sales.js`
+
+**Symptom:** opening Manage Recipe from Menu Management showed the dialog
+behind its parent modal, so the user could not see or use it.
+
+**Root cause:** `manageRecipe` appended the dialog directly to the DOM without
+goining the modal stack, so its z-index stayed below the parent. The modal
+manager also did not move focus into newly opened or raised dialogs.
+
+**Fix:** `manageRecipe` now opens through `ModalManager` (`open` /
+`bringToFront` / focus). `ModalManager` now tracks dynamically added modals and
+focuses `.modal-content` on open, raise and auto-track. No z-index is
+hardcoded.
+
+**Verified:** `tests/browser/modal_stack.js` covers the Menu Management →
+Manage Recipe pair and focus, passes all 10 pairs, and a live headless Chrome
+check confirmed the z-index order, focus, and save persistence.
+
+---
+
+### 9. Browser checks failed in the full run but passed alone
+
+**Files:** `tests/browser/login_lockout.js`,
+`tests/browser/a11y_audit.js`, `tests/browser/sidebar_empty_state.js`
+
+**Symptom:** running `tests/browser/run_all.js` failed checks at
+"login screen is shown at boot", "dashboard never laid out" and
+"Uncaught" exceptions, while each check passed when run alone.
+
+**Root cause:** fixed sleeps were too short for the single-worker app when a
+boot request was still in flight. The next check started before the page was
+ready.
+
+**Fix:** replaced fixed sleeps with condition polling: the login screen and
+`login()` function, dashboard layout, sidebar/nav and collapsed state, and
+lockout notices are polled up to 45 s. The dashboard is re-shown during the
+layout poll so a boot tick cannot hide it again. No assertion was weakened.
+
+**Verified:** each of the three checks passed individually, and the full
+`tests/browser/run_all.js` run passed all 7 browser checks (exit 0).
+
+---
+
+### 10. Config drift between `.env` and Compose
+
+**File:** `.env`, `.env.example`, `docker-compose.yml`
+
+**Symptom:** host-run tests and tools could not connect to the Docker
+database.
+
+**Root cause:** `.env` had `DB_PASSWORD=1234` while `POSTGRES_PASSWORD` held a
+different value, and `.env` had a stale `DATABASE_URL` that nothing reads.
+
+**Fix:** aligned `DB_PASSWORD` to `POSTGRES_PASSWORD`, deleted the dead
+`DATABASE_URL` from `.env`, and documented that host tests connect to the
+Docker database on port 5433.
+
+**Verified:** host unit tests connect to the Docker database on port 5433 and
+pass.
+
+---
+
+**Document Version:** 1.2
+**Last Updated:** December 17, 2026

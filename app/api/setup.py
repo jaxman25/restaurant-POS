@@ -107,17 +107,16 @@ def initialize_system():
             # =============================================
             
             cur.execute("""
-                INSERT INTO restaurant_info (id, name, address, city, state, zip, phone, tax_rate, branch_id)
-                VALUES (1, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT (id) DO UPDATE SET
+                INSERT INTO restaurant_info (name, address, city, state, zip, phone, tax_rate, branch_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (branch_id) DO UPDATE SET
                 name = EXCLUDED.name,
                 address = EXCLUDED.address,
                 city = EXCLUDED.city,
                 state = EXCLUDED.state,
                 zip = EXCLUDED.zip,
                 phone = EXCLUDED.phone,
-                tax_rate = EXCLUDED.tax_rate,
-                branch_id = EXCLUDED.branch_id
+                tax_rate = EXCLUDED.tax_rate
             """, (
                 restaurant_name,
                 restaurant.get('address', ''),

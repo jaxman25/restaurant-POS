@@ -12,14 +12,14 @@
  *     python run.py            # in another terminal
  *     node tests/browser/sidebar_empty_state.js
  *
- * Optional env: APP_URL (default http://127.0.0.1:5001), CHROME_PATH.
+ * Optional env: APP_URL (default http://127.0.0.1:5000), CHROME_PATH.
  */
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5001').replace(/\/$/, '');
+const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
 const PORT = 9333;
 const WIDTHS = [1920, 1600, 1440, 1280, 1024, 900, 768, 480, 360];
 
@@ -172,13 +172,30 @@ const MENU_PROBE = `(() => {
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Page.navigate', { url: APP_URL + '/' });
-    await sleep(6000);
 
     const evaluate = async expression => {
       const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true });
-      if (exceptionDetails) throw new Error(exceptionDetails.text);
+      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
       return result.value;
     };
+
+    // Poll for a real boot condition instead of a fixed sleep: a slow
+    // single-worker boot can leave the app scripts undefined for longer.
+    const waitFor = async (expression, timeoutMs = 45000, intervalMs = 250) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        try {
+          if (await evaluate(expression)) return true;
+        } catch { /* the page may still be navigating */ }
+        await sleep(intervalMs);
+      }
+      return false;
+    };
+    const booted = await waitFor(
+      "document.readyState === 'complete' && !!document.querySelector('#login-screen') && typeof renderMenu === 'function' && typeof menuItems !== 'undefined'",
+      45000,
+    );
+    if (!booted) throw new Error('the app never finished loading');
     // The default headless viewport is 800x600, where the sidebar is hidden
     // by a media query; measure at a desktop size.
     await send('Emulation.setDeviceMetricsOverride', {
@@ -195,11 +212,14 @@ const MENU_PROBE = `(() => {
 
     // Wait for the nav item to be laid out.
     let ready = false;
-    for (let i = 0; i < 40; i++) {
-      await sleep(250);
+    const navDeadline = Date.now() + 45000;
+    while (Date.now() < navDeadline) {
       await reveal();
-      const h = await evaluate("(()=>{const n=document.querySelector('.nav-item');return n?n.getBoundingClientRect().height:0;})()");
-      if (h > 0) { ready = true; break; }
+      try {
+        const h = await evaluate("(()=>{const n=document.querySelector('.nav-item');return n?n.getBoundingClientRect().height:0;})()");
+        if (h > 0) { ready = true; break; }
+      } catch { /* the page may still be navigating */ }
+      await sleep(250);
     }
     if (!ready) throw new Error('dashboard nav never laid out');
 
@@ -218,7 +238,7 @@ const MENU_PROBE = `(() => {
 
     // 2. Collapsed nav items have a uniform touch target.
     await evaluate("document.getElementById('main-sidebar').classList.add('collapsed')");
-    await sleep(500);
+    await waitFor("(() => { const n=document.querySelector('.nav-item'); return !!n && n.getBoundingClientRect().height === 44; })()", 15000);
     await reveal();
     const navBox = await evaluate("(() => { const n=document.querySelector('.nav-item'); if(!n) return null; const r=n.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })()");
     if (!navBox || navBox[0] < 40 || navBox[0] > 48 || navBox[1] !== 44) {

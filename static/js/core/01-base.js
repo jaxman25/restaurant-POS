@@ -289,6 +289,23 @@ const ModalManager = {
   },
 
   /**
+   * Move keyboard focus into a modal so key presses reach the dialog.
+   * @param {HTMLElement} modal
+   */
+  focusModal(modal) {
+    if (!modal) return;
+    const content = modal.querySelector(".modal-content") || modal;
+    if (!content.hasAttribute("tabindex")) {
+      content.setAttribute("tabindex", "-1");
+    }
+    try {
+      content.focus({ preventScroll: true });
+    } catch (e) {
+      content.focus();
+    }
+  },
+
+  /**
    * Open a modal with proper z-index stacking
    * @param {string} modalId - The ID of the modal element
    * @param {Object} options - Optional configuration
@@ -343,6 +360,8 @@ const ModalManager = {
         console.error("onOpen error:", e);
       }
     }
+
+    this.focusModal(modal);
 
     // Dispatch event
     const event = new CustomEvent("modal:opened", {
@@ -467,6 +486,8 @@ const ModalManager = {
       this.openModals.push(modalEntry);
     }
 
+    this.focusModal(modalEntry.modal);
+
     console.log(
       `📂 Modal brought to front: ${modalId} (z-index: ${newZIndex})`,
     );
@@ -489,43 +510,59 @@ const ModalManager = {
 // =============================================
 
 (function initModalInterceptor() {
-  // Watch for style attribute changes on all elements
+  const trackIfShown = (el) => {
+    if (!el || !el.classList || !el.classList.contains("modal")) return;
+    if (!el.id) return;
+
+    const display = el.style.display;
+    const isShown = display === "flex" || display === "block";
+    const isTracked = ModalManager.isOpen(el.id);
+
+    if (isShown && !isTracked) {
+      // Modal was shown via direct DOM — auto-track it with proper z-index
+      const newZIndex = ModalManager.nextZIndex();
+      el.style.zIndex = newZIndex;
+      ModalManager.openModals.push({
+        id: el.id,
+        modal: el,
+        zIndex: newZIndex,
+        options: { closeOnBackdrop: true, onOpen: null, onClose: null },
+        openedAt: Date.now(),
+      });
+      ModalManager.focusModal(el);
+      console.log(`📂 Auto-tracked modal: ${el.id} (z-index: ${newZIndex})`);
+    } else if (!isShown && isTracked) {
+      // Modal was hidden via direct DOM — remove from stack
+      const idx = ModalManager.openModals.findIndex((m) => m.id === el.id);
+      if (idx !== -1) ModalManager.openModals.splice(idx, 1);
+      console.log(`📂 Auto-untracked modal: ${el.id}`);
+    }
+  };
+
   const observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
-      if (mutation.type !== "attributes" || mutation.attributeName !== "style") continue;
-      const el = mutation.target;
-      if (!el.classList || !el.classList.contains("modal")) continue;
-      if (!el.id) continue;
-
-      const display = el.style.display;
-      const isShown = display === "flex" || display === "block";
-      const isTracked = ModalManager.isOpen(el.id);
-
-      if (isShown && !isTracked) {
-        // Modal was shown via direct DOM — auto-track it with proper z-index
-        const newZIndex = ModalManager.nextZIndex();
-        el.style.zIndex = newZIndex;
-        ModalManager.openModals.push({
-          id: el.id,
-          modal: el,
-          zIndex: newZIndex,
-          options: { closeOnBackdrop: true, onOpen: null, onClose: null },
-          openedAt: Date.now(),
-        });
-        console.log(`📂 Auto-tracked modal: ${el.id} (z-index: ${newZIndex})`);
-      } else if (!isShown && isTracked) {
-        // Modal was hidden via direct DOM — remove from stack
-        const idx = ModalManager.openModals.findIndex((m) => m.id === el.id);
-        if (idx !== -1) ModalManager.openModals.splice(idx, 1);
-        console.log(`📂 Auto-untracked modal: ${el.id}`);
+      if (mutation.type === "attributes" && mutation.attributeName === "style") {
+        trackIfShown(mutation.target);
+      } else if (mutation.type === "childList") {
+        for (const node of mutation.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.classList && node.classList.contains("modal")) {
+            trackIfShown(node);
+          }
+          if (node.querySelectorAll) {
+            node.querySelectorAll(".modal").forEach(trackIfShown);
+          }
+        }
       }
     }
   });
 
-  // Observe all current and future .modal elements for style changes
+  // Observe all current and future .modal elements for style changes and
+  // dynamically appended modals that are already visible.
   observer.observe(document.documentElement, {
     attributes: true,
     attributeFilter: ["style"],
+    childList: true,
     subtree: true,
   });
 

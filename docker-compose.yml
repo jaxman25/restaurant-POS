@@ -1,7 +1,7 @@
 # Restaurant POS — local container stack.
 #
 #   cp .env.example .env      # then fill in the secrets
-#   docker compose up -d db redis
+#   docker compose up -d db
 #   docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=0 \
 #     < schema.sql                          # first start: base tables
 #   docker compose run --rm app python tools/manage_db.py init
@@ -21,21 +21,16 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
       - db_data:/var/lib/postgresql/data
+    # Publish Postgres to the host on 5433 so host-run tests can reach the
+    # same database the app uses. 5432 stays free for a local host Postgres.
+    ports:
+      - "5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d restaurant_pos"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 10s
-
-  redis:
-    image: redis:7
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
 
   app:
     build: .
@@ -52,14 +47,13 @@ services:
       DB_NAME: restaurant_pos
       DB_USER: postgres
       DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      REDIS_HOST: redis
-      REDIS_URL: redis://redis:6379/0
+      # Single-worker app: no Socket.IO message_queue. Blank REDIS_URL so a
+      # value in .env cannot enable a Redis queue that has no Redis service.
+      REDIS_URL: ""
     ports:
       - "5000:5000"
     depends_on:
       db:
-        condition: service_healthy
-      redis:
         condition: service_healthy
 
 volumes:

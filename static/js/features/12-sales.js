@@ -2615,70 +2615,6 @@ async function saveQuickIngredient() {
   }
 }
 
-// Update loadMenuItemsForDisplay to show recipe status
-function displayMenuItems(items) {
-  const list = document.getElementById("menu-items-list");
-  if (!list) return;
-
-  if (!items || items.length === 0) {
-    list.innerHTML =
-      '<div class="empty-state">No menu items yet. Add your first item above.</div>';
-    return;
-  }
-
-  let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
-
-  items.forEach((item) => {
-    const safeName = escapeHtml(item.name);
-    const safeCategory = escapeHtml(item.category);
-    const safePrice = escapeHtml(formatPrice(item.price));
-
-    // Get recipe status
-    const hasRecipe = item.ingredient_count > 0;
-    const recipeBadge = hasRecipe
-      ? '<span class="badge-success" style="margin-left: 8px;"><i class="fas fa-check"></i> Recipe Ready</span>'
-      : '<span class="badge-warning" style="margin-left: 8px;"><i class="fas fa-exclamation-triangle"></i> No Recipe</span>';
-
-    html += `<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border: 1px solid #e0e0e0; border-radius: 8px;" data-item-id="${item.id}">`;
-    html += '<div style="display: flex; align-items: center; gap: 15px;">';
-    html +=
-      '<div style="width: 40px; height: 40px; background: #e8f5e9; border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
-    html +=
-      '<i class="fas fa-utensils" style="color: #27ae60; font-size: 20px;"></i>';
-    html += "</div>";
-    html += "<div>";
-    html += `<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">${safeName}${recipeBadge}</div>`;
-    html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
-    html += `<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">${safeCategory}</span>`;
-    if (hasRecipe) {
-      html += `<span style="color: #7f8c8d; font-size: 12px;"><i class="fas fa-list-ul"></i> ${item.ingredient_count} ingredients</span>`;
-    }
-    html += "</div>";
-    html += "</div>";
-    html += "</div>";
-    html += '<div style="display: flex; align-items: center; gap: 20px;">';
-    html += `<span style="font-weight: bold; color: #27ae60; font-size: 20px;">${safePrice}</span>`;
-    html += `<button class="btn-sm btn-info" onclick="manageRecipe(${item.id}, '${safeName}')" title="Manage Recipe">`;
-    html += '<i class="fas fa-list-ul"></i> Recipe';
-    html += "</button>";
-    html += `<button class="delete-menu-item-btn" data-item-id="${item.id}" data-item-name="${safeName}" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">`;
-    html += '<i class="fas fa-trash"></i>';
-    html += "</button>";
-    html += "</div>";
-    html += "</div>";
-  });
-
-  html += "</div>";
-  list.innerHTML = safeHtml(html);
-
-  // Attach event listeners
-  const deleteButtons = list.querySelectorAll(".delete-menu-item-btn");
-  deleteButtons.forEach((btn) => {
-    btn.removeEventListener("click", handleDeleteClick);
-    btn.addEventListener("click", handleDeleteClick);
-  });
-}
-
 // Manage recipe for existing menu item
 window.manageRecipe = async function (menuItemId, itemName) {
   console.log("🔧 Opening recipe management for:", itemName, "ID:", menuItemId);
@@ -2694,6 +2630,9 @@ window.manageRecipe = async function (menuItemId, itemName) {
   // Remove existing modal if present
   const existingModal = document.getElementById("recipe-management-modal");
   if (existingModal) {
+    if (ModalManager.isOpen("recipe-management-modal")) {
+      ModalManager.close("recipe-management-modal");
+    }
     existingModal.remove();
   }
 
@@ -2703,7 +2642,6 @@ window.manageRecipe = async function (menuItemId, itemName) {
   modal.className = "modal";
   modal.setAttribute("role", "dialog");
   modal.setAttribute("aria-modal", "true");
-  modal.style.display = "flex";
 
   modal.innerHTML = `
     <div class="modal-content" style="max-width: 650px;">
@@ -2767,6 +2705,10 @@ window.manageRecipe = async function (menuItemId, itemName) {
 
   document.body.appendChild(modal);
 
+  // Open through the modal manager so it stacks above the Menu Management
+  // modal it was launched from and receives focus.
+  ModalManager.open("recipe-management-modal");
+
   // Add event listener to close when clicking backdrop
   modal.addEventListener("click", function (e) {
     if (e.target === modal) {
@@ -2798,68 +2740,11 @@ window.manageRecipe = async function (menuItemId, itemName) {
   }, 300);
 };
 
-// Show recipe management modal
-async function showRecipeManagementModal(menuItemId, itemName) {
-  // Create modal if it doesn't exist
-  let modal = document.getElementById("recipe-management-modal");
-  if (!modal) {
-    modal = document.createElement("div");
-    modal.id = "recipe-management-modal";
-    modal.className = "modal";
-    modal.innerHTML = `
-            <div class="modal-content" style="max-width: 600px;">
-                <div class="modal-header modal-header-brown">
-                    <h3 id="recipe-modal-title"><i class="fas fa-list-ul"></i> Manage Recipe</h3>
-                    <button class="close" onclick="closeRecipeManagementModal()">&times;</button>
-                </div>
-                <div class="modal-body">
-                    <div id="recipe-item-name" style="font-size: 18px; font-weight: bold; margin-bottom: 15px;"></div>
-                    
-                    <h4>Current Ingredients</h4>
-                    <div id="current-recipe-ingredients" style="margin-bottom: 20px;">
-                        <div class="loading">Loading ingredients...</div>
-                    </div>
-                    
-                    <div style="border-top: 1px solid #e0e0e0; margin: 15px 0;"></div>
-                    
-                    <h4>Add Ingredient</h4>
-                    <div class="add-ingredient-row" style="display: flex; gap: 10px; align-items: flex-end;">
-                        <div class="form-group" style="flex: 2; margin: 0;">
-                            <select id="recipe-ingredient-select" class="form-control">
-                                <option value="">-- Select ingredient --</option>
-                            </select>
-                        </div>
-                        <div class="form-group" style="flex: 1; margin: 0;">
-                            <input type="number" id="recipe-ingredient-qty" class="form-control" step="0.01" min="0.01" placeholder="Quantity">
-                        </div>
-                        <div class="form-group" style="flex: 0.8; margin: 0;">
-                            <input type="text" id="recipe-ingredient-unit" class="form-control" placeholder="Unit" readonly>
-                        </div>
-                        <button class="btn-sm btn-primary" onclick="addIngredientToRecipe(${menuItemId})">
-                            <i class="fas fa-plus"></i> Add
-                        </button>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn btn-secondary" onclick="closeRecipeManagementModal()">Close</button>
-                </div>
-            </div>
-        `;
-    document.body.appendChild(modal);
-  }
-
-  document.getElementById("recipe-item-name").textContent = itemName;
-  document.getElementById("recipe-management-modal").style.display = "flex";
-
-  // Load current ingredients
-  await loadRecipeIngredients(menuItemId);
-
-  // Load available ingredients for dropdown
-  await loadIngredientsForRecipeDropdown(menuItemId);
-}
-
 // Close recipe management modal
 window.closeRecipeManagementModal = function () {
+  if (ModalManager.isOpen("recipe-management-modal")) {
+    ModalManager.close("recipe-management-modal");
+  }
   const modal = document.getElementById("recipe-management-modal");
   if (modal) {
     modal.style.display = "none";
@@ -2870,6 +2755,12 @@ window.closeRecipeManagementModal = function () {
 
 // Quick add ingredient for recipe modal
 window.showQuickAddIngredientModalForRecipe = function () {
+  // Remember the menu item across the close: closeRecipeManagementModal()
+  // clears window.currentEditingRecipeItemId.
+  const menuItemId = window.currentEditingRecipeItemId;
+  const nameDisplay = document.getElementById("recipe-item-name-display");
+  const itemName = nameDisplay ? nameDisplay.textContent : "";
+
   window.closeRecipeManagementModal();
 
   document.getElementById("quick-ingredient-name").value = "";
@@ -2880,17 +2771,12 @@ window.showQuickAddIngredientModalForRecipe = function () {
   document.getElementById("quick-add-ingredient-modal").style.display = "flex";
 
   window.afterQuickAddCallback = async function () {
-    if (window.currentEditingRecipeItemId) {
-      const menuItem = menuItems.find(
-        (i) => i.id === window.currentEditingRecipeItemId,
-      );
-      if (menuItem) {
-        await window.manageRecipe(
-          window.currentEditingRecipeItemId,
-          menuItem.name,
-        );
-      }
-    }
+    if (!menuItemId) return;
+    const menuItem = menuItems.find((i) => i.id == menuItemId);
+    await window.manageRecipe(
+      menuItemId,
+      (menuItem && menuItem.name) || itemName,
+    );
   };
 };
 
@@ -3007,7 +2893,7 @@ window.loadRecipeIngredients = async function (menuItemId) {
           : "";
 
       html += `
-        <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px; background: white; border-radius: 8px; border-left: 4px solid #27ae60; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+        <div data-recipe-ingredient-row="${ing.id}" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; background: white; border-radius: 8px; border-left: 4px solid #27ae60; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
           <div>
             <strong style="font-size: 14px;">${escapeHtml(ing.inventory_name)}</strong>
             <span style="color: #2c3e50; margin-left: 10px; background: #ecf0f1; padding: 2px 8px; border-radius: 12px;">${ing.quantity} ${escapeHtml(ing.unit)}</span>
@@ -3016,6 +2902,13 @@ window.loadRecipeIngredients = async function (menuItemId) {
               <i class="fas fa-boxes"></i> Current stock: ${ing.current_stock || 0} ${escapeHtml(ing.inventory_unit || "")}
               ${ing.cost ? ` | <i class="fas fa-money-bill-wave"></i> Cost: ${formatPrice(ing.cost)}/${escapeHtml(ing.inventory_unit || "")}` : ""}
             </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+            <input type="number" id="recipe-qty-input-${ing.id}" class="form-control recipe-qty-input" data-recipe-ingredient-id="${ing.id}" value="${ing.quantity}" step="0.01" min="0.01" aria-label="Quantity for ${escapeHtml(ing.inventory_name)}" style="width: 90px; font-size: 13px; padding: 4px 6px;">
+            <span style="color: #2c3e50; font-size: 13px;">${escapeHtml(ing.unit)}</span>
+            <button class="btn-sm btn-success recipe-qty-save-btn" data-save-recipe-id="${ing.id}" onclick="window.updateRecipeIngredientQuantity(${ing.id})" style="padding: 4px 10px;" title="Save quantity">
+              <i class="fas fa-save"></i> Save
+            </button>
           </div>
           <button class="btn-sm btn-danger" onclick="window.removeRecipeIngredient(${ing.id})" style="padding: 6px 12px;" title="Remove ingredient">
             <i class="fas fa-trash"></i> Remove
@@ -3034,6 +2927,63 @@ window.loadRecipeIngredients = async function (menuItemId) {
           <i class="fas fa-exclamation-triangle"></i> Failed to load ingredients. Please try again.
         </div>
       `;
+    }
+  }
+};
+
+// Update the quantity of an existing recipe ingredient
+window.updateRecipeIngredientQuantity = async function (ingredientId) {
+  const input = document.getElementById(`recipe-qty-input-${ingredientId}`);
+  if (!input) {
+    showNotification("Quantity field not found. Please refresh and try again.", "error");
+    return;
+  }
+
+  const quantity = parseFloat(input.value);
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    showNotification("Please enter a valid quantity (greater than 0)", "warning");
+    return;
+  }
+
+  const saveBtn = document.querySelector(
+    `.recipe-qty-save-btn[data-save-recipe-id="${ingredientId}"]`,
+  );
+  let originalText = "";
+  if (saveBtn) {
+    originalText = saveBtn.innerHTML;
+    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+    saveBtn.disabled = true;
+  }
+
+  try {
+    const response = await fetch(`/api/recipe-ingredients/${ingredientId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ quantity: quantity }),
+    });
+    const data = await response.json();
+
+    if (!data.success) {
+      throw new Error(data.error || "Failed to update quantity");
+    }
+
+    showNotification("✅ Quantity updated!", "success");
+
+    const menuItemId = window.currentEditingRecipeItemId;
+    if (menuItemId) {
+      await window.loadRecipeIngredients(menuItemId);
+    }
+  } catch (error) {
+    console.error("Error updating recipe ingredient quantity:", error);
+    showNotification(
+      "❌ " + (error.message || "Failed to update quantity"),
+      "error",
+    );
+  } finally {
+    if (saveBtn) {
+      saveBtn.innerHTML = originalText;
+      saveBtn.disabled = false;
     }
   }
 };

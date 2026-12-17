@@ -465,10 +465,10 @@ function displayMenuItems(items) {
     html += "</div>";
     html += '<div style="display: flex; align-items: center; gap: 20px;">';
     html += `<span style="font-weight: bold; color: #27ae60; font-size: 20px;">${safePrice}</span>`;
-    html += `<button class="btn-sm btn-info" onclick="manageRecipe(${item.id}, '${safeName}')" title="Manage Recipe">`;
+    html += `<button class="btn-sm btn-info recipe-menu-item-btn" data-recipe-item-id="${item.id}" data-recipe-item-name="${safeName}" title="Manage Recipe">`;
     html += '<i class="fas fa-list-ul"></i> Recipe';
     html += "</button>";
-    html += `<button class="delete-menu-item-btn" data-item-id="${item.id}" data-item-name="${safeName}" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">`;
+    html += `<button class="delete-menu-item-btn" data-delete-item-id="${item.id}" data-item-name="${safeName}" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">`;
     html += '<i class="fas fa-trash"></i>';
     html += "</button>";
     html += "</div>";
@@ -484,6 +484,24 @@ function displayMenuItems(items) {
     btn.removeEventListener("click", handleDeleteClick);
     btn.addEventListener("click", handleDeleteClick);
   });
+  const recipeButtons = list.querySelectorAll(".recipe-menu-item-btn");
+  recipeButtons.forEach((btn) => {
+    btn.removeEventListener("click", handleRecipeClick);
+    btn.addEventListener("click", handleRecipeClick);
+  });
+}
+
+// Separate handler function for recipe clicks
+function handleRecipeClick(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  const button = event.currentTarget;
+  const itemId = button.getAttribute("data-recipe-item-id");
+  const itemName = button.getAttribute("data-recipe-item-name");
+
+  if (itemId) {
+    window.manageRecipe(parseInt(itemId), itemName);
+  }
 }
 
 // Separate handler function for delete clicks
@@ -491,7 +509,7 @@ function handleDeleteClick(event) {
   event.preventDefault();
   event.stopPropagation();
   const button = event.currentTarget;
-  const itemId = button.getAttribute("data-item-id");
+  const itemId = button.getAttribute("data-delete-item-id");
   const itemName = button.getAttribute("data-item-name");
 
   if (itemId) {
@@ -600,7 +618,7 @@ async function deleteMenuItem(itemId) {
   }
 
   // Show loading state on the delete button
-  const deleteBtn = document.querySelector(`button[data-item-id="${itemId}"]`);
+  const deleteBtn = document.querySelector(`button.delete-menu-item-btn[data-delete-item-id="${itemId}"]`);
   let originalText = "";
   if (deleteBtn) {
     originalText = deleteBtn.innerHTML;

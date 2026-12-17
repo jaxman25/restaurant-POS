@@ -10,9 +10,11 @@ A modern, feature-rich Point of Sale system designed specifically for restaurant
 - [Installation](#installation)
 - [Configuration](#configuration)
 - [Running the Application](#running-the-application)
+- [Deployment (documented, not yet executed)](#deployment-documented-not-yet-executed)
+- [Known Limitations](#known-limitations)
 - [Database Setup](#database-setup)
 - [Database Backup & Restore](#database-backup--restore)
-- [Automated Tests](#automated-tests)
+- [Testing](#testing)
 - [User Guide](#user-guide)
 - [API Endpoints](#api-endpoints)
 - [M-Pesa Integration](#m-pesa-integration)
@@ -58,8 +60,7 @@ A modern, feature-rich Point of Sale system designed specifically for restaurant
 | Authentication | PIN-based with SHA-256 hashing |
 | Realtime | WebSocket (Flask-SocketIO + eventlet) |
 | Payments | Safaricom M-Pesa STK Push (encrypted) |
-| Message Queue | Redis (Socket.IO events across Gunicorn workers) |
-| Rate Limiting | Flask-Limiter with Redis backend |
+| Rate Limiting | In-memory rate limiter (per process) |
 | Security | Flask-Talisman, Flask-WTF, bleach, cryptography |
 | Icons | Font Awesome 6 |
 | PDF Reports | ReportLab |
@@ -156,7 +157,7 @@ restaurant-pos/
 │   ├── BUGS.md             # Bug documentation
 │   ├── BUG_FIXES.md        # Proposed bug fixes
 │   ├── TESTING_STRATEGY.md # Phased plan per feature area
-│   ├── TEST_PROGRESS.md    # Test results (140 tests)
+│   ├── TEST_PROGRESS.md    # Test results (144 tests)
 │   ├── FUNCTION_REFERENCE.md # Function reference
 │   └── assets/             # Logo and printable documentation
 ├── logs/                   # Application logs
@@ -173,11 +174,10 @@ single-file version if the split ever needs to be backed out.
 
 - Python 3.11 or higher
 - PostgreSQL 14 or higher
-- Redis (Socket.IO message queue, rate limiting, and caching)
 - Git (optional)
 
 To deploy with Docker, the Python and PostgreSQL steps below are not needed:
-Compose builds the app image and starts PostgreSQL and Redis for you. Follow
+Compose builds the app image and starts PostgreSQL and the app for you. Follow
 [Production Mode](#production-mode) instead.
 
 ### Step 1: Clone the Repository
@@ -225,11 +225,6 @@ DB_PASSWORD=your_secure_password
 SECRET_KEY=your_secret_key_here
 PRODUCTION=false
 
-# Redis (for caching, rate limiting, Socket.IO message queue)
-REDIS_HOST=localhost
-REDIS_PORT=6379
-REDIS_URL=redis://localhost:6379/0
-
 # M-Pesa (optional)
 MPESA_DEFAULT_ENVIRONMENT=sandbox
 MPESA_ENCRYPTION_KEY=your_encryption_key
@@ -269,7 +264,6 @@ psql -U postgres -d restaurant_pos -f schema.sql
 | `DB_PASSWORD` | Yes | Database password |
 | `SECRET_KEY` | Yes | Flask secret key for sessions |
 | `PRODUCTION` | No | Set to `true` for production (enables HTTPS cookies) |
-| `REDIS_URL` | No | Redis URL for caching and rate limiting |
 | `DB_MIN_CONNECTIONS` | No | Min connection pool size (default: 2) |
 | `DB_MAX_CONNECTIONS` | No | Max connection pool size (default: 20) |
 | `LOGIN_RATE_LIMIT` | No | Login attempts allowed per IP per window (default: 5) |
@@ -289,15 +283,30 @@ python run.py
 
 The application will be available at `http://127.0.0.1:5001`.
 
+### Dev Setup (Host Tools + Docker Database)
+
+The dev database runs in Docker:
+
+```bash
+docker compose up -d db
+```
+
+Compose exposes it on host port `5433`. A host-installed PostgreSQL on `5432`
+is not used. Host-run tests and tools read `.env` and connect to
+`localhost:5433`. `DB_PASSWORD` in `.env` must match `POSTGRES_PASSWORD`.
+
+Inside the app container the connection uses `DB_HOST=db` on port `5432`
+internally. `DATABASE_URL` in `.env` is unused and can be deleted.
+
 ### Production Mode
 
-Docker Compose is the deployment path. `docker-compose.yml` runs PostgreSQL 15,
-Redis 7 and the app on port 5000. The database schema is not part of the image,
+Docker Compose is the deployment path. `docker-compose.yml` runs PostgreSQL 15
+and the app on port 5000. The database schema is not part of the image,
 so a new volume needs the bootstrap steps below one time.
 
 ```bash
 cp .env.example .env                 # fill in the secrets, incl. POSTGRES_PASSWORD
-docker compose up -d                 # db, redis and app
+docker compose up -d                 # db and app
 
 # New volume only. schema.sql creates the database itself, so its CREATE
 # DATABASE line reports "already exists" on the volume Compose made.
@@ -311,6 +320,8 @@ The app answers on `http://127.0.0.1:5000`. It uses Gunicorn with the eventlet
 worker. `gunicorn==23.0.0` is pinned in `requirements.txt` because Gunicorn 26
 removed the eventlet worker, and `-k eventlet` fails on it.
 
+Runs single-worker; to scale to multiple workers, add a Socket.IO message_queue backed by Redis.
+
 On PowerShell, `<` does not feed a file into `docker compose exec`. Pipe the
 file instead:
 
@@ -318,21 +329,121 @@ file instead:
 Get-Content schema.sql | docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=0
 ```
 
-Compose passes `DB_HOST=db`, `DB_PASSWORD=${POSTGRES_PASSWORD}` and
-`REDIS_HOST=redis` to the app container, so the app and the database always use
-the same password. To migrate inside an
-already running container instead, use
+Compose passes `DB_HOST=db` and `DB_PASSWORD=${POSTGRES_PASSWORD}` to the app
+container, so the app and the database always use the same password. It also
+blanks `REDIS_URL`, so a value in `.env` cannot enable a Redis queue. To
+migrate inside an already running container instead, use
 `docker compose exec app python tools/manage_db.py migrate`.
 
 To run without Docker:
 
 ```bash
 # Using Gunicorn + eventlet (Linux/Mac)
-gunicorn -w 4 -k eventlet -b 0.0.0.0:5000 run:app
+gunicorn -w 1 -k eventlet -b 0.0.0.0:5000 run:app
 
 # Using Waitress (Windows)
 waitress-serve --port=5000 run:app
 ```
+
+## Deployment (documented, not yet executed)
+
+> **Status: not yet executed.** This section describes the planned production
+> path. It has not been run on a VPS yet.
+
+The target is one VPS running Ubuntu 24.04 with about 2 GB RAM. The stack is
+PostgreSQL, the app container on port 5000, and Caddy as the reverse proxy.
+Caddy gets and renews a Let's Encrypt certificate automatically for the domain.
+
+### 1. Point the domain at the VPS
+
+- Create an A (and AAAA, if you use IPv6) record for your domain, for example
+  `pos.example.com`, pointing at the VPS public IP.
+- Open ports 80 and 443 in the VPS firewall. Caddy needs port 80 for the
+  certificate check. Do not open port 5000 to the internet.
+
+### 2. Get the code and configure `.env`
+
+```bash
+git clone https://github.com/jaxman25/restaurant-POS.git
+cd restaurant-POS
+cp .env.example .env
+```
+
+Edit `.env`:
+
+- `POSTGRES_PASSWORD`: a strong database password.
+- `SECRET_KEY`: generate a random value, for example
+  `python -c "import secrets; print(secrets.token_hex(32))"`.
+- `PRODUCTION=true`.
+- `MPESA_ENCRYPTION_KEY`: generate with `python tools/generate_key.py` if you
+  use M-Pesa.
+
+### 3. Fresh-volume bootstrap
+
+```bash
+docker compose up -d                 # db and app
+docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=0 < schema.sql
+docker compose run --rm app python tools/manage_db.py init
+docker compose run --rm migrate      # applies migrations 001–010
+```
+
+`schema.sql` creates the database itself, so its `CREATE DATABASE` line reports
+"already exists" on the volume Compose made. `ON_ERROR_STOP=0` skips that one
+message; the rest of the file loads cleanly. Run these commands only on a new
+volume. On PowerShell, pipe `schema.sql` into `docker compose exec -T db psql`
+instead of using `<`.
+
+### 4. Reverse proxy with Caddy
+
+Install Caddy from its official apt repository:
+
+```bash
+sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https curl
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo apt update
+sudo apt install -y caddy
+```
+
+Edit `/etc/caddy/Caddyfile` and replace the default site with:
+
+```
+pos.example.com {
+    reverse_proxy 127.0.0.1:5000
+}
+```
+
+Reload Caddy:
+
+```bash
+sudo systemctl reload caddy
+```
+
+Caddy answers HTTPS on port 443 and forwards traffic to the app on port 5000.
+Open the site at `https://pos.example.com` and finish the setup wizard.
+
+### 5. M-Pesa callback URL
+
+In **Settings → M-Pesa Settings**, set the callback URL to the public host:
+
+```
+https://pos.example.com/api/mpesa/callback
+```
+
+The URL must use the public domain, not `localhost` or an ngrok tunnel.
+
+## Known Limitations
+
+- **Single Gunicorn worker.** The app runs one eventlet worker. This is a
+  scalability ceiling: all requests share one process, so one slow report or
+  query stalls the till for every user. To scale to multiple workers, add a
+  Socket.IO `message_queue` backed by Redis and reinstall the `redis` Python
+  package, which was removed from `requirements.txt`.
+- **Multi-branch is not verified over a network.** Multi-branch was tested
+  in-process, but it has not been verified between two physical tills over a
+  network.
+- **No live deploy yet.** The deployment steps are documented, but they have
+  not been run on a real server.
 
 ## Database Backup & Restore
 
@@ -373,19 +484,20 @@ python tools/manage_db.py migrate --version 5  # migrate up to a version
 
 Migrations are in the `migrations/` directory (001–010), covering user preferences, barcodes, suppliers, email notifications, multi-branch fixes, granular permissions, and the per-branch restaurant info fix.
 
-## Automated Tests
+## Testing
 
-The suite has 140 tests. The structural guardrails use the standard-library
-runner, so nothing is added to `requirements.txt`:
+There are 144 unit/DB tests and 7 browser checks (plus the shared
+`tests/browser/run_all.js` runner). The structural guardrails use the
+standard-library runner, so nothing is added to `requirements.txt`:
 
 ```bash
-python -m unittest discover -v
+POS_SMOKE_PIN=<admin pin> python -m unittest discover -v
 ```
 
 On PowerShell, set the PIN with `$env:POS_SMOKE_PIN = "<pin>"`. The `set POS_SMOKE_PIN=<pin>` form is CMD syntax and silently does nothing in PowerShell.
 
 ```powershell
-$env:POS_SMOKE_PIN = "<pin>"
+$env:POS_SMOKE_PIN = "<admin pin>"
 python -m unittest discover -v
 ```
 
@@ -433,8 +545,8 @@ Two tiers need a database:
   and no sales leaking across branches.
 - Every suite that writes cleans up after itself through `tests/support.py`, and
 a full run leaves every table unchanged (checked by comparing row counts before
-and after). The full run is 140 tests. Without `POS_SMOKE_PIN` it is 63 tests
-with 77 skipped, so a green CI build means the read-only checks passed, not that
+and after). The full run is 144 tests. Without `POS_SMOKE_PIN` it is 63 tests
+with 81 skipped, so a green CI build means the read-only checks passed, not that
 the sale path ran.
 - `test_perf_phase11.py` — **opt-in**, asserts that the cost of an order does
 not grow with its line count (measured as table reads, not wall clock), that a
@@ -483,8 +595,8 @@ when a hidden chip is in an error state; the check also opens the menu, hits
 the dot, and confirms Escape closes it. Point it at a running app:
 
 ```bash
-node tests/browser/topbar_layout.js                 # APP_URL defaults to :5001
-APP_URL=http://127.0.0.1:5001 node tests/browser/topbar_layout.js
+node tests/browser/topbar_layout.js                 # APP_URL defaults to :5000
+APP_URL=http://127.0.0.1:5000 node tests/browser/topbar_layout.js
 ```
 
 It exits 0 when clean, 1 with the offending widths, and 2 when it cannot run.
@@ -503,7 +615,7 @@ and a duplicate id on every run and fails if it cannot detect them, so a clean
 report means something.
 
 ```bash
-node tests/browser/a11y_audit.js                    # APP_URL defaults to :5001
+node tests/browser/a11y_audit.js                    # APP_URL defaults to :5000
 ```
 
 It does not judge contrast, screen-reader output or reading order; those still
@@ -521,7 +633,7 @@ manager assigns `style.zIndex` itself, which is how the 360 profile came to be
 pinned to the bottom of the stack.
 
 ```bash
-node tests/browser/modal_stack.js                    # APP_URL defaults to :5001
+node tests/browser/modal_stack.js                    # APP_URL defaults to :5000
 ```
 
 `tests/browser/login_lockout.js` uses the same approach for the login screen:
@@ -531,12 +643,19 @@ wrong PINs, so it is safe to point at a live account.
 
 ### All browser checks
 
-`tests/browser/run_all.js` runs every check in `tests/browser/` one after
-another and gives one exit status, so a release pass is a single command:
+`tests/browser/run_all.js` runs all 7 browser checks in `tests/browser/` one
+after another and gives one exit status, so a release pass is a single command:
 
 ```bash
-node tests/browser/run_all.js                       # APP_URL defaults to :5001
-node tests/browser/run_all.js sidebar               # only matching files
+LOGIN_PIN=<admin pin> node tests/browser/run_all.js  # APP_URL defaults to http://127.0.0.1:5000
+node tests/browser/run_all.js sidebar                # only matching files
+```
+
+On PowerShell:
+
+```powershell
+$env:LOGIN_PIN = "<admin pin>"
+node tests/browser/run_all.js
 ```
 
 It prints PASS/FAIL per file and exits 1 if any of them failed.
@@ -557,8 +676,8 @@ reserved padding and background. It skips itself if that range holds a sale.
 
 Run through this before tagging a release:
 
-1. `python -m unittest discover` — green (database-gated tests may be skipped).
-2. `node tests/browser/run_all.js` — every browser check passes, including the
+1. `POS_SMOKE_PIN=<admin pin> python -m unittest discover` — green (database-gated tests may be skipped).
+2. `LOGIN_PIN=<admin pin> node tests/browser/run_all.js` — all 7 browser checks pass, including the
    menu manager's empty state (`menu_manager_empty.js`).
 3. `POS_SMOKE_PIN=<pin> python -m unittest tests.test_pos_flow -v` — the full
    sale path runs against a real database.
@@ -570,6 +689,13 @@ Run through this before tagging a release:
 7. Any credential that touched a log, script or commit is rotated.
 
 ## User Guide
+
+### Menu Management / Recipes
+
+In **Settings** → **Menu Management**, open the recipe for a menu item.
+Recipe ingredients can be added, removed, and their quantity edited in place:
+change the quantity in the row and click Save. Changes affect inventory
+deduction on sale.
 
 ### Adding Menu Items
 
@@ -626,6 +752,7 @@ Run through this before tagging a release:
 | `/api/menu-items` | GET/POST | List or create menu items |
 | `/api/menu-items/<id>` | DELETE | Delete a menu item |
 | `/api/menu-items/<id>/ingredients` | GET/POST | Manage recipe ingredients |
+| `/api/recipe-ingredients/<id>` | PUT | Update a recipe ingredient quantity |
 | `/api/inventory` | GET/POST | List or create inventory items |
 | `/api/inventory/<id>/receive` | POST | Receive stock |
 | `/api/inventory/<id>` | DELETE | Delete inventory item |

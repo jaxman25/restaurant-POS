@@ -21,8 +21,6 @@ services:
       DB_NAME: restaurant_pos
       DB_USER: postgres
       DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      REDIS_HOST: redis
-      REDIS_URL: redis://redis:6379/0
     command: ["python", "tools/manage_db.py", "migrate"]
     depends_on:
       db:

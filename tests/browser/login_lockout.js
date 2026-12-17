@@ -16,14 +16,14 @@
  *     python run.py
  *     node tests/browser/login_lockout.js
  *
- * Optional env: APP_URL (default http://127.0.0.1:5001), CHROME_PATH.
+ * Optional env: APP_URL (default http://127.0.0.1:5000), CHROME_PATH.
  */
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5001').replace(/\/$/, '');
+const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
 const PORT = 9334;
 const WRONG_PIN = '99999999';
 
@@ -116,13 +116,30 @@ const NOTICE = `(() => {
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Page.navigate', { url: APP_URL + '/' });
-    await sleep(6000);
 
     const evaluate = async expression => {
       const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-      if (exceptionDetails) throw new Error(exceptionDetails.text);
+      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
       return result.value;
     };
+
+    // Poll for a real page condition instead of waiting a fixed time: a boot
+    // request on a single worker can take longer than any guessed sleep.
+    const waitFor = async (expression, timeoutMs = 45000, intervalMs = 250) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        try {
+          if (await evaluate(expression)) return true;
+        } catch { /* the page may still be navigating */ }
+        await sleep(intervalMs);
+      }
+      return false;
+    };
+    const LOGIN_VISIBLE = `(() => {
+      const s = document.getElementById('login-screen');
+      return !!s && getComputedStyle(s).display !== 'none' && document.readyState === 'complete' && typeof login === 'function';
+    })()`;
+    await waitFor(LOGIN_VISIBLE, 45000);
 
     const failures = [];
     const check = (label, condition, detail) => {
@@ -139,7 +156,7 @@ const NOTICE = `(() => {
     // 1. A short PIN is refused before any request is made.
     await evaluate(clickDigits(['1', '2', '3', '4', '5']));
     await evaluate(PRESS_LOGIN);
-    await sleep(600);
+    await waitFor(`/6-8/.test(${NOTICE})`, 15000);
     let notice = await evaluate(NOTICE);
     check('five digits are refused', /6-8/.test(notice), notice);
 
@@ -147,9 +164,10 @@ const NOTICE = `(() => {
     await evaluate(`(() => { if (typeof clearPin === 'function') clearPin(); return true; })()`);
     let lockNotice = '';
     for (let attempt = 1; attempt <= 5; attempt++) {
+      const previousNotice = await evaluate(NOTICE);
       await evaluate(clickDigits(WRONG_PIN.split('')));
       await evaluate(PRESS_LOGIN);
-      await sleep(900);
+      await waitFor(`(() => { const n = ${NOTICE}; return n !== ${JSON.stringify(previousNotice)}; })()`, 15000);
       lockNotice = await evaluate(NOTICE);
       const display = await evaluate(`document.getElementById('pin-display').textContent.trim()`);
       if (attempt === 5) check('fifth failure reports a lockout', /lock/i.test(lockNotice), lockNotice);
@@ -160,7 +178,7 @@ const NOTICE = `(() => {
     const before = await evaluate(`(async () => (await fetch('/api/auth/me', { credentials: 'include' })).status)()`);
     await evaluate(clickDigits(WRONG_PIN.split('')));
     await evaluate(PRESS_LOGIN);
-    await sleep(700);
+    await waitFor(`/lock/i.test(${NOTICE})`, 15000);
     notice = await evaluate(NOTICE);
     const after = await evaluate(`(async () => (await fetch('/api/auth/me', { credentials: 'include' })).status)()`);
     check('locked screen refuses further attempts', /lock/i.test(notice), notice);
@@ -168,10 +186,10 @@ const NOTICE = `(() => {
 
     // 4. Reload clears the in-memory lock.
     await send('Page.navigate', { url: APP_URL + '/' });
-    await sleep(6000);
+    await waitFor(LOGIN_VISIBLE, 45000);
     await evaluate(clickDigits(['1', '2', '3', '4', '5']));
     await evaluate(PRESS_LOGIN);
-    await sleep(600);
+    await waitFor(`/6-8/.test(${NOTICE})`, 15000);
     notice = await evaluate(NOTICE);
     check('reload clears the lockout', /6-8/.test(notice), notice);
 

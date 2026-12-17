@@ -318,6 +318,59 @@ def add_menu_item_ingredient(menu_item_id):
             release_db_connection(conn)
 
 
+@bp.route('/api/recipe-ingredients/<int:ingredient_id>', methods=['PUT'])
+@login_required
+@granular_permission_required('menu.manage_recipes')
+def update_recipe_ingredient(ingredient_id):
+    """Update the quantity of an existing recipe ingredient"""
+    conn = None
+    try:
+        data = request.get_json(silent=True) or {}
+        raw_quantity = data.get('quantity')
+        if isinstance(raw_quantity, bool):
+            raw_quantity = None
+        try:
+            quantity = float(raw_quantity)
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'error': 'Quantity must be a positive number'}), 400
+        if not (quantity > 0) or quantity == float('inf'):
+            return jsonify({'success': False, 'error': 'Quantity must be a positive number'}), 400
+
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+
+        cur = conn.cursor()
+
+        # Get current branch ID from session
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            cur.close()
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
+        # Update only if the ingredient belongs to current branch
+        cur.execute(
+            "UPDATE recipe_ingredients SET quantity = %s WHERE id = %s AND branch_id = %s",
+            (quantity, ingredient_id, branch_id),
+        )
+        conn.commit()
+
+        if cur.rowcount == 0:
+            cur.close()
+            return jsonify({'success': False, 'error': 'Recipe ingredient not found'}), 404
+
+        cur.close()
+        logger.info(f"✅ Updated recipe ingredient {ingredient_id} quantity to {quantity}")
+        return jsonify({'success': True, 'id': ingredient_id, 'quantity': quantity})
+
+    except Exception as e:
+        logger.error(f"Error updating ingredient: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
 @bp.route('/api/recipe-ingredients/<int:ingredient_id>', methods=['DELETE'])
 @login_required
 @granular_permission_required('menu.manage_recipes')

@@ -12,7 +12,7 @@
  *     python run.py            # in another terminal
  *     node tests/browser/reports_empty_row.js
  *
- * Optional env: APP_URL (default http://127.0.0.1:5001), CHROME_PATH,
+ * Optional env: APP_URL (default http://127.0.0.1:5000), CHROME_PATH,
  * LOGIN_PIN (default 11111111, the development admin PIN).
  */
 const { spawn } = require('child_process');
@@ -20,7 +20,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5001').replace(/\/$/, '');
+const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
 const PIN = process.env.LOGIN_PIN || '11111111';
 const PORT = 9347;
 // Far enough back that a live database is unlikely to hold a sale in it; the

@@ -29,4 +29,4 @@ EXPOSE 5000
 # the process, so the patch lands before any networking library is imported.
 # Keep this the only entry point: do not run `python -m app` or wsgi:app here,
 # or the patch will be too late.
-CMD ["gunicorn", "-w", "4", "-k", "eventlet", "-b", "0.0.0.0:5000", "run:app"]
+CMD ["gunicorn", "-w", "1", "-k", "eventlet", "-b", "0.0.0.0:5000", "run:app"]

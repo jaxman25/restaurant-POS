@@ -10,7 +10,7 @@
  *     node tests/browser/run_all.js
  *     node tests/browser/run_all.js topbar
  *
- * Optional env: APP_URL (default http://127.0.0.1:5001), CHROME_PATH.
+ * Optional env: APP_URL (default http://127.0.0.1:5000), CHROME_PATH.
  */
 const { spawnSync } = require('child_process');
 const fs = require('fs');

@@ -274,8 +274,7 @@ def create_app():
     # Socket.IO handlers are registered on the shared instance at import time
     from app import websockets  # noqa: F401
 
-    socketio.init_app(
-        app,
+    socketio_kwargs = dict(
         cors_allowed_origins="*",
         async_mode='eventlet',
         logger=True,
@@ -285,11 +284,15 @@ def create_app():
         max_http_buffer_size=1e8,
         allow_upgrades=True,
         always_connect=True,
-        # Without a message queue each Gunicorn worker keeps its own client
-        # list, so an emit on one worker never reaches clients on another.
-        # Redis fans the emits out to every worker.
-        message_queue=os.environ.get('REDIS_URL')
     )
+    # Without a message queue each Gunicorn worker keeps its own client list,
+    # so an emit on one worker never reaches clients on another. Pass a queue
+    # only when REDIS_URL is non-empty; an unset or empty value must not create
+    # a Redis manager that retries publishing to a missing server.
+    redis_url = (os.environ.get('REDIS_URL') or '').strip()
+    if redis_url:
+        socketio_kwargs['message_queue'] = redis_url
+    socketio.init_app(app, **socketio_kwargs)
 
     register_blueprints(app)
 

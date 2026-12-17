@@ -16,14 +16,14 @@
  *     python run.py            # in another terminal
  *     node tests/browser/topbar_layout.js
  *
- * Optional env: APP_URL (default http://127.0.0.1:5001), CHROME_PATH.
+ * Optional env: APP_URL (default http://127.0.0.1:5000), CHROME_PATH.
  */
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5001').replace(/\/$/, '');
+const APP_URL = (process.env.APP_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
 const PORT = 9333;
 const WIDTHS = [1920, 1600, 1440, 1280, 1024, 900, 768, 480, 360];
 
