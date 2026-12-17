@@ -13,6 +13,24 @@ from app.services.mpesa import (
 
 bp = Blueprint('mpesa', __name__)
 
+# Shown to the cashier in the Process Payment modal. Technical failures
+# (connection errors, tracebacks, Safaricom internals) stay in the server log.
+MPESA_PAYMENT_ERROR = 'Payment request failed. Please check M-Pesa settings or try again.'
+
+_SAFE_STK_ERRORS = (
+    'Missing M-Pesa configuration',
+    'Invalid phone number',
+    'Request timeout',
+)
+
+
+def _public_stk_error(error):
+    """Return only messages that are safe and useful for a cashier to read."""
+    message = str(error or '').strip()
+    if message.startswith(_SAFE_STK_ERRORS):
+        return message
+    return MPESA_PAYMENT_ERROR
+
 @bp.route('/api/mpesa/config', methods=['GET'])
 @login_required
 @permission_required('settings')
@@ -573,11 +591,11 @@ def initiate_mpesa_payment():
             })
         else:
             logger.error(f"STK Push failed: {error}")
-            return jsonify({'success': False, 'error': error}), 400
+            return jsonify({'success': False, 'error': _public_stk_error(error)}), 400
         
     except Exception as e:
-        logger.error(f"STK Push error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        logger.exception(f"STK Push error: {e}")
+        return jsonify({'success': False, 'error': MPESA_PAYMENT_ERROR}), 500
     finally:
         if conn:
             release_db_connection(conn)
@@ -919,8 +937,8 @@ def query_mpesa_status():
             return jsonify({'success': False, 'error': 'Transaction not found'}), 404
         
     except Exception as e:
-        logger.error(f"Query status error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+        logger.exception(f"Query status error: {e}")
+        return jsonify({'success': False, 'error': MPESA_PAYMENT_ERROR}), 500
     finally:
         if conn:
             release_db_connection(conn)

@@ -400,13 +400,8 @@ window.processPayment = function () {
   // Load sections for table selection
   loadSectionsForSelection();
 
-  // IMPORTANT: Show the table selection modal
-  const modal = document.getElementById("table-selection-modal");
-  if (modal) {
-    modal.style.display = "flex";
-    bringModalToFront(modal);
-    console.log("✅ Table selection modal opened");
-  } else {
+  // Show the table selection modal through the shared modal manager
+  if (!ModalManager.open("table-selection-modal")) {
     console.error("❌ Table selection modal not found in DOM");
     showNotification("Error: Table selection not available", "error");
   }
@@ -681,18 +676,13 @@ window.confirmTableSelection = function () {
   // Close the table selection modal
   closeTableSelectionModal();
 
-  // NOW open the payment modal directly (DON'T call processPayment again!)
+  // NOW open the payment modal through the shared modal manager
+  // (DON'T call processPayment again!)
   tipAmount = 0;
   currentPaymentMethod = "cash";
   updatePaymentModal();
 
-  const paymentModal = document.getElementById("payment-modal");
-  if (paymentModal) {
-    paymentModal.style.display = "flex";
-    // Layer above any currently open modals
-    bringModalToFront(paymentModal);
-    console.log("✅ Payment modal opened directly");
-  }
+  ModalManager.open("payment-modal", { closeOnBackdrop: false });
 };
 
 /**
@@ -916,7 +906,7 @@ class OfflineSyncManager {
       modal.style.display = "flex";
       modal.innerHTML = `
                 <div class="modal-content" style="max-width: 500px;">
-                    <div class="modal-header modal-header-warning">
+                    <div class="modal-header modal-header-orange">
                         <h3><i class="fas fa-exclamation-triangle"></i> Sync Conflict Detected</h3>
                         <button class="close" onclick="this.closest('.modal').remove()">&times;</button>
                     </div>
@@ -1157,7 +1147,7 @@ function showConfirmDialog(title, message, options = {}) {
 
     modal.innerHTML = `
             <div class="modal-content" style="max-width: 450px;">
-                <div class="modal-header ${options.dangerous ? "modal-header-red" : "modal-header-warning"}">
+                <div class="modal-header ${options.dangerous ? "modal-header-red" : "modal-header-orange"}">
                     <h3>${escapeHtml(title)}</h3>
                     <button class="close" onclick="this.closest('.modal').remove()">&times;</button>
                 </div>

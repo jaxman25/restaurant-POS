@@ -136,7 +136,7 @@
     <!-- Manage Occupied Tables Modal -->
     <div id="occupied-tables-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="occupied-tables-title">
         <div class="modal-content" style="max-width: 600px;">
-            <div class="modal-header modal-header-warning" style="background: #f39c12;">
+            <div class="modal-header modal-header-orange">
                 <h3 id="occupied-tables-title"><i class="fas fa-clock"></i> Occupied Tables</h3>
                 <button class="close" onclick="closeOccupiedTablesModal()" aria-label="Close">&times;</button>
             </div>
@@ -157,24 +157,24 @@
 
     <!-- Table Selection Modal -->
     <div id="table-selection-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="table-selection-title">
-        <div class="modal-content table-selection-modal">
-            <div class="modal-header modal-header-blue">
+        <div class="modal-content">
+            <div class="modal-header modal-header-brown">
                 <h3 id="table-selection-title"><i class="fas fa-chair" style="margin-right: 10px;"></i> Select Dining Option</h3>
-                <button class="close" onclick="closeTableSelectionModal()" aria-label="Close">&times;</button>
+                <button type="button" class="close" onclick="closeTableSelectionModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
                 <!-- Order Type Selection -->
-                <div class="order-type-buttons">
-                    <button class="order-type-btn dine-in" onclick="selectOrderType('dine-in')" id="order-type-dinein">
-                        <i class="fas fa-chair"></i>
+                <div class="order-type-buttons" role="group" aria-label="Order type">
+                    <button type="button" class="order-type-btn dine-in" onclick="selectOrderType('dine-in')" id="order-type-dinein">
+                        <i class="fas fa-chair" aria-hidden="true"></i>
                         <span>Dine In</span>
                     </button>
-                    <button class="order-type-btn takeout" onclick="selectOrderType('takeout')" id="order-type-takeout">
-                        <i class="fas fa-bag-shopping"></i>
+                    <button type="button" class="order-type-btn takeout" onclick="selectOrderType('takeout')" id="order-type-takeout">
+                        <i class="fas fa-bag-shopping" aria-hidden="true"></i>
                         <span>Takeout</span>
                     </button>
-                    <button class="order-type-btn delivery" onclick="selectOrderType('delivery')" id="order-type-delivery">
-                        <i class="fas fa-truck"></i>
+                    <button type="button" class="order-type-btn delivery" onclick="selectOrderType('delivery')" id="order-type-delivery">
+                        <i class="fas fa-truck" aria-hidden="true"></i>
                         <span>Delivery</span>
                     </button>
                 </div>
@@ -226,12 +226,12 @@
                         <i class="fas fa-check-circle"></i>
                         <span id="selected-info-text">Selected: Dine In - Table 1</span>
                     </div>
-                    <button class="btn-sm btn-secondary" onclick="resetTableSelection()">Change</button>
+                    <button type="button" class="btn btn-secondary" onclick="resetTableSelection()">Change</button>
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeTableSelectionModal()">Cancel</button>
-                <button class="btn btn-primary" onclick="confirmTableSelection()" id="confirm-selection-btn" disabled>
+                <button type="button" class="btn btn-secondary" onclick="closeTableSelectionModal()">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="confirmTableSelection()" id="confirm-selection-btn" disabled>
                     <i class="fas fa-credit-card"></i> Proceed to Payment
                 </button>
             </div>

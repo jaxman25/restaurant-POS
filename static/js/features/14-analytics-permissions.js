@@ -4127,18 +4127,17 @@ function openTableSelectionModal() {
   // Load sections for dine-in
   loadSectionsForSelection();
 
-  // Show modal
-  document.getElementById("table-selection-modal").style.display = "flex";
+  // Show modal through the shared modal manager (stacking, focus, backdrop)
+  ModalManager.open("table-selection-modal");
 }
 
 // Close table selection modal
 window.closeTableSelectionModal = function () {
-  const modal = document.getElementById("table-selection-modal");
-  if (modal) {
-    modal.style.display = "none";
-    // Remove any backdrop if exists
-    const backdrops = document.querySelectorAll(".modal-backdrop");
-    backdrops.forEach((backdrop) => backdrop.remove());
+  if (ModalManager.isOpen("table-selection-modal")) {
+    ModalManager.close("table-selection-modal");
+  } else {
+    const modal = document.getElementById("table-selection-modal");
+    if (modal) modal.style.display = "none";
   }
   // Reset selections when closing without confirming
   selectedOrderType = null;
@@ -4682,16 +4681,11 @@ async function confirmTableSelection() {
   // Close the table selection modal
   closeTableSelectionModal();
 
-  // Now open the payment modal
+  // Now open the payment modal through the shared modal manager
   tipAmount = 0;
   currentPaymentMethod = "cash";
   updatePaymentModal();
 
-  const paymentModal = document.getElementById("payment-modal");
-  if (paymentModal) {
-    paymentModal.style.display = "flex";
-    // Layer above any currently open modals
-    bringModalToFront(paymentModal);
-  }
+  ModalManager.open("payment-modal", { closeOnBackdrop: false });
 }
 

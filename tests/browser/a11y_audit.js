@@ -172,6 +172,59 @@ const MODAL_PROBE = `(() => {
   return results;
 })()`;
 
+// The two POS modals must use the shared header, backdrop, focus, sticky
+// footer, internal scroll and equal-height option cards.
+const POS_MODALS_PROBE = `(() => {
+  const issues = [];
+  const menuHeader = document.querySelector('#menu-management-modal .modal-header');
+  const sharedHeaderBg = menuHeader ? getComputedStyle(menuHeader).backgroundColor : null;
+  for (const id of ['table-selection-modal', 'payment-modal']) {
+    const modal = document.getElementById(id);
+    if (!modal) { issues.push(id + ' is missing'); continue; }
+    if (typeof ModalManager !== 'undefined') ModalManager.open(id);
+    else modal.style.display = 'flex';
+    const content = modal.querySelector('.modal-content');
+    if (content && content.getAnimations) {
+      try { content.getAnimations({ subtree: true }).forEach(a => a.finish()); } catch (e) {}
+    }
+    const header = content && content.querySelector('.modal-header');
+    if (!header) issues.push(id + ': no shared .modal-header');
+    else {
+      if (!header.classList.contains('modal-header')) issues.push(id + ': header lacks .modal-header');
+      if (getComputedStyle(header).backgroundColor !== sharedHeaderBg) {
+        issues.push(id + ': header is not the shared orange used by Menu Management');
+      }
+    }
+    const modalCss = getComputedStyle(modal);
+    if (modalCss.position !== 'fixed' || modalCss.backgroundColor === 'rgba(0, 0, 0, 0)' || modalCss.backgroundColor === 'transparent') {
+      issues.push(id + ': no backdrop behind the dialog');
+    }
+    const body = content && content.querySelector('.modal-body');
+    if (!body || getComputedStyle(body).overflowY !== 'auto') issues.push(id + ': body does not scroll internally');
+    const footer = content && content.querySelector('.modal-footer');
+    if (!footer || getComputedStyle(footer).position !== 'sticky') issues.push(id + ': footer is not sticky');
+    const buttons = footer ? [...footer.querySelectorAll('button')] : [];
+    const has = (text, cls) => buttons.some(b => b.textContent.includes(text) && b.classList.contains(cls));
+    if (id === 'table-selection-modal') {
+      if (!has('Proceed to Payment', 'btn-primary')) issues.push(id + ': Proceed to Payment is not primary');
+      if (!has('Cancel', 'btn-secondary')) issues.push(id + ': Cancel is not secondary');
+      const cards = [...modal.querySelectorAll('.order-type-btn')].map(b => Math.round(b.getBoundingClientRect().height));
+      if (cards.length !== 3 || Math.max(...cards) - Math.min(...cards) > 1) {
+        issues.push(id + ': option cards are not equal height (' + JSON.stringify(cards) + ')');
+      }
+    } else {
+      if (!has('Complete Payment', 'btn-primary')) issues.push(id + ': Complete Payment is not primary');
+      if (!has('Cancel', 'btn-secondary')) issues.push(id + ': Cancel is not secondary');
+    }
+    const focus = document.activeElement && document.activeElement.closest
+      ? (document.activeElement.closest('.modal') || {}).id || null : null;
+    if (focus !== id) issues.push(id + ': did not receive focus after open');
+    if (typeof ModalManager !== 'undefined' && ModalManager.isOpen(id)) ModalManager.close(id);
+    else modal.style.display = 'none';
+  }
+  return issues;
+})()`;
+
 const I18N_PROBE = `(() => {
   const langs = Object.keys(languageData);
   const en = Object.keys(languageData.en);
@@ -377,11 +430,16 @@ const I18N_PROBE = `(() => {
 
     // ---- modals per width --------------------------------------------
     const modalRows = [];
+    let posModalIssues = 0;
     for (const width of WIDTHS) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
       await sleep(300);
       const page = await evaluate(PROBE);
       if (page.pageOverflow > 0) failures.push(`${width}px: page scrolls sideways by ${page.pageOverflow}px`);
+
+      const posIssues = await evaluate(POS_MODALS_PROBE);
+      posModalIssues += posIssues.length;
+      for (const issue of posIssues) failures.push(`${width}px: ${issue}`);
 
       const modals = await evaluate(MODAL_PROBE);
       for (const m of modals) {
@@ -412,6 +470,7 @@ const I18N_PROBE = `(() => {
     console.log(`focus     ${focus.filter(f => f.ring).length}/${focus.length} tab stops show a ring` +
       (focus.length ? ` (${focus.map(f => f.text || f.el).slice(0, 5).join(', ')}...)` : ''));
     console.log(`modals    ${modalRows.length} fitting problem(s) across ${WIDTHS.length} widths`);
+    console.log(`POS modals table-selection + payment: ${posModalIssues} style/fit problem(s)`);
     if (dash.duplicateIds.length) console.log(`  duplicate ids: ${dash.duplicateIds.slice(0, 8).join(', ')}`);
     if (pageErrors.length) console.log(`page errors: ${pageErrors.slice(0, 3).join(' | ')}`);
 

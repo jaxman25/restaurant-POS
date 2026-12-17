@@ -341,5 +341,50 @@ pass.
 
 ---
 
-**Document Version:** 1.2
+### 11. M-Pesa STK Push returned 500 on every request
+
+**Files:** `app/services/mpesa.py`, `app/api/mpesa.py`
+
+**Symptom:** every STK Push ended with a 500. The log showed
+`POST /mpesa/stkpush/v1/processrequest` returning 500 several times, then
+`Max retries exceeded ... ResponseError('too many 500 error responses')`.
+The access token request (`GET /oauth/v1/generate`) returned 200 every time.
+
+**Root cause:** three problems in the saved M-Pesa settings and the request:
+
+1. The sandbox shortcode was `174679`. The documented sandbox Lipa na M-Pesa
+   shortcode is `174379`, so the shortcode and passkey did not match.
+2. The 14-digit STK timestamp used `datetime.now()` while the container runs
+   in UTC. Safaricom expects East Africa Time (UTC+3).
+3. The saved callback URL was a placeholder (`https://example.com/mpesa/callback`).
+
+**Fix:**
+
+- Added `mpesa_timestamp(now=None)` in `app/services/mpesa.py`. It builds the
+  14-digit timestamp in East Africa Time (`UTC+3`). STK Push now uses it.
+- Added `transaction_description(business_name)`. An empty `business_name`
+  now falls back to `Restaurant POS` instead of producing
+  `Payment for `.
+- The sandbox shortcode was changed from `174679` to `174379` in the branch
+  M-Pesa settings.
+- STK errors are now sanitized in `app/api/mpesa.py`. The cashier sees
+  `Payment request failed. Please check M-Pesa settings or try again.` while
+  the technical detail goes to the server log.
+- Added 2 tests in `tests/test_mpesa_phase8.py` for the EAT timestamp and the
+  empty `business_name` fallback.
+
+**Verified:** STK Push initiation now works end-to-end against the Safaricom
+sandbox: token 200, `POST /mpesa/stkpush/v1/processrequest` 200, `ResponseCode`
+0, phone prompt received, and the transaction recorded as pending
+(e.g. `ws_CO_...`).
+
+**Not verified live:** callback settlement. Safaricom can only call a public
+HTTPS callback URL, and the active config still has the placeholder
+`https://example.com/mpesa/callback`. Callback handling, underpayment and
+replay are covered by unit tests in `tests/test_mpesa_phase8.py`. Use a tunnel
+or deploy to a VPS with a real HTTPS callback URL to complete the flow live.
+
+---
+
+**Document Version:** 1.3
 **Last Updated:** December 17, 2026

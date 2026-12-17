@@ -587,6 +587,23 @@ function selectPaymentMethod(method) {
   }
 }
 
+// Never show raw connection/exception text to the cashier.
+const MPESA_GENERIC_ERROR =
+  "Payment request failed. Please check M-Pesa settings or try again.";
+
+function friendlyMpesaError(message) {
+  const raw = String(message || "").trim();
+  if (!raw) return MPESA_GENERIC_ERROR;
+  if (
+    /HTTPSConnectionPool|Max retries|ResponseError|ConnectionError|Connection\s+refused|Traceback|urllib3|Name or service not known|timed out|Timeout/i.test(
+      raw,
+    )
+  ) {
+    return MPESA_GENERIC_ERROR;
+  }
+  return raw;
+}
+
 async function initiateMpesaPayment() {
   const phoneInput = document.getElementById("mpesa-phone");
   const amountDisplay = document.getElementById("payment-total");
@@ -641,10 +658,10 @@ async function initiateMpesaPayment() {
     const data = await response.json().catch(() => null);
 
     if (!response.ok) {
-      const errMsg = data?.error || `Server error (${response.status})`;
+      const errMsg = friendlyMpesaError(data?.error);
       showNotification(errMsg, "error");
       statusDiv.className = "alert alert-danger";
-      statusDiv.innerHTML = `<i class="fas fa-exclamation-triangle"></i> ${errMsg}`;
+      statusDiv.innerHTML = `<i class="fas fa-exclamation-triangle"></i> ${escapeHtml(errMsg)}`;
       payBtn.innerHTML = originalText;
       payBtn.disabled = false;
       return;
@@ -668,9 +685,10 @@ async function initiateMpesaPayment() {
       // Start polling for payment status
       startMpesaPolling(currentCheckoutRequestId);
     } else {
+      const errMsg = friendlyMpesaError(data?.error);
       statusDiv.className = "alert alert-danger";
-      statusDiv.innerHTML = `<i class="fas fa-exclamation-triangle"></i> ${data.error}`;
-      showNotification(data.error, "error");
+      statusDiv.innerHTML = `<i class="fas fa-exclamation-triangle"></i> ${escapeHtml(errMsg)}`;
+      showNotification(errMsg, "error");
       payBtn.innerHTML = originalText;
       payBtn.disabled = false;
     }
@@ -730,7 +748,7 @@ function startMpesaPolling(checkoutRequestId) {
 
           const statusDiv = document.getElementById("mpesa-payment-status");
           statusDiv.className = "alert alert-danger";
-          statusDiv.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Payment failed: ${data.result_desc}`;
+          statusDiv.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Payment failed: ${escapeHtml(friendlyMpesaError(data.result_desc))}`;
 
           showNotification("Payment failed. Please try again.", "error");
 

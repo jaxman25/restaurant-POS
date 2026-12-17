@@ -7,7 +7,7 @@ import json
 import base64
 import requests
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from cryptography.fernet import Fernet
@@ -127,6 +127,25 @@ def generate_password(shortcode, passkey, timestamp):
     return base64.b64encode(data_to_encode.encode()).decode('utf-8')
 
 
+# Safaricom expects the STK Timestamp in East Africa Time (UTC+3), even when
+# the server runs in UTC.
+EAT = timezone(timedelta(hours=3))
+
+
+def mpesa_timestamp(now=None):
+    """Return the 14-digit STK Timestamp in East Africa Time."""
+    now = now or datetime.now(EAT)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    return now.astimezone(EAT).strftime('%Y%m%d%H%M%S')
+
+
+def transaction_description(business_name):
+    """Build TransactionDesc, falling back when the business name is empty."""
+    name = (business_name or '').strip() or 'Restaurant POS'
+    return f'Payment for {name[:13]}'
+
+
 def initiate_stk_push(amount, phone_number, account_reference, config, callback_url=None):
     """
     Initiate STK push using configuration from database
@@ -149,7 +168,7 @@ def initiate_stk_push(amount, phone_number, account_reference, config, callback_
         shortcode = config.get('shortcode')
         environment = config.get('environment', 'sandbox')
         payment_method = config.get('payment_method', 'paybill')
-        business_name = config.get('business_name', 'Restaurant')
+        business_name = (config.get('business_name') or '').strip() or 'Restaurant POS'
         
         if not all([consumer_key, consumer_secret, passkey, shortcode]):
             return False, None, "Missing M-Pesa configuration. Please complete setup."
@@ -170,8 +189,8 @@ def initiate_stk_push(amount, phone_number, account_reference, config, callback_
         if not access_token:
             return False, None, error
         
-        # Generate timestamp and password
-        timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+        # Generate timestamp (East Africa Time) and password
+        timestamp = mpesa_timestamp()
         password = generate_password(shortcode, passkey, timestamp)
         
         # Set API URL
@@ -204,7 +223,7 @@ def initiate_stk_push(amount, phone_number, account_reference, config, callback_
             'PhoneNumber': phone,
             'CallBackURL': callback_url or config.get('callback_url'),
             'AccountReference': account_reference[:12],
-            'TransactionDesc': f'Payment for {business_name[:13]}'
+            'TransactionDesc': transaction_description(business_name)
         }
         
         logger.info(f"STK Push initiated: Amount={amount}, Phone={phone}, Method={payment_method}")

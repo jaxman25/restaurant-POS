@@ -645,3 +645,109 @@
 .top-bar .top-bar-actions > * {
   flex: 0 0 auto;
 }
+
+/* ============================================
+   POS MODALS — shared layout (dining option + payment)
+   Shared header, flex column shell, scrollable body,
+   and a footer that stays visible inside the viewport.
+   ============================================ */
+#table-selection-modal,
+#payment-modal {
+  padding: clamp(8px, 2vw, 16px);
+}
+
+#table-selection-modal .modal-content,
+#payment-modal .modal-content {
+  display: flex;
+  flex-direction: column;
+  width: 95%;
+  max-height: min(90vh, 90dvh);
+  overflow: hidden;
+  margin: 0;
+}
+
+#table-selection-modal .modal-content {
+  max-width: 560px;
+}
+
+#payment-modal .modal-content {
+  max-width: 480px;
+}
+
+#table-selection-modal .modal-header,
+#payment-modal .modal-header {
+  flex-shrink: 0;
+}
+
+#table-selection-modal .modal-body,
+#payment-modal .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+#table-selection-modal .modal-footer,
+#payment-modal .modal-footer {
+  flex-shrink: 0;
+  position: sticky;
+  bottom: 0;
+  background: #fff;
+  z-index: 1;
+  flex-wrap: wrap;
+}
+
+#table-selection-modal .order-type-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+  margin-bottom: 12px;
+}
+
+#table-selection-modal .order-type-btn {
+  width: 100%;
+  height: 100%;
+  min-height: 96px;
+  margin: 0;
+  justify-content: center;
+  color: var(--dark);
+}
+
+#table-selection-modal .order-type-btn i {
+  font-size: clamp(20px, 4vw, 28px);
+}
+
+#table-selection-modal .order-type-btn span {
+  font-size: clamp(12px, 2.4vw, 16px);
+}
+
+#table-selection-modal .order-type-btn:hover {
+  transform: translateY(-2px);
+}
+
+#table-selection-modal .order-type-btn:focus-visible {
+  outline: 2px solid var(--secondary);
+  outline-offset: 2px;
+}
+
+#table-selection-modal .selected-info {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#table-selection-modal .selected-info .btn {
+  min-height: 0;
+}
+
+@media (max-width: 480px) {
+  #table-selection-modal .order-type-buttons {
+    gap: 8px;
+  }
+
+  #table-selection-modal .order-type-btn {
+    min-height: 84px;
+    padding: 10px 6px;
+  }
+}

@@ -647,7 +647,7 @@ function showSyncStatusModal() {
   let modalHtml = `
         <div id="sync-status-modal" class="modal" style="display: flex;">
             <div class="modal-content" style="max-width: 600px;">
-                <div class="modal-header modal-header-info">
+                <div class="modal-header modal-header-blue">
                     <h3><i class="fas fa-sync-alt"></i> Sync Status</h3>
                     <button class="close" onclick="closeSyncStatusModal()">&times;</button>
                 </div>

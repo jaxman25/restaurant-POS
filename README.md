@@ -38,7 +38,7 @@ A modern, feature-rich Point of Sale system designed specifically for restaurant
 - **Table Management** - Table sections, reservation system with optimistic locking, and occupancy tracking
 
 ### Advanced Features
-- **M-Pesa STK Push** - Safaricom M-Pesa integration for mobile payments with encrypted credentials
+- **M-Pesa STK Push** - Safaricom M-Pesa STK Push initiation with encrypted credentials. STK Push initiation is implemented and verified against the Safaricom sandbox (token + push accepted, transaction recorded pending). Callback settlement requires a public HTTPS callback URL and has not been verified live; use a tunnel or deploy to a VPS to complete the flow. Callback handling, underpayment, and replay are covered by tests.
 - **Offline Mode** - Orders saved locally when database is unavailable, auto-sync when connection returns
 - **Auto-Sync** - Automatic data synchronization every 30 seconds and on tab visibility change
 - **WebSocket Support** - Real-time updates via Flask-SocketIO for kitchen and order status
@@ -804,6 +804,16 @@ deduction on sale.
 
 The system supports Safaricom M-Pesa STK Push for mobile payments.
 
+**Status:** STK Push initiation is implemented and verified against the
+Safaricom sandbox (token + push accepted, transaction recorded pending).
+Callback settlement requires a public HTTPS callback URL and has not been
+verified live; use a tunnel or deploy to a VPS to complete the flow. Callback
+handling, underpayment, and replay are covered by tests.
+
+To complete a live flow, the callback URL in **Settings → M-Pesa Settings** must
+be a public HTTPS URL that Safaricom can reach, for example
+`https://pos.example.com/api/mpesa/callback`.
+
 ### Setup
 
 1. Go to **Settings** → **M-Pesa Settings**
@@ -814,6 +824,10 @@ The system supports Safaricom M-Pesa STK Push for mobile payments.
    - Callback URL
 3. Credentials are encrypted before storage using Fernet encryption
 4. Test in sandbox mode before going to production
+
+The sandbox Lipa na M-Pesa shortcode is `174379`. Use the matching sandbox
+passkey and a real public HTTPS callback URL. Do not leave the placeholder
+`https://example.com/mpesa/callback` if you want callbacks to settle payments.
 
 ### Configuration
 

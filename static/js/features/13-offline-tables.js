@@ -691,7 +691,7 @@ function viewSyncQueue() {
   let modalHtml = `
         <div id="sync-queue-modal" class="modal" style="display: flex;">
             <div class="modal-content" style="max-width: 700px;">
-                <div class="modal-header modal-header-info">
+                <div class="modal-header modal-header-blue">
                     <h3><i class="fas fa-clock"></i> Sync Queue (${queue.length} items)</h3>
                     <button class="close" onclick="closeSyncQueueModal()">&times;</button>
                 </div>

@@ -19,9 +19,9 @@
     <!-- Payment Modal -->
     <div id="payment-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="payment-title">
         <div class="modal-content">
-            <div class="modal-header modal-header-dark">
+            <div class="modal-header modal-header-brown">
                 <h3 id="payment-title"><i class="fas fa-credit-card" style="margin-right: 10px;"></i> <span data-i18n="processPayment">Process Payment</span></h3>
-                <button class="close" onclick="closePaymentModal()" aria-label="Close">&times;</button>
+                <button type="button" class="close" onclick="closePaymentModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
                 <!-- Selected Customer Summary in Payment -->
@@ -148,11 +148,11 @@
                         <span id="mpesa-payment-details">Customer will be prompted to enter M-Pesa PIN</span>
                     </div>
     
-                    <button class="btn btn-primary" onclick="initiateMpesaPayment()" id="mpesa-pay-btn" style="width: 100%;">
+                    <button type="button" class="btn btn-primary" onclick="initiateMpesaPayment()" id="mpesa-pay-btn" style="width: 100%;">
                         <i class="fas fa-paper-plane"></i> Send Payment Request
                     </button>
     
-                    <div id="mpesa-payment-status" style="display: none; margin-top: 15px;" class="alert"></div>
+                    <div id="mpesa-payment-status" class="alert" style="display: none; margin-top: 15px;" role="status" aria-live="polite"></div>
                 </div>
 
                 <!-- Redeem Points -->
@@ -218,8 +218,8 @@
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closePaymentModal()"><span data-i18n="cancel">Cancel</span></button>
-                <button class="btn btn-primary" id="submit-payment-btn" onclick="completePayment()"><i class="fas fa-credit-card"></i> <span data-i18n="completePayment">Complete Payment</span></button>
+                <button type="button" class="btn btn-secondary" onclick="closePaymentModal()"><span data-i18n="cancel">Cancel</span></button>
+                <button type="button" class="btn btn-primary" id="submit-payment-btn" onclick="completePayment()"><i class="fas fa-credit-card"></i> <span data-i18n="completePayment">Complete Payment</span></button>
             </div>
         </div>
     </div>

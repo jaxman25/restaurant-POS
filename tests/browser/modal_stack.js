@@ -45,6 +45,7 @@ const PAIRS = [
   ['add-inventory-modal', 'receive-stock-modal'],
   ['view-branches-modal', 'edit-branch-modal'],
   ['restaurant-settings-modal', 'currency-settings-modal'],
+  ['table-selection-modal', 'payment-modal'],
 ];
 
 // A modal whose z-index is written by hand outruns the manager: 15-customer360-ui
@@ -97,7 +98,7 @@ function findChrome() {
 // Runs inside the page. Returns, for every scenario, which modal is on top at
 // the point where the modal that should be on top is drawn.
 const SUITE = pairs => `(async () => {
-  const out = { pairs: [], afterMiddleClose: null, bringToFront: null, directShow: null, nested: [], recipeFlow: null };
+  const out = { pairs: [], afterMiddleClose: null, bringToFront: null, directShow: null, nested: [], recipeFlow: null, posModals: null };
   // One paint's worth of waiting: the auto-tracker is a MutationObserver, so a
   // modal shown by direct DOM is only stacked on the next microtask.
   const frame = () => new Promise(r => requestAnimationFrame(() => r()));
@@ -244,6 +245,57 @@ const SUITE = pairs => `(async () => {
     }
     if (pending) { try { await pending; } catch (e) {} }
     if (typeof closeRecipeManagementModal === 'function') closeRecipeManagementModal();
+    closeAll();
+  }
+
+  // The two POS modals must use the shared modal system: shared header,
+  // backdrop, focus, sticky footer, viewport fit and equal option cards.
+  {
+    closeAll();
+    const menuHeader = document.querySelector('#menu-management-modal .modal-header');
+    const sharedHeaderBg = menuHeader ? getComputedStyle(menuHeader).backgroundColor : null;
+    const pos = {};
+    const inspect = id => {
+      const modal = document.getElementById(id);
+      if (!modal) return { missing: true };
+      ModalManager.open(id);
+      const content = modal.querySelector('.modal-content');
+      const header = content.querySelector('.modal-header');
+      const body = content.querySelector('.modal-body');
+      const footer = content.querySelector('.modal-footer');
+      try { content.getAnimations({ subtree: true }).forEach(a => a.finish()); } catch (e) {}
+      const box = content.getBoundingClientRect();
+      const footerBox = footer ? footer.getBoundingClientRect() : null;
+      const modalCss = getComputedStyle(modal);
+      const info = {
+        headerClass: header ? header.className : null,
+        headerBg: header ? getComputedStyle(header).backgroundColor : null,
+        sharedHeaderBg,
+        backdrop: modalCss.position === 'fixed' &&
+          modalCss.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+          modalCss.backgroundColor !== 'transparent',
+        footerPosition: footer ? getComputedStyle(footer).position : null,
+        footerVisible: !!footerBox && footerBox.top >= box.top - 1 && footerBox.bottom <= box.bottom + 1,
+        bodyOverflowY: body ? getComputedStyle(body).overflowY : null,
+        fitsViewport: box.top >= -1 && box.left >= -1 && box.bottom <= window.innerHeight + 1 && box.right <= window.innerWidth + 1,
+        focus: document.activeElement && document.activeElement.closest
+          ? (document.activeElement.closest('.modal') || {}).id || null : null,
+        buttons: footer ? [...footer.querySelectorAll('button')].map(b => ({
+          text: b.textContent.trim().replace(/\s+/g, ' '),
+          cls: b.className,
+        })) : [],
+      };
+      if (id === 'table-selection-modal') {
+        const cards = [...modal.querySelectorAll('.order-type-btn')].map(b => Math.round(b.getBoundingClientRect().height));
+        info.optionCards = cards;
+        info.equalCards = cards.length === 3 && Math.max(...cards) - Math.min(...cards) <= 1;
+      }
+      ModalManager.close(id);
+      return info;
+    };
+    pos['table-selection-modal'] = inspect('table-selection-modal');
+    pos['payment-modal'] = inspect('payment-modal');
+    out.posModals = pos;
     closeAll();
   }
 
@@ -413,6 +465,50 @@ const SUITE = pairs => `(async () => {
       }
     }
 
+    const pos = r.posModals || {};
+    const hasButton = (info, text, cls) =>
+      (info.buttons || []).some(b => b.text.includes(text) && b.cls.split(/\s+/).includes(cls));
+    for (const id of ['table-selection-modal', 'payment-modal']) {
+      const info = pos[id];
+      if (!info || info.missing) {
+        failures.push(`${id}: the modal is missing`);
+        continue;
+      }
+      if (!info.headerClass || !info.headerClass.split(/\s+/).includes('modal-header')) {
+        failures.push(`${id}: header does not use the shared .modal-header class (${info.headerClass || 'none'})`);
+      }
+      if (info.headerBg !== info.sharedHeaderBg) {
+        failures.push(`${id}: header background ${info.headerBg} differs from Menu Management (${info.sharedHeaderBg})`);
+      }
+      if (!info.backdrop) failures.push(`${id}: no visible backdrop behind the dialog`);
+      if (info.footerPosition !== 'sticky') failures.push(`${id}: footer is not sticky (position ${info.footerPosition})`);
+      if (!info.footerVisible) failures.push(`${id}: footer is clipped outside the dialog and viewport`);
+      if (info.bodyOverflowY !== 'auto') failures.push(`${id}: body does not scroll internally (overflow-y ${info.bodyOverflowY})`);
+      if (!info.fitsViewport) failures.push(`${id}: dialog does not fit the viewport`);
+      if (info.focus !== id) failures.push(`${id}: did not receive focus (focus is in ${info.focus || 'no modal'})`);
+    }
+    const tableInfo = pos['table-selection-modal'];
+    if (tableInfo && !tableInfo.missing) {
+      if (!tableInfo.equalCards) {
+        failures.push(`Select Dining Option: option cards are not equal height (${JSON.stringify(tableInfo.optionCards)})`);
+      }
+      if (!hasButton(tableInfo, 'Proceed to Payment', 'btn-primary')) {
+        failures.push('Select Dining Option: Proceed to Payment is not a btn-primary');
+      }
+      if (!hasButton(tableInfo, 'Cancel', 'btn-secondary')) {
+        failures.push('Select Dining Option: Cancel is not a btn-secondary');
+      }
+    }
+    const payInfo = pos['payment-modal'];
+    if (payInfo && !payInfo.missing) {
+      if (!hasButton(payInfo, 'Complete Payment', 'btn-primary')) {
+        failures.push('Process Payment: Complete Payment is not a btn-primary');
+      }
+      if (!hasButton(payInfo, 'Cancel', 'btn-secondary')) {
+        failures.push('Process Payment: Cancel is not a btn-secondary');
+      }
+    }
+
     const direct = r.directShow;
     if (!direct) failures.push('could not run the direct-DOM show check (not enough dialog content)');
     else if (direct.onTopAfterShow !== direct.shown) {
@@ -434,6 +530,12 @@ const SUITE = pairs => `(async () => {
       console.log(recipe.missing
         ? 'menu management -> manage recipe: modal missing'
         : `menu management -> manage recipe: top is ${recipe.onTop} (z ${recipe.childZ} vs ${recipe.parentZ}), focus in ${recipe.focus}`);
+    }
+    if (pos['table-selection-modal'] && !pos['table-selection-modal'].missing) {
+      const t = pos['table-selection-modal'];
+      const p = pos['payment-modal'];
+      console.log(`POS modals table-selection header=${t.headerClass} backdrop=${t.backdrop} sticky=${t.footerPosition} cards=${JSON.stringify(t.optionCards)}; ` +
+        `payment header=${p.headerClass} backdrop=${p.backdrop} sticky=${p.footerPosition}`);
     }
     if (direct) console.log(`direct DOM ${direct.shown}: on top after a frame = ${direct.onTopAfterShow} (before the frame: ${direct.immediately})`);
     console.log(`nested     ${r.nested.length ? r.nested.map(([c, p]) => `${c} in ${p}`).join(', ') : 'none'}`);

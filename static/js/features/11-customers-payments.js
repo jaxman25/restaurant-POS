@@ -1035,12 +1035,7 @@ function processPayment() {
 
   updatePaymentModal();
 
-  const modal = document.getElementById("payment-modal");
-  if (modal) {
-    modal.style.display = "flex";
-    // Layer above any currently open modals
-    bringModalToFront(modal);
-  }
+  ModalManager.open("payment-modal", { closeOnBackdrop: false });
 }
 
 function checkCartAgainstInventory() {
@@ -1936,16 +1931,15 @@ function validateCartItems() {
 }
 
 function closePaymentModal() {
-  const modal = document.getElementById("payment-modal");
-  if (modal) {
-    modal.style.display = "none";
-    modal.classList.remove("show");
-    document.body.style.overflow = "auto";
-    document.body.style.position = "relative";
+  if (ModalManager.isOpen("payment-modal")) {
+    ModalManager.close("payment-modal");
+  } else {
+    const modal = document.getElementById("payment-modal");
+    if (modal) {
+      modal.style.display = "none";
+      modal.classList.remove("show");
+    }
   }
-
-  const backdrops = document.querySelectorAll(".modal-backdrop");
-  backdrops.forEach((backdrop) => backdrop.remove());
 }
 
 // =============================================

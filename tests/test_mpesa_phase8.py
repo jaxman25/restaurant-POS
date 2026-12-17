@@ -15,6 +15,7 @@ from unittest.mock import patch
 from app import create_app
 from app.services.mpesa import (
     decrypt_value, encrypt_value, get_api_base_url,
+    mpesa_timestamp, transaction_description,
 )
 from db import get_db_connection, release_db_connection
 
@@ -257,6 +258,19 @@ class MpesaServiceTest(unittest.TestCase):
         self.assertEqual(get_api_base_url('production'), 'https://api.safaricom.co.ke')
         self.assertEqual(get_api_base_url('anything-else'), 'https://sandbox.safaricom.co.ke',
                          'an unknown environment must not reach production')
+
+    def test_stk_timestamp_uses_east_africa_time(self):
+        from datetime import datetime, timezone
+        fixed_utc = datetime(2026, 12, 17, 9, 3, 56, tzinfo=timezone.utc)
+        self.assertEqual(mpesa_timestamp(fixed_utc), '20261217120356')
+        self.assertRegex(mpesa_timestamp(), r'^\d{14}$')
+
+    def test_transaction_desc_falls_back_when_business_name_is_empty(self):
+        expected = f'Payment for {"Restaurant POS"[:13]}'
+        self.assertEqual(transaction_description(''), expected)
+        self.assertEqual(transaction_description(None), expected)
+        self.assertEqual(transaction_description('  '), expected)
+        self.assertEqual(transaction_description('Cafe'), 'Payment for Cafe')
 
     def test_stored_credentials_are_encrypted(self):
         encrypted = encrypt_value('consumer-secret-value')
