@@ -42,9 +42,13 @@ let customerAvailablePoints = 0;
 
 // Global error handler
 window.addEventListener("error", function (e) {
-  console.error("Global error caught:", e.error);
+  const detail =
+    (e && e.error && e.error.message) ||
+    (e && e.message) ||
+    "unknown error";
+  console.error("Global error caught:", e.error || e);
   showNotification(
-    "An unexpected error occurred. Please refresh the page.",
+    "Error: " + detail + ". Please refresh the page.",
     "error",
   );
   return true; // Prevent default error handling
@@ -52,8 +56,11 @@ window.addEventListener("error", function (e) {
 
 // Unhandled promise rejection handler
 window.addEventListener("unhandledrejection", function (e) {
-  console.error("Unhandled promise rejection:", e.reason);
-  showNotification("Something went wrong. Please try again.", "error");
+  const reason = e && e.reason;
+  const detail =
+    (reason && reason.message) || String(reason || "unknown error");
+  console.error("Unhandled promise rejection:", reason);
+  showNotification("Error: " + detail + ". Please try again.", "error");
 });
 
 // =============================================
@@ -345,6 +352,11 @@ const ModalManager = {
     // Apply z-index and show modal
     modal.style.zIndex = newZIndex;
     modal.style.display = "flex";
+
+    // Refresh M-Pesa availability for the current branch when the payment modal opens.
+    if (modalId === "payment-modal" && typeof checkMpesaStatus === "function") {
+      checkMpesaStatus();
+    }
 
     // Disable body scroll for first modal only
     if (this.openModals.length === 1) {

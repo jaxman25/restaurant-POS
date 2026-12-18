@@ -797,7 +797,36 @@ let reportData = {
   pageSize: 20,
   totalPages: 1,
   data: [],
+  columns: [],
+  exportType: null,
 };
+
+// Store exactly the rows and columns the Detailed Data table shows, so every
+// export reads the same source as the screen.
+function setReportExportData(type, columns, rows) {
+  reportData.exportType = type || null;
+  reportData.columns = Array.isArray(columns) ? columns : [];
+  reportData.data = Array.isArray(rows) ? rows : [];
+  reportData.totalPages = Math.max(
+    1,
+    Math.ceil(reportData.data.length / reportData.pageSize),
+  );
+  reportData.currentPage = 1;
+}
+
+function reportExportColumns() {
+  if (reportData.columns && reportData.columns.length) {
+    return reportData.columns;
+  }
+  return [
+    { key: "date", label: "Date" },
+    { key: "order", label: "Order #" },
+    { key: "customer", label: "Customer" },
+    { key: "items", label: "Items", align: "center" },
+    { key: "total", label: "Total", align: "right", type: "price" },
+    { key: "payment", label: "Payment" },
+  ];
+}
 
 // Initialize report date inputs
 function initReportFilters() {
@@ -1546,9 +1575,10 @@ function exportChart(format, chartId) {
   }
 }
 
-// Export data in various formats - FIXED VERSION
+// Export data in various formats
 function exportData(format) {
-  const data = reportData.data;
+  const data = reportData.data || [];
+  const columns = reportExportColumns();
 
   if (!data || data.length === 0) {
     showNotification(
@@ -1563,29 +1593,39 @@ function exportData(format) {
   const endDate = document.getElementById("end-date")?.value || "end";
   const filename = `report-${startDate}-to-${endDate}`.replace(/\//g, "-");
 
+  const cellText = (row, col) => {
+    const value = row[col.key];
+    if (col.type === "price") return formatPrice(Number(value) || 0);
+    if (value === null || value === undefined) return "";
+    return String(value);
+  };
+  const cellRaw = (row, col) => {
+    const value = row[col.key];
+    if (col.type === "price") return (Number(value) || 0).toFixed(2);
+    if (value === null || value === undefined) return "";
+    return String(value);
+  };
+  const csvEscape = (value) => `"${String(value).replace(/"/g, '""')}"`;
+  const priceColumn = columns.find((col) => col.type === "price");
+  const totalSum = priceColumn
+    ? data.reduce(
+        (sum, row) => sum + (Number(row[priceColumn.key]) || 0),
+        0,
+      )
+    : 0;
+
   if (format === "csv") {
     try {
-      // Convert to CSV
-      const headers = [
-        "Date",
-        "Order #",
-        "Customer",
-        "Items",
-        "Total",
-        "Payment",
-      ];
+      // Convert to CSV using the same columns as the table
       const csvRows = [];
-      csvRows.push(headers.join(","));
+      csvRows.push(columns.map((col) => csvEscape(col.label)).join(","));
 
       data.forEach((row) => {
-        const values = [
-          row.date || "",
-          row.order || "",
-          `"${(row.customer || "Walk-in").replace(/"/g, '""')}"`, // Escape quotes in CSV
-          row.items || 0,
-          (row.total || 0).toFixed(2),
-          row.payment || "Cash",
-        ];
+        const values = columns.map((col) =>
+          col.type === "price"
+            ? cellRaw(row, col)
+            : csvEscape(cellRaw(row, col)),
+        );
         csvRows.push(values.join(","));
       });
 
@@ -1619,33 +1659,48 @@ function exportData(format) {
       html += `<p>Period: ${startDate} to ${endDate}</p>`;
       html += `<p>Generated on: ${new Date().toLocaleString()}</p>`;
       html += '<table border="1" cellspacing="0" cellpadding="5">';
-      html +=
-        "<thead><tr><th>Date</th><th>Order #</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th></tr></thead>";
+      html += "<thead><tr>";
+      columns.forEach((col) => {
+        const align =
+          col.align === "right"
+            ? ' align="right"'
+            : col.align === "center"
+              ? ' align="center"'
+              : "";
+        html += `<th${align}>${escapeHtml(col.label)}</th>`;
+      });
+      html += "</tr></thead>";
       html += "<tbody>";
 
-      let totalSum = 0;
       data.forEach((row) => {
-        totalSum += row.total || 0;
-        html += `<tr>
-                    <td>${escapeHtml(row.date || "")}</td>
-                    <td>${escapeHtml(row.order || "")}</td>
-                    <td>${escapeHtml(row.customer || "Walk-in")}</td>
-                    <td align="center">${row.items || 0}</td>
-                    <td align="right">${formatPrice(row.total || 0)}</td>
-                    <td>${escapeHtml(row.payment || "Cash")}</td>
-                </tr>`;
+        html += "<tr>";
+        columns.forEach((col) => {
+          const align =
+            col.align === "right"
+              ? ' align="right"'
+              : col.align === "center"
+                ? ' align="center"'
+                : "";
+          html += `<td${align}>${escapeHtml(cellText(row, col))}</td>`;
+        });
+        html += "</tr>";
       });
 
       // Add total row
-      html += `<tr class="total-row">
-                <td colspan="4" align="right"><strong>Total:</strong></td>
-                <td align="right"><strong>${formatPrice(totalSum)}</strong></td>
-                <td></td>
-             </tr>`;
+      if (priceColumn) {
+        const priceIdx = columns.indexOf(priceColumn);
+        const before = priceIdx + 1;
+        const after = columns.length - priceIdx - 1;
+        html += `<tr class="total-row">`;
+        html += `<td colspan="${before}" align="right"><strong>Total:</strong></td>`;
+        html += `<td align="right"><strong>${formatPrice(totalSum)}</strong></td>`;
+        for (let i = 0; i < after; i++) html += "<td></td>";
+        html += "</tr>";
+      }
       html += "</tbody>";
 
       html += "</table>";
-      html += `<p><em>${data.length} orders total</em></p>`;
+      html += `<p><em>${data.length} rows total</em></p>`;
       html += "</body></html>";
 
       const blob = new Blob([html], { type: "application/vnd.ms-excel" });
@@ -1675,22 +1730,45 @@ function exportData(format) {
           return;
         }
 
-        // Calculate totals
-        let totalSum = 0;
+        // Build rows with the same columns as the table
         let tableRows = "";
         data.forEach((row) => {
-          totalSum += row.total || 0;
-          tableRows += `
-                        <tr>
-                            <td>${row.date || "N/A"}</td>
-                            <td>${row.order || "N/A"}</td>
-                            <td>${escapeHtml(row.customer || "Walk-in")}</td>
-                            <td class="text-center">${row.items || 0}</td>
-                            <td class="text-right">${formatPrice(row.total || 0)}</td>
-                            <td>${row.payment || "Cash"}</td>
-                        </tr>
-                    `;
+          tableRows += "<tr>";
+          columns.forEach((col) => {
+            const cls =
+              col.align === "center"
+                ? ' class="text-center"'
+                : col.align === "right"
+                  ? ' class="text-right"'
+                  : "";
+            tableRows += `<td${cls}>${escapeHtml(cellText(row, col))}</td>`;
+          });
+          tableRows += "</tr>";
         });
+
+        const tableHeadHtml = columns
+          .map((col) => {
+            const cls =
+              col.align === "center"
+                ? ' class="text-center"'
+                : col.align === "right"
+                  ? ' class="text-right"'
+                  : "";
+            return `<th${cls}>${escapeHtml(col.label)}</th>`;
+          })
+          .join("");
+
+        let totalRowHtml = "";
+        if (priceColumn) {
+          const priceIdx = columns.indexOf(priceColumn);
+          const before = priceIdx + 1;
+          const after = columns.length - priceIdx - 1;
+          totalRowHtml =
+            `<tr class="total-row"><td colspan="${before}" class="text-right"><strong>Grand Total:</strong></td>` +
+            `<td class="text-right"><strong>${formatPrice(totalSum)}</strong></td>` +
+            "<td></td>".repeat(after) +
+            "</tr>";
+        }
 
         // Get report type for title
         const reportType =
@@ -1848,22 +1926,11 @@ function exportData(format) {
                         <h3>Detailed Orders</h3>
                         <table>
                             <thead>
-                                <tr>
-                                    <th>Date</th>
-                                    <th>Order #</th>
-                                    <th>Customer</th>
-                                    <th>Items</th>
-                                    <th class="text-right">Total</th>
-                                    <th>Payment</th>
-                                </tr>
+                                <tr>${tableHeadHtml}</tr>
                             </thead>
                             <tbody>
                                 ${tableRows}
-                                <tr class="total-row">
-                                    <td colspan="4" class="text-right"><strong>Grand Total:</strong></td>
-                                    <td class="text-right"><strong>${formatPrice(totalSum)}</strong></td>
-                                    <td></td>
-                                </tr>
+                                ${totalRowHtml}
                             </tbody>
                         </table>
                         

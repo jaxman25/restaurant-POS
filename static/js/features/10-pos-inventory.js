@@ -1507,6 +1507,11 @@ function addInventoryTransaction(
 async function updateDashboardMetrics() {
   console.log("Updating dashboard metrics...");
 
+  // Active Tables uses the current branch's real tables, never a hardcoded total.
+  if (typeof updateActiveTablesCount === "function") {
+    updateActiveTablesCount();
+  }
+
   // Get sales data
   const salesData = await getSalesData();
 
@@ -1578,11 +1583,6 @@ async function updateDashboardMetrics() {
   const avgOrderEl = document.getElementById("avg-order");
   if (avgOrderEl) {
     avgOrderEl.textContent = formatPrice(avgOrderValueKES);
-  }
-
-  const activeTablesEl = document.getElementById("active-tables");
-  if (activeTablesEl && kitchenOrders) {
-    activeTablesEl.textContent = `${kitchenOrders.length}/8`;
   }
 
   console.log(
@@ -1937,19 +1937,33 @@ function renderKitchenOrders() {
         '<i class="fas fa-check-circle" style="color: #27ae60; margin-right: 5px;"></i> ' +
         escapeHtml(__("Ready"));
 
+    let orderItems = order.items;
+    if (typeof orderItems === "string") {
+      try {
+        orderItems = JSON.parse(orderItems);
+      } catch (e) {
+        orderItems = [];
+      }
+    }
+    if (!Array.isArray(orderItems)) orderItems = [];
+
+    const tableText = String(order.table_number || "").trim();
+    const tableLower = tableText.toLowerCase();
     const printOrder = {
       id: order.id,
+      order_number: order.order_number || order.id,
       table:
-        order.table_number === "Takeout"
+        tableLower === "takeout"
           ? "takeout"
-          : order.table_number === "Delivery"
+          : tableLower === "delivery"
             ? "delivery"
-            : order.table_number.replace("Table ", ""),
-      items: order.items.map((item) => ({
+            : tableText.replace(/^Table\s+/i, ""),
+      items: orderItems.map((item) => ({
         name: item.name,
-        quantity: item.quantity,
+        quantity: parseInt(item.quantity, 10) || 1,
       })),
       staff: order.created_by,
+      time: order.time,
     };
 
     const printOrderJson = JSON.stringify(printOrder).replace(/'/g, "\\'");
@@ -1967,8 +1981,8 @@ function renderKitchenOrders() {
     html += "</div>";
     html += '<div class="kitchen-order-items">';
 
-    if (order.items && order.items.length > 0) {
-      for (const item of order.items) {
+    if (orderItems.length > 0) {
+      for (const item of orderItems) {
         html +=
           '<div class="kitchen-order-item">' +
           (item.quantity || 1) +
@@ -2171,9 +2185,9 @@ window.addOrderToKitchen = async function (order) {
   const enhancedOrder = {
     id: order.id,
     table_number:
-      order.table === "takeout"
+      String(order.table || "").toLowerCase() === "takeout"
         ? "Takeout"
-        : order.table === "delivery"
+        : String(order.table || "").toLowerCase() === "delivery"
           ? "Delivery"
           : `Table ${order.table}`,
     time: new Date().toLocaleTimeString("en-US", {

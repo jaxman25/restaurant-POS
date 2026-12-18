@@ -7,6 +7,12 @@ let mpesaAvailable = false;
 let currentCheckoutRequestId = null;
 let mpesaPollingInterval = null;
 let mpesaPaymentCompleting = false; // Guard against double-complete race
+// Client-side wait before switching from "Waiting for confirmation..." to the
+// "not received yet" state. The transaction stays pending in the database.
+// Tests may set a smaller value.
+let mpesaPendingTimeoutMs = 90 * 1000;
+const MPESA_PENDING_TIMEOUT_MESSAGE =
+  "Payment confirmation not received yet. If the customer entered their PIN, check M-Pesa Transactions before retrying — do not charge again.";
 
 // =============================================
 // SETTINGS MODAL FUNCTIONS
@@ -533,6 +539,9 @@ async function checkMpesaStatus() {
         mpesaBtn.style.display = "flex";
         mpesaBtn.disabled = false;
       }
+      document
+        .querySelector("#payment-modal .payment-methods")
+        ?.classList.add("has-mpesa");
 
       // Update payment info
       const paymentInfo = document.getElementById("mpesa-payment-details");
@@ -548,6 +557,9 @@ async function checkMpesaStatus() {
       if (mpesaBtn) {
         mpesaBtn.style.display = "none";
       }
+      document
+        .querySelector("#payment-modal .payment-methods")
+        ?.classList.remove("has-mpesa");
       return false;
     }
   } catch (error) {
@@ -562,8 +574,11 @@ function selectPaymentMethod(method) {
   // Update UI
   document.querySelectorAll(".payment-method-btn").forEach((btn) => {
     btn.classList.remove("active");
+    btn.setAttribute("aria-pressed", "false");
   });
-  document.getElementById(`method-${method}`)?.classList.add("active");
+  const selectedBtn = document.getElementById(`method-${method}`);
+  selectedBtn?.classList.add("active");
+  selectedBtn?.setAttribute("aria-pressed", "true");
 
   // Hide all payment fields
   document.getElementById("cash-payment-fields").style.display = "none";
@@ -703,16 +718,143 @@ async function initiateMpesaPayment() {
   }
 }
 
-function startMpesaPolling(checkoutRequestId) {
-  let attempts = 0;
-  const maxAttempts = 30; // 30 seconds max
-
+function stopMpesaPolling() {
   if (mpesaPollingInterval) {
     clearInterval(mpesaPollingInterval);
+    mpesaPollingInterval = null;
+  }
+}
+
+function markMpesaCompleted(data) {
+  stopMpesaPolling();
+
+  const statusDiv = document.getElementById("mpesa-payment-status");
+  if (statusDiv) {
+    statusDiv.className = "alert alert-success";
+    statusDiv.innerHTML = `
+      <i class="fas fa-check-circle"></i> 
+      ✅ Payment successful! Receipt: ${escapeHtml(data.receipt_number || "N/A")}
+    `;
   }
 
+  showNotification("✅ Payment successful!", "success");
+
+  // Complete the order
+  setTimeout(() => {
+    completePaymentAfterMpesa();
+  }, 1500);
+}
+
+function markMpesaFailed(resultDesc) {
+  stopMpesaPolling();
+
+  const statusDiv = document.getElementById("mpesa-payment-status");
+  if (statusDiv) {
+    statusDiv.className = "alert alert-danger";
+    statusDiv.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Payment failed: ${escapeHtml(friendlyMpesaError(resultDesc))}`;
+  }
+
+  showNotification("Payment failed. Please try again.", "error");
+
+  // Re-enable pay button
+  const payBtn = document.getElementById("mpesa-pay-btn");
+  if (payBtn) {
+    payBtn.innerHTML =
+      '<i class="fas fa-paper-plane"></i> Send Payment Request';
+    payBtn.disabled = false;
+  }
+}
+
+function showMpesaPendingTimeout(checkoutRequestId) {
+  stopMpesaPolling();
+
+  const statusDiv = document.getElementById("mpesa-payment-status");
+  if (statusDiv) {
+    statusDiv.className = "alert alert-warning";
+    statusDiv.innerHTML = `
+      <i class="fas fa-clock"></i>
+      <span>${MPESA_PENDING_TIMEOUT_MESSAGE}</span>
+      <div style="margin-top: 10px;">
+        <button type="button" class="btn btn-sm btn-secondary" id="mpesa-check-status-btn" onclick="checkMpesaPendingStatus('${escapeHtml(checkoutRequestId)}')">
+          <i class="fas fa-sync-alt"></i> Check status
+        </button>
+      </div>
+    `;
+  }
+
+  // Stop the spinner and keep the send button disabled so the cashier does
+  // not start a second charge while this request is still pending.
+  const payBtn = document.getElementById("mpesa-pay-btn");
+  if (payBtn) {
+    payBtn.innerHTML = '<i class="fas fa-clock"></i> Awaiting confirmation';
+    payBtn.disabled = true;
+  }
+}
+
+async function checkMpesaPendingStatus(checkoutRequestId) {
+  const btn = document.getElementById("mpesa-check-status-btn");
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Checking...';
+  }
+
+  try {
+    const response = await fetch("/api/mpesa/query-status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ checkout_request_id: checkoutRequestId }),
+    });
+
+    const data = await response.json().catch(() => null);
+
+    if (!response.ok || !data || !data.success) {
+      showNotification(friendlyMpesaError(data?.error), "error");
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-sync-alt"></i> Check status';
+      }
+      return;
+    }
+
+    if (data.status === "completed") {
+      markMpesaCompleted(data);
+    } else if (data.status === "failed") {
+      markMpesaFailed(data.result_desc);
+    } else {
+      showNotification(
+        "Payment is still pending. Ask the customer to check their phone.",
+        "warning",
+      );
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-sync-alt"></i> Check status';
+      }
+    }
+  } catch (error) {
+    console.error("Check status error:", error);
+    showNotification(
+      "Could not check payment status. Please try again.",
+      "error",
+    );
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fas fa-sync-alt"></i> Check status';
+    }
+  }
+}
+
+function startMpesaPolling(checkoutRequestId) {
+  const startedAt = Date.now();
+  const pollIntervalMs = 3000;
+
+  stopMpesaPolling();
+
   mpesaPollingInterval = setInterval(async () => {
-    attempts++;
+    if (Date.now() - startedAt >= mpesaPendingTimeoutMs) {
+      showMpesaPendingTimeout(checkoutRequestId);
+      return;
+    }
 
     try {
       const response = await fetch("/api/mpesa/query-status", {
@@ -726,61 +868,22 @@ function startMpesaPolling(checkoutRequestId) {
 
       if (data.success) {
         if (data.status === "completed") {
-          clearInterval(mpesaPollingInterval);
-          mpesaPollingInterval = null;
-
-          const statusDiv = document.getElementById("mpesa-payment-status");
-          statusDiv.className = "alert alert-success";
-          statusDiv.innerHTML = `
-                        <i class="fas fa-check-circle"></i> 
-                        ✅ Payment successful! Receipt: ${data.receipt_number || "N/A"}
-                    `;
-
-          showNotification("✅ Payment successful!", "success");
-
-          // Complete the order
-          setTimeout(() => {
-            completePaymentAfterMpesa();
-          }, 1500);
-        } else if (data.status === "failed") {
-          clearInterval(mpesaPollingInterval);
-          mpesaPollingInterval = null;
-
-          const statusDiv = document.getElementById("mpesa-payment-status");
-          statusDiv.className = "alert alert-danger";
-          statusDiv.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Payment failed: ${escapeHtml(friendlyMpesaError(data.result_desc))}`;
-
-          showNotification("Payment failed. Please try again.", "error");
-
-          // Re-enable pay button
-          const payBtn = document.getElementById("mpesa-pay-btn");
-          payBtn.innerHTML =
-            '<i class="fas fa-paper-plane"></i> Send Payment Request';
-          payBtn.disabled = false;
+          markMpesaCompleted(data);
+          return;
         }
-      }
-
-      if (attempts >= maxAttempts) {
-        clearInterval(mpesaPollingInterval);
-        mpesaPollingInterval = null;
-
-        const statusDiv = document.getElementById("mpesa-payment-status");
-        statusDiv.className = "alert alert-warning";
-        statusDiv.innerHTML =
-          '<i class="fas fa-clock"></i> Payment pending. You will receive confirmation shortly.';
-
-        // Re-enable the pay button so the user can retry
-        const payBtn = document.getElementById("mpesa-pay-btn");
-        if (payBtn) {
-          payBtn.innerHTML =
-            '<i class="fas fa-paper-plane"></i> Send Payment Request';
-          payBtn.disabled = false;
+        if (data.status === "failed") {
+          markMpesaFailed(data.result_desc);
+          return;
         }
       }
     } catch (error) {
       console.error("Polling error:", error);
     }
-  }, 3000);
+
+    if (Date.now() - startedAt >= mpesaPendingTimeoutMs) {
+      showMpesaPendingTimeout(checkoutRequestId);
+    }
+  }, pollIntervalMs);
 }
 
 function completePaymentAfterMpesa() {
@@ -802,6 +905,7 @@ function completePaymentAfterMpesa() {
   completePayment();
 
   // Reset M-Pesa state
+  stopMpesaPolling();
   currentCheckoutRequestId = null;
   const payBtn = document.getElementById("mpesa-pay-btn");
   if (payBtn) {
@@ -849,6 +953,7 @@ function initMpesaWebSocket() {
         }
         showNotification(`Payment failed: ${data.error}`, "error");
 
+        stopMpesaPolling();
         const payBtn = document.getElementById("mpesa-pay-btn");
         if (payBtn) {
           payBtn.innerHTML =

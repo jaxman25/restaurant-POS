@@ -837,6 +837,34 @@ passkey and a real public HTTPS callback URL. Do not leave the placeholder
 | `MPESA_DEFAULT_CALLBACK_URL` | Your callback URL |
 | `MPESA_ENCRYPTION_KEY` | Fernet key for encrypting credentials |
 
+### Testing M-Pesa locally with a tunnel
+
+Safaricom can only send callbacks to a public HTTPS URL. To test the full flow
+from your machine, open a tunnel to the app:
+
+```bash
+ngrok http 5000
+# or
+cloudflared tunnel --url http://localhost:5000
+```
+
+1. Copy the public HTTPS URL the tunnel prints.
+2. In **Settings → M-Pesa Settings**, set **Callback URL** to
+   `https://<public-url>/api/mpesa/callback` and save.
+3. Initiate an STK push from the Process Payment modal.
+4. Watch the app log:
+
+   ```bash
+   docker compose logs app --tail 40
+   ```
+
+   Look for `M-Pesa callback received`.
+5. Check the transaction in **M-Pesa Transactions**. It should move from
+   `pending` to `paid`.
+
+The tunnel URL is temporary and changes when you restart the tunnel. Production
+needs a permanent public HTTPS URL, such as your domain behind a reverse proxy.
+
 ## Troubleshooting
 
 ### Database Connection Failed

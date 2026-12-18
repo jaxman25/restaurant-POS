@@ -328,9 +328,18 @@ def _process_order_transaction(data, idempotency_key, conn=None):
         # =============================================
         
         table_id = data.get('table_id')
-        table_status = data.get('table', 'takeout')
+        raw_table = data.get('table_number') or data.get('table') or 'takeout'
+        table_value = str(raw_table).strip()
+        table_lower = table_value.lower()
+        is_takeaway = table_lower in ['takeout', 'delivery']
+        if table_lower == 'takeout':
+            table_status = 'takeout'
+        elif table_lower == 'delivery':
+            table_status = 'delivery'
+        else:
+            table_status = table_value or 'takeout'
         
-        if table_id and table_status not in ['takeout', 'delivery']:
+        if table_id and not is_takeaway:
             reservation_id = data.get('reservation_id')
             
             cur.execute("""
@@ -364,14 +373,15 @@ def _process_order_transaction(data, idempotency_key, conn=None):
         order_display_id = cur.fetchone()['order_number']
         
         # Create kitchen order
-        if table_status == 'takeout':
+        if table_lower == 'takeout':
             table_display = 'Takeout'
-        elif table_status == 'delivery':
+        elif table_lower == 'delivery':
             table_display = 'Delivery'
         elif table_status.startswith('Table '):
             table_display = table_status
         else:
             table_display = f"Table {table_status}"
+        sale_table_number = table_display if is_takeaway else table_status
         
         # Group items for kitchen display
         item_map = {}
@@ -415,7 +425,7 @@ def _process_order_transaction(data, idempotency_key, conn=None):
             total_calc,
             subtotal_calc,
             json.dumps(validated_items),
-            table_status,
+            sale_table_number,
             data.get('paymentMethod', 'Cash'),
             staff_name,
             round(tip_amount, 2),
@@ -481,7 +491,7 @@ def _process_order_transaction(data, idempotency_key, conn=None):
         # 5. MARK TABLE AS OCCUPIED (if dine-in and reserved)
         # =============================================
         
-        if table_id and table_status not in ['takeout', 'delivery']:
+        if table_id and not is_takeaway:
             cur.execute("""
                 UPDATE restaurant_tables 
                 SET status = 'occupied',

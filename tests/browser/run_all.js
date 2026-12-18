@@ -24,6 +24,12 @@ const CHECKS = [
   'sidebar_empty_state.js',
   'menu_manager_empty.js',
   'reports_empty_row.js',
+  'reports_export.js',
+  'receipt_totals.js',
+  'dining_options.js',
+  'dashboard_metrics.js',
+  'kitchen_print.js',
+  'sidebar_collapsed.js',
 ];
 
 const filter = process.argv[2];

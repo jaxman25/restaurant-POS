@@ -424,44 +424,54 @@ window.completePayment = async function () {
     return;
   }
 
+  // Get payment data
+  const tableSelect = document.getElementById("table-select");
+  const tableValue = tableSelect ? String(tableSelect.value || "") : "";
+  const selectedOption = tableSelect?.options[tableSelect.selectedIndex];
+  const tableNumber = selectedOption?.getAttribute("data-number");
+
+  // Takeout and Delivery need no table; only Dine In requires a table ID.
+  const isTakeout = tableValue === "takeout";
+  const isDelivery = tableValue === "delivery";
+  let actualTableId = null;
+  let tableDisplay = tableValue;
+
+  if (isTakeout) {
+    tableDisplay = "Takeout";
+  } else if (isDelivery) {
+    tableDisplay = "Delivery";
+  } else {
+    const parsedTableId = parseInt(tableValue, 10);
+    if (!tableValue || isNaN(parsedTableId)) {
+      showNotification("Please select a table for Dine In", "warning");
+      return;
+    }
+    actualTableId = parsedTableId;
+    tableDisplay = tableNumber || tableValue;
+  }
+
   if (submitBtn) {
     submitBtn.disabled = true;
     submitBtn.innerHTML =
       '<i class="fas fa-spinner fa-spin"></i> Processing...';
   }
 
-  // Get payment data
-  const tableSelect = document.getElementById("table-select");
-  const tableValue = tableSelect?.value || "1";
-  const selectedOption = tableSelect?.options[tableSelect.selectedIndex];
-  const tableNumber = selectedOption?.getAttribute("data-number");
-
-  // Determine if this is dine-in with a real table ID
-  let actualTableId = null;
-  let tableDisplay = tableValue;
-
-  if (
-    tableValue !== "takeout" &&
-    tableValue !== "delivery" &&
-    !isNaN(parseInt(tableValue))
-  ) {
-    actualTableId = parseInt(tableValue);
-    tableDisplay = tableNumber || tableValue;
-  }
-
-  // Calculate totals
-  const subtotalKES = cart.reduce(
-    (sum, item) => sum + (parseFloat(item.price) || 0),
-    0,
+  // Calculate totals (menu prices are VAT-inclusive)
+  const subtotalKES = roundToPrecision(
+    cart.reduce((sum, item) => sum + (parseFloat(item.price) || 0), 0),
+    2,
   );
   const taxRate = parseFloat(
     document.getElementById("tax-rate-display")?.textContent || "16.0",
   );
-  const discountRate = calculateLoyaltyDiscount();
-  const loyaltyDiscountKES = subtotalKES * discountRate;
   const vatFraction = taxRate / (100 + taxRate);
-  const taxKES = (subtotalKES - loyaltyDiscountKES) * vatFraction;
-  const totalKES = subtotalKES - loyaltyDiscountKES + taxKES + tipAmount;
+  const vatAmount = roundToPrecision(subtotalKES * vatFraction, 2);
+  const taxableAmount = roundToPrecision(subtotalKES - vatAmount, 2);
+  const discountRate = calculateLoyaltyDiscount();
+  const loyaltyDiscountKES = roundToPrecision(
+    taxableAmount * discountRate,
+    2,
+  );
 
   // Get points redemption info
   let pointsUsed = 0;
@@ -472,6 +482,19 @@ window.completePayment = async function () {
       parseInt(document.getElementById("points-to-redeem-input")?.value) || 0;
     pointsRedeemedValue = pointsUsed * 0.5;
   }
+
+  const afterLoyaltyDiscount = roundToPrecision(
+    taxableAmount - loyaltyDiscountKES,
+    2,
+  );
+  const afterPointsRedemption = Math.max(
+    0,
+    roundToPrecision(afterLoyaltyDiscount - pointsRedeemedValue, 2),
+  );
+  const totalKES = roundToPrecision(
+    afterPointsRedemption + vatAmount + tipAmount,
+    2,
+  );
 
   // Generate idempotency key (use saved or generate new)
   let idempotencyKey = localStorage.getItem("pendingPaymentKey");
@@ -491,11 +514,16 @@ window.completePayment = async function () {
       category: item.category,
     })),
     subtotal: subtotalKES,
+    vat_amount: vatAmount,
+    taxable_amount: taxableAmount,
     total: totalKES,
     tip: tipAmount,
     discount: loyaltyDiscountKES,
+    pointsRedemption: pointsRedeemedValue,
+    pointsUsed: pointsUsed,
     paymentMethod: currentPaymentMethod,
     table: tableDisplay,
+    table_number: tableDisplay,
     table_id: actualTableId,
     reservation_id: window.pendingReservation?.reservation_id || null,
     staff: currentUser?.name,
@@ -504,7 +532,7 @@ window.completePayment = async function () {
 
   // Add customer info if selected
   if (selectedCustomer) {
-    const pointsEarned = Math.floor(subtotalKES / 100);
+    const pointsEarned = Math.floor(taxableAmount / 100);
     order.customer = {
       id: selectedCustomer.id,
       name: selectedCustomer.name,
@@ -519,7 +547,7 @@ window.completePayment = async function () {
     if (amountTendered) {
       const tenderedValue = parseFloat(amountTendered.value) || 0;
       order.tendered = tenderedValue;
-      order.change = tenderedValue - totalKES;
+      order.change = roundToPrecision(tenderedValue - totalKES, 2);
     }
   }
 
@@ -537,6 +565,9 @@ window.completePayment = async function () {
     const data = await response.json();
 
     if (data.success) {
+      // Use the real order number returned by the server (shown in the toast)
+      order.id = data.order_id;
+
       // Clear pending data
       localStorage.removeItem("pendingPaymentKey");
 
@@ -641,7 +672,7 @@ window.completePayment = async function () {
 /**
  * Modified confirmTableSelection to include table locking
  */
-window.confirmTableSelection = function () {
+window.confirmTableSelection = async function () {
   console.log("confirmTableSelection called");
 
   if (selectedOrderType === "dine-in" && !selectedTableId) {
@@ -654,6 +685,56 @@ window.confirmTableSelection = function () {
     return;
   }
 
+  // Reserve the table atomically before opening payment. This moves the table
+  // from available to reserved, so the order check accepts it and another till
+  // cannot take the same table while this cashier is checking out.
+  if (selectedOrderType === "dine-in" && selectedTableId) {
+    const existing = window.pendingReservation;
+    const alreadyReserved =
+      existing &&
+      existing.table_id === selectedTableId &&
+      existing.reservation_id;
+
+    if (!alreadyReserved) {
+      if (existing?.reservation_id) {
+        await releaseTableReservation(
+          existing.table_id,
+          existing.reservation_id,
+        );
+      }
+      window.pendingReservation = null;
+
+      const reservation = await reserveTable(
+        selectedTableId,
+        selectedOrderType,
+      );
+      if (!reservation.success) {
+        // Table was taken by another till or could not be reserved.
+        selectedTableId = null;
+        selectedTableNumber = null;
+        const confirmBtn = document.getElementById("confirm-selection-btn");
+        if (confirmBtn) confirmBtn.disabled = true;
+        const selectedInfo = document.getElementById("selected-order-info");
+        if (selectedInfo) selectedInfo.style.display = "none";
+        if (typeof loadTablesForSelection === "function") {
+          await loadTablesForSelection();
+        }
+        return;
+      }
+      window.pendingReservation = {
+        table_id: selectedTableId,
+        reservation_id: reservation.reservation_id,
+        order_session_id: reservation.order_session_id,
+      };
+    }
+  } else if (window.pendingReservation?.reservation_id) {
+    await releaseTableReservation(
+      window.pendingReservation.table_id,
+      window.pendingReservation.reservation_id,
+    );
+    window.pendingReservation = null;
+  }
+
   // Set the table select dropdown in the main POS
   const tableSelect = document.getElementById("table-select");
   const sectionSelect = document.getElementById("table-section-select");
@@ -663,14 +744,50 @@ window.confirmTableSelection = function () {
     if (table) {
       if (sectionSelect) sectionSelect.value = table.section_id;
       if (tableSelect) {
+        // The visible selector is the table modal, so the hidden legacy select
+        // may only have its placeholder. Add the chosen table so checkout sends
+        // the real table number (e.g. "001") to the kitchen ticket.
+        if (selectedTableNumber) {
+          let opt = [...tableSelect.options].find(
+            (o) => String(o.value) === String(selectedTableId),
+          );
+          if (!opt) {
+            opt = document.createElement("option");
+            opt.value = selectedTableId;
+            tableSelect.appendChild(opt);
+          }
+          opt.setAttribute("data-number", selectedTableNumber);
+        }
         tableSelect.value = selectedTableId;
         if (typeof onTableSelect === "function") onTableSelect();
       }
     }
   } else if (selectedOrderType === "takeout") {
-    if (tableSelect) tableSelect.value = "takeout";
+    if (tableSelect) {
+      let opt = [...tableSelect.options].find(
+        (o) => String(o.value) === "takeout",
+      );
+      if (!opt) {
+        opt = document.createElement("option");
+        opt.value = "takeout";
+        opt.textContent = "Takeout";
+        tableSelect.appendChild(opt);
+      }
+      tableSelect.value = "takeout";
+    }
   } else if (selectedOrderType === "delivery") {
-    if (tableSelect) tableSelect.value = "delivery";
+    if (tableSelect) {
+      let opt = [...tableSelect.options].find(
+        (o) => String(o.value) === "delivery",
+      );
+      if (!opt) {
+        opt = document.createElement("option");
+        opt.value = "delivery";
+        opt.textContent = "Delivery";
+        tableSelect.appendChild(opt);
+      }
+      tableSelect.value = "delivery";
+    }
   }
 
   // Close the table selection modal

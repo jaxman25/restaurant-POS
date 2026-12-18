@@ -225,6 +225,58 @@ const POS_MODALS_PROBE = `(() => {
   return issues;
 })()`;
 
+// The Process Payment modal must show all four methods when M-Pesa is enabled,
+// lay them out as a clean 2×2 grid, and reveal the M-Pesa form when selected.
+const MPESA_PROBE = `(() => {
+  const issues = [];
+  const grid = document.querySelector('#payment-modal .payment-methods');
+  if (!grid) return ['payment-modal: payment-methods grid is missing'];
+  if (typeof ModalManager !== 'undefined') ModalManager.open('payment-modal');
+  else document.getElementById('payment-modal').style.display = 'flex';
+  const content = document.querySelector('#payment-modal .modal-content');
+  if (content && content.getAnimations) {
+    try { content.getAnimations({ subtree: true }).forEach(a => a.finish()); } catch (e) {}
+  }
+  const gridBox = grid.getBoundingClientRect();
+  const ids = ['method-cash', 'method-card', 'method-gift', 'method-mpesa'];
+  for (const id of ids) {
+    const btn = document.getElementById(id);
+    if (!btn) { issues.push('payment-modal: ' + id + ' is missing'); continue; }
+    const s = getComputedStyle(btn);
+    const r = btn.getBoundingClientRect();
+    if (s.display === 'none' || s.visibility === 'hidden' || r.width < 10 || r.height < 10) {
+      issues.push('payment-modal: ' + id + ' is not visible');
+    } else if (r.left < gridBox.left - 1 || r.right > gridBox.right + 1) {
+      issues.push('payment-modal: ' + id + ' is clipped by the grid');
+    }
+    const label = btn.querySelector('span');
+    if (!label || !label.textContent.trim()) issues.push('payment-modal: ' + id + ' has no label');
+  }
+  const mpesa = document.getElementById('method-mpesa');
+  const mpesaStyle = mpesa ? getComputedStyle(mpesa) : null;
+  if (mpesaStyle) {
+    const whiteOnWhite = mpesaStyle.color === 'rgb(255, 255, 255)' &&
+      (mpesaStyle.backgroundColor === 'rgb(255, 255, 255)' || mpesaStyle.backgroundColor === 'rgba(0, 0, 0, 0)') &&
+      mpesaStyle.backgroundImage === 'none';
+    if (whiteOnWhite) issues.push('payment-modal: M-Pesa text is white on a white background');
+  }
+  const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length;
+  if (!grid.classList.contains('has-mpesa')) issues.push('payment-modal: grid lacks has-mpesa class');
+  if (cols !== 2) issues.push('payment-modal: four methods should lay out in 2 columns, got ' + cols);
+  // Real click: fields must appear and Send Payment Request must be usable.
+  if (mpesa) mpesa.click();
+  const fields = document.getElementById('mpesa-payment-fields');
+  const pay = document.getElementById('mpesa-pay-btn');
+  const phone = document.getElementById('mpesa-phone');
+  if (!mpesa || !mpesa.classList.contains('active')) issues.push('payment-modal: clicking M-Pesa did not mark it active');
+  if (!fields || getComputedStyle(fields).display === 'none') issues.push('payment-modal: M-Pesa fields did not appear');
+  if (!phone || getComputedStyle(phone).display === 'none') issues.push('payment-modal: phone input is not visible');
+  if (!pay || pay.disabled) issues.push('payment-modal: Send Payment Request is disabled');
+  if (typeof ModalManager !== 'undefined') ModalManager.close('payment-modal');
+  else document.getElementById('payment-modal').style.display = 'none';
+  return issues;
+})()`;
+
 const I18N_PROBE = `(() => {
   const langs = Object.keys(languageData);
   const en = Object.keys(languageData.en);
@@ -282,7 +334,7 @@ const I18N_PROBE = `(() => {
     await send('Page.navigate', { url: APP_URL + '/' });
 
     const evaluate = async expression => {
-      const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true });
+      const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
       if (exceptionDetails) throw new Error(exceptionDetails.text);
       return result.value;
     };
@@ -428,9 +480,31 @@ const I18N_PROBE = `(() => {
       if (!f.ring) failures.push(`focus: ${f.el} ("${f.text}") has no visible focus ring (outline ${f.outline})`);
     }
 
+    // Stub the branch status so the M-Pesa method button is enabled for the
+    // modal checks, then let checkMpesaStatus() apply it through the real code.
+    const mpesaSetup = await evaluate(`(async () => {
+      const realFetch = window.fetch;
+      window.fetch = (url, ...args) => String(url).includes('/api/mpesa/status')
+        ? Promise.resolve(new Response(JSON.stringify({
+            success: true, is_configured: true, is_active: true,
+            payment_method: 'paybill', shortcode: '174379',
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+        : realFetch(url, ...args);
+      await checkMpesaStatus();
+      const btn = document.getElementById('method-mpesa');
+      const grid = document.querySelector('#payment-modal .payment-methods');
+      return {
+        buttonShown: !!btn && getComputedStyle(btn).display !== 'none',
+        gridHasMpesa: !!grid && grid.classList.contains('has-mpesa'),
+      };
+    })()`);
+    if (!mpesaSetup.buttonShown) failures.push('M-Pesa setup: button did not show for an enabled branch');
+    if (!mpesaSetup.gridHasMpesa) failures.push('M-Pesa setup: grid did not get the has-mpesa class');
+
     // ---- modals per width --------------------------------------------
     const modalRows = [];
     let posModalIssues = 0;
+    let mpesaModalIssues = 0;
     for (const width of WIDTHS) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
       await sleep(300);
@@ -440,6 +514,10 @@ const I18N_PROBE = `(() => {
       const posIssues = await evaluate(POS_MODALS_PROBE);
       posModalIssues += posIssues.length;
       for (const issue of posIssues) failures.push(`${width}px: ${issue}`);
+
+      const mpesaIssues = await evaluate(MPESA_PROBE);
+      mpesaModalIssues += mpesaIssues.length;
+      for (const issue of mpesaIssues) failures.push(`${width}px: ${issue}`);
 
       const modals = await evaluate(MODAL_PROBE);
       for (const m of modals) {
@@ -471,6 +549,7 @@ const I18N_PROBE = `(() => {
       (focus.length ? ` (${focus.map(f => f.text || f.el).slice(0, 5).join(', ')}...)` : ''));
     console.log(`modals    ${modalRows.length} fitting problem(s) across ${WIDTHS.length} widths`);
     console.log(`POS modals table-selection + payment: ${posModalIssues} style/fit problem(s)`);
+    console.log(`POS payment methods (Cash/Card/Gift Card/M-Pesa): ${mpesaModalIssues} visibility/layout problem(s) across ${WIDTHS.length} widths`);
     if (dash.duplicateIds.length) console.log(`  duplicate ids: ${dash.duplicateIds.slice(0, 8).join(', ')}`);
     if (pageErrors.length) console.log(`page errors: ${pageErrors.slice(0, 3).join(' | ')}`);
 

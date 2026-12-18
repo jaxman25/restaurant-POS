@@ -270,6 +270,20 @@ function updateCharts() {
   }, 200);
 }
 
+// Local calendar date key (YYYY-MM-DD) so filters do not shift across UTC.
+function localDateKey(value) {
+  const date = value ? new Date(value) : new Date();
+  if (isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function formatHourLabel(hour) {
+  if (hour === 0) return "12 AM";
+  if (hour < 12) return `${hour} AM`;
+  if (hour === 12) return "12 PM";
+  return `${hour - 12} PM`;
+}
+
 function updateHourlyChart() {
   const canvas = document.getElementById("hourlyChart");
   if (!canvas) {
@@ -303,57 +317,23 @@ function updateHourlyChart() {
       let chartLabel = "";
 
       if (period === "today") {
-        // Get today's date in ISO format for reliable comparison
-        const todayStr = now.toISOString().split("T")[0];
+        const todayKey = localDateKey(now);
 
-        console.log(`Filtering for today (ISO): ${todayStr}`);
+        console.log(`Filtering for today (local): ${todayKey}`);
 
-        filteredSales = salesData.filter((sale) => {
-          let saleDate = sale.date;
-          if (!saleDate && sale.timestamp) {
-            try {
-              const timestamp = new Date(sale.timestamp);
-              saleDate = timestamp.toISOString().split("T")[0];
-            } catch (e) {
-              return false;
-            }
-          } else if (saleDate) {
-            // Convert various date formats to ISO date string
-            try {
-              const date = new Date(saleDate);
-              if (!isNaN(date.getTime())) {
-                saleDate = date.toISOString().split("T")[0];
-              }
-            } catch (e) {}
-          }
-          return saleDate === todayStr;
-        });
+        filteredSales = salesData.filter(
+          (sale) => localDateKey(sale.date || sale.timestamp) === todayKey,
+        );
         chartLabel = "Today";
         console.log(`Found ${filteredSales.length} sales for today`);
       } else if (period === "yesterday") {
         const yesterday = new Date(now);
         yesterday.setDate(yesterday.getDate() - 1);
-        const yesterdayStr = yesterday.toISOString().split("T")[0];
+        const yesterdayKey = localDateKey(yesterday);
 
-        filteredSales = salesData.filter((sale) => {
-          let saleDate = sale.date;
-          if (!saleDate && sale.timestamp) {
-            try {
-              const timestamp = new Date(sale.timestamp);
-              saleDate = timestamp.toISOString().split("T")[0];
-            } catch (e) {
-              return false;
-            }
-          } else if (saleDate) {
-            try {
-              const date = new Date(saleDate);
-              if (!isNaN(date.getTime())) {
-                saleDate = date.toISOString().split("T")[0];
-              }
-            } catch (e) {}
-          }
-          return saleDate === yesterdayStr;
-        });
+        filteredSales = salesData.filter(
+          (sale) => localDateKey(sale.date || sale.timestamp) === yesterdayKey,
+        );
         chartLabel = "Yesterday";
         console.log(`Found ${filteredSales.length} sales for yesterday`);
       } else if (period === "week") {
@@ -376,17 +356,11 @@ function updateHourlyChart() {
         chartLabel = "All Time";
       }
 
-      // Create hourly data for 8 AM to 9 PM (14 hours)
+      // Create hourly data for the full day (0-23) so no sale is skipped.
       const hourLabels = [];
       const hourValues = [];
-      for (let hour = 8; hour <= 21; hour++) {
-        let hourStr =
-          hour < 12
-            ? `${hour}:00 AM`
-            : hour === 12
-              ? `12:00 PM`
-              : `${hour - 12}:00 PM`;
-        hourLabels.push(hourStr);
+      for (let hour = 0; hour <= 23; hour++) {
+        hourLabels.push(formatHourLabel(hour));
         hourValues.push(0);
       }
 
@@ -395,33 +369,38 @@ function updateHourlyChart() {
         let saleHour = sale.hour;
 
         // If hour not stored, try to extract from timestamp
-        if (!saleHour && sale.timestamp) {
-          try {
-            const date = new Date(sale.timestamp);
-            saleHour = date.getHours();
-            console.log(
-              `Extracted hour ${saleHour} from timestamp: ${sale.timestamp}`,
-            );
-          } catch (e) {
-            console.warn("Could not parse timestamp:", sale.timestamp);
+        if (
+          saleHour === null ||
+          saleHour === undefined ||
+          saleHour === "" ||
+          isNaN(Number(saleHour))
+        ) {
+          saleHour = undefined;
+          if (sale.timestamp) {
+            try {
+              const date = new Date(sale.timestamp);
+              saleHour = date.getHours();
+            } catch (e) {
+              console.warn("Could not parse timestamp:", sale.timestamp);
+            }
           }
         }
 
         // Also try from timestamp_string if available
-        if (!saleHour && sale.timestamp_string) {
+        if (saleHour === undefined && sale.timestamp_string) {
           try {
             const date = new Date(sale.timestamp_string);
             saleHour = date.getHours();
           } catch (e) {}
         }
 
-        // Only include hours between 8 AM and 9 PM
-        if (saleHour >= 8 && saleHour <= 21) {
+        saleHour = Number(saleHour);
+        if (Number.isFinite(saleHour) && saleHour >= 0 && saleHour <= 23) {
           const amount = parseFloat(sale.total) || 0;
-          hourValues[saleHour - 8] += amount;
+          hourValues[Math.trunc(saleHour)] += amount;
           console.log(`Added ${formatPrice(amount)} to hour ${saleHour}:00`);
         } else if (saleHour !== undefined) {
-          console.log(`Skipped hour ${saleHour} (outside 8AM-9PM range)`);
+          console.log(`Skipped hour ${saleHour} (outside 0-23 range)`);
         }
       });
 
@@ -484,21 +463,27 @@ function updateHourlyChartWithLocalData(salesData, period) {
 
   const hourLabels = [];
   const hourValues = [];
-  for (let hour = 8; hour <= 21; hour++) {
-    let hourStr =
-      hour < 12 ? `${hour} AM` : hour === 12 ? `12 PM` : `${hour - 12} PM`;
-    hourLabels.push(hourStr);
+  for (let hour = 0; hour <= 23; hour++) {
+    hourLabels.push(formatHourLabel(hour));
     hourValues.push(0);
   }
 
   filteredSales.forEach((sale) => {
     let saleHour = sale.hour;
-    if (!saleHour && sale.timestamp) {
-      const date = new Date(sale.timestamp);
-      saleHour = date.getHours();
+    if (
+      saleHour === null ||
+      saleHour === undefined ||
+      saleHour === "" ||
+      isNaN(Number(saleHour))
+    ) {
+      if (sale.timestamp) {
+        const date = new Date(sale.timestamp);
+        saleHour = date.getHours();
+      }
     }
-    if (saleHour >= 8 && saleHour <= 21) {
-      hourValues[saleHour - 8] += parseFloat(sale.total) || 0;
+    saleHour = Number(saleHour);
+    if (Number.isFinite(saleHour) && saleHour >= 0 && saleHour <= 23) {
+      hourValues[Math.trunc(saleHour)] += parseFloat(sale.total) || 0;
     }
   });
 
@@ -568,29 +553,13 @@ function updateCategoryChart() {
       let chartTitle = "";
 
       if (period === "today") {
-        const todayStr = now.toISOString().split("T")[0];
+        const todayKey = localDateKey(now);
 
-        console.log(`Filtering category chart for today (ISO): ${todayStr}`);
+        console.log(`Filtering category chart for today (local): ${todayKey}`);
 
-        filteredSales = salesData.filter((sale) => {
-          let saleDate = sale.date;
-          if (!saleDate && sale.timestamp) {
-            try {
-              const timestamp = new Date(sale.timestamp);
-              saleDate = timestamp.toISOString().split("T")[0];
-            } catch (e) {
-              return false;
-            }
-          } else if (saleDate) {
-            try {
-              const date = new Date(saleDate);
-              if (!isNaN(date.getTime())) {
-                saleDate = date.toISOString().split("T")[0];
-              }
-            } catch (e) {}
-          }
-          return saleDate === todayStr;
-        });
+        filteredSales = salesData.filter(
+          (sale) => localDateKey(sale.date || sale.timestamp) === todayKey,
+        );
         chartTitle = "Sales by Category - Today";
         console.log(
           `Found ${filteredSales.length} sales for today's category chart`,
@@ -656,16 +625,30 @@ function updateCategoryChart() {
             items.forEach((item) => {
               const itemName = (item.name || "").toLowerCase().trim();
               const price = parseFloat(item.price) || 0;
+              const quantity = parseInt(item.quantity, 10) || 1;
+              const lineTotal = roundToPrecision(price * quantity, 2);
 
               if (price === 0) {
                 console.warn(`Item ${item.name} has zero price, skipping`);
                 return;
               }
 
-              totalProcessed += price;
+              totalProcessed += lineTotal;
 
-              // Find category from menu items
-              let category = itemCategoryMap[itemName];
+              const normalizeCategory = (value) => {
+                if (!value) return "";
+                const wanted = String(value).trim().toLowerCase();
+                return (
+                  categories.find((c) => c.toLowerCase() === wanted) || ""
+                );
+              };
+
+              // Prefer the category stored on the sale line item, then the menu
+              // map, then the name-based fallback.
+              let category = normalizeCategory(item.category);
+              if (!category) {
+                category = normalizeCategory(itemCategoryMap[itemName]);
+              }
 
               if (!category) {
                 // Auto-categorize based on name - expanded matching
@@ -731,15 +714,15 @@ function updateCategoryChart() {
 
               const categoryIndex = categories.indexOf(category);
               if (categoryIndex !== -1) {
-                categoryRevenue[categoryIndex] += price;
+                categoryRevenue[categoryIndex] += lineTotal;
                 console.log(
-                  `Added ${formatPrice(price)} to ${category} (Total now: ${formatPrice(categoryRevenue[categoryIndex])})`,
+                  `Added ${formatPrice(lineTotal)} to ${category} (Total now: ${formatPrice(categoryRevenue[categoryIndex])})`,
                 );
               } else {
                 // Default to Appetizers (index 2)
-                categoryRevenue[2] += price;
+                categoryRevenue[2] += lineTotal;
                 console.log(
-                  `Added ${formatPrice(price)} to Appetizers (default) for category: ${category}`,
+                  `Added ${formatPrice(lineTotal)} to Appetizers (default) for category: ${category}`,
                 );
               }
             });

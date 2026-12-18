@@ -1812,9 +1812,9 @@ async function completePayment() {
     const kitchenOrder = {
       id: order.id,
       table_number:
-        order.table === "takeout"
+        String(order.table || "").toLowerCase() === "takeout"
           ? "Takeout"
-          : order.table === "delivery"
+          : String(order.table || "").toLowerCase() === "delivery"
             ? "Delivery"
             : `Table ${order.table}`,
       time: new Date().toLocaleTimeString("en-US", {
@@ -2069,9 +2069,10 @@ async function printReceipt(order) {
   );
 
   let tableDisplay = order.table;
-  if (order.table === "takeout") {
+  const orderTableLower = String(order.table || "").toLowerCase();
+  if (orderTableLower === "takeout") {
     tableDisplay = __("takeout").toUpperCase();
-  } else if (order.table === "delivery") {
+  } else if (orderTableLower === "delivery") {
     tableDisplay = __("delivery").toUpperCase();
   } else {
     tableDisplay = __("table") + " " + order.table;
@@ -2339,28 +2340,90 @@ document.addEventListener("DOMContentLoaded", function () {
   loadRestaurantInfoWithCache();
 });
 
+// Print kitchen ticket (called by the Kitchen Display card button and auto-print)
+async function printKitchenTicket(order, customerNotes) {
+  try {
+    let normalized = order;
+    if (typeof normalized === "string") {
+      try {
+        normalized = JSON.parse(normalized);
+      } catch (e) {
+        throw new Error("Invalid kitchen ticket data");
+      }
+    }
+    if (!normalized || typeof normalized !== "object") {
+      throw new Error("Missing kitchen ticket data");
+    }
+    let items = normalized.items;
+    if (typeof items === "string") {
+      try {
+        items = JSON.parse(items);
+      } catch (e) {
+        items = [];
+      }
+    }
+    if (!Array.isArray(items)) items = [];
+    return await printKitchenTicketWithNotes(
+      { ...normalized, items },
+      customerNotes,
+    );
+  } catch (error) {
+    console.error("Kitchen ticket print failed:", error);
+    showNotification(
+      "Could not print kitchen ticket: " +
+        (error && error.message ? error.message : "unknown error"),
+      "error",
+    );
+  }
+}
+
+window.printKitchenTicket = printKitchenTicket;
+
 // Print kitchen ticket
 async function printKitchenTicketWithNotes(order, customerNotes) {
   const restaurant = await getRestaurantInfo();
 
-  let tableDisplay =
-    order.table === "takeout"
-      ? "TAKEOUT"
-      : order.table === "delivery"
-        ? "DELIVERY"
-        : `Table ${order.table}`;
+  const rawTable = String(order.table || order.table_number || "").trim();
+  const tableLower = rawTable.toLowerCase();
+  let tableDisplay;
+  if (tableLower === "takeout") {
+    tableDisplay = "TAKEOUT";
+  } else if (tableLower === "delivery") {
+    tableDisplay = "DELIVERY";
+  } else if (tableLower.startsWith("table ")) {
+    tableDisplay = `DINE IN - ${rawTable}`;
+  } else if (rawTable) {
+    tableDisplay = `DINE IN - Table ${rawTable}`;
+  } else {
+    tableDisplay = "DINE IN";
+  }
 
-  // Group items
+  let orderItems = order.items;
+  if (typeof orderItems === "string") {
+    try {
+      orderItems = JSON.parse(orderItems);
+    } catch (e) {
+      orderItems = [];
+    }
+  }
+  if (!Array.isArray(orderItems)) orderItems = [];
+
+  // Group items and keep their quantity
   const itemMap = new Map();
-  order.items.forEach((item) => {
-    const name = item.name;
-    const quantity = 1;
+  orderItems.forEach((item) => {
+    if (!item) return;
+    const name = item.name || "Item";
+    const quantity = parseInt(item.quantity, 10) || 1;
     if (itemMap.has(name)) {
       itemMap.get(name).quantity += quantity;
     } else {
       itemMap.set(name, { name, quantity });
     }
   });
+
+  const orderLabel = order.order_number || order.orderNumber || order.id || "N/A";
+  const staffName = order.staff || order.created_by || "unknown";
+  const orderTime = order.time || new Date().toLocaleTimeString();
 
   let itemsHtml = "";
   itemMap.forEach((item) => {
@@ -2370,7 +2433,7 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
   });
 
   const now = new Date();
-  const timeStr = now.toLocaleTimeString();
+  const timeStr = orderTime;
   const dateStr = now.toLocaleDateString();
 
   // Add customer warnings to ticket
@@ -2391,11 +2454,11 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
             </div>
             
             <div style="margin-bottom: 15px;">
-                <p><strong>Order #:</strong> ${order.id}</p>
+                <p><strong>Order #:</strong> ${escapeHtml(String(orderLabel))}</p>
                 <p><strong>${escapeHtml(tableDisplay)}</strong></p>
-                <p><strong>Date:</strong> ${dateStr}</p>
-                <p><strong>Time:</strong> ${timeStr}</p>
-                <p><strong>Server:</strong> ${escapeHtml(order.staff || "unknown")}</p>
+                <p><strong>Date:</strong> ${escapeHtml(dateStr)}</p>
+                <p><strong>Time:</strong> ${escapeHtml(timeStr)}</p>
+                <p><strong>Server:</strong> ${escapeHtml(staffName)}</p>
             </div>
             
             ${warningsHtml}
@@ -2417,11 +2480,18 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
     `;
 
   const printWindow = window.open("", "_blank", "width=400,height=500");
-  if (printWindow) {
+  if (!printWindow) {
+    showNotification(
+      "Could not open the print window. Please allow pop-ups for this site.",
+      "warning",
+    );
+    return;
+  }
+  {
     printWindow.document.write(`
             <html>
                 <head>
-                    <title>Kitchen Ticket - Order #${order.id}</title>
+                    <title>Kitchen Ticket - Order #${escapeHtml(String(orderLabel))}</title>
                     <style>
                         body { margin: 0; padding: 20px; font-family: 'Courier New', monospace; }
                         @media print {

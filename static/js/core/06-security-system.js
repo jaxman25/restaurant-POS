@@ -998,6 +998,14 @@ function initializeCharts() {
       type: "line",
       data: {
         labels: [
+          "12 AM",
+          "1 AM",
+          "2 AM",
+          "3 AM",
+          "4 AM",
+          "5 AM",
+          "6 AM",
+          "7 AM",
           "8 AM",
           "9 AM",
           "10 AM",
@@ -1012,11 +1020,13 @@ function initializeCharts() {
           "7 PM",
           "8 PM",
           "9 PM",
+          "10 PM",
+          "11 PM",
         ],
         datasets: [
           {
             label: "Sales",
-            data: new Array(14).fill(0),
+            data: new Array(24).fill(0),
             borderColor: "#3498db",
             backgroundColor: "rgba(52, 152, 219, 0.1)",
             tension: 0.4,

@@ -1705,198 +1705,228 @@ function renderFinancialReportCharts(reportData) {
 }
 
 // Render table based on report type
-function renderReportTableByType(type, reportData) {
+function renderReportTableByType(type, report) {
   const tableBody = document.getElementById("report-table-body");
   const tableHeader = document.getElementById("report-table-header");
 
   if (!tableBody) return;
 
+  // One source of truth: both the visible table and the exports read these
+  // columns and rows.
+  const renderRows = (columns, rows, emptyText) => {
+    if (typeof setReportExportData === "function") {
+      setReportExportData(type, columns, rows);
+    }
+
+    if (tableHeader) {
+      tableHeader.innerHTML = `<tr>${columns
+        .map((col) => {
+          const cls =
+            col.align === "center"
+              ? ' class="text-center"'
+              : col.align === "right"
+                ? ' class="text-right"'
+                : "";
+          return `<th${cls}>${escapeHtml(col.label)}</th>`;
+        })
+        .join("")}</tr>`;
+    }
+
+    if (!rows || rows.length === 0) {
+      tableBody.innerHTML = `<tr><td colspan="${columns.length}" class="empty-state-cell">${emptyText}</td></tr>`;
+      return;
+    }
+
+    tableBody.innerHTML = rows
+      .slice(0, 50)
+      .map((row) => {
+        const cells = columns
+          .map((col) => {
+            const cls =
+              col.align === "center"
+                ? ' class="text-center"'
+                : col.align === "right"
+                  ? ' class="text-right"'
+                  : "";
+            const value = row[col.key];
+            const text =
+              col.type === "price"
+                ? formatPrice(Number(value) || 0)
+                : value === null || value === undefined
+                  ? ""
+                  : String(value);
+            const html = col.render
+              ? col.render(value, row)
+              : escapeHtml(text);
+            return `<td${cls}>${html}</td>`;
+          })
+          .join("");
+        return `<tr>${cells}</tr>`;
+      })
+      .join("");
+  };
+
   if (type === "sales") {
-    tableHeader.innerHTML = `
-      <tr>
-        <th>Date</th>
-        <th>Order #</th>
-        <th>Customer</th>
-        <th class="text-center">Items</th>
-        <th class="text-right">Total</th>
-        <th>Payment</th>
-      </tr>
-    `;
-
-    if (!reportData.raw_data || reportData.raw_data.length === 0) {
-      tableBody.innerHTML =
-        '<tr><td colspan="6" class="empty-state-cell">No data to display</td></tr>';
-      return;
-    }
-
-    let html = "";
-    reportData.raw_data.slice(0, 50).forEach((sale) => {
-      html += `
-        <tr>
-          <td>${escapeHtml(sale.date || new Date(sale.timestamp).toLocaleDateString())}</td>
-          <td>#${sale.id || sale.order_id || "N/A"}</td>
-          <td>${escapeHtml(sale.customer?.name || "Walk-in")}</td>
-          <td class="text-center">${Array.isArray(sale.items) ? sale.items.length : 0}</td>
-          <td class="text-right">${formatPrice(sale.total || 0)}</td>
-          <td>${escapeHtml(sale.paymentMethod || "Cash")}</td>
-        </tr>
-      `;
-    });
-    tableBody.innerHTML = html;
+    const columns = [
+      { key: "date", label: "Date" },
+      { key: "order", label: "Order #" },
+      { key: "customer", label: "Customer" },
+      { key: "items", label: "Items", align: "center" },
+      { key: "total", label: "Total", align: "right", type: "price" },
+      { key: "payment", label: "Payment" },
+    ];
+    const rows = (report.raw_data || []).map((sale) => ({
+      date: sale.date || new Date(sale.timestamp).toLocaleDateString(),
+      order: `#${sale.id || sale.order_id || "N/A"}`,
+      customer: sale.customer?.name || "Walk-in",
+      items: Array.isArray(sale.items) ? sale.items.length : 0,
+      total: sale.total || 0,
+      payment: sale.paymentMethod || "Cash",
+    }));
+    renderRows(columns, rows, "No data to display");
   } else if (type === "inventory") {
-    tableHeader.innerHTML = `
-      <tr>
-        <th>Item Name</th>
-        <th class="text-right">Stock</th>
-        <th>Unit</th>
-        <th class="text-right">Cost/Unit</th>
-        <th class="text-right">Total Value</th>
-        <th>Status</th>
-      </tr>
-    `;
-
-    if (
-      !reportData.current_inventory ||
-      reportData.current_inventory.length === 0
-    ) {
-      tableBody.innerHTML =
-        '<tr><td colspan="6" class="empty-state-cell">No inventory data</td></tr>';
-      return;
-    }
-
-    let html = "";
-    reportData.current_inventory.forEach((item) => {
-      const statusClass =
-        item.stock_status === "in_stock"
-          ? "badge-success"
-          : item.stock_status === "low_stock"
-            ? "badge-warning"
-            : "badge-danger";
-      const statusText =
+    const columns = [
+      {
+        key: "name",
+        label: "Item Name",
+        render: (value) => `<strong>${escapeHtml(value || "")}</strong>`,
+      },
+      { key: "stock", label: "Stock", align: "right" },
+      { key: "unit", label: "Unit" },
+      { key: "cost", label: "Cost/Unit", align: "right", type: "price" },
+      {
+        key: "total_value",
+        label: "Total Value",
+        align: "right",
+        type: "price",
+      },
+      {
+        key: "status",
+        label: "Status",
+        render: (value, row) =>
+          `<span class="${row.statusClass}">${escapeHtml(value || "")}</span>`,
+      },
+    ];
+    const rows = (report.current_inventory || []).map((item) => ({
+      name: item.name,
+      stock: item.stock,
+      unit: item.unit,
+      cost: item.cost || 0,
+      total_value: item.total_value || 0,
+      status:
         item.stock_status === "in_stock"
           ? "In Stock"
           : item.stock_status === "low_stock"
             ? "Low Stock"
-            : "Out of Stock";
-
-      html += `
-        <tr>
-          <td><strong>${escapeHtml(item.name)}</strong></td>
-          <td class="text-right">${item.stock}</td>
-          <td>${escapeHtml(item.unit)}</td>
-          <td class="text-right">${formatPrice(item.cost || 0)}</td>
-          <td class="text-right">${formatPrice(item.total_value || 0)}</td>
-          <td><span class="${statusClass}">${statusText}</span></td>
-        </tr>
-      `;
-    });
-    tableBody.innerHTML = html;
+            : "Out of Stock",
+      statusClass:
+        item.stock_status === "in_stock"
+          ? "badge-success"
+          : item.stock_status === "low_stock"
+            ? "badge-warning"
+            : "badge-danger",
+    }));
+    renderRows(columns, rows, "No inventory data");
   } else if (type === "customers") {
-    tableHeader.innerHTML = `
-      <tr>
-        <th>Customer Name</th>
-        <th>Phone</th>
-        <th>Tier</th>
-        <th class="text-right">Points</th>
-        <th class="text-right">Total Spent</th>
-        <th class="text-center">Visits</th>
-      </tr>
-    `;
-
-    if (!reportData.customers || reportData.customers.length === 0) {
-      tableBody.innerHTML =
-        '<tr><td colspan="6" class="empty-state-cell">No customer data</td></tr>';
-      return;
-    }
-
-    let html = "";
-    reportData.customers.slice(0, 50).forEach((customer) => {
-      const tierClass =
+    const columns = [
+      {
+        key: "name",
+        label: "Customer Name",
+        render: (value) => `<strong>${escapeHtml(value || "")}</strong>`,
+      },
+      { key: "phone", label: "Phone" },
+      {
+        key: "tier",
+        label: "Tier",
+        render: (value, row) =>
+          `<span class="tier-badge ${row.tierClass}">${escapeHtml(value || "")}</span>`,
+      },
+      { key: "points", label: "Points", align: "right" },
+      {
+        key: "total_spent",
+        label: "Total Spent",
+        align: "right",
+        type: "price",
+      },
+      { key: "visits", label: "Visits", align: "center" },
+    ];
+    const rows = (report.customers || []).map((customer) => ({
+      name: customer.name,
+      phone: customer.phone || "-",
+      tier: customer.tier,
+      tierClass:
         customer.tier === "Gold"
           ? "gold"
           : customer.tier === "Silver"
             ? "silver"
-            : "bronze";
-      html += `
-        <tr>
-          <td><strong>${escapeHtml(customer.name)}</strong></td>
-          <td>${escapeHtml(customer.phone || "-")}</td>
-          <td><span class="tier-badge ${tierClass}">${customer.tier}</span></td>
-          <td class="text-right">${(customer.loyalty_points || 0).toLocaleString()}</td>
-          <td class="text-right">${formatPrice(customer.total_spent || 0)}</td>
-          <td class="text-center">${customer.visit_count || 0}</td>
-        </tr>
-      `;
-    });
-    tableBody.innerHTML = html;
+            : "bronze",
+      points: customer.loyalty_points || 0,
+      total_spent: customer.total_spent || 0,
+      visits: customer.visit_count || 0,
+    }));
+    renderRows(columns, rows, "No customer data");
   } else if (type === "staff") {
-    tableHeader.innerHTML = `
-      <tr>
-        <th>Staff Name</th>
-        <th class="text-center">Orders</th>
-        <th class="text-right">Total Sales</th>
-        <th class="text-right">Avg Order</th>
-        <th class="text-right">Tips</th>
-        <th class="text-center">Unique Customers</th>
-      </tr>
-    `;
-
-    if (
-      !reportData.staff_performance ||
-      reportData.staff_performance.length === 0
-    ) {
-      tableBody.innerHTML =
-        '<tr><td colspan="6" class="empty-state-cell">No staff data</td></tr>';
-      return;
-    }
-
-    let html = "";
-    reportData.staff_performance.forEach((staff) => {
-      html += `
-        <tr>
-          <td><strong>${escapeHtml(staff.staff)}</strong></td>
-          <td class="text-center">${staff.order_count || 0}</td>
-          <td class="text-right">${formatPrice(staff.total_sales || 0)}</td>
-          <td class="text-right">${formatPrice(staff.avg_order_value || 0)}</td>
-          <td class="text-right">${formatPrice(staff.total_tips || 0)}</td>
-          <td class="text-center">${staff.unique_customers || 0}</td>
-        </tr>
-      `;
-    });
-    tableBody.innerHTML = html;
+    const columns = [
+      {
+        key: "staff",
+        label: "Staff Name",
+        render: (value) => `<strong>${escapeHtml(value || "")}</strong>`,
+      },
+      { key: "orders", label: "Orders", align: "center" },
+      {
+        key: "total_sales",
+        label: "Total Sales",
+        align: "right",
+        type: "price",
+      },
+      {
+        key: "avg_order",
+        label: "Avg Order",
+        align: "right",
+        type: "price",
+      },
+      { key: "tips", label: "Tips", align: "right", type: "price" },
+      {
+        key: "unique_customers",
+        label: "Unique Customers",
+        align: "center",
+      },
+    ];
+    const rows = (report.staff_performance || []).map((staff) => ({
+      staff: staff.staff,
+      orders: staff.order_count || 0,
+      total_sales: staff.total_sales || 0,
+      avg_order: staff.avg_order_value || 0,
+      tips: staff.total_tips || 0,
+      unique_customers: staff.unique_customers || 0,
+    }));
+    renderRows(columns, rows, "No staff data");
   } else if (type === "financial") {
-    tableHeader.innerHTML = `
-      <tr>
-        <th>Date</th>
-        <th class="text-center">Orders</th>
-        <th class="text-right">Revenue</th>
-        <th class="text-right">Tips</th>
-        <th class="text-right">Food Revenue</th>
-      </tr>
-    `;
-
-    if (
-      !reportData.daily_breakdown ||
-      reportData.daily_breakdown.length === 0
-    ) {
-      tableBody.innerHTML =
-        '<tr><td colspan="5" class="empty-state-cell">No financial data</td></tr>';
-      return;
-    }
-
-    let html = "";
-    reportData.daily_breakdown.forEach((day) => {
-      html += `
-        <tr>
-          <td>${escapeHtml(day.sale_date)}</td>
-          <td class="text-center">${day.order_count || 0}</td>
-          <td class="text-right">${formatPrice(day.total_revenue || 0)}</td>
-          <td class="text-right">${formatPrice(day.total_tips || 0)}</td>
-          <td class="text-right">${formatPrice(day.food_revenue || 0)}</td>
-        </tr>
-      `;
-    });
-    tableBody.innerHTML = html;
+    const columns = [
+      { key: "sale_date", label: "Date" },
+      { key: "order_count", label: "Orders", align: "center" },
+      {
+        key: "total_revenue",
+        label: "Revenue",
+        align: "right",
+        type: "price",
+      },
+      { key: "total_tips", label: "Tips", align: "right", type: "price" },
+      {
+        key: "food_revenue",
+        label: "Food Revenue",
+        align: "right",
+        type: "price",
+      },
+    ];
+    const rows = (report.daily_breakdown || []).map((day) => ({
+      sale_date: day.sale_date,
+      order_count: day.order_count || 0,
+      total_revenue: day.total_revenue || 0,
+      total_tips: day.total_tips || 0,
+      food_revenue: day.food_revenue || 0,
+    }));
+    renderRows(columns, rows, "No financial data");
   }
 }
 
@@ -4233,89 +4263,6 @@ async function loadSectionsForSelection() {
 
 // Load tables for selected section
 async function loadTablesForSelection() {
-  // Inject styles dynamically to ensure horizontal layout
-  const style = document.createElement("style");
-  style.textContent = `
-    .tables-horizontal-grid {
-      display: flex !important;
-      flex-direction: row !important;
-      flex-wrap: wrap !important;
-      gap: 15px !important;
-      justify-content: flex-start !important;
-      align-items: stretch !important;
-      padding: 10px 0;
-    }
-    .table-select-card {
-      display: flex !important;
-      flex-direction: column !important;
-      width: 100px !important;
-      min-width: 90px !important;
-      padding: 15px 10px !important;
-      border-radius: 12px !important;
-      text-align: center !important;
-      border: 2px solid #ddd !important;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1) !important;
-      cursor: pointer !important;
-      transition: all 0.2s ease !important;
-    }
-    .table-select-card:hover:not([disabled]) {
-      transform: translateY(-3px) !important;
-      box-shadow: 0 5px 15px rgba(0, 0, 0, 0.15) !important;
-    }
-    .table-select-card.selected {
-      border-color: #3498db !important;
-      background: #e3f2fd !important;
-      transform: scale(1.02) !important;
-    }
-    .table-card-number {
-      font-size: 24px !important;
-      font-weight: bold !important;
-      color: #2c3e50 !important;
-      margin-bottom: 8px !important;
-    }
-    .table-card-capacity {
-      font-size: 11px !important;
-      color: #7f8c8d !important;
-      margin-bottom: 8px !important;
-      display: flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      gap: 4px !important;
-    }
-    .table-card-status {
-      font-size: 11px !important;
-      padding: 4px 8px !important;
-      border-radius: 20px !important;
-      font-weight: 500 !important;
-      background: rgba(0, 0, 0, 0.05) !important;
-    }
-    .table-select-card.table-available {
-      border-color: #27ae60 !important;
-    }
-    .table-select-card.table-occupied {
-      border-color: #e74c3c !important;
-      opacity: 0.6 !important;
-      cursor: not-allowed !important;
-    }
-    .table-select-card.table-reserved {
-      border-color: #f39c12 !important;
-    }
-    .table-select-card.table-cleaning {
-      border-color: #3498db !important;
-    }
-    @media (max-width: 600px) {
-      .table-select-card {
-        width: 80px !important;
-        min-width: 70px !important;
-        padding: 10px 5px !important;
-      }
-      .table-card-number {
-        font-size: 18px !important;
-      }
-    }
-  `;
-  document.head.appendChild(style);
-
   const sectionSelect = document.getElementById("table-selection-section");
   const sectionId = sectionSelect ? sectionSelect.value : null;
 
@@ -4351,7 +4298,7 @@ async function loadTablesForSelection() {
         return;
       }
 
-      let html = '<div class="tables-horizontal-grid">';
+      let html = "";
 
       sectionTables.forEach((table) => {
         const isOccupied = table.status === "occupied";
@@ -4396,12 +4343,9 @@ async function loadTablesForSelection() {
           </div>
         `;
       });
-      html += "</div>";
 
       tablesGrid.innerHTML = html;
-      console.log(
-        `✅ Loaded ${sectionTables.length} tables in horizontal layout`,
-      );
+      console.log(`✅ Loaded ${sectionTables.length} tables in grid layout`);
     } else {
       tablesGrid.innerHTML = '<div class="empty-state">No tables available</div>';
     }
@@ -4469,11 +4413,9 @@ function selectTableForOrder(tableId, tableNumber) {
   // Update UI - remove selected class from all, add to selected
   document.querySelectorAll(".table-select-card").forEach((card) => {
     card.classList.remove("selected");
-    card.style.border = "2px solid #ddd";
   });
 
   tableCard.classList.add("selected");
-  tableCard.style.border = "3px solid #3498db";
 
   // Enable confirm button
   const confirmBtn = document.getElementById("confirm-selection-btn");
@@ -4550,12 +4492,17 @@ function updateOrderPreviewInModal() {
   const taxRate = parseFloat(
     document.getElementById("tax-rate-display")?.textContent || "16.0",
   );
-  const discountRate = calculateLoyaltyDiscount();
-  const loyaltyDiscountKES = subtotalKES * discountRate;
-  const afterDiscount = subtotalKES - loyaltyDiscountKES;
+  // Menu prices are VAT-inclusive. Tax is the VAT part inside the subtotal;
+  // the total must match the cart, payment modal and receipt.
   const vatFraction = taxRate / (100 + taxRate);
-  const taxKES = afterDiscount * vatFraction;
-  const totalKES = afterDiscount + taxKES;
+  const taxKES = roundToPrecision(subtotalKES * vatFraction, 2);
+  const taxableKES = roundToPrecision(subtotalKES - taxKES, 2);
+  const discountRate = calculateLoyaltyDiscount();
+  const loyaltyDiscountKES = roundToPrecision(
+    taxableKES * discountRate,
+    2,
+  );
+  const totalKES = roundToPrecision(taxableKES - loyaltyDiscountKES + taxKES, 2);
 
   // Group items for display
   const itemMap = new Map();

@@ -17,29 +17,29 @@
                 </div>
     
                 <nav class="nav-menu" aria-label="Main navigation">
-                    <button class="nav-item active" onclick="switchTab('overview', event)" id="nav-overview" aria-current="page" data-tooltip="Overview">
+                    <button class="nav-item active" onclick="switchTab('overview', event)" id="nav-overview" aria-current="page" aria-label="Overview" title="Overview" data-tooltip="Overview">
                         <i class="fas fa-chart-pie" aria-hidden="true"></i>
                         <span data-i18n="overview">Overview</span>
                     </button>
-                    <button class="nav-item" onclick="switchTab('pos', event)" id="nav-pos" data-tooltip="Point of Sale">
+                    <button class="nav-item" onclick="switchTab('pos', event)" id="nav-pos" aria-label="Point of Sale" title="Point of Sale" data-tooltip="Point of Sale">
                         <i class="fas fa-cash-register" aria-hidden="true"></i>
                         <span data-i18n="pointOfSale">Point of Sale</span>
                     </button>
-                    <button class="nav-item" onclick="switchTab('kitchen', event)" id="nav-kitchen" data-tooltip="Kitchen Display">
+                    <button class="nav-item" onclick="switchTab('kitchen', event)" id="nav-kitchen" aria-label="Kitchen Display" title="Kitchen Display" data-tooltip="Kitchen Display">
                         <i class="fas fa-kitchen-set" aria-hidden="true"></i>
                         <span data-i18n="kitchenDisplay">Kitchen Display</span>
                         <span class="badge warning" id="kitchen-badge" aria-label="Kitchen orders">0</span>
                     </button>
-                    <button class="nav-item" onclick="switchTab('inventory', event)" id="nav-inventory" data-tooltip="Inventory">
+                    <button class="nav-item" onclick="switchTab('inventory', event)" id="nav-inventory" aria-label="Inventory" title="Inventory" data-tooltip="Inventory">
                         <i class="fas fa-boxes" aria-hidden="true"></i>
                         <span data-i18n="inventory">Inventory</span>
                         <span class="badge danger" id="inventory-badge" aria-label="Inventory alerts">0</span>
                     </button>
-                    <button class="nav-item" onclick="switchTab('reports', event)" id="nav-reports" data-tooltip="Reports">
+                    <button class="nav-item" onclick="switchTab('reports', event)" id="nav-reports" aria-label="Reports" title="Reports" data-tooltip="Reports">
                         <i class="fas fa-chart-line" aria-hidden="true"></i>
                         <span data-i18n="reports">Reports</span>
                     </button>
-                    <button class="nav-item" onclick="switchTab('settings', event)" id="nav-settings" style="display: none;" data-tooltip="Settings">
+                    <button class="nav-item" onclick="switchTab('settings', event)" id="nav-settings" style="display: none;" aria-label="Settings" title="Settings" data-tooltip="Settings">
                         <i class="fas fa-cog" aria-hidden="true"></i>
                         <span data-i18n="settings">Settings</span>
                     </button>
@@ -56,10 +56,10 @@
                         </div>
                     </div>
 
-                    <button class="change-pin-btn" onclick="openChangePinModal()" title="Change PIN">
-                        <i class="fas fa-key"></i>
+                    <button class="change-pin-btn" onclick="openChangePinModal()" aria-label="Change PIN" title="Change PIN">
+                        <i class="fas fa-key" aria-hidden="true"></i>
                     </button>
-                    <button class="logout-btn" onclick="logout()" aria-label="Logout">
+                    <button class="logout-btn" onclick="logout()" aria-label="Logout" title="Logout">
                         <i class="fas fa-sign-out-alt" aria-hidden="true"></i>
                     </button>
                 </div>
@@ -160,7 +160,7 @@
                             <div class="kpi-icon" aria-hidden="true"><i class="fas fa-users"></i></div>
                             <div class="kpi-info">
                                 <div class="kpi-label" data-i18n="activeTables">Active Tables</div>
-                                <div class="kpi-value" id="active-tables">0/8</div>
+                                <div class="kpi-value" id="active-tables">0/0</div>
                             </div>
                         </div>
                         <div class="kpi-card">

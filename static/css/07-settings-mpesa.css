@@ -72,18 +72,26 @@
 }
 
 /* M-Pesa Payment Button */
-#method-mpesa {
-  background: linear-gradient(135deg, #4caf50 0%, #45a049 100%);
-  color: white;
+#payment-modal #method-mpesa {
+  background: linear-gradient(135deg, #4caf50 0%, #2e7d32 100%);
+  border-color: #2e7d32;
+  color: #fff;
 }
 
-#method-mpesa i {
-  color: white;
+#payment-modal #method-mpesa i {
+  color: #fff;
 }
 
-#method-mpesa:hover {
-  transform: translateY(-2px);
+#payment-modal #method-mpesa:hover {
+  border-color: #1b5e20;
   box-shadow: 0 5px 15px rgba(76, 175, 80, 0.3);
+}
+
+#payment-modal #method-mpesa.active {
+  background: linear-gradient(135deg, #43a047 0%, #1b5e20 100%);
+  border-color: #1b5e20;
+  color: #fff;
+  box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.35);
 }
 
 /* M-Pesa Payment Fields */

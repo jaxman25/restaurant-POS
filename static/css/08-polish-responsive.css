@@ -107,12 +107,16 @@
   overflow-y: auto;
 }
 
-/* Payment methods grid — base is 3-col */
+/* Payment methods grid — base is 3-col, 2×2 when M-Pesa is shown */
 #payment-modal .payment-methods {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 10px;
   margin-bottom: 20px;
+}
+
+#payment-modal .payment-methods.has-mpesa {
+  grid-template-columns: repeat(2, 1fr);
 }
 
 /* Payment method button polish */
@@ -667,7 +671,7 @@
 }
 
 #table-selection-modal .modal-content {
-  max-width: 560px;
+  max-width: 760px;
 }
 
 #payment-modal .modal-content {
