@@ -30,6 +30,7 @@ const CHECKS = [
   'dashboard_metrics.js',
   'kitchen_print.js',
   'sidebar_collapsed.js',
+  'pos_cart_layout.js',
 ];
 
 const filter = process.argv[2];

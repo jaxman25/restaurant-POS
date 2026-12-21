@@ -133,6 +133,47 @@ async function waitForCdp() {
       return;
     }
 
+    // The check needs at least one real sale for today. Other browser checks
+    // mock the checkout POST, so seed one cash takeout order through the normal
+    // order API on a clean day, then refresh the already-loaded dashboard.
+    const seed = await evaluate(`(async () => {
+      const today = await fetch('/api/sales?period=today', { credentials: 'include' }).then(r => r.json());
+      if ((today.sales || []).length > 0) return { seeded: false, count: today.sales.length };
+      const menu = await fetch('/api/menu-items', { credentials: 'include' }).then(r => r.json());
+      const items = menu.items || [];
+      const picked = ['Mains', 'Drinks']
+        .map(category => items.find(item => item.category === category))
+        .filter(Boolean);
+      if (picked.length === 0) return { error: 'no menu items available to seed a sale' };
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          items: picked.map(item => ({ id: item.id, name: item.name, price: Number(item.price), quantity: 1, category: item.category })),
+          table_number: 'takeout',
+          paymentMethod: 'Cash',
+          tendered: 100000,
+        }),
+      });
+      const json = await res.json();
+      if (!json.success) return { error: json.error || 'order API refused the seed sale' };
+      return { seeded: true, orderId: json.order_id, items: picked.map(item => item.category) };
+    })()`);
+    if (!seed || seed.error) {
+      console.error(`Could not prepare a sale for today: ${seed && seed.error ? seed.error : 'unknown error'}`);
+      process.exitCode = 2;
+      return;
+    }
+    if (seed.seeded) {
+      await evaluate(`(async () => {
+        if (typeof updateDashboardMetrics === 'function') await updateDashboardMetrics();
+        if (typeof updateCharts === 'function') updateCharts();
+        return true;
+      })()`);
+      await sleep(800);
+    }
+
     // Wait until charts and metrics have data.
     let result = null;
     for (let i = 0; i < 40; i++) {

@@ -1896,9 +1896,10 @@ function updateLoyaltyTierDisplay() {
   const existingBadge = document.querySelector(".loyalty-tier-badge");
   if (existingBadge) existingBadge.remove();
 
-  const customerSection = document.querySelector(".customer-section");
-  if (customerSection) {
-    customerSection.insertAdjacentHTML("beforeend", tierDisplayHtml);
+  // Keep tier info inside the picker modal, never in the order panel.
+  const modalBody = document.querySelector("#pos-customer-modal .modal-body");
+  if (modalBody) {
+    modalBody.insertAdjacentHTML("beforeend", tierDisplayHtml);
   }
 }
 

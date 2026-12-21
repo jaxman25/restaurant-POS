@@ -231,3 +231,104 @@
         </div>
     </div>
 </div>
+
+<!-- POS Customer Selection Modal -->
+<div id="pos-customer-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="pos-customer-title">
+    <div class="modal-content pos-customer-modal-content">
+        <div class="modal-header modal-header-blue">
+            <h3 id="pos-customer-title"><i class="fas fa-user-plus"></i> <span data-i18n="addCustomer">Add Customer</span></h3>
+            <button class="close" onclick="closePosCustomerModal()" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+            <!-- Attached customer stays here, so the POS cart area never reflows. -->
+            <div id="selected-customer-badge" class="selected-customer-badge" style="display: none;">
+                <div class="selected-customer-info">
+                    <span class="selected-customer-name" id="selected-customer-name-display"></span>
+                    <span class="selected-customer-detail" id="selected-customer-phone-display"></span>
+                </div>
+                <div>
+                    <span class="selected-customer-points" id="selected-customer-points-display">0 pts</span>
+                    <button class="btn-sm btn-danger" onclick="removeCustomer()" aria-label="Remove customer" style="margin-left: 10px;"><i class="fas fa-times" aria-hidden="true"></i></button>
+                </div>
+            </div>
+
+            <!-- Notes and preferences stay in the modal, never in the order panel. -->
+            <div id="customer-notes-panel" class="customer-notes-panel" style="display: none;">
+                <div class="notes-header">
+                    <div class="notes-header-info">
+                        <i class="fas fa-sticky-note"></i>
+                        <span>Customer Notes & Preferences</span>
+                    </div>
+                    <div class="notes-actions">
+                        <button class="btn-sm btn-success" onclick="addQuickCustomerNote()" title="Add note">
+                            <i class="fas fa-plus"></i>
+                        </button>
+                        <button class="btn-sm btn-info" onclick="openCustomer360FromPOS()" title="View Full Profile">
+                            <i class="fas fa-chart-pie"></i>
+                        </button>
+                        <button class="btn-sm btn-secondary" onclick="toggleCustomerNotesPanel()" aria-label="Hide notes">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Quick Allergies/Warnings -->
+                <div id="customer-warnings" class="customer-warnings"></div>
+
+                <!-- Special Preferences -->
+                <div id="customer-preferences" class="customer-preferences"></div>
+
+                <!-- Recent Notes -->
+                <div id="customer-quick-notes" class="customer-quick-notes">
+                    <h5><i class="fas fa-history"></i> Recent Notes</h5>
+                    <div id="recent-notes-list"></div>
+                </div>
+
+                <!-- Quick Add Note Input -->
+                <div class="quick-note-input" style="margin-top: 10px;">
+                    <div class="input-group" style="display: flex; gap: 5px;">
+                        <select id="quick-note-category" class="form-control-sm" style="width: 100px;">
+                            <option value="general">General</option>
+                            <option value="allergy">Allergy</option>
+                            <option value="preference">Preference</option>
+                            <option value="complaint">Complaint</option>
+                            <option value="special_occasion">Special Occasion</option>
+                        </select>
+                        <input type="text" id="quick-note-text" class="form-control-sm" placeholder="Add note..." style="flex: 1;">
+                        <button class="btn-sm btn-primary" onclick="saveQuickCustomerNote()" aria-label="Save note">
+                            <i class="fas fa-save"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="customer-search-section">
+                <h4><i class="fas fa-search"></i> <span data-i18n="findCustomer">Find Customer</span></h4>
+                <div class="customer-search-input">
+                    <input type="text" id="customer-search" placeholder="Search by name or phone..." onkeyup="searchCustomers()" aria-label="Search customers by name or phone">
+                    <button class="btn btn-primary btn-sm" onclick="showAddCustomerModal()"><span data-i18n="newCustomer">New Customer</span></button>
+                </div>
+                <div id="customer-search-results" class="customer-search-results"></div>
+            </div>
+
+            <div id="loyalty-benefits" class="loyalty-benefits" style="display: none;">
+                <h5><i class="fas fa-gift"></i> <span data-i18n="loyaltyBenefits">Loyalty Benefits</span></h5>
+                <div class="benefit-item">
+                    <span class="benefit-tier" data-i18n="bronze">Bronze (0-499 pts):</span>
+                    <span class="benefit-discount" data-i18n="noDiscount">No discount</span>
+                </div>
+                <div class="benefit-item">
+                    <span class="benefit-tier" data-i18n="silver">Silver (500-999 pts):</span>
+                    <span class="benefit-discount" data-i18n="fivePercentOff">5% off</span>
+                </div>
+                <div class="benefit-item">
+                    <span class="benefit-tier" data-i18n="gold">Gold (1000+ pts):</span>
+                    <span class="benefit-discount" data-i18n="tenPercentOff">10% off</span>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-primary" onclick="closePosCustomerModal()"><span data-i18n="done">Done</span></button>
+        </div>
+    </div>
+</div>

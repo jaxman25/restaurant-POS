@@ -39,6 +39,7 @@
                         <i class="fas fa-chart-line" aria-hidden="true"></i>
                         <span data-i18n="reports">Reports</span>
                     </button>
+                    <div class="nav-divider" role="separator" aria-hidden="true"></div>
                     <button class="nav-item" onclick="switchTab('settings', event)" id="nav-settings" style="display: none;" aria-label="Settings" title="Settings" data-tooltip="Settings">
                         <i class="fas fa-cog" aria-hidden="true"></i>
                         <span data-i18n="settings">Settings</span>
@@ -273,56 +274,15 @@
                         <div class="pos-cart">
                             <h2 data-i18n="currentOrder">Current Order</h2>
                             
-                            <!-- Customer Section in POS -->
+                            <!-- Customer tools: Add Customer opens the customer modal,
+                                 so the panel never expands inline. -->
                             <div class="customer-section" id="customer-section">
-                                <div class="customer-search-toggle" onclick="toggleCustomerSearch()" style="cursor: pointer; color: #3498db;">
-                                    <i class="fas fa-user-plus"></i> <span data-i18n="addCustomer">Add Customer</span> <span id="selected-customer-name" style="display: none;"></span>
-                                </div>
-                                
-                                <!-- Customer Search (hidden by default) -->
-                                <div id="customer-search-area" style="display: none;">
-                                    <div class="customer-search-section">
-                                        <h4><i class="fas fa-search"></i> <span data-i18n="findCustomer">Find Customer</span></h4>
-                                        <div class="customer-search-input">
-                                            <input type="text" id="customer-search" placeholder="Search by name or phone..." onkeyup="searchCustomers()">
-                                            <button class="btn btn-primary btn-sm" onclick="showAddCustomerModal()"><span data-i18n="newCustomer">New Customer</span></button>
-                                        </div>
-                                        <div id="customer-search-results" class="customer-search-results"></div>
-                                    </div>
-                                </div>
-                                
-                                <!-- Selected Customer Badge (hidden by default) -->
-                                <div id="selected-customer-badge" class="selected-customer-badge" style="display: none;">
-                                    <div class="selected-customer-info">
-                                        <span class="selected-customer-name" id="selected-customer-name-display"></span>
-                                        <span class="selected-customer-detail" id="selected-customer-phone-display"></span>
-                                    </div>
-                                    <div>
-                                        <span class="selected-customer-points" id="selected-customer-points-display">0 pts</span>
-                                        <button class="btn-sm btn-danger" onclick="removeCustomer()" style="margin-left: 10px;"><i class="fas fa-times"></i></button>
-                                    </div>
-                                </div>
-                                
-                                <!-- Loyalty Benefits Preview (hidden by default) -->
-                                <div id="loyalty-benefits" class="loyalty-benefits" style="display: none;">
-                                    <h5><i class="fas fa-gift"></i> <span data-i18n="loyaltyBenefits">Loyalty Benefits</span></h5>
-                                    <div class="benefit-item">
-                                        <span class="benefit-tier" data-i18n="bronze">Bronze (0-499 pts):</span>
-                                        <span class="benefit-discount" data-i18n="noDiscount">No discount</span>
-                                    </div>
-                                    <div class="benefit-item">
-                                        <span class="benefit-tier" data-i18n="silver">Silver (500-999 pts):</span>
-                                        <span class="benefit-discount" data-i18n="fivePercentOff">5% off</span>
-                                    </div>
-                                    <div class="benefit-item">
-                                        <span class="benefit-tier" data-i18n="gold">Gold (1000+ pts):</span>
-                                        <span class="benefit-discount" data-i18n="tenPercentOff">10% off</span>
-                                    </div>
-                                </div>
-                            </div>
-                            
-                            <div class="customer-section-divider">
-                                <span data-i18n="orderDetails">ORDER DETAILS</span>
+                                <button type="button" class="customer-search-toggle" onclick="toggleCustomerSearch()" title="Add Customer" aria-label="Add Customer">
+                                    <i class="fas fa-user-plus" aria-hidden="true"></i> <span data-i18n="addCustomer">Add Customer</span> <span id="selected-customer-name" style="display: none;"></span>
+                                </button>
+                                <button id="manage-occupied-tables-btn" class="btn btn-warning btn-sm" onclick="showOccupiedTablesModal()" title="Manage Occupied Tables" aria-label="Manage Occupied Tables">
+                                    <i class="fas fa-clock" aria-hidden="true"></i> <span class="pos-tool-label">Occupied Tables (<span id="occupied-count">0</span>)</span>
+                                </button>
                             </div>
 
                             <!-- Table Selection Section -->
@@ -336,62 +296,6 @@
                                 </select>
                             </div>
 
-                            <!-- Occupied Tables Button -->
-                            <div style="margin-bottom: 10px;">
-                                <button id="manage-occupied-tables-btn" class="btn btn-warning btn-sm" onclick="showOccupiedTablesModal()" style="width: 100%;">
-                                    <i class="fas fa-clock"></i> Manage Occupied Tables (<span id="occupied-count">0</span>)
-                                </button>
-                            </div>
-                            <!-- Customer Notes & Quick Actions Panel -->
-                            <div id="customer-notes-panel" class="customer-notes-panel" style="display: none;">
-                                <div class="notes-header">
-                                    <div class="notes-header-info">
-                                        <i class="fas fa-sticky-note"></i>
-                                        <span>Customer Notes & Preferences</span>
-                                    </div>
-                                    <div class="notes-actions">
-                                        <button class="btn-sm btn-success" onclick="addQuickCustomerNote()" title="Add note">
-                                            <i class="fas fa-plus"></i>
-                                        </button>
-                                        <button class="btn-sm btn-info" onclick="openCustomer360FromPOS()" title="View Full Profile">
-                                            <i class="fas fa-chart-pie"></i>
-                                        </button>
-                                        <button class="btn-sm btn-secondary" onclick="toggleCustomerNotesPanel()">
-                                            <i class="fas fa-times"></i>
-                                        </button>
-                                    </div>
-                                </div>
-    
-                                <!-- Quick Allergies/Warnings -->
-                                <div id="customer-warnings" class="customer-warnings"></div>
-    
-                                <!-- Special Preferences -->
-                                <div id="customer-preferences" class="customer-preferences"></div>
-    
-                                <!-- Recent Notes -->
-                                <div id="customer-quick-notes" class="customer-quick-notes">
-                                    <h5><i class="fas fa-history"></i> Recent Notes</h5>
-                                    <div id="recent-notes-list"></div>
-                                </div>
-    
-                                <!-- Quick Add Note Input -->
-                                <div class="quick-note-input" style="margin-top: 10px;">
-                                    <div class="input-group" style="display: flex; gap: 5px;">
-                                        <select id="quick-note-category" class="form-control-sm" style="width: 100px;">
-                                            <option value="general">General</option>
-                                            <option value="allergy">Allergy</option>
-                                            <option value="preference">Preference</option>
-                                            <option value="complaint">Complaint</option>
-                                            <option value="special_occasion">Special Occasion</option>
-                                        </select>
-                                        <input type="text" id="quick-note-text" class="form-control-sm" placeholder="Add note..." style="flex: 1;">
-                                        <button class="btn-sm btn-primary" onclick="saveQuickCustomerNote()">
-                                            <i class="fas fa-save"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                            
                             <div class="cart-items" id="cart-items" aria-label="Shopping cart items">
                                 <div class="empty-cart" data-i18n="noItems">No items in order</div>
                             </div>
@@ -424,11 +328,6 @@
                             <div class="cart-actions">
                                 <button class="btn btn-secondary" onclick="clearCart()"><span data-i18n="clear"><i class="fas fa-trash" style="margin-right: 10px;"></i> Clear</span></button>
                                 <button class="btn btn-primary" onclick="processPayment()" id="checkout-btn" disabled><span data-i18n="processPayment"><i class="fas fa-credit-card" style="margin-right: 10px;"></i> Process Payment</span></button>
-                            </div>
-                            
-                            <div class="order-staff-info">
-                                <i class="fas fa-user" aria-hidden="true"></i>
-                                <span id="current-staff-name"></span>
                             </div>
                         </div>
                     </div>

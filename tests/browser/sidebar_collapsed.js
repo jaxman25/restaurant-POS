@@ -3,12 +3,13 @@
  * Collapsed sidebar rail geometry check.
  *
  * Desktop/tablet collapsed rail:
- *   - 64px wide, dark background, no horizontal overflow
+ *   - 64px wide, dark surface with a subtle white right border, no overflow
+ *   - centered brand mark at the top
  *   - 44x44 nav items centered in the rail with equal 6px gaps
- *   - 20px icons centered in each item, light gray (white when active)
- *   - compact subtle active highlight (44x44, not a white block)
- *   - 44x44 collapse toggle centered above the item column
- *   - 44x44 avatar, change-pin and logout controls centered at the bottom
+ *   - 20px muted light icons centered in each item
+ *   - compact blue-tinted active highlight with a bright blue icon inside the rail
+ *   - circular dark collapse toggle overlapping the top-right edge
+ *   - 44x44 avatar with a subtle white ring, change-pin and logout controls
  *   - aria-label and tooltip/title on every nav item
  * Mobile: sidebar stays a 260px drawer with labels.
  *
@@ -189,6 +190,7 @@ const alphaOf = color => {
             display: getComputedStyle(el).display,
             color: getComputedStyle(el).color,
             background: getComputedStyle(el).backgroundColor,
+            boxShadow: getComputedStyle(el).boxShadow,
           };
         };
         const items = [...s.querySelectorAll('.nav-item')]
@@ -220,14 +222,51 @@ const alphaOf = color => {
           });
         const toggle = s.querySelector('#sidebar-toggle-btn');
         const userInfo = rectOf(s.querySelector('.user-info'));
+        // The collapse toggle intentionally overlaps the right edge; every
+        // other visible child must stay inside the rail.
+        let sidebarOverflow = 0;
+        s.querySelectorAll('*').forEach(el => {
+          if (toggle && (el === toggle || toggle.contains(el))) return;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0 || getComputedStyle(el).display === 'none') return;
+          sidebarOverflow = Math.max(sidebarOverflow, r.right - sr.right, sr.left - r.left);
+        });
         return {
           sidebarWidth: sr.width,
           sidebarBg: cs.backgroundColor,
-          sidebarOverflow: s.scrollWidth - s.clientWidth,
+          borderRightWidth: cs.borderRightWidth,
+          borderRightStyle: cs.borderRightStyle,
+          borderRightColor: cs.borderRightColor,
+          sidebarOverflow,
           pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+          logo: (() => {
+            const el = s.querySelector('.logo-image');
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            const cs = getComputedStyle(el);
+            return {
+              ...rectOf(el),
+              radius: cs.borderTopLeftRadius,
+              visible: r.width > 0 && r.height > 0 && el.getClientRects().length > 0,
+            };
+          })(),
+          brandMarks: (() => {
+            const marks = [...s.querySelectorAll('.logo-image, .rail-logo-icon')];
+            return marks.filter(el => {
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none';
+            }).length;
+          })(),
+          legacyRailIcons: s.querySelectorAll('.rail-logo-icon').length,
+          visibleLogoImages: [...s.querySelectorAll('.logo-image img')].filter(img => {
+            const r = img.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && getComputedStyle(img).display !== 'none';
+          }).length,
+          divider: rectOf(s.querySelector('.nav-divider')),
           items,
           toggle: rectOf(toggle),
           avatar: rectOf(s.querySelector('.user-avatar')),
+          avatarIcon: rectOf(s.querySelector('.user-avatar i')),
           changePin: rectOf(s.querySelector('.change-pin-btn')),
           logout: rectOf(s.querySelector('.logout-btn')),
           userInfo,
@@ -238,7 +277,10 @@ const alphaOf = color => {
         failures.push(`${width}px: collapsed sidebar width is ${probe.sidebarWidth}, expected 64`);
       }
       if (probe.sidebarBg !== 'rgb(30, 41, 59)') {
-        failures.push(`${width}px: collapsed sidebar background is ${probe.sidebarBg}, expected rgb(30, 41, 59)`);
+        failures.push(`${width}px: collapsed sidebar background is ${probe.sidebarBg}, expected dark slate rgb(30, 41, 59)`);
+      }
+      if (probe.borderRightStyle !== 'solid' || parseFloat(probe.borderRightWidth) < 1 || alphaOf(probe.borderRightColor) < 0.05) {
+        failures.push(`${width}px: collapsed rail is missing its subtle white right border`);
       }
       if (probe.sidebarOverflow > 1) {
         failures.push(`${width}px: rail has horizontal overflow (${probe.sidebarOverflow}px)`);
@@ -251,6 +293,39 @@ const alphaOf = color => {
         continue;
       }
       const railCenter = probe.sidebarWidth / 2;
+      if (probe.brandMarks !== 1) {
+        failures.push(`${width}px: the collapsed rail shows ${probe.brandMarks} brand icons, expected exactly one`);
+      }
+      if (probe.legacyRailIcons > 0) {
+        failures.push(`${width}px: the duplicate no-background rail icon is still in the markup`);
+      }
+      if (!probe.logo || probe.logo.display === 'none' || !probe.logo.visible) {
+        failures.push(`${width}px: rail brand icon is missing or hidden`);
+      } else {
+        if (Math.round(probe.logo.width) < 32 || Math.round(probe.logo.width) > 40 || Math.abs(probe.logo.width - probe.logo.height) > 1) {
+          failures.push(`${width}px: rail brand icon is ${Math.round(probe.logo.width)}x${Math.round(probe.logo.height)}, expected a compact square slot`);
+        }
+        if (Math.abs(probe.logo.centerX - railCenter) > 1.5) {
+          failures.push(`${width}px: rail brand icon center is ${probe.logo.centerX.toFixed(1)}, expected ${railCenter}`);
+        }
+        if (probe.logo.top < 0 || probe.logo.top > 40) {
+          failures.push(`${width}px: rail brand icon top is ${probe.logo.top.toFixed(1)}, expected near the top`);
+        }
+        if (alphaOf(probe.logo.background) < 0.05) {
+          failures.push(`${width}px: rail brand icon has no background tile (${probe.logo.background})`);
+        }
+        if (parseFloat(probe.logo.radius) < 4) {
+          failures.push(`${width}px: rail brand tile radius is ${probe.logo.radius}, expected a rounded square`);
+        }
+      }
+      if (probe.visibleLogoImages > 0) {
+        failures.push(`${width}px: the orange logo image is still visible in the collapsed rail`);
+      }
+      if (probe.divider && probe.divider.display !== 'none') {
+        if (probe.divider.width > probe.sidebarWidth - 8 || Math.abs(probe.divider.centerX - railCenter) > 1.5) {
+          failures.push(`${width}px: nav divider does not fit the rail center`);
+        }
+      }
       let prevTop = null;
       for (const item of probe.items) {
         if (Math.round(item.width) !== 44 || Math.round(item.height) !== 44) {
@@ -259,8 +334,8 @@ const alphaOf = color => {
         if (Math.abs(item.centerX - railCenter) > 1.5) {
           failures.push(`${width}px ${item.id}: center is at ${item.centerX.toFixed(1)}, expected ${railCenter}`);
         }
-        if (item.right > probe.sidebarWidth + 0.5) {
-          failures.push(`${width}px ${item.id}: item is clipped by the rail`);
+        if (item.left < -0.5 || item.right > probe.sidebarWidth + 0.5) {
+          failures.push(`${width}px ${item.id}: item or active highlight is clipped by the rail`);
         }
         if (Math.abs(item.iconCenterX) > 1.5 || Math.abs(item.iconCenterY) > 1.5) {
           failures.push(`${width}px ${item.id}: icon is off-center by (${item.iconCenterX.toFixed(1)}, ${item.iconCenterY.toFixed(1)})`);
@@ -272,14 +347,17 @@ const alphaOf = color => {
           failures.push(`${width}px ${item.id}: missing aria-label, tooltip or title`);
         }
         if (item.active) {
-          if (alphaOf(item.background) > 0.35) {
-            failures.push(`${width}px ${item.id}: active highlight is too bright (${item.background}), expected subtle background`);
+          if (item.background !== 'rgba(59, 130, 246, 0.22)') {
+            failures.push(`${width}px ${item.id}: active highlight is ${item.background}, expected blue tint rgba(59, 130, 246, 0.22)`);
           }
-          if (!/rgb\(255, 255, 255\)/.test(item.color)) {
-            failures.push(`${width}px ${item.id}: active icon color is ${item.color}, expected white`);
+          if (item.background === 'rgb(255, 255, 255)') {
+            failures.push(`${width}px ${item.id}: active highlight is solid white, expected a tinted surface`);
           }
-        } else if (!/0\.78/.test(item.color)) {
-          failures.push(`${width}px ${item.id}: icon color is ${item.color}, expected light gray (alpha 0.78)`);
+          if (item.color !== 'rgb(96, 165, 250)') {
+            failures.push(`${width}px ${item.id}: active icon color is ${item.color}, expected bright blue rgb(96, 165, 250)`);
+          }
+        } else if (item.color !== 'rgba(255, 255, 255, 0.65)') {
+          failures.push(`${width}px ${item.id}: icon color is ${item.color}, expected muted light rgba(255, 255, 255, 0.65)`);
         }
         if (prevTop !== null) {
           const gap = item.top - prevTop - 44;
@@ -288,16 +366,18 @@ const alphaOf = color => {
         prevTop = item.top;
       }
 
-      const itemCenter = probe.items[0].centerX;
       if (probe.toggle && probe.toggle.display !== 'none') {
         if (Math.round(probe.toggle.width) !== 44 || Math.round(probe.toggle.height) !== 44) {
-          failures.push(`${width}px: collapse toggle is ${Math.round(probe.toggle.width)}x${Math.round(probe.toggle.height)}, expected 44x44`);
+          failures.push(`${width}px: collapse toggle is ${Math.round(probe.toggle.width)}x${Math.round(probe.toggle.height)}, expected 44x44 touch target`);
         }
-        if (Math.abs(probe.toggle.centerX - itemCenter) > 1.5) {
-          failures.push(`${width}px: collapse toggle center is ${probe.toggle.centerX.toFixed(1)}, expected ${itemCenter.toFixed(1)}`);
+        if (Math.abs(probe.toggle.centerX - probe.sidebarWidth) > 2) {
+          failures.push(`${width}px: collapse toggle center is ${probe.toggle.centerX.toFixed(1)}, expected the rail's right edge (${probe.sidebarWidth})`);
         }
-        if (probe.toggle.top < 0 || probe.toggle.top > 20) {
-          failures.push(`${width}px: collapse toggle top is ${probe.toggle.top.toFixed(1)}, expected near the top`);
+        if (!(probe.toggle.left < probe.sidebarWidth - 2 && probe.toggle.right > probe.sidebarWidth + 2)) {
+          failures.push(`${width}px: collapse toggle does not overlap the rail edge`);
+        }
+        if (probe.toggle.top < -2 || probe.toggle.top > 32) {
+          failures.push(`${width}px: collapse toggle top is ${probe.toggle.top.toFixed(1)}, expected near the top edge`);
         }
       }
       for (const [name, box] of [['avatar', probe.avatar], ['change-pin', probe.changePin], ['logout', probe.logout]]) {
@@ -306,10 +386,21 @@ const alphaOf = color => {
           continue;
         }
         if (Math.round(box.width) !== 44 || Math.round(box.height) !== 44) {
-          failures.push(`${width}px: bottom ${name} is ${Math.round(box.width)}x${Math.round(box.height)}, expected 44x44`);
+          failures.push(`${width}px: bottom ${name} is ${Math.round(box.width)}x${Math.round(box.height)}, expected 44x44 touch target`);
         }
         if (Math.abs(box.centerX - railCenter) > 1.5) {
           failures.push(`${width}px: bottom ${name} center is ${box.centerX.toFixed(1)}, expected ${railCenter}`);
+        }
+      }
+      if (probe.avatarIcon && probe.avatarIcon.display !== 'none') {
+        if (Math.abs(Math.round(probe.avatarIcon.width) - 32) > 2 || Math.abs(Math.round(probe.avatarIcon.height) - 32) > 2) {
+          failures.push(`${width}px: avatar circle is ${Math.round(probe.avatarIcon.width)}x${Math.round(probe.avatarIcon.height)}, expected ~32px`);
+        }
+        if (Math.abs(probe.avatarIcon.centerX - railCenter) > 1.5) {
+          failures.push(`${width}px: avatar circle center is ${probe.avatarIcon.centerX.toFixed(1)}, expected ${railCenter}`);
+        }
+        if (alphaOf(probe.avatarIcon.boxShadow) < 0.1) {
+          failures.push(`${width}px: avatar circle is missing its subtle white ring`);
         }
       }
     }

@@ -176,7 +176,6 @@ const MENU_PROBE = `(() => {
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Page.navigate', { url: APP_URL + '/' });
-    await sleep(6000);
 
     const evaluate = async expression => {
       const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true });
@@ -186,7 +185,7 @@ const MENU_PROBE = `(() => {
 
     // Reveal the shell without logging in, and inject the runtime chip the way
     // the app does after boot.
-    await evaluate(`(() => {
+    const reveal = () => evaluate(`(() => {
       const login = document.querySelector('#login-screen');
       if (login) login.style.display = 'none';
       const dash = document.querySelector('#dashboard');
@@ -194,6 +193,20 @@ const MENU_PROBE = `(() => {
       if (typeof window.addDrawerIndicator === 'function') window.addDrawerIndicator();
       return true;
     })()`);
+
+    // Wait for the app's startup check to finish before revealing the shell.
+    // That check hides #dashboard when it resolves; if it lands after the
+    // reveal, the first width reads a 0px bar and no Refresh button.
+    let booted = false;
+    for (let i = 0; i < 180; i++) {
+      try {
+        booted = await evaluate("document.readyState === 'complete' && typeof renderMenu === 'function' && !!document.getElementById('login-screen') && document.getElementById('login-screen').style.display === 'flex'");
+        if (booted) break;
+      } catch { /* page is still navigating */ }
+      await sleep(250);
+    }
+    if (!booted) throw new Error('the app never finished its startup check');
+    await reveal();
     // Wait for the shell to actually lay out before measuring; an early read
     // otherwise reports a zero-height bar.
     let ready = false;
@@ -231,6 +244,7 @@ const MENU_PROBE = `(() => {
       })()`);
       await evaluate('window.topbarOverflow && window.topbarOverflow.layout()');
       await sleep(250);
+      await reveal();
       const r = await evaluate(PROBE);
       if (r.skipped) throw new Error('dashboard top bar not found in the page');
       const menu = await evaluate(MENU_PROBE);

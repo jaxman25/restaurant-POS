@@ -116,6 +116,21 @@ const numberFrom = text => {
       return result.value;
     };
 
+    // Wait for the app scripts and login screen before tapping the keypad.
+    let ready = false;
+    for (let i = 0; i < 180; i++) {
+      try {
+        ready = await evaluate("document.readyState === 'complete' && typeof login === 'function' && typeof currentUser !== 'undefined' && !!document.querySelector('.login-btn') && document.getElementById('login-screen')?.style.display === 'flex'");
+        if (ready) break;
+      } catch { /* page still navigating */ }
+      await sleep(250);
+    }
+    if (!ready) {
+      console.error('The login screen never became ready, so the check cannot sign in.');
+      process.exitCode = 2;
+      return;
+    }
+
     // Log in through the PIN keypad.
     const tapped = await evaluate(`(() => {
       const digits = ${JSON.stringify(PIN)}.split('');
@@ -208,7 +223,12 @@ const numberFrom = text => {
         }
 
         await completePayment();
-        await new Promise(r => setTimeout(r, 900));
+        // The receipt opens from a short timeout; wait for it instead of a fixed sleep.
+        const receiptDeadline = Date.now() + 3000;
+        while (!opened.length && Date.now() < receiptDeadline) {
+          await new Promise(r => setTimeout(r, 100));
+        }
+        await new Promise(r => setTimeout(r, 100));
       } finally {
         window.fetch = origFetch;
         window.open = origOpen;

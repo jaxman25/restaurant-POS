@@ -808,8 +808,8 @@ async function login() {
       // Update UI with user info
       document.getElementById("staff-name").textContent = currentUser.name;
       document.getElementById("staff-role").textContent = currentUser.role;
-      document.getElementById("current-staff-name").textContent =
-        currentUser.name;
+      const staffName = document.getElementById("current-staff-name");
+      if (staffName) staffName.textContent = currentUser.name;
 
       console.log("🔄 Calling applyPermissions...");
       // Apply permissions based on user role
@@ -907,8 +907,8 @@ async function login() {
         // Update UI
         document.getElementById("staff-name").textContent = currentUser.name;
         document.getElementById("staff-role").textContent = currentUser.role;
-        document.getElementById("current-staff-name").textContent =
-          currentUser.name;
+        const staffName = document.getElementById("current-staff-name");
+        if (staffName) staffName.textContent = currentUser.name;
 
         // Apply permissions
         applyPermissions();

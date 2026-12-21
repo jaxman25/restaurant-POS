@@ -481,15 +481,12 @@ async function saveCustomer() {
         renderCustomersTable();
       }
 
-      // If POS customer search area is visible, refresh the search results
-      const searchArea = document.getElementById("customer-search-area");
-      if (searchArea && searchArea.style.display === "block") {
-        const searchTerm = document.getElementById("customer-search").value;
-        if (searchTerm) {
-          searchCustomers();
-        } else {
-          searchCustomers();
-        }
+      // If the POS customer picker is open, refresh its results.
+      if (
+        typeof ModalManager !== "undefined" &&
+        ModalManager.isOpen("pos-customer-modal")
+      ) {
+        searchCustomers();
       }
 
       showNotification(
@@ -578,8 +575,10 @@ function confirmDeleteCustomer() {
         }
 
         // Update POS customer search if open
-        const searchArea = document.getElementById("customer-search-area");
-        if (searchArea && searchArea.style.display === "block") {
+        if (
+          typeof ModalManager !== "undefined" &&
+          ModalManager.isOpen("pos-customer-modal")
+        ) {
           searchCustomers();
         }
 
@@ -634,8 +633,10 @@ function confirmDeleteCustomer() {
         }
 
         // Update POS customer search if open
-        const searchArea = document.getElementById("customer-search-area");
-        if (searchArea && searchArea.style.display === "block") {
+        if (
+          typeof ModalManager !== "undefined" &&
+          ModalManager.isOpen("pos-customer-modal")
+        ) {
           searchCustomers();
         }
 
@@ -660,37 +661,65 @@ function confirmDeleteCustomer() {
     });
 }
 
-// Toggle customer search in POS
-function toggleCustomerSearch() {
-  const searchArea = document.getElementById("customer-search-area");
+// Open the POS customer selection modal (Add Customer control).
+// The search used to expand inline in the Current Order panel and push the
+// cart down; the modal keeps the panel layout fixed.
+function openPosCustomerModal() {
+  const modal = document.getElementById("pos-customer-modal");
+  if (!modal) return;
+
+  // Show the already-attached customer (if any) at the top of the modal.
   const selectedBadge = document.getElementById("selected-customer-badge");
-
-  console.log(
-    "Toggling customer search - Current state:",
-    searchArea.style.display,
-  );
-
-  if (searchArea.style.display === "none" || searchArea.style.display === "") {
-    searchArea.style.display = "block";
-    document.getElementById("customer-search").focus();
-
-    // Load and display customers
-    if (customers.length === 0) {
-      console.log("No customers loaded, refreshing...");
-      refreshCustomers().then(() => {
-        searchCustomers();
-      });
-    } else {
-      searchCustomers();
-    }
-
-    // Hide selected badge if showing
-    if (selectedBadge) {
-      selectedBadge.style.display = "none";
-    }
-  } else {
-    searchArea.style.display = "none";
+  if (selectedBadge) {
+    selectedBadge.style.display = selectedCustomer ? "flex" : "none";
   }
+  const loyaltyBenefits = document.getElementById("loyalty-benefits");
+  if (loyaltyBenefits) {
+    loyaltyBenefits.style.display = selectedCustomer ? "block" : "none";
+  }
+  const notesPanel = document.getElementById("customer-notes-panel");
+  if (notesPanel && !selectedCustomer) {
+    notesPanel.style.display = "none";
+  }
+
+  if (typeof ModalManager !== "undefined") {
+    ModalManager.open("pos-customer-modal");
+  } else {
+    modal.style.display = "flex";
+  }
+
+  const searchInput = document.getElementById("customer-search");
+  if (searchInput) searchInput.value = "";
+
+  // Load and display customers
+  if (customers.length === 0) {
+    refreshCustomers().then(() => {
+      searchCustomers();
+    });
+  } else {
+    searchCustomers();
+  }
+
+  if (searchInput) {
+    setTimeout(() => searchInput.focus(), 0);
+  }
+}
+
+function closePosCustomerModal() {
+  if (
+    typeof ModalManager !== "undefined" &&
+    ModalManager.isOpen("pos-customer-modal")
+  ) {
+    ModalManager.close("pos-customer-modal");
+    return;
+  }
+  const modal = document.getElementById("pos-customer-modal");
+  if (modal) modal.style.display = "none";
+}
+
+// Kept for the existing onclick handler: Add Customer now opens a modal.
+function toggleCustomerSearch() {
+  openPosCustomerModal();
 }
 // Search customers in POS
 function searchCustomers() {
@@ -800,30 +829,35 @@ function searchCustomers() {
       this.style.backgroundColor = "#e3f2fd";
     };
     newItem.onmouseout = function () {
-      this.style.backgroundColor = "";
+      if (!this.classList.contains("selected")) this.style.backgroundColor = "";
     };
+  });
+
+  markSelectedCustomerRow();
+}
+
+// Mark the attached customer's row so the picker shows a clear Selected state.
+function markSelectedCustomerRow(customerId) {
+  const id = customerId != null
+    ? String(customerId)
+    : selectedCustomer
+      ? String(selectedCustomer.id)
+      : null;
+  const resultsDiv = document.getElementById("customer-search-results");
+  if (!resultsDiv) return;
+  resultsDiv.querySelectorAll(".customer-result-item").forEach((row) => {
+    const isSelected = id !== null && row.getAttribute("data-customer-id") === id;
+    row.classList.toggle("selected", isSelected);
+    row.setAttribute("aria-selected", isSelected ? "true" : "false");
+    if (isSelected) {
+      row.style.backgroundColor = "";
+    }
   });
 }
 
 function forceShowCustomerSearch() {
   console.log("🔧 Force showing customer search");
-
-  const searchArea = document.getElementById("customer-search-area");
-  const selectedBadge = document.getElementById("selected-customer-badge");
-
-  if (searchArea) {
-    searchArea.style.display = "block";
-    document.getElementById("customer-search").focus();
-  }
-
-  if (selectedBadge) {
-    selectedBadge.style.display = "none";
-  }
-
-  // Refresh customers
-  refreshCustomers().then(() => {
-    searchCustomers();
-  });
+  openPosCustomerModal();
 }
 
 // Override the toggle function for debugging
@@ -880,16 +914,10 @@ function selectCustomer(customerId) {
     loyaltyBenefits: !!loyaltyBenefits,
   });
 
-  // Hide search area
-  if (searchArea) {
-    searchArea.style.display = "none";
-    console.log("✅ Hidden search area");
-  }
-
-  // Show selected customer badge
+  // The attached name goes inside the fixed-height Add Customer control.
+  // Show the removable chip in the modal only (not in the cart area).
   if (selectedBadge) {
     selectedBadge.style.display = "flex";
-    console.log("✅ Showing selected badge");
   }
 
   // Update customer info
@@ -909,7 +937,9 @@ function selectCustomer(customerId) {
   }
 
   if (selectedCustomerNameSpan) {
-    selectedCustomerNameSpan.textContent = escapeHtml(customer.name);
+    // Compact label: "Add Customer · Mercy", so the fixed button never grows.
+    const firstName = String(customer.name || "").trim().split(/\s+/)[0];
+    selectedCustomerNameSpan.textContent = firstName ? " · " + escapeHtml(firstName) : "";
     selectedCustomerNameSpan.style.display = "inline";
     console.log("✅ Updated selected name span");
   }
@@ -936,6 +966,10 @@ function selectCustomer(customerId) {
   // Force a cart render to show discount
   renderCart();
 
+  // Keep the picker open: the customer details show inside the modal and the
+  // Done button closes it. The Current Order panel never reflows.
+  markSelectedCustomerRow(customer.id);
+
   showNotification(`✅ Customer selected: ${customer.name}`, "success");
 }
 
@@ -954,18 +988,27 @@ function removeCustomer() {
 
   if (selectedBadge) selectedBadge.style.display = "none";
   if (loyaltyBenefits) loyaltyBenefits.style.display = "none";
-  if (selectedCustomerNameSpan) selectedCustomerNameSpan.textContent = "";
+  if (selectedCustomerNameSpan) {
+    selectedCustomerNameSpan.textContent = "";
+    selectedCustomerNameSpan.style.display = "none";
+  }
 
   // Update cart totals (removes discount)
   updateCartTotals();
+
+  markSelectedCustomerRow(null);
 
   showNotification("Customer removed", "info");
 }
 
 // Hide customer selection UI
 function hideCustomerSelection() {
-  document.getElementById("selected-customer-badge").style.display = "none";
-  document.getElementById("loyalty-benefits").style.display = "none";
+  const badge = document.getElementById("selected-customer-badge");
+  const benefits = document.getElementById("loyalty-benefits");
+  const panel = document.getElementById("customer-notes-panel");
+  if (badge) badge.style.display = "none";
+  if (benefits) benefits.style.display = "none";
+  if (panel) panel.style.display = "none";
 }
 
 // Update customer points after purchase

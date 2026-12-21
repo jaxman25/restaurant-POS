@@ -3,12 +3,48 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
   margin-bottom: 20px;
+}
+
+.kitchen-controls {
+  min-width: 0;
 }
 
 .kitchen-stats {
   display: flex;
-  gap: 15px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+@media (max-width: 768px) {
+  .kitchen-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .kitchen-controls,
+  .kitchen-stats {
+    width: 100%;
+  }
+
+  .kitchen-stats {
+    gap: 8px;
+  }
+
+  .kitchen-stats .btn {
+    flex: 1 1 100%;
+    margin-right: 0 !important;
+  }
+
+  .stat-badge {
+    flex: 1 1 auto;
+    text-align: center;
+    padding: 6px 10px;
+  }
 }
 
 .stat-badge {

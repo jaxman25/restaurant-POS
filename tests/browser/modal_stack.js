@@ -46,7 +46,71 @@ const PAIRS = [
   ['view-branches-modal', 'edit-branch-modal'],
   ['restaurant-settings-modal', 'currency-settings-modal'],
   ['table-selection-modal', 'payment-modal'],
+  ['pos-customer-modal', 'customer-modal'],
 ];
+
+const POS_CUSTOMER_WIDTHS = [1920, 1600, 1440, 1280, 1024, 900, 768, 480, 360];
+
+// Add Customer opens the customer picker without reflowing the POS panel.
+const POS_CUSTOMER_PROBE = `(async () => {
+  const issues = [];
+  if (typeof toggleCustomerSearch !== 'function') return ['toggleCustomerSearch is missing'];
+  for (const m of ModalManager.getStack()) ModalManager.close(m.id);
+  const itemsBefore = document.getElementById('cart-items');
+  const itemsBoxBefore = itemsBefore ? itemsBefore.getBoundingClientRect() : null;
+  toggleCustomerSearch();
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const modal = document.getElementById('pos-customer-modal');
+  if (!modal) return ['pos-customer-modal is missing'];
+  const content = modal.querySelector('.modal-content');
+  try { content.getAnimations({ subtree: true }).forEach(a => a.finish()); } catch (e) {}
+  const box = content.getBoundingClientRect();
+  const css = getComputedStyle(modal);
+  const focus = document.activeElement && document.activeElement.closest
+    ? (document.activeElement.closest('.modal') || {}).id || null : null;
+  if (!ModalManager.isOpen('pos-customer-modal')) issues.push('Add Customer did not open through ModalManager');
+  if (!(css.position === 'fixed' && css.backgroundColor !== 'rgba(0, 0, 0, 0)' && css.backgroundColor !== 'transparent')) {
+    issues.push('no visible backdrop behind the dialog');
+  }
+  if (!(box.top >= -1 && box.left >= -1 && box.bottom <= window.innerHeight + 1 && box.right <= window.innerWidth + 1)) {
+    issues.push('dialog does not fit the viewport');
+  }
+  if (focus !== 'pos-customer-modal') issues.push('focus is not inside the modal (' + (focus || 'none') + ')');
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + Math.min(box.height / 2, 80));
+  const owner = hit && hit.closest ? hit.closest('.modal') : null;
+  if (!owner || owner.id !== 'pos-customer-modal') issues.push('dialog does not paint in front of the POS panel');
+  const itemsAfter = document.getElementById('cart-items');
+  const itemsBoxAfter = itemsAfter ? itemsAfter.getBoundingClientRect() : null;
+  if (itemsBoxBefore && itemsBoxAfter &&
+      (Math.abs(itemsBoxBefore.top - itemsBoxAfter.top) > 1 || Math.abs(itemsBoxBefore.height - itemsBoxAfter.height) > 1)) {
+    issues.push('the cart area reflowed when the modal opened');
+  }
+  if (!document.getElementById('customer-search')) issues.push('customer search input is missing');
+  if (!document.getElementById('customer-search-results')) issues.push('customer search results list is missing');
+
+  // Selecting a customer keeps the picker open and shows the details inside it.
+  const firstRow = document.querySelector('#customer-search-results .customer-result-item');
+  if (firstRow) {
+    firstRow.click();
+    await new Promise(r => setTimeout(r, 350));
+    if (!ModalManager.isOpen('pos-customer-modal')) issues.push('the picker closed when a customer was selected');
+    const badge = document.getElementById('selected-customer-badge');
+    if (!badge || badge.getBoundingClientRect().height === 0) issues.push('the selected customer is not shown inside the modal');
+    if (!badge || !modal.contains(badge)) issues.push('the customer badge is outside the Add Customer modal');
+    const notes = document.getElementById('customer-notes-panel');
+    if (!notes || !modal.contains(notes)) issues.push('the notes panel is not inside the Add Customer modal');
+    const rowSelected = document.querySelector('#customer-search-results .customer-result-item.selected');
+    if (!rowSelected) issues.push('the picked customer row has no Selected state');
+    const itemsBoxSelected = itemsAfter ? itemsAfter.getBoundingClientRect() : null;
+    if (itemsBoxBefore && itemsBoxSelected &&
+        (Math.abs(itemsBoxBefore.top - itemsBoxSelected.top) > 1 || Math.abs(itemsBoxBefore.height - itemsBoxSelected.height) > 1)) {
+      issues.push('the cart area reflowed when a customer was selected');
+    }
+  }
+
+  if (ModalManager.isOpen('pos-customer-modal')) ModalManager.close('pos-customer-modal');
+  return issues;
+})()`;
 
 // A modal whose z-index is written by hand outruns the manager: 15-customer360-ui
 // pinned its dialog to MODAL_BASE, which is the bottom of the stack. The manager
@@ -378,6 +442,21 @@ const SUITE = pairs => `(async () => {
     handwrittenZIndexFailures().forEach(f => failures.push(f));
 
     const r = await evaluate(SUITE(PAIRS));
+
+    for (const width of POS_CUSTOMER_WIDTHS) {
+      await send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height: 900,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      await sleep(250);
+      const issues = await evaluate(POS_CUSTOMER_PROBE);
+      for (const issue of issues || []) failures.push(`pos-customer-modal at ${width}px: ${issue}`);
+      console.log(`pos-customer-modal ${width}px: ${(issues && issues.length) ? issues.join('; ') : 'ok'}`);
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(150);
 
     for (const pair of r.pairs) {
       if (pair.skipped) continue;
