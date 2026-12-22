@@ -2074,6 +2074,49 @@ function updateKitchenBadges() {
   if (readyCountEl) readyCountEl.textContent = readyCount;
 }
 
+// =============================================
+// STATION GROUPS AND THE AUTO-COMPLETE TIMER
+// =============================================
+
+const KITCHEN_READY_STATUSES = ["ready", "completed", "done"];
+const KITCHEN_DONE_STATUSES = ["completed", "done"];
+
+// True only when every station group has finished preparing its part.
+function allStationGroupsReady(order) {
+  const groups = Object.values(order.station_status || {});
+  if (groups.length === 0) return order.status === "ready";
+  return groups.every((status) => KITCHEN_READY_STATUSES.includes(status));
+}
+
+// The 5-minute timer completes a ticket only when all station groups are ready.
+// A group that is still cooking keeps the ticket on screen.
+async function completeOrderAfterTimeout(orderId) {
+  const order = kitchenOrders.find((o) => o.id === orderId);
+  if (!order || order.status !== "ready" || !allStationGroupsReady(order)) return;
+
+  order.status = "completed";
+  if (order.station_status) {
+    Object.keys(order.station_status).forEach((code) => {
+      order.station_status[code] = "completed";
+    });
+  }
+  renderKitchenOrders();
+  saveKitchenOrders();
+  showNotification(`Order #${orderId} auto-completed`, "info");
+
+  // Persist the completion; the timer used to change only the browser copy.
+  try {
+    await fetch(`${API_BASE}/api/kitchen-orders/${orderId}/status`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ status: "completed" }),
+    });
+  } catch (error) {
+    console.error("Failed to persist auto-complete:", error);
+  }
+}
+
 // Update order status
 async function updateOrderStatus(orderId, newStatus) {
   const orderIndex = kitchenOrders.findIndex((o) => o.id === orderId);
@@ -2101,20 +2144,10 @@ async function updateOrderStatus(orderId, newStatus) {
   );
   showNotification(`Order status updated to ${newStatus}`, "success");
 
-  // If marked as ready, auto-remove after 5 minutes
+  // If marked as ready, auto-complete after 5 minutes, but only when every
+  // station group is ready too.
   if (newStatus === "ready") {
-    setTimeout(() => {
-      const orderStillReady = kitchenOrders.find(
-        (o) => o.id === orderId && o.status === "ready",
-      );
-      if (orderStillReady) {
-        // Auto-complete the order
-        kitchenOrders[orderIndex].status = "completed";
-        renderKitchenOrders();
-        saveKitchenOrders();
-        showNotification(`Order #${orderId} auto-completed`, "info");
-      }
-    }, 300000); // 5 minutes
+    setTimeout(() => completeOrderAfterTimeout(orderId), 300000); // 5 minutes
   }
 
   // Try to update via API
@@ -2135,6 +2168,18 @@ async function updateOrderStatus(orderId, newStatus) {
 
     if (!data.success) {
       console.error("Failed to update order status via API:", data.error);
+      return;
+    }
+
+    // The server derives the ticket status from its station groups. With a
+    // single station this is the status we sent; with several it can be lower,
+    // so keep the two in step.
+    const order = kitchenOrders.find((o) => o.id === orderId);
+    if (order) {
+      if (data.station_status) order.station_status = data.station_status;
+      if (data.status && data.status !== order.status) order.status = data.status;
+      saveKitchenOrders();
+      renderKitchenOrders();
     }
   } catch (error) {
     console.error("Failed to update order status via API:", error);

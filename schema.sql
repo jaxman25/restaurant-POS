@@ -224,6 +224,7 @@ CREATE TABLE kitchen_orders (
     table_number VARCHAR(50) NOT NULL,
     time VARCHAR(20) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'new',
+    station_status JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_by VARCHAR(255),
     items JSONB NOT NULL,
     branch_id INTEGER REFERENCES branches(id),

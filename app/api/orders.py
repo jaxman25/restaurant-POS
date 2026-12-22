@@ -1,5 +1,6 @@
 """POS orders, discounts and the order transaction."""
 from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
+from app.kitchen_routing import attach_stations
 
 bp = Blueprint('orders', __name__)
 
@@ -383,21 +384,58 @@ def _process_order_transaction(data, idempotency_key, conn=None):
             table_display = f"Table {table_status}"
         sale_table_number = table_display if is_takeaway else table_status
         
-        # Group items for kitchen display
+        # Route each line to its kitchen station. The station code (not the
+        # serial id) goes on the line and keys the station_status map: the
+        # station delete guard matches both by code.
+        menu_item_ids = [item['id'] for item in validated_items]
+        cur.execute("""
+            SELECT mis.menu_item_id, s.id, s.code, s.name
+            FROM menu_item_stations mis
+            JOIN kitchen_stations s ON s.id = mis.station_id
+            WHERE mis.menu_item_id = ANY(%s) AND s.branch_id = %s AND s.is_active
+        """, (menu_item_ids, branch_id))
+        stations_by_item = {
+            row['menu_item_id']: {'id': row['id'], 'code': row['code'], 'name': row['name']}
+            for row in cur.fetchall()
+        }
+
+        cur.execute("""
+            SELECT id, code, name FROM kitchen_stations
+            WHERE branch_id = %s AND is_default
+            ORDER BY id LIMIT 1
+        """, (branch_id,))
+        default_station = cur.fetchone()
+
+        routed_items = attach_stations(validated_items, stations_by_item, default_station)
+
+        # Group items for kitchen display: one line per item and station.
         item_map = {}
-        for item in validated_items:
-            name = item['name']
-            item_map[name] = item_map.get(name, 0) + item['quantity']
-        
-        kitchen_items = [{'name': name, 'quantity': qty} for name, qty in item_map.items()]
+        for item in routed_items:
+            key = (item['name'], item.get('station_code'), item.get('station_name'))
+            item_map[key] = item_map.get(key, 0) + item['quantity']
+
+        kitchen_items = []
+        for (name, station_code, station_name), qty in item_map.items():
+            line = {'name': name, 'quantity': qty}
+            if station_code:
+                line['station_code'] = station_code
+                line['station_name'] = station_name or station_code
+            kitchen_items.append(line)
+
+        station_status = {
+            code: 'new'
+            for code in sorted({line['station_code'] for line in kitchen_items if line.get('station_code')})
+        }
         
         cur.execute("""
-            INSERT INTO kitchen_orders (table_number, time, status, created_by, items, branch_id, order_number)
-            VALUES (%s, %s, 'new', %s, %s::jsonb, %s, %s)
+            INSERT INTO kitchen_orders
+                (table_number, time, status, station_status, created_by, items, branch_id, order_number)
+            VALUES (%s, %s, 'new', %s::jsonb, %s, %s::jsonb, %s, %s)
             RETURNING id
         """, (
             table_display,
             datetime.now().strftime('%I:%M %p'),
+            json.dumps(station_status),
             staff_name,
             json.dumps(kitchen_items),
             branch_id,
@@ -641,6 +679,7 @@ def _process_order_transaction(data, idempotency_key, conn=None):
             socketio.emit('order_status_changed', {
                 'order_id': order_internal_id,
                 'status': 'new',
+                'station_status': station_status,
                 'table': table_display
             }, room=f'kitchen_{branch_id}')
             

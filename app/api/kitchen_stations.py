@@ -84,12 +84,13 @@ def _station_usage(cur, branch_id, station_id, code):
         FROM kitchen_orders ko
         WHERE ko.branch_id = %s
           AND ko.status IN ('new', 'preparing', 'ready')
-          AND jsonb_typeof(ko.items) = 'array'
-          AND EXISTS (
-              SELECT 1
-              FROM jsonb_array_elements(ko.items) AS line
-              WHERE line->>'station_code' = %s
-                 OR (line->'station_status') ? %s
+          AND (
+              (jsonb_typeof(ko.items) = 'array' AND EXISTS (
+                  SELECT 1
+                  FROM jsonb_array_elements(ko.items) AS line
+                  WHERE line->>'station_code' = %s
+              ))
+              OR (ko.station_status ? %s)
           )
     """, (branch_id, code, code))
     open_tickets = int(cur.fetchone()['n'] or 0)
