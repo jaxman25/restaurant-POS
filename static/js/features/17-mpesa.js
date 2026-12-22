@@ -61,7 +61,7 @@ async function loadMpesaConfig() {
     if (data.success && data.config) {
       currentMpesaConfig = data.config;
       console.log(
-        "✅ M-Pesa config loaded. Has credentials:",
+        "M-Pesa config loaded. Has credentials:",
         data.config.consumer_key_set,
       );
 
@@ -733,11 +733,11 @@ function markMpesaCompleted(data) {
     statusDiv.className = "alert alert-success";
     statusDiv.innerHTML = `
       <i class="fas fa-check-circle"></i> 
-      ✅ Payment successful! Receipt: ${escapeHtml(data.receipt_number || "N/A")}
+      Payment successful! Receipt: ${escapeHtml(data.receipt_number || "N/A")}
     `;
   }
 
-  showNotification("✅ Payment successful!", "success");
+  showNotification("Payment successful!", "success");
 
   // Complete the order
   setTimeout(() => {
@@ -898,7 +898,7 @@ function completePaymentAfterMpesa() {
   currentPaymentMethod = "mpesa";
 
   showNotification(
-    "🎉 Payment confirmed! Recording your order...",
+    "Payment confirmed! Recording your order...",
     "success",
   );
 
@@ -933,11 +933,11 @@ function initMpesaWebSocket() {
           statusDiv.className = "alert alert-success";
           statusDiv.innerHTML = `
                         <i class="fas fa-check-circle"></i> 
-                        ✅ Payment received! Receipt: ${data.receipt_number}
+                        Payment received! Receipt: ${data.receipt_number}
                     `;
         }
         showNotification(
-          `✅ Payment of ${formatPrice(data.amount)} received!`,
+          `Payment of ${formatPrice(data.amount)} received!`,
           "success",
         );
         completePaymentAfterMpesa();

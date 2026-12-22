@@ -106,7 +106,7 @@ const languageData = {
     unit: "Unit",
     status: "Status",
     actions: "Actions",
-    systemSettings: "⚙️ System Settings",
+    systemSettings: "System Settings",
     userManagement: "User Management",
     userManagementDesc:
       "Add, edit, or remove system users. Assign roles and permissions.",
@@ -410,7 +410,7 @@ const languageData = {
     unit: "Kipimo",
     status: "Hali",
     actions: "Vitendo",
-    systemSettings: "⚙️ Mipangilio ya Mfumo",
+    systemSettings: "Mipangilio ya Mfumo",
     userManagement: "Usimamizi wa Watumiaji",
     userManagementDesc:
       "Ongeza, hariri, au ondoa watumiaji wa mfumo. Wape majukumu na ruhusa.",
@@ -719,7 +719,7 @@ const languageData = {
     unit: "Unité",
     status: "Statut",
     actions: "Actions",
-    systemSettings: "⚙️ Paramètres Système",
+    systemSettings: "Paramètres Système",
     userManagement: "Gestion des Utilisateurs",
     userManagementDesc:
       "Ajoutez, modifiez ou supprimez des utilisateurs. Attribuez des rôles et des permissions.",

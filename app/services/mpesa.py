@@ -104,7 +104,7 @@ def get_access_token(consumer_key, consumer_secret, environment='sandbox'):
         
         if response.status_code == 200:
             token = response.json().get('access_token')
-            logger.info("✅ M-Pesa access token obtained successfully")
+            logger.info("M-Pesa access token obtained successfully")
             return token, None
         else:
             error_msg = f"Auth failed: {response.status_code} - {response.text}"
@@ -234,11 +234,11 @@ def initiate_stk_push(amount, phone_number, account_reference, config, callback_
         result = response.json()
         
         if response.status_code == 200 and result.get('ResponseCode') == '0':
-            logger.info(f"✅ STK Push successful. CheckoutRequestID: {result.get('CheckoutRequestID')}")
+            logger.info(f"STK Push successful. CheckoutRequestID: {result.get('CheckoutRequestID')}")
             return True, result, None
         else:
             error_msg = result.get('errorMessage', 'STK push failed')
-            logger.error(f"❌ STK Push failed: {error_msg}")
+            logger.error(f"STK Push failed: {error_msg}")
             return False, result, error_msg
             
     except requests.exceptions.Timeout:

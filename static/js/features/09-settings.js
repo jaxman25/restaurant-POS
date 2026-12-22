@@ -119,7 +119,7 @@ window.saveRestaurantSettings = async function () {
     const data = await response.json();
 
     if (data.success) {
-      console.log("✅ Restaurant settings saved to DATABASE");
+      console.log("Restaurant settings saved to DATABASE");
 
       // Update cache
       restaurantInfoCache = info;
@@ -278,7 +278,7 @@ async function loadRestaurantInfo() {
       }
     }
 
-    console.log("✅ Restaurant info loaded:", info.name);
+    console.log("Restaurant info loaded:", info.name);
   } catch (error) {
     console.error("Failed to load restaurant info:", error);
 
@@ -323,11 +323,11 @@ async function loadRestaurantInfo() {
 // =============================================
 
 window.openMenuManagement = function () {
-  console.log("🔵 Opening menu management");
+  console.log("Opening menu management");
 
   const modal = document.getElementById("menu-management-modal");
   if (!modal) {
-    console.error("❌ Menu modal not found");
+    console.error("Menu modal not found");
     showNotification("Error: Menu modal not found", "error");
     return;
   }
@@ -369,7 +369,7 @@ function refreshMenuItemsForManagement() {
 }
 
 window.closeMenuManagementModal = function () {
-  console.log("🔵 Closing menu management");
+  console.log("Closing menu management");
   const modal = document.getElementById("menu-management-modal");
   if (modal) {
     modal.style.display = "none";
@@ -387,11 +387,11 @@ window.closeMenuManagementModal = function () {
 
 // Load menu items for display
 function loadMenuItemsForDisplay() {
-  console.log("🔵 Loading menu items for display");
+  console.log("Loading menu items for display");
 
   const list = document.getElementById("menu-items-list");
   if (!list) {
-    console.error("❌ Menu items list element not found");
+    console.error("Menu items list element not found");
     return;
   }
 
@@ -432,7 +432,7 @@ function loadMenuItemsForDisplay() {
       return response.json();
     })
     .then((data) => {
-      console.log("✅ Menu items loaded from API:", data);
+      console.log("Menu items loaded from API:", data);
       if (data.items && data.items.length > 0) {
         displayMenuItems(data.items);
         menuItems = data.items;
@@ -602,7 +602,7 @@ async function addMenuItem() {
     const data = await response.json();
 
     if (data.success) {
-      console.log("✅ Menu item saved to DATABASE");
+      console.log("Menu item saved to DATABASE");
 
       // Clear form
       document.getElementById("new-menu-name").value = "";
@@ -730,7 +730,7 @@ async function deleteMenuItem(itemId) {
     console.log("Delete response:", data);
 
     if (data.success) {
-      console.log("✅ Menu item deleted from database");
+      console.log("Menu item deleted from database");
 
       // IMPORTANT: Remove from menuItems array FIRST
       menuItems = menuItems.filter((item) => item.id !== itemId);
@@ -924,13 +924,13 @@ async function syncCacheToDatabase() {
 
   if (totalSynced > 0) {
     showNotification(
-      `✅ Synced ${totalSynced} items (${totalFailed} failed)`,
+      `Synced ${totalSynced} items (${totalFailed} failed)`,
       "success",
     );
   } else if (totalFailed > 0) {
-    showNotification(`⚠️ Sync failed for ${totalFailed} items`, "warning");
+    showNotification(`Sync failed for ${totalFailed} items`, "warning");
   } else {
-    showNotification("📋 No items to sync", "info");
+    showNotification("No items to sync", "info");
   }
 
   // Refresh data
@@ -1099,7 +1099,7 @@ async function saveTaxSettings() {
     const data = await saveResponse.json();
 
     if (data.success) {
-      console.log("✅ Tax rate saved to DATABASE");
+      console.log("Tax rate saved to DATABASE");
 
       // Update display
       document.getElementById("tax-rate-display").textContent = taxRate;
@@ -1326,7 +1326,7 @@ function previewBackup(file) {
                     <div>${counts.auditLogs}</div>
                 </div>
                 <p style="color: var(--color-danger); margin-top: 15px; font-weight: bold;">
-                    ⚠️ This will replace ALL current data!
+                    This will replace ALL current data!
                 </p>
             `;
 
@@ -1344,7 +1344,7 @@ function previewBackup(file) {
 async function restoreFromBackup() {
   if (
     !confirm(
-      "⚠️ WARNING: This will overwrite ALL current data. Are you ABSOLUTELY sure?",
+      "WARNING: This will overwrite ALL current data. Are you ABSOLUTELY sure?",
     )
   ) {
     return;
@@ -1376,7 +1376,7 @@ async function restoreFromBackup() {
 
       closeRestoreModal();
       showNotification(
-        "✅ System restored successfully! Page will reload...",
+        "System restored successfully! Page will reload...",
         "success",
       );
 
@@ -1428,7 +1428,7 @@ function restoreToLocalStorage(backup) {
   if (backup.exchangeRate)
     localStorage.setItem("exchangeRate", backup.exchangeRate);
 
-  console.log("✅ Data restored to localStorage");
+  console.log("Data restored to localStorage");
 }
 
 // Restore via API (requires backend endpoints to handle each data type)
@@ -1573,7 +1573,7 @@ async function restoreViaAPI(backup) {
       });
 
       console.log(
-        `✅ Data restored via API: ${results.filter((r) => r.status === "fulfilled").length}/${promises.length} operations successful`,
+        `Data restored via API: ${results.filter((r) => r.status === "fulfilled").length}/${promises.length} operations successful`,
       );
     } catch (error) {
       console.error("Error during API restore:", error);
@@ -1657,11 +1657,11 @@ function loadReports() {
 }
 
 async function loadAllData() {
-  console.log("🔄 loadAllData called");
+  console.log("loadAllData called");
 
   // First, ensure permissions are applied
   if (currentUser) {
-    console.log("📋 Applying permissions for user:", currentUser.name);
+    console.log("Applying permissions for user:", currentUser.name);
     applyPermissions();
   }
 
@@ -1714,7 +1714,7 @@ async function refreshData() {
 function switchTab(tabName, event) {
   saveCurrentTab(tabName);
 
-  console.log(`🔄 switchTab called for: ${tabName}`);
+  console.log(`switchTab called for: ${tabName}`);
   console.log(`Current user role: ${currentUser?.role}`);
   console.log(
     `Current user permissions:`,
@@ -1763,12 +1763,12 @@ function switchTab(tabName, event) {
       currentUser.permissions[requiredPerm] === true
     ) {
       hasAccess = true;
-      console.log(`✅ User has ${requiredPerm} permission = true`);
+      console.log(`User has ${requiredPerm} permission = true`);
     }
     // Special role overrides
     else if (tabName === "kitchen" && currentUser?.role === "cook") {
       hasAccess = true;
-      console.log(`✅ Cook role grants kitchen access`);
+      console.log(`Cook role grants kitchen access`);
     } else if (
       tabName === "pos" &&
       (currentUser?.role === "cashier" ||
@@ -1776,10 +1776,10 @@ function switchTab(tabName, event) {
         currentUser?.role === "bartender")
     ) {
       hasAccess = true;
-      console.log(`✅ ${currentUser?.role} role grants POS access`);
+      console.log(`${currentUser?.role} role grants POS access`);
     } else {
       hasAccess = false;
-      console.log(`❌ User does NOT have ${requiredPerm} permission`);
+      console.log(`User does NOT have ${requiredPerm} permission`);
     }
   }
 
@@ -1825,7 +1825,7 @@ function switchTab(tabName, event) {
   if (activeTab) {
     activeTab.classList.add("active");
     activeTab.setAttribute("aria-hidden", "false");
-    console.log(`✅ Activated tab content: ${tabName}-tab`);
+    console.log(`Activated tab content: ${tabName}-tab`);
   } else {
     console.error(`Tab content not found: ${tabName}-tab`);
     return false;
@@ -1871,7 +1871,7 @@ function switchTab(tabName, event) {
     }
   }, 50);
 
-  console.log(`✅ Switched to tab: ${tabName}`);
+  console.log(`Switched to tab: ${tabName}`);
   return true;
 }
 
@@ -1880,7 +1880,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     const dashboard = document.getElementById("dashboard");
     if (dashboard && dashboard.style.display === "block") {
-      console.log("👁️ Tab visible - auto-syncing...");
+      console.log("Tab visible - auto-syncing...");
       autoSyncAllData();
     }
   }

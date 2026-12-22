@@ -324,7 +324,7 @@ const ModalManager = {
   open(modalId, options = {}) {
     const modal = document.getElementById(modalId);
     if (!modal) {
-      console.error(`❌ Modal not found: ${modalId}`);
+      console.error(`Modal not found: ${modalId}`);
       return false;
     }
 
@@ -386,7 +386,7 @@ const ModalManager = {
     document.dispatchEvent(event);
 
     console.log(
-      `📂 Modal opened: ${modalId} (stack depth: ${this.openModals.length}, z-index: ${newZIndex})`,
+      `Modal opened: ${modalId} (stack depth: ${this.openModals.length}, z-index: ${newZIndex})`,
     );
     return true;
   },
@@ -403,10 +403,10 @@ const ModalManager = {
       const modal = document.getElementById(modalId);
       if (modal && modal.style.display === "flex") {
         modal.style.display = "none";
-        console.log(`📂 Modal closed (direct): ${modalId}`);
+        console.log(`Modal closed (direct): ${modalId}`);
         return true;
       }
-      console.warn(`⚠️ Modal not found in stack: ${modalId}`);
+      console.warn(`Modal not found in stack: ${modalId}`);
       return false;
     }
 
@@ -442,7 +442,7 @@ const ModalManager = {
     document.dispatchEvent(event);
 
     console.log(
-      `📂 Modal closed: ${modalId} (remaining: ${this.openModals.length})`,
+      `Modal closed: ${modalId} (remaining: ${this.openModals.length})`,
     );
     return true;
   },
@@ -501,7 +501,7 @@ const ModalManager = {
     this.focusModal(modalEntry.modal);
 
     console.log(
-      `📂 Modal brought to front: ${modalId} (z-index: ${newZIndex})`,
+      `Modal brought to front: ${modalId} (z-index: ${newZIndex})`,
     );
     return true;
   },
@@ -542,12 +542,12 @@ const ModalManager = {
         openedAt: Date.now(),
       });
       ModalManager.focusModal(el);
-      console.log(`📂 Auto-tracked modal: ${el.id} (z-index: ${newZIndex})`);
+      console.log(`Auto-tracked modal: ${el.id} (z-index: ${newZIndex})`);
     } else if (!isShown && isTracked) {
       // Modal was hidden via direct DOM — remove from stack
       const idx = ModalManager.openModals.findIndex((m) => m.id === el.id);
       if (idx !== -1) ModalManager.openModals.splice(idx, 1);
-      console.log(`📂 Auto-untracked modal: ${el.id}`);
+      console.log(`Auto-untracked modal: ${el.id}`);
     }
   };
 
@@ -578,7 +578,7 @@ const ModalManager = {
     subtree: true,
   });
 
-  console.log("✅ Modal display interceptor active");
+  console.log("Modal display interceptor active");
 })();
 
 // =============================================

@@ -93,7 +93,7 @@ def login():
             session.permanent = True
             
             # Log successful login
-            logger.info(f"✅ User {user['name']} logged in successfully. Role: {user_role}, Branch: {branch_id}")
+            logger.info(f"User {user['name']} logged in successfully. Role: {user_role}, Branch: {branch_id}")
             logger.info(f"   Permissions: {legacy_permissions}")
             
             return jsonify({

@@ -265,7 +265,7 @@ def delete_menu_item(item_id):
         cur.close()
         
         if rows_affected > 0:
-            logger.info(f"✅ Menu item {item_id} ({item['name']}) deleted successfully from branch {branch_id}")
+            logger.info(f"Menu item {item_id} ({item['name']}) deleted successfully from branch {branch_id}")
             return jsonify({
                 'success': True, 
                 'message': f'Item "{item["name"]}" deleted successfully'
@@ -462,7 +462,7 @@ def add_menu_item_ingredient(menu_item_id):
         conn.commit()
         cur.close()
         
-        logger.info(f"✅ Added ingredient to menu item {menu_item_id}")
+        logger.info(f"Added ingredient to menu item {menu_item_id}")
         return jsonify({'success': True, 'id': ingredient_id})
         
     except Exception as e:
@@ -515,7 +515,7 @@ def update_recipe_ingredient(ingredient_id):
             return jsonify({'success': False, 'error': 'Recipe ingredient not found'}), 404
 
         cur.close()
-        logger.info(f"✅ Updated recipe ingredient {ingredient_id} quantity to {quantity}")
+        logger.info(f"Updated recipe ingredient {ingredient_id} quantity to {quantity}")
         return jsonify({'success': True, 'id': ingredient_id, 'quantity': quantity})
 
     except Exception as e:

@@ -7,7 +7,7 @@ let currentCustomer360Data = null;
 
 // Open Customer 360° Profile
 async function openCustomer360(customerId) {
-  console.log("🔍 Opening Customer 360° profile for ID:", customerId);
+  console.log("Opening Customer 360° profile for ID:", customerId);
 
   const customer = customers.find((c) => c.id === customerId);
   if (!customer) {
@@ -430,7 +430,7 @@ function renderCustomer360Profile(data) {
                         <p><strong><i class="fas fa-wheelchair"></i> Dietary Restrictions:</strong> ${preferences?.dietary_restrictions || "None"}</p>
                         <p><strong><i class="fas fa-chair"></i> Seating Preference:</strong> ${preferences?.seating_preference || "Not specified"}</p>
                         <p><strong><i class="fas fa-credit-card"></i> Preferred Payment:</strong> ${preferences?.preferred_payment_method || "Not specified"}</p>
-                        <p><strong><i class="fas fa-envelope"></i> Newsletter Opt-in:</strong> ${preferences?.newsletter_opt_in ? "Yes ✅" : "No ❌"}</p>
+                        <p><strong><i class="fas fa-envelope"></i> Newsletter Opt-in:</strong> ${preferences?.newsletter_opt_in ? 'Yes <i class="fas fa-check-circle" style="color: var(--color-success);" aria-hidden="true"></i>' : 'No <i class="fas fa-times-circle" style="color: var(--color-danger);" aria-hidden="true"></i>'}</p>
                         <p><strong><i class="fas fa-comment-dots"></i> Special Notes:</strong> ${preferences?.special_notes || "None"}</p>
                     </div>
                     
@@ -524,7 +524,7 @@ function renderCustomer360Profile(data) {
                                   (f) => `
                             <div style="background: var(--color-surface-subtle); padding: 10px; margin-bottom: 8px; border-radius: 8px;">
                                 <div style="display: flex; justify-content: space-between;">
-                                    <span style="color: var(--color-warning);">${"★".repeat(f.rating)}${"☆".repeat(5 - f.rating)}</span>
+                                    <span style="color: var(--color-warning);">${"".repeat(f.rating)}${"".repeat(5 - f.rating)}</span>
                                     <span style="font-size: 11px; color: var(--color-muted);">${new Date(f.created_at).toLocaleDateString()}</span>
                                 </div>
                                 <p style="margin: 5px 0 0 0; font-size: 12px;">${escapeHtml(f.comment || "No comment")}</p>
@@ -858,7 +858,7 @@ function renderEnhancedCustomer360Profile(data) {
                         <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
                             <i class="fas fa-star" style="color: var(--color-warning); width: 22px;"></i>
                             Customer satisfaction: ${satisfactionScore}/5 stars
-                            ${satisfactionScore !== "No ratings" ? `<span style="margin-left: 5px;">${"★".repeat(Math.floor(parseFloat(satisfactionScore)))}${"☆".repeat(5 - Math.floor(parseFloat(satisfactionScore)))}</span>` : ""}
+                            ${satisfactionScore !== "No ratings" ? `<span style="margin-left: 5px;">${"".repeat(Math.floor(parseFloat(satisfactionScore)))}${"".repeat(5 - Math.floor(parseFloat(satisfactionScore)))}</span>` : ""}
                         </li>
                     </ul>
                 </div>
@@ -928,7 +928,7 @@ function renderFeedbackList(feedback) {
 
   let html = "";
   feedback.forEach((f) => {
-    const stars = "★".repeat(f.rating) + "☆".repeat(5 - f.rating);
+    const stars = "".repeat(f.rating) + "".repeat(5 - f.rating);
     html += `
             <div class="feedback-item" style="background: var(--color-surface-subtle); padding: 12px; margin-bottom: 10px; border-radius: 8px; border-left: 4px solid ${f.rating >= 4 ? "var(--color-success)" : f.rating <= 2 ? "var(--color-danger)" : "var(--color-warning)"};">
                 <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
@@ -953,14 +953,14 @@ function renderStaffNotesList(notes) {
   notes.forEach((note) => {
     const categoryIcon =
       note.category === "allergy"
-        ? "⚠️"
+        ? ""
         : note.category === "special_occasion"
-          ? "🎂"
+          ? ""
           : note.category === "preference"
-            ? "❤️"
+            ? ""
             : note.category === "complaint"
-              ? "💬"
-              : "📝";
+              ? ""
+              : "";
 
     const categoryClass =
       note.category === "allergy"
@@ -1743,14 +1743,14 @@ function renderCustomerNotesPanel(customerId, preferences, notes, feedback) {
 
       const categoryIcon =
         note.category === "allergy"
-          ? "⚠️"
+          ? ""
           : note.category === "special_occasion"
-            ? "🎂"
+            ? ""
             : note.category === "preference"
-              ? "❤️"
+              ? ""
               : note.category === "complaint"
-                ? "💬"
-                : "📝";
+                ? ""
+                : "";
 
       notesHtml += `
                 <div class="recent-note-item ${categoryClass}">
@@ -1920,7 +1920,7 @@ function updateLoyaltyTierDisplay() {
       return;
     }
 
-    console.log("✅ Initializing sidebar toggle...");
+    console.log("Initializing sidebar toggle...");
 
     // Load saved state
     const isCollapsed = localStorage.getItem("sidebarCollapsed") === "true";
@@ -1997,7 +1997,7 @@ function updateLoyaltyTierDisplay() {
       }
     });
 
-    console.log("✅ Sidebar toggle initialized successfully");
+    console.log("Sidebar toggle initialized successfully");
   });
 })();
 

@@ -63,7 +63,7 @@ async function saveMenuItemToDatabase(item) {
     const data = await response.json();
 
     if (data.success) {
-      console.log(`✅ Menu item saved to database: ${item.name}`);
+      console.log(`Menu item saved to database: ${item.name}`);
 
       // Refresh menu items from database to update cache
       await loadMenuItems();
@@ -101,7 +101,7 @@ async function saveInventoryItemToDatabase(item) {
     const data = await response.json();
 
     if (data.success) {
-      console.log(`✅ Inventory item saved to database: ${item.name}`);
+      console.log(`Inventory item saved to database: ${item.name}`);
       await loadInventory(); // Refresh inventory
       return { success: true, id: data.id };
     } else {
@@ -130,7 +130,7 @@ async function saveCustomerToDatabase(customer) {
     const data = await response.json();
 
     if (data.success) {
-      console.log(`✅ Customer saved to database: ${customer.name}`);
+      console.log(`Customer saved to database: ${customer.name}`);
       await loadCustomers(); // Refresh customers
       return { success: true, id: data.id };
     } else {
@@ -185,7 +185,7 @@ function updateSyncStatus() {
     ? window.pendingSyncQueue.length
     : 0;
 
-  console.log("🔄 Updating sync status - Queue size:", queueSize);
+  console.log("Updating sync status - Queue size:", queueSize);
 
   if (queueSize > 0) {
     syncCountSpan.textContent = queueSize;
@@ -214,21 +214,21 @@ function updateSyncStatus() {
 
 // Force clear and sync
 async function forceClearAndSync() {
-  console.log("🔧 Force clearing sync queue...");
+  console.log("Force clearing sync queue...");
 
   // Show loading
   showNotification("Force syncing...", "info");
 
   // Try to process pending items
   if (pendingSyncQueue && pendingSyncQueue.length > 0) {
-    console.log("📦 Processing", pendingSyncQueue.length, "items");
+    console.log("Processing", pendingSyncQueue.length, "items");
     await processSyncQueue();
   }
 
   // Check if still stuck
   setTimeout(() => {
     if (pendingSyncQueue && pendingSyncQueue.length > 0) {
-      console.log("⚠️ Some items still stuck, offering to clear...");
+      console.log("Some items still stuck, offering to clear...");
 
       const shouldClear = confirm(
         `${pendingSyncQueue.length} items failed to sync after multiple attempts.\n\n` +
@@ -257,12 +257,12 @@ async function processSyncQueue() {
   if (pendingSyncQueue.length === 0) return;
 
   if (!navigator.onLine) {
-    console.log("📴 Offline - cannot sync now");
+    console.log("Offline - cannot sync now");
     updateSyncStatus();
     return;
   }
 
-  console.log(`🔄 Processing sync queue: ${pendingSyncQueue.length} items`);
+  console.log(`Processing sync queue: ${pendingSyncQueue.length} items`);
 
   const queueToProcess = [...pendingSyncQueue];
   let processedCount = 0;
@@ -361,12 +361,12 @@ async function processSyncQueue() {
       if (success) {
         pendingSyncQueue = pendingSyncQueue.filter((i) => i.id !== item.id);
         processedCount++;
-        console.log(`✅ Synced: ${item.action} ${item.entityType}`);
+        console.log(`Synced: ${item.action} ${item.entityType}`);
       } else {
         item.retryCount = (item.retryCount || 0) + 1;
         if (item.retryCount >= 5) {
           console.error(
-            `❌ Failed to sync after 5 attempts: ${item.action} ${item.entityType}`,
+            `Failed to sync after 5 attempts: ${item.action} ${item.entityType}`,
           );
           pendingSyncQueue = pendingSyncQueue.filter((i) => i.id !== item.id);
           failedCount++;
@@ -480,7 +480,7 @@ window.addInventoryItem = async function () {
 
 // Function to sync all cache to database (for recovery)
 async function syncAllToDatabase() {
-  console.log("🔄 Syncing all cached data to database...");
+  console.log("Syncing all cached data to database...");
   showNotification("Syncing all data to database...", "info");
 
   const results = {
@@ -507,7 +507,7 @@ async function syncAllToDatabase() {
       const data = await response.json();
       if (data.success) {
         results.menuItems.synced++;
-        console.log(`✅ Synced menu item: ${item.name}`);
+        console.log(`Synced menu item: ${item.name}`);
       } else {
         results.menuItems.failed++;
       }
@@ -538,7 +538,7 @@ async function syncAllToDatabase() {
       const data = await response.json();
       if (data.success) {
         results.inventory.synced++;
-        console.log(`✅ Synced inventory item: ${item.name}`);
+        console.log(`Synced inventory item: ${item.name}`);
       } else {
         results.inventory.failed++;
       }
@@ -567,7 +567,7 @@ async function syncAllToDatabase() {
       const data = await response.json();
       if (data.success) {
         results.customers.synced++;
-        console.log(`✅ Synced customer: ${customer.name}`);
+        console.log(`Synced customer: ${customer.name}`);
       } else {
         results.customers.failed++;
       }
@@ -583,9 +583,9 @@ async function syncAllToDatabase() {
     results.customers.synced;
 
   if (totalSynced > 0) {
-    showNotification(`✅ Synced ${totalSynced} items to database`, "success");
+    showNotification(`Synced ${totalSynced} items to database`, "success");
   } else {
-    showNotification("📋 No new items to sync", "info");
+    showNotification("No new items to sync", "info");
   }
 
   // Reload all data
@@ -658,7 +658,7 @@ function showSyncStatusModal() {
                           queueSize > 0
                             ? `<p>${queueSize} items waiting to be synced to the server.</p>
                              <button class="btn btn-primary" onclick="forceSyncNow()">Force Sync Now</button>`
-                            : "<p>✅ All data is synced with the server.</p>"
+                            : "<p>All data is synced with the server.</p>"
                         }
                     </div>
                     
@@ -702,7 +702,9 @@ function renderSyncHistory() {
 
   let html = '<ul style="list-style: none; padding: 0;">';
   syncHistory.slice(0, 20).forEach((entry) => {
-    const statusIcon = entry.success ? "✅" : "❌";
+    const statusIcon = entry.success
+      ? '<i class="fas fa-check-circle" style="color: var(--color-success);"></i>'
+      : '<i class="fas fa-times-circle" style="color: var(--color-danger);"></i>';
     html += `
             <li style="padding: 8px; border-bottom: 1px solid var(--color-border);">
                 ${statusIcon} ${entry.timestamp} - ${entry.action} ${entry.entityType}
@@ -764,7 +766,7 @@ async function autoSyncAllData() {
 
   lastSyncHash = currentHash;
 
-  console.log("🔄 Auto-syncing data...");
+  console.log("Auto-syncing data...");
 
   try {
     // Sync menu items
@@ -788,7 +790,7 @@ async function autoSyncAllData() {
     // Update low stock alerts
     updateLowStockAlerts();
 
-    console.log("✅ Auto-sync completed");
+    console.log("Auto-sync completed");
     return true;
   } catch (error) {
     console.error("Auto-sync failed:", error);
@@ -854,7 +856,7 @@ function restoreLastActiveTab() {
 function saveCurrentTab(tabName) {
   if (tabName) {
     sessionStorage.setItem("currentTab", tabName);
-    console.log(`💾 Saved current tab: ${tabName}`);
+    console.log(`Saved current tab: ${tabName}`);
   }
 }
 

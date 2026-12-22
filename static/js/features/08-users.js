@@ -3,17 +3,17 @@
 // =============================================
 
 function applyPermissions() {
-  console.log("🔐 applyPermissions CALLED");
-  console.log("🔐 currentUser:", currentUser);
+  console.log("applyPermissions CALLED");
+  console.log("currentUser:", currentUser);
 
   if (!currentUser) {
-    console.warn("⚠️ applyPermissions: currentUser is null!");
+    console.warn("applyPermissions: currentUser is null!");
     return;
   }
 
   // Ensure permissions object exists with defaults
   if (!currentUser.permissions) {
-    console.warn("⚠️ User permissions not defined, creating defaults");
+    console.warn("User permissions not defined, creating defaults");
     currentUser.permissions = {
       pos: false,
       kitchen: false,
@@ -99,7 +99,7 @@ function applyPermissions() {
     showReports ||
     showSettings;
   if (!anyVisible) {
-    console.warn("⚠️ No tabs visible! Forcing overview tab to be visible.");
+    console.warn("No tabs visible! Forcing overview tab to be visible.");
     setElementVisibility("nav-overview", true);
   }
 
@@ -126,7 +126,7 @@ function applyPermissions() {
     clearBtn.style.display = showClearButton ? "inline-flex" : "none";
   }
 
-  console.log("✅ Permissions applied:", {
+  console.log("Permissions applied:", {
     showOverview: showOverview,
     showPOS: showPOS,
     showKitchen: showKitchen,
@@ -153,7 +153,7 @@ function applyPermissions() {
         const onclickAttr = firstVisibleNav.getAttribute("onclick");
         const match = onclickAttr?.match(/switchTab\('([^']+)'/);
         if (match && match[1]) {
-          console.log(`🔄 Switching to first visible tab: ${match[1]}`);
+          console.log(`Switching to first visible tab: ${match[1]}`);
           switchTab(match[1]);
         }
       }
@@ -180,7 +180,7 @@ function updateDynamicPermissions() {
 }
 
 function hasPermission(permission) {
-  console.log(`🔐 hasPermission called with: "${permission}"`);
+  console.log(`hasPermission called with: "${permission}"`);
 
   // First check: if user doesn't exist
   if (!currentUser) {
@@ -281,7 +281,7 @@ async function loadUsers() {
     if (data.success && data.users) {
       users = data.users;
       localStorage.setItem("users", JSON.stringify(users));
-      console.log(`✅ Loaded ${users.length} users from API`);
+      console.log(`Loaded ${users.length} users from API`);
       return users;
     } else {
       throw new Error("API returned no users");
@@ -291,7 +291,7 @@ async function loadUsers() {
     const saved = localStorage.getItem("users");
     if (saved) {
       users = JSON.parse(saved);
-      console.log(`✅ Loaded ${users.length} users from localStorage`);
+      console.log(`Loaded ${users.length} users from localStorage`);
       return users;
     }
     users = [];
@@ -703,7 +703,7 @@ async function addNewUser() {
     console.log("Response:", data);
 
     if (data.success) {
-      console.log(`✅ User saved to DATABASE with ID: ${data.id}`);
+      console.log(`User saved to DATABASE with ID: ${data.id}`);
 
       await loadUsers();
       renderUsersList(users);

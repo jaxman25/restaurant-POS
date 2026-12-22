@@ -100,7 +100,7 @@ def initialize_system():
             ))
             
             branch_id = cur.fetchone()['id']
-            logger.info(f"✅ Created branch: {restaurant_name} (ID: {branch_id})")
+            logger.info(f"Created branch: {restaurant_name} (ID: {branch_id})")
             
             # Give the first branch a default kitchen station. Guarded in a
             # savepoint so setup still works before migration 011 runs.
@@ -171,14 +171,14 @@ def initialize_system():
             ))
             
             user_id = cur.fetchone()['id']
-            logger.info(f"✅ Created admin user: {name} (ID: {user_id})")
+            logger.info(f"Created admin user: {name} (ID: {user_id})")
             
             # =============================================
             # STEP 4: ADD SAMPLE DATA BASED ON OPTION
             # =============================================
             
             if setup_option == 'demo':
-                logger.info("📋 Adding DEMO menu items...")
+                logger.info("Adding DEMO menu items...")
                 default_menu_items = [
                     ('Nyama Choma', 800.00, 'Mains'),
                     ('Ugali', 150.00, 'Sides'),
@@ -192,9 +192,9 @@ def initialize_system():
                         VALUES (%s, %s, %s, %s)
                         ON CONFLICT (name, branch_id) DO NOTHING
                     """, (item_name, item_price, item_category, branch_id))
-                logger.info(f"✅ Added {len(default_menu_items)} demo menu items")
+                logger.info(f"Added {len(default_menu_items)} demo menu items")
                 
-                logger.info("📦 Adding DEMO inventory items...")
+                logger.info("Adding DEMO inventory items...")
                 default_inventory = [
                     ('Beef', 50.0, 'kg', 10, 500.00),
                     ('Maize Flour', 100.0, 'kg', 20, 120.00),
@@ -206,10 +206,10 @@ def initialize_system():
                         VALUES (%s, %s, %s, %s, %s, %s)
                         ON CONFLICT (name, branch_id) DO NOTHING
                     """, (inv_name, inv_stock, inv_unit, inv_reorder, inv_cost, branch_id))
-                logger.info(f"✅ Added {len(default_inventory)} demo inventory items")
+                logger.info(f"Added {len(default_inventory)} demo inventory items")
                 
             elif setup_option == 'minimal':
-                logger.info("📋 Adding MINIMAL menu items...")
+                logger.info("Adding MINIMAL menu items...")
                 minimal_menu_items = [
                     ('Nyama Choma', 800.00, 'Mains'),
                     ('Ugali', 150.00, 'Sides'),
@@ -220,12 +220,12 @@ def initialize_system():
                         VALUES (%s, %s, %s, %s)
                         ON CONFLICT DO NOTHING
                     """, (item_name, item_price, item_category, branch_id))
-                logger.info(f"✅ Added {len(minimal_menu_items)} minimal menu items")
+                logger.info(f"Added {len(minimal_menu_items)} minimal menu items")
             
             # Commit everything
             conn.commit()
             
-            logger.info(f"🎉 Setup completed successfully with option: {setup_option}")
+            logger.info(f"Setup completed successfully with option: {setup_option}")
             logger.info(f"   Admin user ID: {user_id}")
             logger.info(f"   Branch ID: {branch_id}")
             

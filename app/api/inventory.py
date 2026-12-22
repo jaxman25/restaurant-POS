@@ -52,7 +52,7 @@ def get_inventory_granular():
                 inventory_item['reorder'] = int(inventory_item['reorder'])
             inventory_list.append(inventory_item)
         
-        logger.info(f"✅ Returning {len(inventory_list)} inventory items")
+        logger.info(f"Returning {len(inventory_list)} inventory items")
         return jsonify({'success': True, 'inventory': inventory_list})
         
     except Exception as e:
@@ -73,7 +73,7 @@ def add_inventory_item_granular():
     conn = None
     try:
         data = request.json
-        logger.info(f"📦 Adding inventory item: {data}")
+        logger.info(f"Adding inventory item: {data}")
         
         # Validate required fields
         name = data.get('name', '').strip()
@@ -128,7 +128,7 @@ def add_inventory_item_granular():
         conn.commit()
         cur.close()
         
-        logger.info(f"✅ Inventory item created: {name} (ID: {item_id}, Branch: {branch_id}, Stock: {stock})")
+        logger.info(f"Inventory item created: {name} (ID: {item_id}, Branch: {branch_id}, Stock: {stock})")
         
         return jsonify({
             'success': True, 
@@ -343,7 +343,7 @@ def delete_inventory_item_granular(item_id):
                 return jsonify({'success': False, 'error': 'Inventory item not found'}), 404
             
             item_name = item['name']
-            logger.info(f"📦 Deleting inventory item: {item_name} (ID: {item_id})")
+            logger.info(f"Deleting inventory item: {item_name} (ID: {item_id})")
             
             # Check for recipe references
             cur.execute("""
@@ -360,7 +360,7 @@ def delete_inventory_item_granular(item_id):
                 
                 # Delete all recipe ingredient references FIRST
                 cur.execute("DELETE FROM recipe_ingredients WHERE inventory_item_id = %s", (item_id,))
-                logger.info(f"✅ Deleted {len(recipe_refs)} recipe references")
+                logger.info(f"Deleted {len(recipe_refs)} recipe references")
             
             # Check for inventory transactions
             cur.execute("SELECT COUNT(*) as count FROM inventory_transactions WHERE item_id = %s", (item_id,))
@@ -381,7 +381,7 @@ def delete_inventory_item_granular(item_id):
             conn.commit()
             cur.close()
             
-            logger.info(f"✅ Inventory item '{item_name}' (ID: {item_id}) deleted successfully")
+            logger.info(f"Inventory item '{item_name}' (ID: {item_id}) deleted successfully")
             
             return jsonify({
                 'success': True, 

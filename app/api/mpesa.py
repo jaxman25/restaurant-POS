@@ -311,13 +311,13 @@ def test_mpesa_config():
 
         data = request.json
         # Log keys only: the payload can contain M-Pesa credentials
-        logger.info(f"📥 Request keys: {sorted(data.keys()) if data else []}")
+        logger.info(f"Request keys: {sorted(data.keys()) if data else []}")
 
         branch_id = session.get('branch_id')
-        logger.info(f"🏪 Branch ID: {branch_id}")
+        logger.info(f"Branch ID: {branch_id}")
         
         if not branch_id:
-            logger.warning("❌ No branch selected")
+            logger.warning("No branch selected")
             return jsonify({'success': False, 'error': 'No branch selected'}), 400
         
         request_config = data.get('config') or {}
@@ -326,7 +326,7 @@ def test_mpesa_config():
         if branch_id:
             conn = get_db_connection()
             if not conn:
-                logger.error("❌ Database connection failed")
+                logger.error("Database connection failed")
                 return jsonify({'success': False, 'error': 'Database connection failed'}), 500
             cur = conn.cursor()
             # Check if config exists
@@ -335,15 +335,15 @@ def test_mpesa_config():
             cur.close()
 
             if stored_config:
-                logger.info("✅ Active config found in database")
+                logger.info("Active config found in database")
                 config_dict = dict(stored_config)
             else:
-                logger.warning("❌ No active M-Pesa configuration found in database")
+                logger.warning("No active M-Pesa configuration found in database")
         else:
-            logger.warning("⚠️ No branch selected, only request config can be used for test")
+            logger.warning("No branch selected, only request config can be used for test")
 
         if request_config:
-            logger.info("📥 Using provided config values for test")
+            logger.info("Using provided config values for test")
             if not config_dict:
                 config_dict = {}
             # Only override stored values with non-empty request values
@@ -362,7 +362,7 @@ def test_mpesa_config():
 
         # Check if credentials exist
         if not config_dict.get('consumer_key') or not config_dict.get('consumer_secret') or not config_dict.get('passkey'):
-            logger.warning("❌ Missing credentials for test config")
+            logger.warning("Missing credentials for test config")
             return jsonify({
                 'success': False,
                 'error': 'Missing credentials. Please re-enter your Consumer Key, Consumer Secret, and Passkey.'
@@ -373,7 +373,7 @@ def test_mpesa_config():
         test_amount = data.get('test_amount', 10)
         
         masked_phone = f"{str(test_phone)[:6]}****{str(test_phone)[-2:]}"
-        logger.info(f"📞 Test phone: {masked_phone}, Amount: {test_amount}")
+        logger.info(f"Test phone: {masked_phone}, Amount: {test_amount}")
         
         # Convert config to dict for helper
         config_dict = dict(config_dict)
@@ -383,27 +383,27 @@ def test_mpesa_config():
             from app.services.mpesa import decrypt_value, initiate_stk_push
             
             # Test decryption first
-            logger.info("🔓 Testing credential decryption...")
+            logger.info("Testing credential decryption...")
             consumer_key_decrypted = decrypt_value(config_dict.get('consumer_key'))
             consumer_secret_decrypted = decrypt_value(config_dict.get('consumer_secret'))
             passkey_decrypted = decrypt_value(config_dict.get('passkey'))
             
             if not consumer_key_decrypted:
-                logger.error("❌ Failed to decrypt Consumer Key")
+                logger.error("Failed to decrypt Consumer Key")
                 return jsonify({'success': False, 'error': 'Failed to decrypt Consumer Key. Please re-enter.'}), 400
             
             if not consumer_secret_decrypted:
-                logger.error("❌ Failed to decrypt Consumer Secret")
+                logger.error("Failed to decrypt Consumer Secret")
                 return jsonify({'success': False, 'error': 'Failed to decrypt Consumer Secret. Please re-enter.'}), 400
             
             if not passkey_decrypted:
-                logger.error("❌ Failed to decrypt Passkey")
+                logger.error("Failed to decrypt Passkey")
                 return jsonify({'success': False, 'error': 'Failed to decrypt Passkey. Please re-enter.'}), 400
             
-            logger.info("✅ Credentials decrypted successfully")
+            logger.info("Credentials decrypted successfully")
             
             # Initiate test STK push
-            logger.info("📤 Sending STK push request...")
+            logger.info("Sending STK push request...")
             success, result, error = initiate_stk_push(
                 amount=test_amount,
                 phone_number=test_phone,
@@ -411,8 +411,8 @@ def test_mpesa_config():
                 config=config_dict
             )
             
-            logger.info(f"📥 Result - Success: {success}, Error: {error}")
-            logger.debug(f"📥 Result data: {result}")
+            logger.info(f"Result - Success: {success}, Error: {error}")
+            logger.debug(f"Result data: {result}")
             
             # Update last tested timestamp
             cur = conn.cursor()
@@ -439,11 +439,11 @@ def test_mpesa_config():
                 }), 400
                 
         except ImportError as e:
-            logger.error(f"❌ Import error: {e}")
+            logger.error(f"Import error: {e}")
             return jsonify({'success': False, 'error': f'Module import error: {str(e)}'}), 500
         
     except Exception as e:
-        logger.error(f"❌ Unexpected error: {e}", exc_info=True)
+        logger.error(f"Unexpected error: {e}", exc_info=True)
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
@@ -572,7 +572,7 @@ def initiate_mpesa_payment():
             transaction_id = cur.fetchone()
             conn.commit()
             
-            logger.info(f"✅ STK Push initiated: {checkout_request_id} for order {order_id}")
+            logger.info(f"STK Push initiated: {checkout_request_id} for order {order_id}")
             
             # Emit WebSocket event for real-time updates
             socketio.emit('payment_pending', {
@@ -631,7 +631,7 @@ def mpesa_callback():
             )
         
         callback_data = request.get_json(silent=True) or {}
-        logger.info(f"📞 M-Pesa callback received: {callback_data}")
+        logger.info(f"M-Pesa callback received: {callback_data}")
         
         # Extract callback data
         stk_callback = callback_data.get('Body', {}).get('stkCallback', {})
@@ -705,9 +705,9 @@ def mpesa_callback():
             except (TypeError, ValueError):
                 mismatch_note = f"Amount mismatch: unreadable amount {paid_amount!r}"
             
-            logger.info(f"✅ Payment successful! Receipt: {mpesa_receipt}, Amount: {amount}")
+            logger.info(f"Payment successful! Receipt: {mpesa_receipt}, Amount: {amount}")
             if mismatch_note:
-                logger.warning(f"⚠️ {mismatch_note} for {checkout_request_id}")
+                logger.warning(f"{mismatch_note} for {checkout_request_id}")
             
             # Update transaction status
             cur.execute("""
@@ -730,7 +730,7 @@ def mpesa_callback():
             # daily_sales has no payment columns; this transaction row is the
             # record of the payment, and it links to the sale through sale_id.
             if order_id and not mismatch_note:
-                logger.info(f"✅ Order {order_id} settled by {checkout_request_id}")
+                logger.info(f"Order {order_id} settled by {checkout_request_id}")
             
             # Emit WebSocket event
             if mismatch_note:
@@ -750,7 +750,7 @@ def mpesa_callback():
                 }, room=f'pos_{branch_id}')
             
         else:  # Payment failed or cancelled
-            logger.warning(f"❌ Payment failed: {result_desc}")
+            logger.warning(f"Payment failed: {result_desc}")
             
             cur.execute("""
                 UPDATE mpesa_transactions 

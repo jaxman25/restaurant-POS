@@ -218,7 +218,7 @@ function updatePrinterSettings() {
     localStorage.setItem("hardwareSettings", JSON.stringify(hardwareSettings));
   }
 
-  console.log(`✅ Printer settings updated: ${type}`);
+  console.log(`Printer settings updated: ${type}`);
 }
 
 // Add Bluetooth settings UI update
@@ -294,7 +294,7 @@ function updateScannerMode() {
     localStorage.setItem("hardwareSettings", JSON.stringify(hardwareSettings));
   }
 
-  console.log(`✅ Scanner mode updated: ${mode}`);
+  console.log(`Scanner mode updated: ${mode}`);
 }
 
 // Bluetooth scanner scanning function
@@ -385,7 +385,7 @@ async function printTestPage() {
             <p>Printer Type: ${hardwareSettings.printer.type}</p>
             <p>Connection: ${hardwareSettings.printer.type === "network" ? hardwareSettings.printer.ip : "USB"}</p>
             <div style="border-top: 1px dashed #0f172a; margin: 10px 0;"></div>
-            <p style="text-align: center;">✅ Printer is working correctly!</p>
+            <p style="text-align: center;">Printer is working correctly!</p>
             <div style="border-top: 1px dashed #0f172a; margin: 10px 0;"></div>
             <p style="text-align: center; font-size: 12px;">${escapeHtml(restaurant.name)}</p>
         </div>
@@ -515,7 +515,7 @@ async function connectUSBScanner() {
     localStorage.setItem("scannerVendorId", device.vendorId);
     localStorage.setItem("scannerProductId", device.productId);
 
-    showNotification(`✅ Scanner connected: ${device.productName}`, "success");
+    showNotification(`Scanner connected: ${device.productName}`, "success");
 
     // Update hardware settings
     if (window.hardwareSettings) {
@@ -560,7 +560,7 @@ async function readScannerData(device) {
         buffer = "";
 
         if (barcode) {
-          console.log("📷 Scanned:", barcode);
+          console.log("Scanned:", barcode);
 
           // Trigger barcode event
           const event = new CustomEvent("scannerData", { detail: barcode });
@@ -635,7 +635,7 @@ async function testScannerHardware() {
     // Set up one-time listener
     const handler = (event) => {
       showNotification(
-        `✅ Scanner test successful! Scanned: ${event.detail}`,
+        `Scanner test successful! Scanned: ${event.detail}`,
         "success",
       );
       document.removeEventListener("scannerData", handler);
@@ -662,7 +662,7 @@ async function testScannerHardware() {
       const handler = (e) => {
         if (e.key === "Enter" && barcodeInput.value) {
           showNotification(
-            `✅ Test successful! Scanned: ${barcodeInput.value}`,
+            `Test successful! Scanned: ${barcodeInput.value}`,
             "success",
           );
           barcodeInput.value = "";

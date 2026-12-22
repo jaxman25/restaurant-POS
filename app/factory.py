@@ -62,7 +62,7 @@ def detect_sql_injection_attempts():
             for pattern in sql_patterns:
                 if re.search(pattern, data_str, re.IGNORECASE):
                     client_ip = request.remote_addr
-                    logger.warning(f"🚨 Potential SQL injection detected from {client_ip} in path {request.path}")
+                    logger.warning(f"Potential SQL injection detected from {client_ip} in path {request.path}")
                     logger.warning(f"Pattern matched: {pattern}")
                     # Return 400 Bad Request instead of executing
                     return jsonify({
@@ -80,7 +80,7 @@ def detect_sql_injection_attempts():
             value_lower = value.lower()
             for pattern in sql_patterns:
                 if re.search(pattern, value_lower, re.IGNORECASE):
-                    logger.warning(f"🚨 Potential SQL injection in query param '{key}' from {request.remote_addr}")
+                    logger.warning(f"Potential SQL injection in query param '{key}' from {request.remote_addr}")
                     return jsonify({
                         'success': False, 
                         'error': 'Invalid request parameters'
@@ -120,7 +120,7 @@ def refresh_permissions_if_needed():
                         session['permissions_granular'], user['role']
                     )
                     
-                    logger.info(f"🔄 Refreshed permissions for user {session.get('user_name')}")
+                    logger.info(f"Refreshed permissions for user {session.get('user_name')}")
         except Exception as e:
             logger.error(f"Error refreshing permissions: {e}")
         finally:

@@ -117,7 +117,7 @@ function applyPointsDiscount() {
   updatePaymentTotalsAfterRedemption();
 
   showNotification(
-    `✅ ${points} points redeemed for ${formatPrice(discountAmount)} discount!`,
+    `${points} points redeemed for ${formatPrice(discountAmount)} discount!`,
     "success",
   );
 }
@@ -414,7 +414,7 @@ function saveDrawerSettings() {
   localStorage.setItem("drawerSettings", JSON.stringify(drawerSettings));
 
   updateDrawerStatusDisplay();
-  console.log("✅ Drawer settings saved");
+  console.log("Drawer settings saved");
 }
 
 // Update drawer settings UI based on type
@@ -505,7 +505,7 @@ async function connectUSBDrawer() {
     localStorage.setItem("drawerVendorId", device.vendorId);
     localStorage.setItem("drawerProductId", device.productId);
 
-    showNotification("✅ Cash drawer connected successfully!", "success");
+    showNotification("Cash drawer connected successfully!", "success");
 
     // Test the drawer
     setTimeout(() => testCashDrawer(), 1000);
@@ -547,7 +547,7 @@ async function openCashDrawer() {
     return false;
   }
 
-  console.log("💰 Attempting to open cash drawer...");
+  console.log("Attempting to open cash drawer...");
 
   switch (drawerSettings.type) {
     case "usb":
@@ -582,7 +582,7 @@ async function openUSBDrawer() {
     const result = await cashDrawer.device.transferOut(1, openCommand);
 
     if (result.status === "ok") {
-      console.log("✅ Cash drawer opened successfully (USB)");
+      console.log("Cash drawer opened successfully (USB)");
       return true;
     } else {
       throw new Error("Transfer failed");
@@ -613,7 +613,7 @@ async function openSerialDrawer() {
     const openCommand = new Uint8Array([0x1b, 0x70, 0x00, 0x19, 0xfa]);
     await cashDrawer.writer.write(openCommand);
 
-    console.log("✅ Cash drawer opened successfully (Serial)");
+    console.log("Cash drawer opened successfully (Serial)");
     return true;
   } catch (error) {
     console.error("Failed to open serial drawer:", error);
@@ -638,7 +638,7 @@ async function openNetworkDrawer() {
     });
 
     if (response.ok) {
-      console.log("✅ Cash drawer opened successfully (Network)");
+      console.log("Cash drawer opened successfully (Network)");
       return true;
     } else {
       throw new Error(`HTTP ${response.status}`);
@@ -659,7 +659,7 @@ async function openDrawerViaPrinter() {
       // ESC/POS command for drawer kick (pin #2)
       const drawerCommand = new Uint8Array([0x1b, 0x70, 0x00, 0x19, 0xfa]);
       await window.printerConnection.write(drawerCommand);
-      console.log("✅ Cash drawer opened via printer");
+      console.log("Cash drawer opened via printer");
       return true;
     }
 
@@ -717,7 +717,7 @@ async function autoReconnectDrawer() {
         cashDrawer.type = "usb";
 
         updateDrawerStatusDisplay();
-        console.log("✅ Cash drawer auto-reconnected");
+        console.log("Cash drawer auto-reconnected");
       }
     } catch (error) {
       console.error("Auto-reconnect failed:", error);
@@ -732,7 +732,7 @@ async function testCashDrawer() {
   const success = await openCashDrawer();
 
   if (success) {
-    showNotification("✅ Cash drawer opened successfully!", "success");
+    showNotification("Cash drawer opened successfully!", "success");
     addAuditLog(
       currentUser?.name,
       "DRAWER_TEST",
@@ -740,7 +740,7 @@ async function testCashDrawer() {
     );
   } else {
     showNotification(
-      "❌ Cash drawer test failed. Check connection and settings.",
+      "Cash drawer test failed. Check connection and settings.",
       "error",
     );
     addAuditLog(currentUser?.name, "DRAWER_TEST", "Cash drawer test failed");
@@ -1966,7 +1966,7 @@ async function loadCLVAnalytics() {
 
 // Local fallback for CLV analytics
 function loadCLVAnalyticsLocal() {
-  console.log("📊 Loading CLV analytics from local data...");
+  console.log("Loading CLV analytics from local data...");
 
   if (!customers || customers.length === 0) {
     console.log("No customers data available for CLV analytics");
@@ -2086,7 +2086,7 @@ function loadCLVAnalyticsLocal() {
     bronzeCustomers.length,
   );
 
-  console.log("✅ CLV analytics loaded from local data:", summary);
+  console.log("CLV analytics loaded from local data:", summary);
   return summary;
 }
 
@@ -2108,39 +2108,39 @@ function updateCLVInsights(summary, goldCount, silverCount, bronzeCount) {
   // High-value customer insight
   if (summary.gold_clv > summary.avg_clv * 1.5) {
     insights.push(
-      `💎 Gold tier customers spend ${((summary.gold_clv / summary.avg_clv - 1) * 100).toFixed(0)}% more than average`,
+      `Gold tier customers spend ${((summary.gold_clv / summary.avg_clv - 1) * 100).toFixed(0)}% more than average`,
     );
   }
 
   // Churn risk insight
   if (summary.high_risk_customers > 0) {
     insights.push(
-      `⚠️ ${summary.high_risk_customers} customers at high churn risk - consider re-engagement campaign`,
+      `${summary.high_risk_customers} customers at high churn risk - consider re-engagement campaign`,
     );
   }
 
   // Growth opportunity
   if (bronzeCount > goldCount + silverCount) {
     insights.push(
-      `📈 ${bronzeCount} bronze tier customers - upgrade potential of ${formatPrice((summary.gold_clv - summary.bronze_clv) * bronzeCount)}`,
+      `${bronzeCount} bronze tier customers - upgrade potential of ${formatPrice((summary.gold_clv - summary.bronze_clv) * bronzeCount)}`,
     );
   }
 
   // Frequency insight
   if (summary.avg_visit_frequency > 0 && summary.avg_visit_frequency < 14) {
     insights.push(
-      `🔥 Customers visit every ${Math.round(summary.avg_visit_frequency)} days on average`,
+      `Customers visit every ${Math.round(summary.avg_visit_frequency)} days on average`,
     );
   } else if (summary.avg_visit_frequency > 60) {
     insights.push(
-      `📅 Low visit frequency (every ${Math.round(summary.avg_visit_frequency)} days) - consider loyalty program`,
+      `Low visit frequency (every ${Math.round(summary.avg_visit_frequency)} days) - consider loyalty program`,
     );
   }
 
   // CLV growth
   if (summary.predicted_clv > summary.avg_clv) {
     insights.push(
-      `📊 Projected CLV growth: ${formatPrice(summary.predicted_clv - summary.avg_clv)} per customer`,
+      `Projected CLV growth: ${formatPrice(summary.predicted_clv - summary.avg_clv)} per customer`,
     );
   }
 
@@ -2638,7 +2638,7 @@ window.openCustomerManagement = function () {
 
 // Show Customer CLV Analytics Modal
 async function showCustomerCLVDetails(customerId) {
-  console.log("📊 Opening CLV analytics for customer:", customerId);
+  console.log("Opening CLV analytics for customer:", customerId);
 
   const customer = customers.find((c) => c.id === customerId);
   if (!customer) {
@@ -2685,8 +2685,8 @@ async function showCustomerCLVDetails(customerId) {
 
 // Render CLV Modal with Local Data (No API Required)
 function renderCustomerCLVModalLocal(customer) {
-  console.log("📊 Rendering CLV modal for:", customer.name);
-  console.log("📊 Customer raw data:", customer);
+  console.log("Rendering CLV modal for:", customer.name);
+  console.log("Customer raw data:", customer);
 
   const contentDiv = document.getElementById("customer-clv-content");
   if (!contentDiv) return;
@@ -2724,10 +2724,10 @@ function renderCustomerCLVModalLocal(customer) {
     customer.id,
   );
 
-  console.log(`💰 Total spent for ${customer.name}: KSh ${totalSpent}`);
-  console.log(`📊 Purchase history entries: ${purchaseHistory.length}`);
+  console.log(`Total spent for ${customer.name}: KSh ${totalSpent}`);
+  console.log(`Purchase history entries: ${purchaseHistory.length}`);
   console.log(
-    `📊 Running CLV: ${purchaseHistory.map((p) => p.running_clv).join(", ")}`,
+    `Running CLV: ${purchaseHistory.map((p) => p.running_clv).join(", ")}`,
   );
 
   // Calculate CLV progression
@@ -2860,15 +2860,15 @@ function renderCustomerCLVModalLocal(customer) {
 function getCustomerPurchaseHistory(customerName, customerId) {
   const salesData = JSON.parse(localStorage.getItem("dailySales") || "[]");
 
-  console.log("🔍 Searching for purchase history:", {
+  console.log("Searching for purchase history:", {
     customerName,
     customerId,
   });
-  console.log("📊 Total sales records:", salesData.length);
+  console.log("Total sales records:", salesData.length);
 
   // Log sample to debug
   if (salesData.length > 0) {
-    console.log("📋 Sample sale record:", salesData[0]);
+    console.log("Sample sale record:", salesData[0]);
   }
 
   // Filter by BOTH name and ID to be safe
@@ -2892,7 +2892,7 @@ function getCustomerPurchaseHistory(customerName, customerId) {
     return false;
   });
 
-  console.log(`✅ Found ${customerSales.length} purchases for ${customerName}`);
+  console.log(`Found ${customerSales.length} purchases for ${customerName}`);
 
   // Sort by date
   customerSales.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
@@ -3088,11 +3088,11 @@ function generateCustomerInsights(
           (1000 * 60 * 60 * 24 * 30)));
     if (avgDaysBetween < 14) {
       insights.push(
-        `🔥 You're a frequent customer! Visit us ${Math.round(30 / avgDaysBetween)}x per month.`,
+        `You're a frequent customer! Visit us ${Math.round(30 / avgDaysBetween)}x per month.`,
       );
     } else if (avgDaysBetween > 60) {
       insights.push(
-        `📅 We miss you! It's been a while since your last visit. Come back for a special treat!`,
+        `We miss you! It's been a while since your last visit. Come back for a special treat!`,
       );
     }
   }
@@ -3100,11 +3100,11 @@ function generateCustomerInsights(
   // Average order value insight
   if (avgOrderValue > 1000) {
     insights.push(
-      `💎 You're a high-value customer with average orders over ${formatPrice(1000)}!`,
+      `You're a high-value customer with average orders over ${formatPrice(1000)}!`,
     );
   } else if (avgOrderValue < 200 && customer.visitCount > 3) {
     insights.push(
-      `🍽️ Consider trying our premium items to earn points faster!`,
+      `Consider trying our premium items to earn points faster!`,
     );
   }
 
@@ -3344,7 +3344,7 @@ function applyGranularPermissions() {
     }
   });
 
-  console.log("✅ Granular permissions applied");
+  console.log("Granular permissions applied");
 }
 
 // Update POS UI based on permissions
@@ -4180,7 +4180,7 @@ window.closeTableSelectionModal = function () {
 
 // Select order type (Dine In, Takeout, Delivery)
 function selectOrderType(type) {
-  console.log(`🔵 Order type selected: ${type}`);
+  console.log(`Order type selected: ${type}`);
   selectedOrderType = type;
 
   // Update UI
@@ -4225,7 +4225,7 @@ function selectOrderType(type) {
 // Load sections for table selection
 async function loadSectionsForSelection() {
   try {
-    console.log("🔵 Loading sections for table selection...");
+    console.log("Loading sections for table selection...");
 
     const response = await fetch("/api/table-sections", {
       credentials: "include",
@@ -4234,7 +4234,7 @@ async function loadSectionsForSelection() {
 
     const sectionSelect = document.getElementById("table-selection-section");
     if (!sectionSelect) {
-      console.error("❌ Section select element not found");
+      console.error("Section select element not found");
       return;
     }
 
@@ -4245,12 +4245,12 @@ async function loadSectionsForSelection() {
       });
       sectionSelect.innerHTML = options;
       sectionSelect.disabled = false;
-      console.log(`✅ Loaded ${data.sections.length} sections`);
+      console.log(`Loaded ${data.sections.length} sections`);
     } else {
       sectionSelect.innerHTML =
         '<option value="">No sections available. Please add sections in Settings.</option>';
       sectionSelect.disabled = true;
-      console.warn("⚠️ No sections found");
+      console.warn("No sections found");
     }
   } catch (error) {
     console.error("Error loading sections:", error);
@@ -4278,7 +4278,7 @@ async function loadTablesForSelection() {
   }
 
   selectedSectionId = parseInt(sectionId);
-  console.log(`🔵 Loading tables for section: ${selectedSectionId}`);
+  console.log(`Loading tables for section: ${selectedSectionId}`);
 
   try {
     const response = await fetch("/api/restaurant-tables", {
@@ -4309,23 +4309,23 @@ async function loadTablesForSelection() {
 
         let statusClass = "table-available";
         let statusText = "Available";
-        let statusIcon = "🟢";
+        let statusIcon = "";
         let bgColor = "var(--color-success-soft)";
 
         if (isOccupied) {
           statusClass = "table-occupied";
           statusText = "Occupied";
-          statusIcon = "🔴";
+          statusIcon = "";
           bgColor = "var(--color-danger-soft)";
         } else if (isReserved) {
           statusClass = "table-reserved";
           statusText = "Reserved";
-          statusIcon = "🟡";
+          statusIcon = "";
           bgColor = "var(--color-warning-soft)";
         } else if (isCleaning) {
           statusClass = "table-cleaning";
           statusText = "Cleaning";
-          statusIcon = "🧹";
+          statusIcon = "";
           bgColor = "var(--color-primary-soft)";
         }
 
@@ -4347,7 +4347,7 @@ async function loadTablesForSelection() {
       });
 
       tablesGrid.innerHTML = html;
-      console.log(`✅ Loaded ${sectionTables.length} tables in grid layout`);
+      console.log(`Loaded ${sectionTables.length} tables in grid layout`);
     } else {
       tablesGrid.innerHTML = '<div class="empty-state">No tables available</div>';
     }
@@ -4362,7 +4362,7 @@ async function loadTablesForSelection() {
 // Select a table for the order
 // Select a table for the order
 function selectTableForOrder(tableId, tableNumber) {
-  console.log(`🔵 Table selected: ${tableId} - ${tableNumber}`);
+  console.log(`Table selected: ${tableId} - ${tableNumber}`);
 
   // Check if table is occupied using the card element
   const tableCard = document.querySelector(
@@ -4562,7 +4562,7 @@ function updateOrderPreviewInModal() {
 }
 
 async function confirmTableSelection() {
-  console.log("🔵 confirmTableSelection called");
+  console.log("confirmTableSelection called");
   console.log("Selected order type:", selectedOrderType);
   console.log("Selected table ID:", selectedTableId);
   console.log("Selected table number:", selectedTableNumber);

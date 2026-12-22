@@ -212,7 +212,7 @@
       if (paymentModal && paymentModal.style.display === "flex") {
         if (typeof completePayment === "function") {
           completePayment();
-          showShortcutToast("F2 → Payment Complete ✓");
+          showShortcutToast("F2 → Payment Complete ");
         }
       } else {
         // Otherwise open the payment modal

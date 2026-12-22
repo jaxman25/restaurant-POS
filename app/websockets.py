@@ -17,11 +17,11 @@ def handle_connect():
         
         if user_id:
             join_room(f'user_{user_id}')
-            logger.info(f'📡 User {user_id} connected: {request.sid}')
+            logger.info(f'User {user_id} connected: {request.sid}')
         
         if branch_id:
             join_room(f'branch_{branch_id}')
-            logger.info(f'📡 Branch {branch_id} room joined')
+            logger.info(f'Branch {branch_id} room joined')
         
         emit('connected', {
             'status': 'connected',
@@ -36,7 +36,7 @@ def handle_connect():
 @socketio.on('disconnect')
 def handle_disconnect():
     """Handle client disconnection"""
-    logger.info(f'📡 Client disconnected: {request.sid}')
+    logger.info(f'Client disconnected: {request.sid}')
 
 
 @socketio.on('join_kitchen')
@@ -50,7 +50,7 @@ def handle_join_kitchen(data):
             'branch_id': branch_id,
             'message': 'Joined kitchen room'
         })
-        logger.info(f'📡 Kitchen room joined for branch {branch_id}')
+        logger.info(f'Kitchen room joined for branch {branch_id}')
 
 
 @socketio.on('join_pos')
@@ -64,7 +64,7 @@ def handle_join_pos(data):
             'branch_id': branch_id,
             'message': 'Joined POS room'
         })
-        logger.info(f'📡 POS room joined for branch {branch_id}')
+        logger.info(f'POS room joined for branch {branch_id}')
 
 
 @socketio.on('leave_room')
@@ -96,7 +96,7 @@ def emit_order_update(order_id, order_data, branch_id):
             'items': order_data.get('inventory_updates', [])
         }, room=f'pos_{branch_id}')
         
-        logger.info(f'📡 Order update emitted for order {order_id}')
+        logger.info(f'Order update emitted for order {order_id}')
     except Exception as e:
         logger.error(f'Error emitting order update: {e}')
 

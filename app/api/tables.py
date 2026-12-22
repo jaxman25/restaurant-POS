@@ -90,7 +90,7 @@ def create_table_section():
         conn.commit()
         cur.close()
         
-        logger.info(f"✅ Table section created: {data['name']} (ID: {section_id})")
+        logger.info(f"Table section created: {data['name']} (ID: {section_id})")
         return jsonify({'success': True, 'id': section_id})
         
     except Exception as e:
@@ -179,7 +179,7 @@ def get_restaurant_tables():
         cur = conn.cursor()
         branch_id = session.get('branch_id')
         
-        logger.info(f"🔍 Getting tables for branch_id: {branch_id} (from session)")
+        logger.info(f"Getting tables for branch_id: {branch_id} (from session)")
         
         if not branch_id:
             logger.warning("No branch_id in session, returning empty tables")
@@ -200,7 +200,7 @@ def get_restaurant_tables():
         tables = cur.fetchall()
         cur.close()
         
-        logger.info(f"✅ Found {len(tables)} tables for branch {branch_id}")
+        logger.info(f"Found {len(tables)} tables for branch {branch_id}")
         
         tables_list = []
         for table in tables:
@@ -271,7 +271,7 @@ def create_restaurant_table():
         conn.commit()
         cur.close()
         
-        logger.info(f"✅ Table created: {data['table_number']} (ID: {table_id})")
+        logger.info(f"Table created: {data['table_number']} (ID: {table_id})")
         return jsonify({'success': True, 'id': table_id})
         
     except Exception as e:
@@ -403,7 +403,7 @@ def update_table_status():
         data = request.json
         
         # Log the received data
-        logger.info(f"📝 Table status update request: {data}")
+        logger.info(f"Table status update request: {data}")
         
         table_id = data.get('table_id')
         new_status = data.get('status')
@@ -441,7 +441,7 @@ def update_table_status():
             logger.error("No branch_id in session")
             return jsonify({'success': False, 'error': 'No branch selected'}), 400
         
-        logger.info(f"🔍 Updating table {table_id} in branch {branch_id} to status {new_status}")
+        logger.info(f"Updating table {table_id} in branch {branch_id} to status {new_status}")
         
         # Start transaction
         conn.autocommit = False
@@ -452,23 +452,23 @@ def update_table_status():
         
         if not table:
             conn.rollback()
-            logger.warning(f"❌ Table {table_id} not found in branch {branch_id}")
+            logger.warning(f"Table {table_id} not found in branch {branch_id}")
             return jsonify({'success': False, 'error': 'Table not found'}), 404
         
         old_status = table['status']
         current_order_id = table['current_order_id']
         
-        logger.info(f"✅ Found table: old_status={old_status}, current_order_id={current_order_id}")
+        logger.info(f"Found table: old_status={old_status}, current_order_id={current_order_id}")
         
         # Update table_occupancy_history
         if new_status == 'occupied' and old_status != 'occupied':
-            logger.info(f"📝 Recording occupancy start for table {table_id}")
+            logger.info(f"Recording occupancy start for table {table_id}")
             cur.execute("""
                 INSERT INTO table_occupancy_history (table_id, order_id, status, started_at, staff_name, branch_id)
                 VALUES (%s, %s, %s, CURRENT_TIMESTAMP, %s, %s)
             """, (table_id, order_id, new_status, staff_name, branch_id))
         elif old_status == 'occupied' and new_status != 'occupied':
-            logger.info(f"📝 Recording occupancy end for table {table_id}")
+            logger.info(f"Recording occupancy end for table {table_id}")
             cur.execute("""
                 UPDATE table_occupancy_history 
                 SET ended_at = CURRENT_TIMESTAMP, status = %s
@@ -502,7 +502,7 @@ def update_table_status():
         # Check if update was successful
         if cur.rowcount == 0:
             conn.rollback()
-            logger.error(f"❌ No rows updated for table {table_id}")
+            logger.error(f"No rows updated for table {table_id}")
             return jsonify({'success': False, 'error': 'Failed to update table status - no rows affected'}), 500
         
         conn.commit()
@@ -516,15 +516,15 @@ def update_table_status():
                 'old_status': old_status,
                 'updated_by': staff_name
             }, room=f'pos_{branch_id}')
-            logger.info(f"📡 WebSocket update emitted for table {table_id}")
+            logger.info(f"WebSocket update emitted for table {table_id}")
         except Exception as ws_error:
-            logger.warning(f"⚠️ WebSocket emit failed (non-critical): {ws_error}")
+            logger.warning(f"WebSocket emit failed (non-critical): {ws_error}")
         
-        logger.info(f"✅ Table {table_id} status changed from {old_status} to {new_status} by {staff_name}")
+        logger.info(f"Table {table_id} status changed from {old_status} to {new_status} by {staff_name}")
         return jsonify({'success': True, 'message': f'Table status updated to {new_status}'})
         
     except Exception as e:
-        logger.error(f"❌ Error updating table status: {e}")
+        logger.error(f"Error updating table status: {e}")
         import traceback
         traceback.print_exc()
         if conn:

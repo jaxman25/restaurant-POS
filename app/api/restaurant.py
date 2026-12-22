@@ -178,7 +178,7 @@ def update_restaurant_info():
         conn.commit()
         cur.close()
         
-        logger.info(f"✅ Restaurant info updated for branch {branch_id}")
+        logger.info(f"Restaurant info updated for branch {branch_id}")
         return jsonify({'success': True})
         
     except Exception as e:

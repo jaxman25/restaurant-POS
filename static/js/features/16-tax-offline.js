@@ -104,7 +104,7 @@ function calculateDynamicTaxableAmount(priceInKES) {
 
 function refreshAllVATDisplays() {
   const vatRate = getCurrentVATRate();
-  console.log(`🔄 Refreshing all displays with new VAT rate: ${vatRate}%`);
+  console.log(`Refreshing all displays with new VAT rate: ${vatRate}%`);
 
   // Update the tax rate display element
   const taxDisplay = document.getElementById("tax-rate-display");
@@ -402,7 +402,7 @@ window.processPayment = function () {
 
   // Show the table selection modal through the shared modal manager
   if (!ModalManager.open("table-selection-modal")) {
-    console.error("❌ Table selection modal not found in DOM");
+    console.error("Table selection modal not found in DOM");
     showNotification("Error: Table selection not available", "error");
   }
 };
@@ -614,7 +614,7 @@ window.completePayment = async function () {
       }
 
       // Show success message
-      let successMsg = `✅ Payment successful! ${formatPrice(totalKES)} paid. Order #${data.order_id}`;
+      let successMsg = `Payment successful! ${formatPrice(totalKES)} paid. Order #${data.order_id}`;
       if (order.customer?.pointsEarned > 0) {
         successMsg += ` You earned ${order.customer.pointsEarned} points!`;
       }
@@ -1148,7 +1148,7 @@ async function deleteSection(sectionId, sectionName, tableCount) {
   const userConfirmed = await showConfirmDialog(
     `Cannot Delete "${sectionName}"`,
     `This section has ${tableCount} table(s).\n\n` +
-      `⚠️ WARNING: Deleting this section will ALSO delete ALL ${tableCount} tables in it.\n\n` +
+      `WARNING: Deleting this section will ALSO delete ALL ${tableCount} tables in it.\n\n` +
       `This action cannot be undone.\n\n` +
       `Type "CONFIRM" below to proceed.`,
     {
@@ -1204,7 +1204,7 @@ async function deleteSection(sectionId, sectionName, tableCount) {
         // Show confirmation dialog with the token
         const confirmed = await showConfirmDialog(
           "Confirm Cascade Delete",
-          `⚠️ FINAL WARNING: This will delete ${result.table_count} tables permanently.\n\n` +
+          `FINAL WARNING: This will delete ${result.table_count} tables permanently.\n\n` +
             `Type "${result.confirmation_token}" to confirm:`,
           {
             confirmText: "Delete Permanently",

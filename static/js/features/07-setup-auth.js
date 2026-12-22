@@ -267,7 +267,7 @@ async function completeSetup() {
     // OFFLINE FALLBACK - Save to localStorage only with HASHED PIN
     // =============================================
 
-    console.log("⚠️ API unavailable - saving setup to localStorage only");
+    console.log("API unavailable - saving setup to localStorage only");
 
     // Create default branch
     const defaultBranch = {
@@ -739,7 +739,7 @@ function updateSidebarLogo(info) {
 
 // LOGIN FUNCTION
 async function login() {
-  console.log("🔐 LOGIN FUNCTION STARTED");
+  console.log("LOGIN FUNCTION STARTED");
 
   if (isLockedOut()) {
     clearPin();
@@ -751,7 +751,7 @@ async function login() {
     return;
   }
 
-  console.log("📤 Sending login request for PIN:", currentPin.length, "digits");
+  console.log("Sending login request for PIN:", currentPin.length, "digits");
 
   try {
     const response = await fetch(`${API_BASE}/api/auth/login`, {
@@ -763,13 +763,13 @@ async function login() {
       body: JSON.stringify({ pin: currentPin }),
     });
 
-    console.log("📥 Login response status:", response.status);
+    console.log("Login response status:", response.status);
 
     const data = await response.json();
-    console.log("📥 Login response data:", data);
+    console.log("Login response data:", data);
 
     if (data.success) {
-      console.log("✅ Login successful for user:", data.user.name);
+      console.log("Login successful for user:", data.user.name);
 
       currentUser = data.user;
 
@@ -811,24 +811,24 @@ async function login() {
       const staffName = document.getElementById("current-staff-name");
       if (staffName) staffName.textContent = currentUser.name;
 
-      console.log("🔄 Calling applyPermissions...");
+      console.log("Calling applyPermissions...");
       // Apply permissions based on user role
       applyPermissions();
 
-      console.log("🔄 Loading restaurant info...");
+      console.log("Loading restaurant info...");
       await loadRestaurantInfo();
 
-      console.log("🔄 Initializing branches...");
+      console.log("Initializing branches...");
       await initBranches();
 
-      console.log("🔄 Showing dashboard...");
+      console.log("Showing dashboard...");
       document.getElementById("login-screen").style.display = "none";
       document.getElementById("dashboard").style.display = "block";
 
       restoreLastActiveTab();
       initSessionManagement();
 
-      console.log("🔄 Loading all data...");
+      console.log("Loading all data...");
       await loadAllData();
 
       clearPin();
@@ -865,11 +865,11 @@ async function login() {
           const currentHash = await hashPIN(currentPin);
           isValid = currentHash === user.pin;
           usedHashedComparison = true;
-          console.log("🔐 Testing hashed PIN - valid:", isValid);
+          console.log("Testing hashed PIN - valid:", isValid);
         } else {
           // Plain text PIN (legacy or setup issue)
           isValid = currentPin === user.pin;
-          console.log("🔐 Testing plain PIN - valid:", isValid);
+          console.log("Testing plain PIN - valid:", isValid);
         }
 
         if (isValid) {
@@ -879,8 +879,8 @@ async function login() {
       }
 
       if (foundUser) {
-        console.log("✅ Offline login successful for user:", foundUser.name);
-        console.log("📊 Used hashed comparison:", usedHashedComparison);
+        console.log("Offline login successful for user:", foundUser.name);
+        console.log("Used hashed comparison:", usedHashedComparison);
 
         currentUser = foundUser;
 
@@ -967,18 +967,18 @@ async function login() {
         showNotification(notificationMessage, "success");
 
         console.log(
-          `✅ User ${currentUser.name} logged in offline at ${new Date().toLocaleString()}`,
+          `User ${currentUser.name} logged in offline at ${new Date().toLocaleString()}`,
         );
         console.log(
-          "📊 PIN format:",
-          usedHashedComparison ? "Hashed ✓" : "Plain Text ⚠️",
+          "PIN format:",
+          usedHashedComparison ? "Hashed " : "Plain Text ",
         );
 
         // Try to initialize WebSocket (will reconnect when online)
         setTimeout(() => {
           if (currentUser && navigator.onLine) {
             console.log(
-              "🔌 Attempting WebSocket connection in offline mode...",
+              "Attempting WebSocket connection in offline mode...",
             );
             initWebSocket();
           }
@@ -1000,7 +1000,7 @@ async function login() {
 }
 
 async function logout() {
-  console.log("🚪 Logging out...");
+  console.log("Logging out...");
 
   // Prevent further WebSocket activity
   webSocketInitialized = false;
@@ -1082,7 +1082,7 @@ function initWebSocket() {
   webSocketInitialized = false;
 
   try {
-    console.log("🔌 Initializing WebSocket connection...");
+    console.log("Initializing WebSocket connection...");
 
     // Check if socket.io is loaded
     if (typeof io === "undefined") {
@@ -1113,7 +1113,7 @@ function initWebSocket() {
 
     // Connection events
     socket.on("connect", () => {
-      console.log(`🔌 WebSocket connected: ${socket.id}`);
+      console.log(`WebSocket connected: ${socket.id}`);
       socketConnected = true;
       webSocketInitialized = true;
       socketReconnectAttempts = 0;
@@ -1131,7 +1131,7 @@ function initWebSocket() {
           hasPermission("kitchen") || currentUser?.role === "cook";
         if (hasKitchenAccess) {
           socket.emit("join_kitchen", {});
-          console.log("📡 Joined kitchen room");
+          console.log("Joined kitchen room");
         }
 
         // Join POS room if user has POS permission or is staff/cashier/waiter
@@ -1142,7 +1142,7 @@ function initWebSocket() {
           currentUser?.role === "waiter";
         if (hasPOSAccess) {
           socket.emit("join_pos", {});
-          console.log("📡 Joined POS room");
+          console.log("Joined POS room");
         }
       }
 
@@ -1152,7 +1152,7 @@ function initWebSocket() {
     });
 
     socket.on("disconnect", (reason) => {
-      console.log(`🔌 WebSocket disconnected: ${reason}`);
+      console.log(`WebSocket disconnected: ${reason}`);
       socketConnected = false;
 
       if (
@@ -1171,12 +1171,12 @@ function initWebSocket() {
     });
 
     socket.on("reconnect_attempt", (attemptNumber) => {
-      console.log(`🔄 WebSocket reconnect attempt ${attemptNumber}`);
+      console.log(`WebSocket reconnect attempt ${attemptNumber}`);
       socketReconnectAttempts = attemptNumber;
     });
 
     socket.on("reconnect", (attemptNumber) => {
-      console.log(`🔄 WebSocket reconnected after ${attemptNumber} attempts`);
+      console.log(`WebSocket reconnected after ${attemptNumber} attempts`);
       socketConnected = true;
       socketReconnectAttempts = 0;
 
@@ -1206,7 +1206,7 @@ function initWebSocket() {
 
     // Handle new orders in kitchen
     socket.on("new_order", (order) => {
-      console.log("🆕 New order received:", order);
+      console.log("New order received:", order);
       const newOrder = {
         id: order.order_id,
         table_number: order.table,
@@ -1231,7 +1231,7 @@ function initWebSocket() {
           });
         }
         showNotification(
-          `📢 New order #${order.order_id} from ${order.table}!`,
+          `New order #${order.order_id} from ${order.table}!`,
           "info",
         );
       }
@@ -1239,7 +1239,7 @@ function initWebSocket() {
 
     // Handle inventory updates
     socket.on("inventory_updated", (data) => {
-      console.log("📦 Inventory update received:", data);
+      console.log("Inventory update received:", data);
       if (
         document.getElementById("inventory-tab")?.classList.contains("active")
       ) {
@@ -1250,7 +1250,7 @@ function initWebSocket() {
 
     // Handle order status changes
     socket.on("order_status_changed", (data) => {
-      console.log("🔄 Order status changed:", data);
+      console.log("Order status changed:", data);
       if (typeof kitchenOrders !== "undefined") {
         const orderIndex = kitchenOrders.findIndex(
           (o) => o.id === data.order_id,
@@ -1269,7 +1269,7 @@ function initWebSocket() {
 
     // Handle menu updates
     socket.on("menu_updated", (data) => {
-      console.log("📋 Menu updated, refreshing...");
+      console.log("Menu updated, refreshing...");
       loadMenuItems();
       if (
         document.getElementById("menu-management-modal")?.style.display ===
@@ -1281,7 +1281,7 @@ function initWebSocket() {
 
     // Handle table status changes
     socket.on("table_status_changed", (data) => {
-      console.log("🪑 Table status changed:", data);
+      console.log("Table status changed:", data);
       if (
         document.getElementById("overview-tab")?.classList.contains("active") ||
         document.getElementById("pos-tab")?.classList.contains("active")
@@ -1292,7 +1292,7 @@ function initWebSocket() {
 
     // Handle connected confirmation
     socket.on("connected", (data) => {
-      console.log("✅ Server confirmed connection:", data);
+      console.log("Server confirmed connection:", data);
     });
   } catch (error) {
     console.error("Failed to initialize WebSocket:", error);
@@ -1302,7 +1302,7 @@ function initWebSocket() {
 }
 
 function disconnectWebSocket() {
-  console.log("🔌 Disconnecting WebSocket...");
+  console.log("Disconnecting WebSocket...");
   webSocketInitialized = false;
 
   if (socket) {

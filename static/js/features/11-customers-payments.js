@@ -6,7 +6,7 @@
 function loadCustomers() {
   const saved = localStorage.getItem("customers");
   customers = saved ? JSON.parse(saved) : [];
-  console.log("📋 Customers loaded from localStorage:", customers.length);
+  console.log("Customers loaded from localStorage:", customers.length);
   return customers;
 }
 
@@ -33,17 +33,17 @@ async function refreshCustomers() {
         updatedAt: customer.updated_at,
       }));
       localStorage.setItem("customers", JSON.stringify(customers));
-      console.log(`✅ Loaded ${customers.length} customers from database`);
+      console.log(`Loaded ${customers.length} customers from database`);
       return customers;
     } else {
-      console.log("⚠️ No customers from API, using localStorage");
+      console.log("No customers from API, using localStorage");
       throw new Error("Failed to load customers");
     }
   } catch (error) {
     console.error("Failed to load customers from API:", error);
     const saved = localStorage.getItem("customers");
     customers = saved ? JSON.parse(saved) : [];
-    console.log(`⚠️ Using cached customers: ${customers.length} customers`);
+    console.log(`Using cached customers: ${customers.length} customers`);
     return customers;
   }
 }
@@ -466,7 +466,7 @@ async function saveCustomer() {
     const data = await response.json();
 
     if (data.success) {
-      console.log("✅ Customer saved to DATABASE");
+      console.log("Customer saved to DATABASE");
 
       closeCustomerModal();
 
@@ -729,14 +729,14 @@ function searchCustomers() {
   const resultsDiv = document.getElementById("customer-search-results");
 
   console.log(
-    "🔍 Searching customers - Term:",
+    "Searching customers - Term:",
     searchTerm,
     "Total customers:",
     customers.length,
   );
 
   if (!resultsDiv) {
-    console.error("❌ Results div not found!");
+    console.error("Results div not found!");
     return;
   }
 
@@ -769,7 +769,7 @@ function searchCustomers() {
       .slice(0, 10);
   }
 
-  console.log("🔍 Found customers to display:", filteredCustomers.length);
+  console.log("Found customers to display:", filteredCustomers.length);
 
   if (filteredCustomers.length === 0) {
     resultsDiv.innerHTML = safeHtml(
@@ -804,11 +804,11 @@ function searchCustomers() {
 
   // Add click event listeners to each result item
   const resultItems = resultsDiv.querySelectorAll(".customer-result-item");
-  console.log("🔍 Found result items:", resultItems.length);
+  console.log("Found result items:", resultItems.length);
 
   resultItems.forEach((item) => {
     const customerId = item.getAttribute("data-customer-id");
-    console.log("🔍 Adding click listener for customer ID:", customerId);
+    console.log("Adding click listener for customer ID:", customerId);
 
     // Remove any existing listeners
     const newItem = item.cloneNode(true);
@@ -819,7 +819,7 @@ function searchCustomers() {
       e.preventDefault();
       e.stopPropagation();
       const id = this.getAttribute("data-customer-id");
-      console.log("👆 Customer clicked! ID:", id);
+      console.log("Customer clicked! ID:", id);
       selectCustomer(id);
     });
 
@@ -856,35 +856,35 @@ function markSelectedCustomerRow(customerId) {
 }
 
 function forceShowCustomerSearch() {
-  console.log("🔧 Force showing customer search");
+  console.log("Force showing customer search");
   openPosCustomerModal();
 }
 
 // Override the toggle function for debugging
 const originalToggle = window.toggleCustomerSearch;
 window.toggleCustomerSearch = function () {
-  console.log("🔘 Toggle Customer Search clicked");
+  console.log("Toggle Customer Search clicked");
   originalToggle();
 };
 
 // Select a customer for the current order
 function selectCustomer(customerId) {
-  console.log("🔍 selectCustomer called with ID:", customerId);
-  console.log("🔍 Current customers array:", customers);
+  console.log("selectCustomer called with ID:", customerId);
+  console.log("Current customers array:", customers);
 
   // Ensure customerId is a number
   const id = parseInt(customerId);
 
   const customer = customers.find((c) => c.id === id);
-  console.log("🔍 Found customer:", customer);
+  console.log("Found customer:", customer);
 
   if (!customer) {
-    console.error("❌ Customer not found for ID:", id);
+    console.error("Customer not found for ID:", id);
     showNotification("Customer not found", "error");
     return;
   }
 
-  console.log("✅ Customer selected:", customer);
+  console.log("Customer selected:", customer);
 
   selectedCustomer = customer;
 
@@ -905,7 +905,7 @@ function selectCustomer(customerId) {
     "selected-customer-name",
   );
 
-  console.log("🔍 UI Elements found:", {
+  console.log("UI Elements found:", {
     searchArea: !!searchArea,
     selectedBadge: !!selectedBadge,
     selectedNameDisplay: !!selectedNameDisplay,
@@ -923,17 +923,17 @@ function selectCustomer(customerId) {
   // Update customer info
   if (selectedNameDisplay) {
     selectedNameDisplay.textContent = escapeHtml(customer.name);
-    console.log("✅ Updated name:", customer.name);
+    console.log("Updated name:", customer.name);
   }
 
   if (selectedPhoneDisplay) {
     selectedPhoneDisplay.textContent = customer.phone || "No Phone";
-    console.log("✅ Updated phone:", customer.phone);
+    console.log("Updated phone:", customer.phone);
   }
 
   if (selectedPointsDisplay) {
     selectedPointsDisplay.textContent = (customer.loyaltyPoints || 0) + " pts";
-    console.log("✅ Updated points:", customer.loyaltyPoints);
+    console.log("Updated points:", customer.loyaltyPoints);
   }
 
   if (selectedCustomerNameSpan) {
@@ -941,17 +941,17 @@ function selectCustomer(customerId) {
     const firstName = String(customer.name || "").trim().split(/\s+/)[0];
     selectedCustomerNameSpan.textContent = firstName ? " · " + escapeHtml(firstName) : "";
     selectedCustomerNameSpan.style.display = "inline";
-    console.log("✅ Updated selected name span");
+    console.log("Updated selected name span");
   }
 
   // Show loyalty benefits
   if (loyaltyBenefits) {
     loyaltyBenefits.style.display = "block";
-    console.log("✅ Showing loyalty benefits");
+    console.log("Showing loyalty benefits");
   }
 
   // Update cart totals with discount
-  console.log("🔄 Updating cart totals...");
+  console.log("Updating cart totals...");
   updateCartTotals();
 
   // Update payment modal if open
@@ -960,7 +960,7 @@ function selectCustomer(customerId) {
     document.getElementById("payment-modal").style.display === "flex"
   ) {
     updatePaymentModal();
-    console.log("✅ Updated payment modal");
+    console.log("Updated payment modal");
   }
 
   // Force a cart render to show discount
@@ -970,7 +970,7 @@ function selectCustomer(customerId) {
   // Done button closes it. The Current Order panel never reflows.
   markSelectedCustomerRow(customer.id);
 
-  showNotification(`✅ Customer selected: ${customer.name}`, "success");
+  showNotification(`Customer selected: ${customer.name}`, "success");
 }
 
 // Remove selected customer
@@ -1632,7 +1632,7 @@ async function completePayment() {
     const data = await response.json();
 
     if (data.success) {
-      console.log("✅ Order saved successfully");
+      console.log("Order saved successfully");
 
       // Check for inventory warnings
       if (
@@ -1646,7 +1646,7 @@ async function completePayment() {
               `${item.name} (${item.stock} left, reorder at ${item.reorder})`,
           )
           .join(", ");
-        showNotification(`⚠️ Low stock alert: ${lowStockItems}`, "warning");
+        showNotification(`Low stock alert: ${lowStockItems}`, "warning");
       }
 
       // Update customer points if customer was selected
@@ -1697,7 +1697,7 @@ async function completePayment() {
               );
             } else {
               console.log(
-                `✅ Customer points updated: +${pointsEarned} (Total: ${newPoints})`,
+                `Customer points updated: +${pointsEarned} (Total: ${newPoints})`,
               );
             }
           } else {
@@ -1731,14 +1731,14 @@ async function completePayment() {
       if (selectedCustomer) {
         let message = "";
         if (pointsEarned > 0 && pointsUsedCount > 0) {
-          message = `🎉 You earned ${pointsEarned} points and redeemed ${pointsUsedCount} points!`;
+          message = `You earned ${pointsEarned} points and redeemed ${pointsUsedCount} points!`;
         } else if (pointsEarned > 0) {
           const newTier = getCustomerTier(
             (selectedCustomer.loyaltyPoints || 0) -
               pointsUsedCount +
               pointsEarned,
           );
-          message = `🎉 You earned ${pointsEarned} loyalty points! Now at ${newTier} tier`;
+          message = `You earned ${pointsEarned} loyalty points! Now at ${newTier} tier`;
         } else if (pointsUsedCount > 0) {
           message = ` ${pointsUsedCount} points redeemed for ${formatPrice(pointsRedeemedValue)} discount!`;
         }
@@ -1782,15 +1782,15 @@ async function completePayment() {
         setTimeout(async () => {
           const drawerOpened = await triggerCashDrawerOnPayment(order);
           if (drawerOpened) {
-            console.log("💰 Cash drawer opened successfully");
+            console.log("Cash drawer opened successfully");
           } else {
-            console.log("⚠️ Cash drawer could not be opened");
+            console.log("Cash drawer could not be opened");
           }
         }, 500);
       }
 
       // User-friendly success message
-      let successMessage = `✅ Payment successful! ${formatPrice(totalKES)} paid. Thank you!`;
+      let successMessage = `Payment successful! ${formatPrice(totalKES)} paid. Thank you!`;
       if (pointsEarned > 0 && selectedCustomer) {
         successMessage += ` You earned ${pointsEarned} loyalty points!`;
       }
@@ -1836,7 +1836,7 @@ async function completePayment() {
 
     // User-friendly error message for offline/connection issues
     showNotification(
-      "⚠️ Unable to process payment. Your order has been saved locally and will be processed when connection is restored.",
+      "Unable to process payment. Your order has been saved locally and will be processed when connection is restored.",
       "warning",
     );
 
@@ -1899,7 +1899,7 @@ async function completePayment() {
     await refreshData();
 
     showNotification(
-      "✅ Order saved locally. It will sync when connection is restored.",
+      "Order saved locally. It will sync when connection is restored.",
       "success",
     );
 
@@ -2056,7 +2056,7 @@ async function loadRestaurantInfoWithCache() {
         const info = JSON.parse(text);
         restaurantInfoCache = info;
         localStorage.setItem("restaurantInfo", JSON.stringify(info));
-        console.log("✅ Restaurant info loaded from API");
+        console.log("Restaurant info loaded from API");
         return info;
       }
     }
@@ -2068,7 +2068,7 @@ async function loadRestaurantInfoWithCache() {
     if (saved) {
       try {
         restaurantInfoCache = JSON.parse(saved);
-        console.log("✅ Restaurant info loaded from localStorage");
+        console.log("Restaurant info loaded from localStorage");
         return restaurantInfoCache;
       } catch (e) {
         console.error("Error parsing cached restaurant info:", e);
@@ -2151,7 +2151,7 @@ async function printReceipt(order) {
   const customerHtml = order.customer
     ? `
         <div style="margin-bottom: 10px; padding: 5px; background: var(--color-warning); color: var(--color-text-strong); border-radius: 3px;">
-            <p><strong>👤 ${__("Loyalty Customer")}:</strong> ${escapeHtml(order.customer.name)}</p>
+            <p><strong>${__("Loyalty Customer")}:</strong> ${escapeHtml(order.customer.name)}</p>
             ${order.customer.pointsEarned > 0 ? `<p><strong><i class="fas fa-star"></i> ${__("Points Earned")}:</strong> +${order.customer.pointsEarned}</p>` : ""}
             ${order.customer.pointsUsed > 0 ? `<p><strong> ${__("Points Redeemed")}:</strong> -${order.customer.pointsUsed} points</p>` : ""}
         </div>
@@ -2466,6 +2466,7 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
     }
   });
 
+  const stationName = order.station || "";
   const orderLabel = order.order_number || order.orderNumber || order.id || "N/A";
   const staffName = order.staff || order.created_by || "unknown";
   const orderTime = order.time || new Date().toLocaleTimeString();
@@ -2504,6 +2505,7 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
                 <p><strong>Date:</strong> ${escapeHtml(dateStr)}</p>
                 <p><strong>Time:</strong> ${escapeHtml(timeStr)}</p>
                 <p><strong>Server:</strong> ${escapeHtml(staffName)}</p>
+                ${stationName ? `<p><strong>Station:</strong> ${escapeHtml(stationName)}</p>` : ""}
             </div>
             
             ${warningsHtml}

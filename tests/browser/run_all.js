@@ -31,6 +31,8 @@ const CHECKS = [
   'kitchen_print.js',
   'kitchen_stations.js',
   'menu_station_mapping.js',
+  'kds_station_tabs.js',
+  'kds_timer.js',
   'sidebar_collapsed.js',
   'pos_cart_layout.js',
 ];

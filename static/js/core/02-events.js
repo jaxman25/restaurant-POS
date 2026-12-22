@@ -231,7 +231,7 @@ window.closeViewBranchesModal = function () {
 document.addEventListener("DOMContentLoaded", () => {
   if (typeof ModalStack !== "undefined") {
     console.warn(
-      "⚠️ ModalStack is defined. Consider using ModalManager for better modal handling.",
+      "ModalStack is defined. Consider using ModalManager for better modal handling.",
     );
   }
 });
@@ -257,15 +257,15 @@ function bringModalToFront(modal) {
 
 // Ensure openUserManagement is properly defined and accessible
 window.openUserManagement = async function () {
-  console.log("🔵 openUserManagement called");
+  console.log("openUserManagement called");
 
   if (!hasPermission("manageUsers") && currentUser?.role !== "admin") {
-    console.log("❌ Access denied - no permission");
+    console.log("Access denied - no permission");
     showNotification("Access Denied", "error");
     return;
   }
 
-  console.log("✅ Permission granted, opening user management modal");
+  console.log("Permission granted, opening user management modal");
 
   // Show loading state
   const usersList = document.getElementById("users-list");
@@ -277,17 +277,17 @@ window.openUserManagement = async function () {
   // Show modal FIRST
   const modal = document.getElementById("user-management-modal");
   if (!modal) {
-    console.error("❌ User management modal not found in DOM!");
+    console.error("User management modal not found in DOM!");
     showNotification("Error: User management modal not found", "error");
     return;
   }
 
   ModalManager.open("user-management-modal");
-  console.log("✅ Modal displayed");
+  console.log("Modal displayed");
 
   try {
     // Load users from API
-    console.log("📡 Loading users from API...");
+    console.log("Loading users from API...");
     const response = await fetch("/api/users", {
       credentials: "include",
       headers: { "Cache-Control": "no-cache" },
@@ -298,12 +298,12 @@ window.openUserManagement = async function () {
     }
 
     const data = await response.json();
-    console.log("📥 API response:", data);
+    console.log("API response:", data);
 
     if (data.success && data.users) {
       users = data.users;
       localStorage.setItem("users", JSON.stringify(users));
-      console.log(`✅ Loaded ${users.length} users from API`);
+      console.log(`Loaded ${users.length} users from API`);
 
       // Log each user for debugging
       users.forEach((user) => {
@@ -319,27 +319,27 @@ window.openUserManagement = async function () {
     const saved = localStorage.getItem("users");
     if (saved) {
       users = JSON.parse(saved);
-      console.log(`✅ Loaded ${users.length} users from localStorage`);
+      console.log(`Loaded ${users.length} users from localStorage`);
     } else {
       users = [];
-      console.log("⚠️ No users found in localStorage");
+      console.log("No users found in localStorage");
     }
   }
 
   // Load branches
   if (typeof branches === "undefined" || branches.length === 0) {
-    console.log("📡 Loading branches...");
+    console.log("Loading branches...");
     if (typeof loadBranches === "function") {
       await loadBranches();
     }
   }
 
   // Populate branch selects
-  console.log("📝 Populating branch selects...");
+  console.log("Populating branch selects...");
   populateBranchSelects();
 
   // Render users list
-  console.log("🎨 Rendering users list with", users.length, "users");
+  console.log("Rendering users list with", users.length, "users");
   renderUsersList(users);
 
   // Clear add user form
@@ -348,7 +348,7 @@ window.openUserManagement = async function () {
   // Update role preview
   updateRolePreview();
 
-  console.log("✅ User management modal fully loaded");
+  console.log("User management modal fully loaded");
 };
 
 // =============================================

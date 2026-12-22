@@ -58,7 +58,7 @@ async function migratePlainTextPINs() {
     const user = users[i];
     // Check if PIN is plain text (6-8 digits, not a hash)
     if (user.pin && /^\d{6,8}$/.test(user.pin)) {
-      console.log(`🔄 Migrating PIN for user: ${user.name}`);
+      console.log(`Migrating PIN for user: ${user.name}`);
       user.pin = await hashPIN(user.pin);
       migrated = true;
     }
@@ -66,7 +66,7 @@ async function migratePlainTextPINs() {
 
   if (migrated) {
     localStorage.setItem("users", JSON.stringify(users));
-    console.log("✅ PIN migration complete - all PINs are now hashed");
+    console.log("PIN migration complete - all PINs are now hashed");
     showNotification(
       "PIN security upgrade complete. Please login again.",
       "info",
@@ -130,7 +130,7 @@ let sessionWarningShown = false;
 
 // Initialize session management after login
 function initSessionManagement() {
-  console.log("🕐 Initializing session management...");
+  console.log("Initializing session management...");
 
   // Load saved settings
   const savedTimeout = localStorage.getItem("sessionTimeout");
@@ -160,7 +160,7 @@ function initSessionManagement() {
   updateSessionTimerDisplay();
 
   console.log(
-    `✅ Session management initialized with ${sessionTimeout / 60000} minute timeout`,
+    `Session management initialized with ${sessionTimeout / 60000} minute timeout`,
   );
 }
 
@@ -190,7 +190,7 @@ function resetSessionActivity() {
     indicator.style.color = "var(--color-text-strong)";
   }
 
-  console.log("🔄 Session activity reset");
+  console.log("Session activity reset");
 }
 
 // Attach event listeners for user activity
@@ -213,7 +213,7 @@ function attachActivityListeners() {
   document.addEventListener("touchmove", handleActivity);
   document.addEventListener("wheel", handleActivity);
 
-  console.log("✅ Activity listeners attached (event delegation)");
+  console.log("Activity listeners attached (event delegation)");
 }
 
 // Central activity handler
@@ -277,7 +277,7 @@ function startSessionTimer() {
     }
   }, 1000);
 
-  console.log("✅ Session timer started");
+  console.log("Session timer started");
 }
 
 // Update the session timer display
@@ -310,7 +310,7 @@ function updateSessionTimerDisplay() {
 
 // Auto logout due to inactivity
 async function autoLogout() {
-  console.log("🚪 Auto-logging out due to inactivity");
+  console.log("Auto-logging out due to inactivity");
 
   // Clear session timer
   if (sessionTimerInterval) {
@@ -363,7 +363,7 @@ function removeActivityListeners() {
     });
   }
 
-  console.log("✅ Activity listeners removed");
+  console.log("Activity listeners removed");
 }
 
 // Get current session remaining time (in seconds)
@@ -387,7 +387,7 @@ function extendSession() {
 
   updateSessionTimerDisplay();
   showNotification("Session extended!", "success");
-  console.log("🔋 Session manually extended");
+  console.log("Session manually extended");
 }
 
 // =============================================
@@ -674,7 +674,7 @@ async function updateLocalStoragePIN(currentPIN, newPIN) {
       // Update to new PIN
       users[userIndex].pin = await hashPIN(newPIN);
       localStorage.setItem("users", JSON.stringify(users));
-      console.log("✅ localStorage PIN updated");
+      console.log("localStorage PIN updated");
     }
   }
 }
@@ -1065,9 +1065,9 @@ function initializeCharts() {
       },
     });
     hourlyChart = window.hourlyChart;
-    console.log("✅ Hourly chart initialized");
+    console.log("Hourly chart initialized");
   } else {
-    console.log("⚠️ Hourly chart canvas not found");
+    console.log("Hourly chart canvas not found");
   }
 
   // Initialize category chart
@@ -1131,9 +1131,9 @@ function initializeCharts() {
       },
     });
     categoryChart = window.categoryChart;
-    console.log("✅ Category chart initialized");
+    console.log("Category chart initialized");
   } else {
-    console.log("⚠️ Category chart canvas not found");
+    console.log("Category chart canvas not found");
   }
 
   window.chartsInitialized = true;
@@ -1265,21 +1265,21 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Set up periodic sync check
   let syncInterval = setInterval(() => {
     if (navigator.onLine) {
-      console.log("🔄 Running periodic sync check...");
+      console.log("Running periodic sync check...");
       processSyncQueue();
     }
   }, 30000);
 
   // Also sync when coming back online
   window.addEventListener("online", () => {
-    console.log("🌐 Back online - syncing data...");
+    console.log("Back online - syncing data...");
     showNotification("Connection restored. Syncing data...", "success");
     processSyncQueue();
     autoSyncAllData();
   });
 
   window.addEventListener("offline", () => {
-    console.log("📴 Offline mode - changes will be saved locally");
+    console.log("Offline mode - changes will be saved locally");
     showNotification(
       "You are offline. Changes will sync when connection returns.",
       "warning",
@@ -1309,7 +1309,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Only sync if dashboard is visible (user is logged in)
     const dashboard = document.getElementById("dashboard");
     if (dashboard && dashboard.style.display === "block") {
-      console.log("🔄 Running periodic auto-sync...");
+      console.log("Running periodic auto-sync...");
       await autoSyncAllData();
     }
   }, 30000); // Sync every 30 seconds
@@ -1317,7 +1317,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 // Function to initialize default data for new installations
 function initializeDefaultData() {
-  console.log("🆕 Initializing default data for new installation...");
+  console.log("Initializing default data for new installation...");
 
   // Check if we already have data
   const existingMenu = localStorage.getItem("menuItems");
@@ -1397,6 +1397,6 @@ function initializeDefaultData() {
 
   localStorage.setItem("customers", JSON.stringify(defaultCustomers));
 
-  console.log("✅ Default data initialized successfully");
+  console.log("Default data initialized successfully");
 }
 

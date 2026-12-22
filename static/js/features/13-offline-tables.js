@@ -614,14 +614,14 @@ function loadPendingSyncQueue() {
   if (saved) {
     try {
       pendingSyncQueue = JSON.parse(saved);
-      console.log(`📦 Loaded ${pendingSyncQueue.length} pending sync items`);
+      console.log(`Loaded ${pendingSyncQueue.length} pending sync items`);
     } catch (e) {
       console.error("Error loading sync queue:", e);
       pendingSyncQueue = [];
     }
   } else {
     pendingSyncQueue = [];
-    console.log("📦 No pending sync items found");
+    console.log("No pending sync items found");
   }
   updateSyncStatus();
 }
@@ -632,7 +632,7 @@ function savePendingSyncQueue() {
 }
 
 window.addToPendingSync = function (action, entityType, data) {
-  console.log("📝 Adding to pending sync:", { action, entityType, data });
+  console.log("Adding to pending sync:", { action, entityType, data });
 
   // Initialize pendingSyncQueue if not exists
   if (!window.pendingSyncQueue) {
@@ -779,7 +779,7 @@ async function checkAndSyncQueue() {
       await processSyncQueue();
     }
   } catch (error) {
-    console.log("⚠️ Offline, sync queue pending");
+    console.log("Offline, sync queue pending");
   }
 }
 
@@ -861,19 +861,19 @@ document.addEventListener("DOMContentLoaded", function () {
 
   criticalFunctions.forEach((funcName) => {
     if (typeof window[funcName] !== "function") {
-      console.warn(`⚠️ Function not found on window: ${funcName}`);
+      console.warn(`Function not found on window: ${funcName}`);
       missingFunctions.push(funcName);
     }
   });
 
   if (missingFunctions.length > 0) {
     console.error(
-      `❌ ${missingFunctions.length} critical functions are missing:`,
+      `${missingFunctions.length} critical functions are missing:`,
       missingFunctions,
     );
   } else {
     console.log(
-      `✓ All ${criticalFunctions.length} critical functions are available`,
+      `All ${criticalFunctions.length} critical functions are available`,
     );
   }
 
@@ -906,23 +906,23 @@ document.addEventListener("DOMContentLoaded", function () {
 
   requiredModals.forEach((modalId) => {
     if (!document.getElementById(modalId)) {
-      console.warn(`⚠️ Modal not found in DOM: ${modalId}`);
+      console.warn(`Modal not found in DOM: ${modalId}`);
       missingModals.push(modalId);
     }
   });
 
   if (missingModals.length > 0) {
     console.error(
-      `❌ ${missingModals.length} required modals are missing from DOM:`,
+      `${missingModals.length} required modals are missing from DOM:`,
       missingModals,
     );
   } else {
     console.log(
-      `✓ All ${requiredModals.length} required modals are present in DOM`,
+      `All ${requiredModals.length} required modals are present in DOM`,
     );
   }
 
-  console.log("✓ Runtime validation completed");
+  console.log("Runtime validation completed");
 });
 
 async function processSyncQueue() {
@@ -981,12 +981,12 @@ async function processSyncQueue() {
       if (success) {
         pendingSyncQueue = pendingSyncQueue.filter((i) => i.id !== item.id);
         processedCount++;
-        console.log(`✅ Synced: ${item.action} ${item.entityType}`);
+        console.log(`Synced: ${item.action} ${item.entityType}`);
       } else {
         item.retryCount++;
         if (item.retryCount >= 5) {
           console.error(
-            `❌ Failed to sync after 5 attempts: ${item.action} ${item.entityType}`,
+            `Failed to sync after 5 attempts: ${item.action} ${item.entityType}`,
           );
           pendingSyncQueue = pendingSyncQueue.filter((i) => i.id !== item.id);
         }
@@ -1062,7 +1062,7 @@ function switchTableMgmtTab(tab) {
 
 // Load sections from API
 async function loadSections() {
-  console.log("🔵 Loading table sections...");
+  console.log("Loading table sections...");
 
   try {
     const response = await fetch("/api/table-sections", {
@@ -1080,7 +1080,7 @@ async function loadSections() {
 
     if (data.success && data.sections) {
       tableSections = data.sections;
-      console.log(`✅ Loaded ${tableSections.length} sections from API`);
+      console.log(`Loaded ${tableSections.length} sections from API`);
 
       // Cache to localStorage for offline fallback
       localStorage.setItem("tableSections", JSON.stringify(tableSections));
@@ -1100,7 +1100,7 @@ async function loadSections() {
       try {
         tableSections = JSON.parse(cached);
         console.log(
-          `✅ Loaded ${tableSections.length} sections from localStorage cache`,
+          `Loaded ${tableSections.length} sections from localStorage cache`,
         );
         renderSectionsList();
         updateSectionDropdowns();
@@ -1282,7 +1282,7 @@ async function loadTables() {
   }
 
   if (!currentUser || !currentBranch) {
-    console.log("⏸️ loadTables deferred: user or branch not yet initialized");
+    console.log("⏸loadTables deferred: user or branch not yet initialized");
     return;
   }
   if (!currentUser || !currentUser.id || !currentBranch?.id) {
@@ -1295,7 +1295,7 @@ async function loadTables() {
   }
 
   try {
-    console.log("🔄 Loading tables for branch:", currentBranch?.id);
+    console.log("Loading tables for branch:", currentBranch?.id);
 
     const response = await fetch("/api/restaurant-tables", {
       credentials: "include",
@@ -1309,7 +1309,7 @@ async function loadTables() {
     if (data.success) {
       restaurantTables = data.tables;
       console.log(
-        `✅ Loaded ${restaurantTables.length} tables for branch ${currentBranch?.id}`,
+        `Loaded ${restaurantTables.length} tables for branch ${currentBranch?.id}`,
       );
 
       const sectionFilter = document.getElementById(
@@ -1643,17 +1643,17 @@ function onTableSelect() {
   if (tableStatus === "occupied") {
     indicator.style.display = "block";
     indicator.className = "table-status-indicator danger";
-    statusText.innerHTML = `<strong>⚠️ Table ${escapeHtml(tableNumber)} is currently OCCUPIED!</strong> Please select a different table or free the current table first.`;
+    statusText.innerHTML = `<strong>Table ${escapeHtml(tableNumber)} is currently OCCUPIED!</strong> Please select a different table or free the current table first.`;
     document.getElementById("checkout-btn").disabled = true;
   } else if (tableStatus === "reserved") {
     indicator.style.display = "block";
     indicator.className = "table-status-indicator warning";
-    statusText.innerHTML = `<strong>📅 Table ${escapeHtml(tableNumber)} is RESERVED.</strong> You can still seat customers, but be aware of the reservation.`;
+    statusText.innerHTML = `<strong>Table ${escapeHtml(tableNumber)} is RESERVED.</strong> You can still seat customers, but be aware of the reservation.`;
     document.getElementById("checkout-btn").disabled = false;
   } else if (tableStatus === "cleaning") {
     indicator.style.display = "block";
     indicator.className = "table-status-indicator warning";
-    statusText.innerHTML = `<strong>🧹 Table ${escapeHtml(tableNumber)} is being CLEANED.</strong> Please wait a moment.`;
+    statusText.innerHTML = `<strong>Table ${escapeHtml(tableNumber)} is being CLEANED.</strong> Please wait a moment.`;
     document.getElementById("checkout-btn").disabled = true;
   } else {
     hideTableStatusIndicator();
@@ -1708,7 +1708,7 @@ async function markTableAsOccupied(tableId, orderId) {
       }
 
       console.log(
-        `✅ Table ${tableId} marked as occupied with order ${orderId}`,
+        `Table ${tableId} marked as occupied with order ${orderId}`,
       );
     } else {
       console.error("Failed to mark table as occupied:", data.error);
@@ -1963,14 +1963,14 @@ function renderTablesOverview() {
   });
 
   console.log(
-    `✅ Tables overview rendered: ${restaurantTables.length} tables in ${Object.keys(sections).length} sections`,
+    `Tables overview rendered: ${restaurantTables.length} tables in ${Object.keys(sections).length} sections`,
   );
 }
 
 // Helper function to render tables only when needed
 function renderTablesOverviewIfNeeded() {
   if (window.needsTablesRender) {
-    console.log("🔄 Rendering pending tables overview");
+    console.log("Rendering pending tables overview");
     renderTablesOverview();
   }
 }
@@ -2209,7 +2209,7 @@ async function showOccupiedTablesModal() {
             <div class="occupied-table-card" style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: var(--color-surface); border-left: 5px solid ${sectionColor}; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
                 <div>
                     <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 5px;">
-                        <span style="font-size: 20px; font-weight: bold; color: var(--color-danger);">🔴</span>
+                        <i class="fas fa-circle" style="font-size: 14px; color: var(--color-danger);" aria-hidden="true"></i>
                         <span style="font-size: 18px; font-weight: bold;">Table ${escapeHtml(table.table_number)}</span>
                         <span style="font-size: 12px; background: ${sectionColor}20; color: ${sectionColor}; padding: 2px 8px; border-radius: 12px;">${escapeHtml(section?.name || "No Section")}</span>
                     </div>
@@ -2416,13 +2416,13 @@ async function freeAllOccupiedTables() {
 
   if (successCount > 0) {
     showNotification(
-      `✅ Freed ${successCount} table${successCount > 1 ? "s" : ""}`,
+      `Freed ${successCount} table${successCount > 1 ? "s" : ""}`,
       "success",
     );
   }
   if (failCount > 0) {
     showNotification(
-      `⚠️ Failed to free ${failCount} table${failCount > 1 ? "s" : ""}`,
+      `Failed to free ${failCount} table${failCount > 1 ? "s" : ""}`,
       "warning",
     );
   }

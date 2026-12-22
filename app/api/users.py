@@ -10,7 +10,7 @@ def get_users_granular():
     """Get all users - requires users.view permission"""
     conn = None
     try:
-        logger.info(f"📋 GET /api/users called by user: {session.get('user_name')} (ID: {session.get('user_id')})")
+        logger.info(f"GET /api/users called by user: {session.get('user_name')} (ID: {session.get('user_id')})")
         
         conn = get_db_connection()
         if not conn:
@@ -30,7 +30,7 @@ def get_users_granular():
         users = cur.fetchall()
         cur.close()
         
-        logger.info(f"✅ Found {len(users)} users in database")
+        logger.info(f"Found {len(users)} users in database")
         
         # Log each user for debugging
         for user in users:
@@ -265,7 +265,7 @@ def create_user_granular():
         conn.commit()
         cur.close()
         
-        logger.info(f"✅ User created: {name} (ID: {user_id}, Template: {role_template}, Role: {role})")
+        logger.info(f"User created: {name} (ID: {user_id}, Template: {role_template}, Role: {role})")
         return jsonify({'success': True, 'id': user_id})
         
     except Exception as e:
@@ -437,9 +437,9 @@ def update_user(user_id):
         # mark session as needing refresh (next request will reload)
         if user_id == session.get('user_id'):
             session['permissions_need_refresh'] = True
-            logger.info(f"⚠️ User {user['name']} updated their own permissions - session will refresh on next request")
+            logger.info(f"User {user['name']} updated their own permissions - session will refresh on next request")
         
-        logger.info(f"✅ User {user_id} updated successfully")
+        logger.info(f"User {user_id} updated successfully")
         return jsonify({'success': True})
         
     except Exception as e:

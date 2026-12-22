@@ -123,7 +123,7 @@ class RateLimiter:
         # that is still inside someone's window (LOGIN_RATE_WINDOW can raise it).
         self._observed_window = 0
         
-        logger.info(f"✅ Rate limiter initialized: max_cache_size={max_cache_size}, cleanup_interval={cleanup_interval}s")
+        logger.info(f"Rate limiter initialized: max_cache_size={max_cache_size}, cleanup_interval={cleanup_interval}s")
     
     def _get_client_id(self, client_ip, endpoint=None):
         """
@@ -147,7 +147,7 @@ class RateLimiter:
                 if self._cache:
                     self._cache.popitem(last=False)
                     self._eviction_count += 1
-            logger.warning(f"⚠️ Rate limiter evicted {remove_count} entries (cache size: {len(self._cache)})")
+            logger.warning(f"Rate limiter evicted {remove_count} entries (cache size: {len(self._cache)})")
     
     def _cleanup_expired_if_needed(self):
         """Periodically clean up expired entries"""
@@ -176,7 +176,7 @@ class RateLimiter:
             removed = before_count - after_count
             
             if removed > 0:
-                logger.info(f"🧹 Rate limiter cleaned up {removed} expired entries (cache size: {after_count})")
+                logger.info(f"Rate limiter cleaned up {removed} expired entries (cache size: {after_count})")
     
     def peek(self, client_ip, endpoint=None, limit=5, window=60):
         """
@@ -351,7 +351,7 @@ def rate_limit(limit=5, window=60, count_failures_only=False):
                 return response
             
             if not allowed:
-                logger.warning(f"⚠️ Rate limit exceeded for {client_ip} on {endpoint_name}")
+                logger.warning(f"Rate limit exceeded for {client_ip} on {endpoint_name}")
                 # Build the response first: the tuple below has no .headers, which
                 # used to drop Retry-After from every 429.
                 response = jsonify({

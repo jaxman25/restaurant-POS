@@ -172,7 +172,7 @@ def create_branch():
             conn.commit()
             cur.close()
             
-            logger.info(f"✅ Branch created: {data['name']} (ID: {branch_id})")
+            logger.info(f"Branch created: {data['name']} (ID: {branch_id})")
             return jsonify({'success': True, 'id': branch_id})
             
         except Exception as e:
@@ -341,13 +341,13 @@ def update_branch(branch_id):
         params.append(branch_id)
         
         query = f"UPDATE branches SET {', '.join(update_fields)} WHERE id = %s"
-        logger.info(f"📝 Executing safe update query")
+        logger.info(f"Executing safe update query")
         
         cur.execute(query, params)
         conn.commit()
         cur.close()
         
-        logger.info(f"✅ Branch {branch_id} updated successfully")
+        logger.info(f"Branch {branch_id} updated successfully")
         return jsonify({'success': True})
         
     except ValueError as e:
@@ -412,7 +412,7 @@ def delete_branch(branch_id):
         conn.commit()
         cur.close()
         
-        logger.info(f"✅ Branch {branch_id} deleted successfully")
+        logger.info(f"Branch {branch_id} deleted successfully")
         return jsonify({'success': True})
         
     except Exception as e:

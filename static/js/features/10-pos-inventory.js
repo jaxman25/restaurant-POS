@@ -3,7 +3,7 @@
 // =============================================
 
 async function loadMenuItems() {
-  console.log("🔵 Loading menu items...");
+  console.log("Loading menu items...");
 
   try {
     const response = await fetch(`${API_BASE}/api/menu-items`, {
@@ -26,13 +26,13 @@ async function loadMenuItems() {
 
     if (data.items && Array.isArray(data.items)) {
       menuItems = data.items;
-      console.log(`✅ Menu auto-synced: ${menuItems.length} items from API`);
+      console.log(`Menu auto-synced: ${menuItems.length} items from API`);
       localStorage.setItem("menuItems", JSON.stringify(menuItems));
     } else {
       // Fallback to localStorage
       const saved = localStorage.getItem("menuItems");
       menuItems = saved ? JSON.parse(saved) : [];
-      console.log(`⚠️ Using cached menu: ${menuItems.length} items`);
+      console.log(`Using cached menu: ${menuItems.length} items`);
     }
 
     filterMenu("all");
@@ -46,7 +46,7 @@ async function loadMenuItems() {
         menuItems = JSON.parse(saved);
         filterMenu("all");
         console.log(
-          `⚠️ Offline mode - using cached menu: ${menuItems.length} items`,
+          `Offline mode - using cached menu: ${menuItems.length} items`,
         );
       } catch (e) {
         console.error("Failed to parse cached menu items:", e);
@@ -381,13 +381,13 @@ async function loadInventory() {
       // Update localStorage with fresh data
       localStorage.setItem("inventoryItems", JSON.stringify(inventoryItems));
       console.log(
-        `✅ Inventory auto-synced: ${inventoryItems.length} items from API`,
+        `Inventory auto-synced: ${inventoryItems.length} items from API`,
       );
     } else {
       // Fallback to localStorage if API fails
       const saved = localStorage.getItem("inventoryItems");
       inventoryItems = saved ? JSON.parse(saved) : [];
-      console.log(`⚠️ Using cached inventory: ${inventoryItems.length} items`);
+      console.log(`Using cached inventory: ${inventoryItems.length} items`);
     }
   } catch (error) {
     console.error("Failed to load inventory from API:", error);
@@ -395,7 +395,7 @@ async function loadInventory() {
     const saved = localStorage.getItem("inventoryItems");
     inventoryItems = saved ? JSON.parse(saved) : [];
     console.log(
-      `⚠️ Offline mode - using cached inventory: ${inventoryItems.length} items`,
+      `Offline mode - using cached inventory: ${inventoryItems.length} items`,
     );
   }
 
@@ -874,7 +874,7 @@ window.addInventoryItem = async function () {
   const stockInput = document.getElementById("new-item-stock");
   const stock = stockInput ? parseFloat(stockInput.value) || 0 : 0;
 
-  console.log("📦 Adding inventory item:", {
+  console.log("Adding inventory item:", {
     name,
     unit,
     reorder,
@@ -915,7 +915,7 @@ window.addInventoryItem = async function () {
   addBtn.disabled = true;
 
   try {
-    console.log("📤 Sending to API:", newItem);
+    console.log("Sending to API:", newItem);
 
     const response = await fetch("/api/inventory", {
       method: "POST",
@@ -924,13 +924,13 @@ window.addInventoryItem = async function () {
       body: JSON.stringify(newItem),
     });
 
-    console.log("📥 Response status:", response.status);
+    console.log("Response status:", response.status);
 
     const data = await response.json();
-    console.log("📥 Response data:", data);
+    console.log("Response data:", data);
 
     if (data.success) {
-      console.log("✅ Inventory item saved to database:", data.id);
+      console.log("Inventory item saved to database:", data.id);
 
       // Clear form
       document.getElementById("new-item-name").value = "";
@@ -948,12 +948,12 @@ window.addInventoryItem = async function () {
       }
 
       closeAddInventoryModal();
-      showNotification(`✅ ${name} added to inventory!`, "success");
+      showNotification(`${name} added to inventory!`, "success");
     } else {
       throw new Error(data.error || "Failed to save");
     }
   } catch (error) {
-    console.error("❌ Failed to add inventory item:", error);
+    console.error("Failed to add inventory item:", error);
 
     // Fallback to localStorage
     const fallbackItem = {
@@ -981,7 +981,7 @@ window.addInventoryItem = async function () {
     closeAddInventoryModal();
 
     showNotification(
-      `⚠️ ${name} saved locally. Will sync when connection returns.`,
+      `${name} saved locally. Will sync when connection returns.`,
       "warning",
     );
   } finally {
@@ -1058,7 +1058,7 @@ window.receiveStock = async function () {
     if (data.success) {
       await loadInventory();
       closeReceiveStockModal();
-      showNotification(`✅ Received ${quantity} of ${itemName}`, "success");
+      showNotification(`Received ${quantity} of ${itemName}`, "success");
     } else {
       showNotification(data.error || "Failed to receive stock", "error");
     }
@@ -1118,7 +1118,7 @@ async function confirmDeleteItem() {
 
   try {
     console.log(
-      `🗑️ Attempting to delete inventory item: ${itemToDeleteNow} - ${deletedItemName}`,
+      `Attempting to delete inventory item: ${itemToDeleteNow} - ${deletedItemName}`,
     );
 
     const response = await fetch(`/api/inventory/${itemToDeleteNow}`, {
@@ -1129,10 +1129,10 @@ async function confirmDeleteItem() {
       },
     });
 
-    console.log("📥 Delete response status:", response.status);
+    console.log("Delete response status:", response.status);
 
     const data = await response.json();
-    console.log("📥 Delete response data:", data);
+    console.log("Delete response data:", data);
 
     if (data.success) {
       // Remove from global array
@@ -1183,7 +1183,7 @@ async function confirmDeleteItem() {
       }
 
       // Show success message with details
-      let successMsg = `✅ "${deletedItemName}" deleted successfully!`;
+      let successMsg = `"${deletedItemName}" deleted successfully!`;
       if (data.recipe_refs_deleted > 0) {
         successMsg += ` (Removed from ${data.recipe_refs_deleted} recipe(s))`;
       }
@@ -1201,7 +1201,7 @@ async function confirmDeleteItem() {
       // Handle specific error messages
       if (data.error && data.error.includes("used in recipes")) {
         showNotification(
-          `❌ Cannot delete "${deletedItemName}" because it's used in recipes. Remove it from all recipes first.`,
+          `Cannot delete "${deletedItemName}" because it's used in recipes. Remove it from all recipes first.`,
           "error",
         );
       } else {
@@ -1209,7 +1209,7 @@ async function confirmDeleteItem() {
       }
     }
   } catch (error) {
-    console.error("❌ Failed to delete inventory item via API:", error);
+    console.error("Failed to delete inventory item via API:", error);
 
     // Ask user if they want to force delete locally
     if (
@@ -1258,7 +1258,7 @@ async function confirmDeleteItem() {
       }
 
       showNotification(
-        `⚠️ "${deletedItemName}" removed locally. Will sync when connection returns.`,
+        `"${deletedItemName}" removed locally. Will sync when connection returns.`,
         "warning",
       );
     }
@@ -1325,7 +1325,7 @@ async function loadInventoryTransactions() {
           JSON.stringify(inventoryTransactions),
         );
         console.log(
-          `✅ Loaded ${inventoryTransactions.length} transactions from API`,
+          `Loaded ${inventoryTransactions.length} transactions from API`,
         );
         return;
       }
@@ -1888,6 +1888,8 @@ async function loadSavedKitchenOrders() {
     kitchenOrders = saved ? JSON.parse(saved) : [];
   }
 
+  // The station tabs need the branch station list before the grid renders.
+  await loadKdsStations();
   renderKitchenOrders();
 }
 
@@ -1900,7 +1902,12 @@ function renderKitchenOrders() {
   const container = document.getElementById("kitchen-orders");
   if (!container) return;
 
-  if (!kitchenOrders || kitchenOrders.length === 0) {
+  renderKdsStationTabs();
+
+  const activeStation = kdsActiveStation();
+  const visibleOrders = kdsOrdersForView(kitchenOrders);
+
+  if (!kitchenOrders || kitchenOrders.length === 0 || visibleOrders.length === 0) {
     container.innerHTML =
       '<div class="empty-state">' +
       escapeHtml(__("No Active Orders")) +
@@ -1909,10 +1916,10 @@ function renderKitchenOrders() {
     return;
   }
 
-  const sortedOrders = [...kitchenOrders].sort((a, b) => {
+  const sortedOrders = [...visibleOrders].sort((a, b) => {
     const statusOrder = { new: 0, preparing: 1, ready: 2 };
-    const statusA = statusOrder[a.status] ?? 999;
-    const statusB = statusOrder[b.status] ?? 999;
+    const statusA = statusOrder[kdsOrderViewStatus(a)] ?? 999;
+    const statusB = statusOrder[kdsOrderViewStatus(b)] ?? 999;
     if (statusA !== statusB) return statusA - statusB;
     return new Date(`1970/01/01 ${b.time}`) - new Date(`1970/01/01 ${a.time}`);
   });
@@ -1922,30 +1929,26 @@ function renderKitchenOrders() {
   let html = "";
   for (const order of sortedOrders) {
     const canUpdate = hasPermission("kitchen") || currentUser?.role === "cook";
+    const viewStatus = kdsOrderViewStatus(order);
 
-    let statusDisplay = order.status;
-    if (order.status === "new")
+    let statusDisplay = viewStatus;
+    if (viewStatus === "new")
       statusDisplay =
         '<i class="fas fa-bell" style="color: var(--color-muted); margin-right: 5px;"></i> ' +
         escapeHtml(__("New"));
-    else if (order.status === "preparing")
+    else if (viewStatus === "preparing")
       statusDisplay =
         '<i class="fas fa-fire" style="color: var(--color-warning); margin-right: 5px;"></i> ' +
         escapeHtml(__("Preparing"));
-    else if (order.status === "ready")
+    else if (viewStatus === "ready")
       statusDisplay =
         '<i class="fas fa-check-circle" style="color: var(--color-success); margin-right: 5px;"></i> ' +
         escapeHtml(__("Ready"));
 
-    let orderItems = order.items;
-    if (typeof orderItems === "string") {
-      try {
-        orderItems = JSON.parse(orderItems);
-      } catch (e) {
-        orderItems = [];
-      }
-    }
-    if (!Array.isArray(orderItems)) orderItems = [];
+    const orderItems = kdsOrderLines(order);
+    const lines = activeStation
+      ? orderItems.filter((item) => item.station_code === activeStation.code)
+      : orderItems;
 
     const tableText = String(order.table_number || "").trim();
     const tableLower = tableText.toLowerCase();
@@ -1958,17 +1961,21 @@ function renderKitchenOrders() {
           : tableLower === "delivery"
             ? "delivery"
             : tableText.replace(/^Table\s+/i, ""),
-      items: orderItems.map((item) => ({
+      items: lines.map((item) => ({
         name: item.name,
         quantity: parseInt(item.quantity, 10) || 1,
       })),
       staff: order.created_by,
       time: order.time,
     };
+    // A ticket printed from a station view carries a station header.
+    if (activeStation) {
+      printOrder.station = activeStation.name || activeStation.code;
+    }
 
     const printOrderJson = JSON.stringify(printOrder).replace(/'/g, "\\'");
 
-    html += '<div class="kitchen-order-card ' + escapeHtml(order.status) + '">';
+    html += '<div class="kitchen-order-card ' + escapeHtml(viewStatus) + '">';
     html += '<div class="kitchen-order-header">';
     html +=
       '<span class="kitchen-order-table">' +
@@ -1981,13 +1988,21 @@ function renderKitchenOrders() {
     html += "</div>";
     html += '<div class="kitchen-order-items">';
 
-    if (orderItems.length > 0) {
-      for (const item of orderItems) {
+    if (lines.length > 0) {
+      for (const item of lines) {
+        // The All view marks the station that cooks each line.
+        const stationChip =
+          !activeStation && item.station_code
+            ? ' <span class="kds-station-chip">' +
+              escapeHtml(item.station_name || item.station_code) +
+              "</span>"
+            : "";
         html +=
           '<div class="kitchen-order-item">' +
           (item.quantity || 1) +
           "x " +
           escapeHtml(item.name || __("unknown")) +
+          stationChip +
           "</div>";
       }
     } else {
@@ -2010,31 +2025,52 @@ function renderKitchenOrders() {
       ": " +
       statusDisplay +
       "</small>";
+
+    // The All view shows how many station groups are ready.
+    const summary = kdsStationReadySummary(order);
+    if (!activeStation && summary.total > 1) {
+      html +=
+        '<br><small class="kds-ready-summary"><i class="fas fa-list-check"></i> ' +
+        escapeHtml(__("Ready")) +
+        " " +
+        summary.ready +
+        "/" +
+        summary.total +
+        " " +
+        escapeHtml(__("stations")) +
+        "</small>";
+    }
     html += "</div>";
 
-    if (order.status !== "completed" && order.status !== "done") {
+    if (viewStatus !== "completed" && viewStatus !== "done") {
       html += '<div class="kitchen-order-actions">';
       if (canUpdate) {
-        if (order.status === "new") {
+        // A station view moves only its own group.
+        const stationArg = activeStation ? ", " + activeStation.id : "";
+        if (viewStatus === "new") {
           html +=
             '<button class="btn-secondary" onclick="updateOrderStatus(' +
             order.id +
-            ", 'preparing')\">" +
+            ", 'preparing'" +
+            stationArg +
+            ')">' +
             escapeHtml(__("Start Preparing")) +
             "</button>";
-        } else if (order.status === "preparing") {
+        } else if (viewStatus === "preparing") {
           html +=
             '<button class="btn-primary" onclick="updateOrderStatus(' +
             order.id +
-            ", 'ready')\">" +
+            ", 'ready'" +
+            stationArg +
+            ')">' +
             escapeHtml(__("Mark Ready")) +
             "</button>";
         }
       }
       html +=
-        '<button class="btn-info" onclick=\'printKitchenTicket(' +
+        "<button class=\"btn-info\" onclick='printKitchenTicket(" +
         printOrderJson +
-        ')\' style="margin-left: 5px;">';
+        ")' style=\"margin-left: 5px;\">";
       html += '<i class="fas fa-print"></i> ' + escapeHtml(__("print"));
       html += "</button>";
       html += "</div>";
@@ -2045,17 +2081,16 @@ function renderKitchenOrders() {
 
   container.innerHTML = html;
 }
-
 // Update kitchen badges
 function updateKitchenBadges() {
-  const newCount = kitchenOrders.filter((o) => o.status === "new").length;
-  const preparingCount = kitchenOrders.filter(
-    (o) => o.status === "preparing",
+  // Counts follow the selected station view.
+  const visibleOrders = kdsOrdersForView(kitchenOrders);
+  const statusOf = (order) => kdsOrderViewStatus(order);
+  const newCount = visibleOrders.filter((o) => statusOf(o) === "new").length;
+  const preparingCount = visibleOrders.filter(
+    (o) => statusOf(o) === "preparing",
   ).length;
-  const readyCount = kitchenOrders.filter((o) => o.status === "ready").length;
-  const completedCount = kitchenOrders.filter(
-    (o) => o.status === "completed" || o.status === "done",
-  ).length;
+  const readyCount = visibleOrders.filter((o) => statusOf(o) === "ready").length;
 
   const kitchenBadge = document.getElementById("kitchen-badge");
   if (kitchenBadge) {
@@ -2081,6 +2116,30 @@ function updateKitchenBadges() {
 const KITCHEN_READY_STATUSES = ["ready", "completed", "done"];
 const KITCHEN_DONE_STATUSES = ["completed", "done"];
 
+// The auto-complete delay. A dev-only query parameter on localhost shortens
+// it so the timer path can be checked without a five-minute wait. Every
+// other host keeps the 5-minute default.
+const KDS_AUTO_COMPLETE_MS = 300000;
+
+function kdsAutoCompleteDelayMs() {
+  const host = window.location.hostname;
+  const isLocal = host === "127.0.0.1" || host === "localhost" || host === "";
+  const raw = new URLSearchParams(window.location.search).get(
+    "kds_auto_complete_ms",
+  );
+  const value = Number(raw);
+  if (
+    isLocal &&
+    raw !== null &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value <= KDS_AUTO_COMPLETE_MS
+  ) {
+    return value;
+  }
+  return KDS_AUTO_COMPLETE_MS;
+}
+
 // True only when every station group has finished preparing its part.
 function allStationGroupsReady(order) {
   const groups = Object.values(order.station_status || {});
@@ -2088,7 +2147,7 @@ function allStationGroupsReady(order) {
   return groups.every((status) => KITCHEN_READY_STATUSES.includes(status));
 }
 
-// The 5-minute timer completes a ticket only when all station groups are ready.
+// The timer completes a ticket only when all station groups are ready.
 // A group that is still cooking keeps the ticket on screen.
 async function completeOrderAfterTimeout(orderId) {
   const order = kitchenOrders.find((o) => o.id === orderId);
@@ -2117,16 +2176,24 @@ async function completeOrderAfterTimeout(orderId) {
   }
 }
 
-// Update order status
-async function updateOrderStatus(orderId, newStatus) {
+// Update order status. A station view passes stationId: the API then moves
+// only that station group and returns the derived ticket status.
+async function updateOrderStatus(orderId, newStatus, stationId = null) {
   const orderIndex = kitchenOrders.findIndex((o) => o.id === orderId);
   if (orderIndex === -1) {
     showNotification(__("Order Not Found"), "error");
     return;
   }
 
-  const oldStatus = kitchenOrders[orderIndex].status;
-  kitchenOrders[orderIndex].status = newStatus;
+  const order = kitchenOrders[orderIndex];
+  const oldStatus = order.status;
+  const station = stationId ? kdsStationCodeById(stationId) : null;
+  if (station) {
+    if (!order.station_status) order.station_status = {};
+    order.station_status[station.code] = newStatus;
+  } else {
+    order.status = newStatus;
+  }
 
   // Re-render immediately for better UX
   renderKitchenOrders();
@@ -2144,25 +2211,27 @@ async function updateOrderStatus(orderId, newStatus) {
   );
   showNotification(`Order status updated to ${newStatus}`, "success");
 
-  // If marked as ready, auto-complete after 5 minutes, but only when every
-  // station group is ready too.
+  // If marked as ready, auto-complete after the timer delay, but only when
+  // every station group is ready too.
   if (newStatus === "ready") {
-    setTimeout(() => completeOrderAfterTimeout(orderId), 300000); // 5 minutes
+    setTimeout(
+      () => completeOrderAfterTimeout(orderId),
+      kdsAutoCompleteDelayMs(),
+    );
   }
 
   // Try to update via API
   try {
-    const response = await fetch(
-      `${API_BASE}/api/kitchen-orders/${orderId}/status`,
-      {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        credentials: "include",
-        body: JSON.stringify({ status: newStatus }),
+    let url = `${API_BASE}/api/kitchen-orders/${orderId}/status`;
+    if (stationId) url += `?station_id=${encodeURIComponent(stationId)}`;
+    const response = await fetch(url, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
       },
-    );
+      credentials: "include",
+      body: JSON.stringify({ status: newStatus }),
+    });
 
     const data = await response.json();
 
@@ -2174,10 +2243,12 @@ async function updateOrderStatus(orderId, newStatus) {
     // The server derives the ticket status from its station groups. With a
     // single station this is the status we sent; with several it can be lower,
     // so keep the two in step.
-    const order = kitchenOrders.find((o) => o.id === orderId);
-    if (order) {
-      if (data.station_status) order.station_status = data.station_status;
-      if (data.status && data.status !== order.status) order.status = data.status;
+    const current = kitchenOrders.find((o) => o.id === orderId);
+    if (current) {
+      if (data.station_status) current.station_status = data.station_status;
+      if (data.status && data.status !== current.status) {
+        current.status = data.status;
+      }
       saveKitchenOrders();
       renderKitchenOrders();
     }
@@ -2209,7 +2280,7 @@ window.addOrderToKitchen = async function (order) {
         );
         if (allergyNotes.length > 0) {
           customerAllergies = allergyNotes.map((n) => n.note).join(", ");
-          customerNotes = `⚠️ ALLERGY WARNING: ${customerAllergies}`;
+          customerNotes = `ALLERGY WARNING: ${customerAllergies}`;
         }
 
         const preferenceNotes = notesData.notes.filter(
@@ -2218,7 +2289,7 @@ window.addOrderToKitchen = async function (order) {
         if (preferenceNotes.length > 0) {
           customerNotes +=
             (customerNotes ? " | " : "") +
-            `❤️ Preferences: ${preferenceNotes.map((n) => n.note).join(", ")}`;
+            `Preferences: ${preferenceNotes.map((n) => n.note).join(", ")}`;
         }
       }
     } catch (error) {
@@ -2334,7 +2405,7 @@ async function clearCompletedOrders() {
         "Cleared " + completedOrders.length + " completed orders",
       );
       showNotification(
-        `✅ Cleared ${completedOrders.length} completed orders`,
+        `Cleared ${completedOrders.length} completed orders`,
         "success",
       );
     } else {
