@@ -102,6 +102,20 @@ def initialize_system():
             branch_id = cur.fetchone()['id']
             logger.info(f"✅ Created branch: {restaurant_name} (ID: {branch_id})")
             
+            # Give the first branch a default kitchen station. Guarded in a
+            # savepoint so setup still works before migration 011 runs.
+            cur.execute("SAVEPOINT kitchen_station_seed")
+            try:
+                cur.execute("""
+                    INSERT INTO kitchen_stations (branch_id, name, code, sort_order, is_default, is_active)
+                    VALUES (%s, 'Kitchen', 'MAIN', 0, TRUE, TRUE)
+                    ON CONFLICT DO NOTHING
+                """, (branch_id,))
+            except Exception as station_error:
+                logger.warning(f"Could not create the default kitchen station for branch {branch_id}: {station_error}")
+                cur.execute("ROLLBACK TO SAVEPOINT kitchen_station_seed")
+            cur.execute("RELEASE SAVEPOINT kitchen_station_seed")
+            
             # =============================================
             # STEP 2: CREATE RESTAURANT INFO
             # =============================================

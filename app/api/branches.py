@@ -121,6 +121,21 @@ def create_branch():
             
             branch_id = cur.fetchone()['id']
             
+            # Give the branch a default kitchen station. Guarded in a savepoint
+            # like the restaurant_info copy below: before migration 011 the
+            # table does not exist, and creating the branch matters more.
+            cur.execute("SAVEPOINT kitchen_station_seed")
+            try:
+                cur.execute("""
+                    INSERT INTO kitchen_stations (branch_id, name, code, sort_order, is_default, is_active)
+                    VALUES (%s, 'Kitchen', 'MAIN', 0, TRUE, TRUE)
+                    ON CONFLICT DO NOTHING
+                """, (branch_id,))
+            except Exception as station_error:
+                logger.warning(f"Could not create the default kitchen station for branch {branch_id}: {station_error}")
+                cur.execute("ROLLBACK TO SAVEPOINT kitchen_station_seed")
+            cur.execute("RELEASE SAVEPOINT kitchen_station_seed")
+            
             # Create restaurant_info for the new branch by copying from an existing branch
             # First, try to find any existing restaurant_info
             cur.execute("""

@@ -11,6 +11,8 @@ CREATE DATABASE restaurant_pos;
 DROP TABLE IF EXISTS inventory_transactions CASCADE;
 DROP TABLE IF EXISTS daily_sales CASCADE;
 DROP TABLE IF EXISTS kitchen_orders CASCADE;
+DROP TABLE IF EXISTS menu_item_stations CASCADE;
+DROP TABLE IF EXISTS kitchen_stations CASCADE;
 DROP TABLE IF EXISTS recipe_ingredients CASCADE;
 DROP TABLE IF EXISTS inventory_items CASCADE;
 DROP TABLE IF EXISTS menu_items CASCADE;
@@ -106,6 +108,41 @@ CREATE TABLE menu_items (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT menu_items_name_branch_unique UNIQUE (name, branch_id)
+);
+
+-- =============================================
+-- KITCHEN STATIONS TABLE
+-- =============================================
+CREATE TABLE kitchen_stations (
+    id SERIAL PRIMARY KEY,
+    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+    name VARCHAR(80) NOT NULL,
+    code VARCHAR(20) NOT NULL,
+    sort_order INTEGER DEFAULT 0,
+    is_default BOOLEAN DEFAULT FALSE,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Station names and codes are unique per branch, ignoring case.
+CREATE UNIQUE INDEX idx_kitchen_stations_branch_name
+    ON kitchen_stations (branch_id, LOWER(name));
+CREATE UNIQUE INDEX idx_kitchen_stations_branch_code
+    ON kitchen_stations (branch_id, UPPER(code));
+
+-- Exactly one default station per branch.
+CREATE UNIQUE INDEX idx_kitchen_stations_one_default
+    ON kitchen_stations (branch_id)
+    WHERE is_default;
+
+-- =============================================
+-- MENU ITEM -> STATION ROUTING
+-- =============================================
+CREATE TABLE menu_item_stations (
+    menu_item_id INTEGER NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
+    station_id INTEGER NOT NULL REFERENCES kitchen_stations(id) ON DELETE CASCADE,
+    PRIMARY KEY (menu_item_id, station_id)
 );
 
 -- =============================================
@@ -541,6 +578,9 @@ CREATE INDEX idx_branches_default ON branches(is_default);
 CREATE INDEX idx_menu_items_branch ON menu_items(branch_id);
 CREATE INDEX idx_menu_items_category ON menu_items(category);
 CREATE INDEX idx_menu_items_name ON menu_items(name);
+
+CREATE INDEX idx_kitchen_stations_branch ON kitchen_stations(branch_id);
+CREATE INDEX idx_menu_item_stations_station ON menu_item_stations(station_id);
 
 CREATE INDEX idx_inventory_branch ON inventory_items(branch_id);
 CREATE INDEX idx_inventory_status ON inventory_items(status);
