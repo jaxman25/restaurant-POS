@@ -112,6 +112,89 @@ const POS_CUSTOMER_PROBE = `(async () => {
   return issues;
 })()`;
 
+// The Customer 360 and CLV stat cards must stay readable. Both used to paint
+// white text on pale pastel card backgrounds, which made the labels and values
+// nearly invisible. Render each modal from a stub customer and measure the
+// label/value contrast against the card background (AA: 4.5 for text, 3 for the
+// large value numbers).
+const STAT_CARD_CONTRAST_PROBE = `(async () => {
+  const issues = [];
+  const parse = value => {
+    const m = String(value).match(/rgba?\\(([^)]+)\\)/);
+    if (!m) return null;
+    const p = m[1].split(',').map(Number);
+    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+  };
+  const lum = c => {
+    const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  };
+  const ratio = (fg, bg) => {
+    const a = lum(fg), b = lum(bg);
+    const hi = Math.max(a, b), lo = Math.min(a, b);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const overWhite = c => c.a >= 1 ? c : ({
+    r: c.r * c.a + 255 * (1 - c.a),
+    g: c.g * c.a + 255 * (1 - c.a),
+    b: c.b * c.a + 255 * (1 - c.a),
+    a: 1,
+  });
+  const check = (modalId) => {
+    const modal = document.getElementById(modalId);
+    if (!modal) { issues.push(modalId + ': the modal is missing'); return; }
+    const cards = [...modal.querySelectorAll('.clv-stat-card')];
+    if (cards.length < 4) { issues.push(modalId + ': expected 4 stat cards, found ' + cards.length); return; }
+    cards.forEach((card, index) => {
+      const bg = parse(getComputedStyle(card).backgroundColor);
+      if (!bg || bg.a === 0) { issues.push(modalId + ': stat card ' + (index + 1) + ' has no solid background'); return; }
+      const bgSolid = overWhite(bg);
+      [['label', '.clv-stat-label, .stat-label', 4.5], ['value', '.clv-stat-value, .stat-value', 3]].forEach(([name, sel, min]) => {
+        const el = card.querySelector(sel);
+        if (!el) { issues.push(modalId + ': stat card ' + (index + 1) + ' has no ' + name); return; }
+        const fg = parse(getComputedStyle(el).color);
+        if (!fg) { issues.push(modalId + ': stat card ' + (index + 1) + ' ' + name + ' has no color'); return; }
+        const c = ratio(overWhite(fg), bgSolid);
+        if (!(c >= min)) {
+          issues.push(modalId + ': stat card ' + (index + 1) + ' ' + name + ' contrast is ' + c.toFixed(2) + ':1, below ' + min + ':1');
+        }
+      });
+    });
+  };
+  const stub = { id: 'contrast-check', name: 'Contrast Check', phone: '0700000000', totalSpent: 125, visitCount: 2, loyaltyPoints: 1, createdAt: new Date().toISOString() };
+
+  if (typeof renderEnhancedCustomer360Profile !== 'function') {
+    issues.push('renderEnhancedCustomer360Profile is missing');
+  } else {
+    ModalManager.open('customer-360-modal');
+    try {
+      renderEnhancedCustomer360Profile({
+        customer: stub, preferences: {}, communications: [], feedback: [], notes: [],
+        churnRisk: { risk_level: 'low', risk_score: 0 }, clvHistory: [], purchases: [], segmentInfo: {},
+      });
+      check('customer-360-modal');
+    } catch (e) {
+      issues.push('customer-360-modal did not render: ' + e.message);
+    }
+    ModalManager.close('customer-360-modal');
+  }
+
+  if (typeof renderCustomerCLVModalLocal !== 'function') {
+    issues.push('renderCustomerCLVModalLocal is missing');
+  } else {
+    ModalManager.open('customer-clv-modal');
+    try {
+      renderCustomerCLVModalLocal(stub);
+      check('customer-clv-modal');
+    } catch (e) {
+      issues.push('customer-clv-modal did not render: ' + e.message);
+    }
+    ModalManager.close('customer-clv-modal');
+  }
+
+  return issues;
+})()`;
+
 // A modal whose z-index is written by hand outruns the manager: 15-customer360-ui
 // pinned its dialog to MODAL_BASE, which is the bottom of the stack. The manager
 // owns stacking, so scan for the pattern instead of trusting it stays gone.
@@ -455,6 +538,15 @@ const SUITE = pairs => `(async () => {
       for (const issue of issues || []) failures.push(`pos-customer-modal at ${width}px: ${issue}`);
       console.log(`pos-customer-modal ${width}px: ${(issues && issues.length) ? issues.join('; ') : 'ok'}`);
     }
+    // Readable stat cards at both a desktop and a phone width.
+    for (const width of [1440, 360]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      await sleep(200);
+      const contrastIssues = await evaluate(STAT_CARD_CONTRAST_PROBE);
+      for (const issue of contrastIssues || []) failures.push(`${issue} (at ${width}px)`);
+      console.log(`stat card contrast ${width}px: ${(contrastIssues && contrastIssues.length) ? contrastIssues.join('; ') : 'ok'}`);
+    }
+
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await sleep(150);
 

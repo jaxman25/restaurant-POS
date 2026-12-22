@@ -2402,25 +2402,25 @@ function renderCustomerCLVModal(customer, historyData) {
         </div>
         
         <div class="clv-stats-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 25px;">
-            <div class="stat-card" style="background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%); color: var(--color-surface); border-radius: 12px; padding: 15px; text-align: center;">
-                <div class="stat-label" style="font-size: 12px; opacity: 0.9;">Customer Lifetime Value</div>
-                <div class="stat-value" style="font-size: 32px; font-weight: bold;">${formatPrice(customer.totalSpent || 0)}</div>
-                <div class="stat-trend" style="font-size: 11px;">total spent</div>
+            <div class="stat-card clv-stat-card clv-stat-card--primary">
+                <div class="stat-label clv-stat-label">Customer Lifetime Value</div>
+                <div class="stat-value clv-stat-value">${formatPrice(customer.totalSpent || 0)}</div>
+                <div class="stat-trend clv-stat-sub">total spent</div>
             </div>
-            <div class="stat-card" style="background: var(--color-surface-muted); color: var(--color-surface); border-radius: 12px; padding: 15px; text-align: center;">
-                <div class="stat-label" style="font-size: 12px; opacity: 0.9;">Average Order Value</div>
-                <div class="stat-value" style="font-size: 32px; font-weight: bold;">${formatPrice(avgOrderValue)}</div>
-                <div class="stat-trend" style="font-size: 11px;">per visit</div>
+            <div class="stat-card clv-stat-card clv-stat-card--neutral">
+                <div class="stat-label clv-stat-label">Average Order Value</div>
+                <div class="stat-value clv-stat-value">${formatPrice(avgOrderValue)}</div>
+                <div class="stat-trend clv-stat-sub">per visit</div>
             </div>
-            <div class="stat-card" style="background: var(--color-success-soft); color: var(--color-surface); border-radius: 12px; padding: 15px; text-align: center;">
-                <div class="stat-label" style="font-size: 12px; opacity: 0.9;">Visit Count</div>
-                <div class="stat-value" style="font-size: 32px; font-weight: bold;">${customer.visitCount || 0}</div>
-                <div class="stat-trend" style="font-size: 11px;">total visits</div>
+            <div class="stat-card clv-stat-card clv-stat-card--success">
+                <div class="stat-label clv-stat-label">Visit Count</div>
+                <div class="stat-value clv-stat-value">${customer.visitCount || 0}</div>
+                <div class="stat-trend clv-stat-sub">total visits</div>
             </div>
-            <div class="stat-card" style="background: var(--color-warning-soft); color: var(--color-surface); border-radius: 12px; padding: 15px; text-align: center;">
-                <div class="stat-label" style="font-size: 12px; opacity: 0.9;">Loyalty Points</div>
-                <div class="stat-value" style="font-size: 32px; font-weight: bold;">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
-                <div class="stat-trend" style="font-size: 11px;">points earned</div>
+            <div class="stat-card clv-stat-card clv-stat-card--warning">
+                <div class="stat-label clv-stat-label">Loyalty Points</div>
+                <div class="stat-value clv-stat-value">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
+                <div class="stat-trend clv-stat-sub">points earned</div>
             </div>
         </div>
         
@@ -2754,36 +2754,36 @@ function renderCustomerCLVModalLocal(customer) {
         
         <!-- CLV Stats Grid -->
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 25px;">
-            <div class="clv-stat-card" style="background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%); color: var(--color-surface); border-radius: 12px; padding: 20px; text-align: center;">
-                <div style="font-size: 12px; opacity: 0.9; margin-bottom: 8px;">
-                    <i class="fas fa-chart-line"></i> Customer Lifetime Value
+            <div class="clv-stat-card clv-stat-card--primary">
+                <div class="clv-stat-label">
+                    <i class="fas fa-chart-line clv-stat-icon"></i> Customer Lifetime Value
                 </div>
-                <div style="font-size: 28px; font-weight: bold;">${formatPrice(totalSpent)}</div>
-                <div style="font-size: 11px; margin-top: 5px;">total lifetime spend</div>
+                <div class="clv-stat-value">${formatPrice(totalSpent)}</div>
+                <div class="clv-stat-sub">total lifetime spend</div>
             </div>
             
-            <div class="clv-stat-card" style="background: var(--color-surface-muted); color: var(--color-surface); border-radius: 12px; padding: 20px; text-align: center;">
-                <div style="font-size: 12px; opacity: 0.9; margin-bottom: 8px;">
-                    <i class="fas fa-shopping-bag"></i> Average Order Value
+            <div class="clv-stat-card clv-stat-card--neutral">
+                <div class="clv-stat-label">
+                    <i class="fas fa-shopping-bag clv-stat-icon"></i> Average Order Value
                 </div>
-                <div style="font-size: 28px; font-weight: bold;">${formatPrice(avgOrderValue)}</div>
-                <div style="font-size: 11px; margin-top: 5px;">per transaction</div>
+                <div class="clv-stat-value">${formatPrice(avgOrderValue)}</div>
+                <div class="clv-stat-sub">per transaction</div>
             </div>
             
-            <div class="clv-stat-card" style="background: var(--color-success-soft); color: var(--color-surface); border-radius: 12px; padding: 20px; text-align: center;">
-                <div style="font-size: 12px; opacity: 0.9; margin-bottom: 8px;">
-                    <i class="fas fa-calendar-check"></i> Total Visits
+            <div class="clv-stat-card clv-stat-card--success">
+                <div class="clv-stat-label">
+                    <i class="fas fa-calendar-check clv-stat-icon"></i> Total Visits
                 </div>
-                <div style="font-size: 28px; font-weight: bold;">${customer.visitCount || 0}</div>
-                <div style="font-size: 11px; margin-top: 5px;">times visited</div>
+                <div class="clv-stat-value">${customer.visitCount || 0}</div>
+                <div class="clv-stat-sub">times visited</div>
             </div>
             
-            <div class="clv-stat-card" style="background: var(--color-warning-soft); color: var(--color-surface); border-radius: 12px; padding: 20px; text-align: center;">
-                <div style="font-size: 12px; opacity: 0.9; margin-bottom: 8px;">
-                    <i class="fas fa-star"></i> Loyalty Points
+            <div class="clv-stat-card clv-stat-card--warning">
+                <div class="clv-stat-label">
+                    <i class="fas fa-star clv-stat-icon"></i> Loyalty Points
                 </div>
-                <div style="font-size: 28px; font-weight: bold;">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
-                <div style="font-size: 11px; margin-top: 5px;">points earned</div>
+                <div class="clv-stat-value">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
+                <div class="clv-stat-sub">points earned</div>
             </div>
         </div>
         

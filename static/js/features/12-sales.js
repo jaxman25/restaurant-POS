@@ -771,6 +771,7 @@ let currentBranch = null;
 
 // LOAD BRANCHES FROM API/LOCALSTORAGE
 async function loadBranches() {
+  const requestStarted = performance.now();
   console.log("🔵 Loading branches...");
 
   try {
@@ -778,6 +779,9 @@ async function loadBranches() {
       credentials: "include",
     });
     const data = await response.json();
+    console.log(
+      `⏱️ /api/branches responded in ${Math.round(performance.now() - requestStarted)} ms`,
+    );
 
     if (data.success) {
       branches = data.branches || [];
@@ -1455,12 +1459,37 @@ function showViewBranchesModal() {
     return;
   }
 
+  const clickedAt = performance.now();
   console.log("🔵 Opening view branches modal");
 
-  // Load fresh data first, then render
+  const modal = document.getElementById("view-branches-modal");
+  const container = document.getElementById("view-branches-list");
+  if (!modal) return;
+
+  // Open the dialog first. It used to wait for /api/branches, so a slow or
+  // queued request (the app runs one worker) kept the screen blank for seconds.
+  // Cached branches show at once; otherwise show a loading row and fill it when
+  // the request returns.
+  if (container && (!branches || branches.length === 0)) {
+    container.innerHTML = `
+      <div class="empty-state" id="view-branches-loading">
+        <i class="fas fa-spinner fa-spin"></i>
+        <p>Loading branches...</p>
+      </div>
+    `;
+  } else {
+    renderViewBranchesList();
+  }
+  modal.style.display = "flex";
+  console.log(
+    `⏱️ View branches modal shown ${Math.round(performance.now() - clickedAt)} ms after the click`,
+  );
+
   loadBranches().then(() => {
     renderViewBranchesList();
-    document.getElementById("view-branches-modal").style.display = "flex";
+    console.log(
+      `⏱️ View branches list filled ${Math.round(performance.now() - clickedAt)} ms after the click`,
+    );
   });
 }
 

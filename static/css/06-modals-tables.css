@@ -1452,13 +1452,73 @@
   pointer-events: auto;
 }
 
-/* CLV Card Improvements */
+/* Customer 360 and CLV stat cards.
+   These cards used to paint white text on pale pastel backgrounds, which made
+   the labels and values almost invisible. Every card now uses a light surface
+   with dark text and one role-colored accent, so the text passes WCAG AA. */
 .clv-stat-card {
+  background: var(--color-surface);
+  color: var(--color-text-strong);
+  border: 1px solid var(--color-border);
+  border-top: 3px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  padding: 20px;
+  text-align: center;
   transition: transform 0.3s ease;
 }
 
 .clv-stat-card:hover {
   transform: translateY(-2px);
+}
+
+.clv-stat-card .clv-stat-label,
+.clv-stat-card .stat-label {
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 1;
+  margin-bottom: 8px;
+}
+
+.clv-stat-card .clv-stat-value,
+.clv-stat-card .stat-value {
+  color: var(--color-text-strong);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.clv-stat-card .clv-stat-sub,
+.clv-stat-card .stat-trend {
+  color: var(--color-muted);
+  font-size: 11px;
+  margin-top: 5px;
+}
+
+.clv-stat-card--primary {
+  border-top-color: var(--color-primary);
+}
+.clv-stat-card--neutral {
+  border-top-color: var(--color-muted);
+}
+.clv-stat-card--success {
+  border-top-color: var(--color-success);
+}
+.clv-stat-card--warning {
+  border-top-color: var(--color-warning);
+}
+
+.clv-stat-card--primary .clv-stat-icon {
+  color: var(--color-primary);
+}
+.clv-stat-card--neutral .clv-stat-icon {
+  color: var(--color-muted);
+}
+.clv-stat-card--success .clv-stat-icon {
+  color: var(--color-success);
+}
+.clv-stat-card--warning .clv-stat-icon {
+  color: var(--color-warning);
 }
 
 .recommendations i {
