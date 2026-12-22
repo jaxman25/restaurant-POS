@@ -217,12 +217,13 @@ def validate_environment():
 def register_blueprints(app):
     """Register all API blueprints; ``system`` owns the catch-all and goes last."""
     from app.api import (
-        auth, setup, restaurant, menu, inventory, orders, kitchen,
+        auth, setup, restaurant, menu, inventory, orders, kitchen, kitchen_stations,
         customers, users, branches, tables, reports, mpesa, system,
     )
 
     for module in (auth, setup, restaurant, menu, inventory, orders, kitchen,
-                   customers, users, branches, tables, reports, mpesa):
+                   kitchen_stations, customers, users, branches, tables, reports,
+                   mpesa):
         app.register_blueprint(module.bp)
 
     app.register_blueprint(system.bp)

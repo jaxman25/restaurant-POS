@@ -3,6 +3,7 @@ DELETE /api/branches/<int:branch_id>
 DELETE /api/customers/<int:customer_id>
 DELETE /api/inventory/<int:item_id>
 DELETE /api/kitchen-orders/completed
+DELETE /api/kitchen-stations/<int:station_id>
 DELETE /api/menu-items/<int:item_id>
 DELETE /api/mpesa/config/delete
 DELETE /api/recipe-ingredients/<int:ingredient_id>
@@ -32,6 +33,7 @@ GET /api/inventory
 GET /api/inventory/available-for-recipe
 GET /api/inventory/transactions
 GET /api/kitchen-orders
+GET /api/kitchen-stations
 GET /api/menu-items
 GET /api/menu-items/<int:menu_item_id>/ingredients
 GET /api/menu-items/suggested-inventory
@@ -64,6 +66,7 @@ POST /api/customers/<int:customer_id>/notes
 POST /api/customers/<int:customer_id>/redeem-points
 POST /api/inventory
 POST /api/inventory/<int:item_id>/receive
+POST /api/kitchen-stations
 POST /api/menu-items
 POST /api/menu-items/<int:menu_item_id>/ingredients
 POST /api/mpesa/callback
@@ -86,6 +89,7 @@ POST /api/users/<int:user_id>/reset-pin
 PUT /api/branches/<int:branch_id>
 PUT /api/customers/<int:customer_id>
 PUT /api/kitchen-orders/<int:order_id>/status
+PUT /api/kitchen-stations/<int:station_id>
 PUT /api/mpesa/config
 PUT /api/recipe-ingredients/<int:ingredient_id>
 PUT /api/restaurant-tables/<int:table_id>

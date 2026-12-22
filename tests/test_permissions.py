@@ -40,8 +40,8 @@ EXPECTED_CATEGORY_KEYS = {
     ],
     'settings': [
         'settings.backup', 'settings.currency', 'settings.hardware',
-        'settings.language', 'settings.restaurant', 'settings.security',
-        'settings.tax',
+        'settings.kitchen_stations', 'settings.language', 'settings.restaurant',
+        'settings.security', 'settings.tax',
     ],
     'users': [
         'users.assign_permissions', 'users.create', 'users.delete',

@@ -1,0 +1,371 @@
+"""Kitchen stations per branch.
+
+Stations route menu items to the place that prepares them. The Kitchen Display
+filters by station, so a cook at the Grill sees only Grill items. With one
+station ("Kitchen", code MAIN) the display behaves exactly as before.
+
+Permissions:
+  - reading is allowed to anyone who can see the kitchen, the menu or settings
+  - managing stations needs settings.kitchen_stations (admin and manager)
+"""
+from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
+
+bp = Blueprint('kitchen_stations', __name__)
+
+CODE_PATTERN = re.compile(r'^[A-Z0-9-]{2,20}$')
+
+
+def _branch_id():
+    return session.get('branch_id')
+
+
+def _station_json(row):
+    station = dict(row)
+    station['item_count'] = int(station.get('item_count') or 0)
+    return station
+
+
+def _clean_station_fields(data, partial=False):
+    """Validate name, code, sort_order and flags. Returns (fields, error)."""
+    fields = {}
+
+    if not partial or 'name' in data:
+        name = sanitize_string(str(data.get('name') or '')).strip()
+        if not name:
+            return None, 'Station name is required'
+        if len(name) > 80:
+            return None, 'Station name must be 80 characters or fewer'
+        fields['name'] = name
+
+    if not partial or 'code' in data:
+        code = sanitize_string(str(data.get('code') or '')).strip().upper()
+        if not code:
+            return None, 'Station code is required'
+        if not CODE_PATTERN.match(code):
+            return None, 'Station code must be 2-20 letters, digits or dashes'
+        fields['code'] = code
+
+    if 'sort_order' in data:
+        try:
+            fields['sort_order'] = int(data.get('sort_order') or 0)
+        except (TypeError, ValueError):
+            return None, 'sort_order must be a whole number'
+
+    for flag in ('is_active', 'is_default'):
+        if flag in data:
+            if not isinstance(data[flag], bool):
+                return None, f'{flag} must be true or false'
+            fields[flag] = data[flag]
+
+    return fields, None
+
+
+def _find_station(cur, station_id, branch_id):
+    cur.execute(
+        "SELECT * FROM kitchen_stations WHERE id = %s AND branch_id = %s",
+        (station_id, branch_id),
+    )
+    return cur.fetchone()
+
+
+def _station_usage(cur, branch_id, station_id, code):
+    """Count menu items and open tickets that point at this station."""
+    cur.execute(
+        "SELECT COUNT(*) AS n FROM menu_item_stations WHERE station_id = %s",
+        (station_id,),
+    )
+    menu_items = int(cur.fetchone()['n'] or 0)
+
+    # Older tickets have no station key at all, so they never block a delete.
+    # The key is the station code, not the id, so a recreated station with the
+    # same code still matches its history.
+    cur.execute("""
+        SELECT COUNT(*) AS n
+        FROM kitchen_orders ko
+        WHERE ko.branch_id = %s
+          AND ko.status IN ('new', 'preparing', 'ready')
+          AND jsonb_typeof(ko.items) = 'array'
+          AND EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements(ko.items) AS line
+              WHERE line->>'station_code' = %s
+                 OR (line->'station_status') ? %s
+          )
+    """, (branch_id, code, code))
+    open_tickets = int(cur.fetchone()['n'] or 0)
+
+    return menu_items, open_tickets
+
+
+@bp.route('/api/kitchen-stations', methods=['GET'])
+@login_required
+@any_granular_permission_required(
+    'kitchen.view_orders', 'menu.view', 'settings.restaurant', 'settings.kitchen_stations',
+)
+def get_kitchen_stations():
+    """List the branch's stations, default first, then by sort order and name."""
+    conn = None
+    try:
+        branch_id = _branch_id()
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected', 'stations': []}), 400
+
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed', 'stations': []}), 500
+
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT s.*, COUNT(mis.menu_item_id) AS item_count
+            FROM kitchen_stations s
+            LEFT JOIN menu_item_stations mis ON mis.station_id = s.id
+            WHERE s.branch_id = %s
+            GROUP BY s.id
+            ORDER BY s.is_default DESC, s.sort_order, LOWER(s.name)
+        """, (branch_id,))
+        stations = [_station_json(row) for row in cur.fetchall()]
+        cur.close()
+
+        return jsonify({'success': True, 'stations': stations})
+
+    except Exception as e:
+        logger.error(f"Error listing kitchen stations: {e}")
+        return jsonify({'success': False, 'error': str(e), 'stations': []}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/kitchen-stations', methods=['POST'])
+@login_required
+@granular_permission_required('settings.kitchen_stations')
+def create_kitchen_station():
+    """Create a station. The first station in a branch becomes the default."""
+    validation_error = validate_json_request()
+    if validation_error:
+        return validation_error
+
+    conn = None
+    try:
+        branch_id = _branch_id()
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
+        data = request.get_json(silent=True) or {}
+        fields, error = _clean_station_fields(data)
+        if error:
+            return jsonify({'success': False, 'error': error}), 400
+
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+
+        conn.autocommit = False
+        cur = conn.cursor()
+
+        cur.execute(
+            "SELECT id, name, code FROM kitchen_stations WHERE branch_id = %s AND "
+            "(LOWER(name) = LOWER(%s) OR UPPER(code) = UPPER(%s))",
+            (branch_id, fields['name'], fields['code']),
+        )
+        existing = cur.fetchone()
+        if existing:
+            conn.rollback()
+            return jsonify({'success': False, 'error': 'A station with this name or code already exists'}), 400
+
+        cur.execute("SELECT COUNT(*) AS n FROM kitchen_stations WHERE branch_id = %s", (branch_id,))
+        is_first = int(cur.fetchone()['n'] or 0) == 0
+        make_default = fields.get('is_default', False) or is_first
+
+        if make_default and not fields.get('is_active', True):
+            conn.rollback()
+            return jsonify({'success': False, 'error': 'Activate the station before making it default'}), 400
+
+        if make_default:
+            cur.execute(
+                "UPDATE kitchen_stations SET is_default = FALSE WHERE branch_id = %s AND is_default",
+                (branch_id,),
+            )
+
+        cur.execute("""
+            INSERT INTO kitchen_stations
+                (branch_id, name, code, sort_order, is_default, is_active)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING id
+        """, (
+            branch_id,
+            fields['name'],
+            fields['code'],
+            fields.get('sort_order', 0),
+            make_default,
+            fields.get('is_active', True),
+        ))
+        station_id = cur.fetchone()['id']
+
+        conn.commit()
+        cur.close()
+
+        logger.info(f"Kitchen station created: {fields['code']} (ID: {station_id}) for branch {branch_id}")
+        return jsonify({'success': True, 'id': station_id, 'is_default': make_default})
+
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        logger.error(f"Error creating kitchen station: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            conn.autocommit = True
+            release_db_connection(conn)
+
+
+@bp.route('/api/kitchen-stations/<int:station_id>', methods=['PUT'])
+@login_required
+@granular_permission_required('settings.kitchen_stations')
+def update_kitchen_station(station_id):
+    """Rename, reorder, activate or deactivate a station, and set the default."""
+    validation_error = validate_json_request()
+    if validation_error:
+        return validation_error
+
+    conn = None
+    try:
+        branch_id = _branch_id()
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
+        data = request.get_json(silent=True) or {}
+        fields, error = _clean_station_fields(data, partial=True)
+        if error:
+            return jsonify({'success': False, 'error': error}), 400
+
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+
+        conn.autocommit = False
+        cur = conn.cursor()
+
+        station = _find_station(cur, station_id, branch_id)
+        if not station:
+            conn.rollback()
+            return jsonify({'success': False, 'error': 'Station not found'}), 404
+
+        if 'is_default' in fields and not fields['is_default'] and station['is_default']:
+            conn.rollback()
+            return jsonify({'success': False, 'error': 'Set another station as default instead of clearing this one'}), 400
+
+        if fields.get('is_default') and not fields.get('is_active', station['is_active']):
+            conn.rollback()
+            return jsonify({'success': False, 'error': 'Activate the station before making it default'}), 400
+
+        if 'is_active' in fields and not fields['is_active'] and station['is_default']:
+            conn.rollback()
+            return jsonify({'success': False, 'error': 'The default station must stay active'}), 400
+
+        if fields.get('is_default'):
+            cur.execute(
+                "UPDATE kitchen_stations SET is_default = FALSE WHERE branch_id = %s AND id <> %s AND is_default",
+                (branch_id, station_id),
+            )
+
+        if 'name' in fields or 'code' in fields:
+            cur.execute(
+                "SELECT id FROM kitchen_stations WHERE branch_id = %s AND id <> %s AND "
+                "(LOWER(name) = LOWER(%s) OR UPPER(code) = UPPER(%s))",
+                (branch_id, station_id,
+                 fields.get('name', station['name']), fields.get('code', station['code'])),
+            )
+            if cur.fetchone():
+                conn.rollback()
+                return jsonify({'success': False, 'error': 'A station with this name or code already exists'}), 400
+
+        if fields:
+            assignments = ', '.join(f"{column} = %s" for column in fields)
+            cur.execute(
+                f"UPDATE kitchen_stations SET {assignments}, updated_at = CURRENT_TIMESTAMP "
+                "WHERE id = %s AND branch_id = %s",
+                (*fields.values(), station_id, branch_id),
+            )
+
+        conn.commit()
+        cur.close()
+
+        return jsonify({'success': True, 'id': station_id})
+
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        logger.error(f"Error updating kitchen station {station_id}: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            conn.autocommit = True
+            release_db_connection(conn)
+
+
+@bp.route('/api/kitchen-stations/<int:station_id>', methods=['DELETE'])
+@login_required
+@granular_permission_required('settings.kitchen_stations')
+def delete_kitchen_station(station_id):
+    """Delete an unused station.
+
+    A station is in use while a menu item is routed to it or an open kitchen
+    ticket names its code. Closed history does not block the delete.
+    """
+    conn = None
+    try:
+        branch_id = _branch_id()
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+
+        conn.autocommit = False
+        cur = conn.cursor()
+
+        station = _find_station(cur, station_id, branch_id)
+        if not station:
+            conn.rollback()
+            return jsonify({'success': False, 'error': 'Station not found'}), 404
+
+        if station['is_default']:
+            conn.rollback()
+            return jsonify({
+                'success': False,
+                'error': 'Set another station as default before deleting this one',
+            }), 409
+
+        menu_items, open_tickets = _station_usage(cur, branch_id, station_id, station['code'])
+        if menu_items or open_tickets:
+            conn.rollback()
+            item_word = 'menu item' if menu_items == 1 else 'menu items'
+            ticket_word = 'open ticket' if open_tickets == 1 else 'open tickets'
+            return jsonify({
+                'success': False,
+                'error': f'Station is used by {menu_items} {item_word} and {open_tickets} {ticket_word}. Move them first.',
+                'menu_items': menu_items,
+                'open_tickets': open_tickets,
+            }), 409
+
+        cur.execute(
+            "DELETE FROM kitchen_stations WHERE id = %s AND branch_id = %s",
+            (station_id, branch_id),
+        )
+        conn.commit()
+        cur.close()
+
+        logger.info(f"Kitchen station deleted: {station['code']} (ID: {station_id})")
+        return jsonify({'success': True})
+
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        logger.error(f"Error deleting kitchen station {station_id}: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            conn.autocommit = True
+            release_db_connection(conn)
