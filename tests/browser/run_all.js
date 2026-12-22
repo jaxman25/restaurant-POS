@@ -30,6 +30,7 @@ const CHECKS = [
   'dashboard_metrics.js',
   'kitchen_print.js',
   'kitchen_stations.js',
+  'menu_station_mapping.js',
   'sidebar_collapsed.js',
   'pos_cart_layout.js',
 ];

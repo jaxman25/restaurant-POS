@@ -3,6 +3,71 @@ from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
 
 bp = Blueprint('menu', __name__)
 
+# The join table allows many stations per item, but the first version routes each
+# item to one station. Both the POST and the PUT endpoint enforce that limit.
+V1_SINGLE_STATION_ERROR = 'The first version routes each menu item to one station'
+
+
+def _stations_by_item(cur, item_ids):
+    """Map item id -> [{id, name, code}] in one query (no query per item)."""
+    if not item_ids:
+        return {}
+    cur.execute("""
+        SELECT mis.menu_item_id, s.id, s.name, s.code
+        FROM menu_item_stations mis
+        JOIN kitchen_stations s ON s.id = mis.station_id
+        WHERE mis.menu_item_id = ANY(%s)
+        ORDER BY s.sort_order, s.name
+    """, (list(item_ids),))
+    mapped = {}
+    for row in cur.fetchall():
+        mapped.setdefault(row['menu_item_id'], []).append({
+            'id': row['id'],
+            'name': row['name'],
+            'code': row['code'],
+        })
+    return mapped
+
+
+def _resolve_station_ids(raw_station_ids, branch_id, cur):
+    """Validate station routing for one menu item.
+
+    Empty or missing input falls back to the branch default station. Returns
+    (station_ids, error) where error is (message, status) or None.
+    """
+    if raw_station_ids is None:
+        raw_station_ids = []
+    if not isinstance(raw_station_ids, list):
+        return None, ('station_ids must be a list', 400)
+
+    station_ids = []
+    for raw_id in raw_station_ids:
+        try:
+            station_id = int(raw_id)
+        except (TypeError, ValueError):
+            return None, ('station_ids must contain station ids', 400)
+        if station_id not in station_ids:
+            station_ids.append(station_id)
+
+    if len(station_ids) > 1:
+        return None, (V1_SINGLE_STATION_ERROR, 400)
+
+    if station_ids:
+        cur.execute(
+            "SELECT id FROM kitchen_stations WHERE id = %s AND branch_id = %s AND is_active",
+            (station_ids[0], branch_id),
+        )
+        if not cur.fetchone():
+            return None, ('Station not found in this branch', 400)
+        return station_ids, None
+
+    cur.execute(
+        "SELECT id FROM kitchen_stations WHERE branch_id = %s AND is_default ORDER BY id LIMIT 1",
+        (branch_id,),
+    )
+    default_station = cur.fetchone()
+    return ([default_station['id']] if default_station else []), None
+
 @bp.route('/api/menu-items', methods=['GET'])
 @login_required
 @granular_permission_required('menu.view')
@@ -49,6 +114,7 @@ def get_menu_items():
             """)
         
         items = cur.fetchall()
+        stations_by_item = _stations_by_item(cur, [item['id'] for item in items])
         cur.close()
         
         # Convert Decimal to float for JSON serialization
@@ -57,6 +123,7 @@ def get_menu_items():
             item_dict = dict(item)
             if 'price' in item_dict and item_dict['price'] is not None:
                 item_dict['price'] = float(item_dict['price'])
+            item_dict['stations'] = stations_by_item.get(item['id'], [])
             items_list.append(item_dict)
         
         logger.info(f"Found {len(items_list)} menu items for branch {branch_id}")
@@ -117,6 +184,13 @@ def add_menu_item():
         if cur.fetchone():
             return jsonify({'success': False, 'error': 'Menu item already exists in this branch'}), 400
         
+        station_ids, station_error = _resolve_station_ids(
+            data.get('station_ids'), branch_id, cur
+        )
+        if station_error:
+            conn.rollback()
+            return jsonify({'success': False, 'error': station_error[0]}), station_error[1]
+
         # Insert with sanitized name and branch_id
         cur.execute("""
             INSERT INTO menu_items (name, price, category, branch_id)
@@ -125,6 +199,14 @@ def add_menu_item():
         """, (name.strip(), float(data['price']), category, branch_id))
         
         item_id = cur.fetchone()['id']
+
+        for station_id in station_ids:
+            cur.execute("""
+                INSERT INTO menu_item_stations (menu_item_id, station_id)
+                VALUES (%s, %s)
+                ON CONFLICT DO NOTHING
+            """, (item_id, station_id))
+
         conn.commit()
         cur.close()
         
@@ -200,6 +282,79 @@ def delete_menu_item(item_id):
             try:
                 conn.rollback()
             except:
+                pass
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/menu-items/<int:item_id>/stations', methods=['PUT'])
+@login_required
+@granular_permission_required('menu.edit')
+def replace_menu_item_stations(item_id):
+    """Replace the kitchen stations that prepare one menu item.
+
+    An empty station_ids list falls back to the branch default station, so a
+    routed item is never left without a station. The first version accepts one
+    station per item; more than one is rejected.
+    """
+    validation_error = validate_json_request()
+    if validation_error:
+        return validation_error
+
+    conn = None
+    try:
+        data = request.json or {}
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
+        cur.execute(
+            "SELECT id, name FROM menu_items WHERE id = %s AND branch_id = %s",
+            (item_id, branch_id),
+        )
+        item = cur.fetchone()
+        if not item:
+            conn.rollback()
+            cur.close()
+            return jsonify({'success': False, 'error': 'Menu item not found'}), 404
+
+        station_ids, station_error = _resolve_station_ids(
+            data.get('station_ids'), branch_id, cur
+        )
+        if station_error:
+            conn.rollback()
+            cur.close()
+            return jsonify({'success': False, 'error': station_error[0]}), station_error[1]
+
+        cur.execute("DELETE FROM menu_item_stations WHERE menu_item_id = %s", (item_id,))
+        for station_id in station_ids:
+            cur.execute("""
+                INSERT INTO menu_item_stations (menu_item_id, station_id)
+                VALUES (%s, %s)
+                ON CONFLICT DO NOTHING
+            """, (item_id, station_id))
+
+        conn.commit()
+        stations = _stations_by_item(cur, [item_id]).get(item_id, [])
+        cur.close()
+
+        emit_menu_update(branch_id)
+        logger.info(f"Menu item {item_id} routed to stations: {station_ids}")
+        return jsonify({'success': True, 'stations': stations})
+
+    except Exception as e:
+        logger.error(f"Error updating menu item stations: {e}")
+        if conn:
+            try:
+                conn.rollback()
+            except Exception:
                 pass
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:

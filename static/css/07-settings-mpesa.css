@@ -809,6 +809,32 @@
   flex: 0 1 90px;
 }
 
+/* Menu item rows wrap their price and actions on a narrow modal. */
+@media (max-width: 640px) {
+  .menu-item-row {
+    flex-wrap: wrap;
+    gap: var(--spacing-sm);
+  }
+
+  .menu-item-row-actions {
+    width: 100%;
+    gap: var(--spacing-sm) !important;
+    justify-content: space-between;
+  }
+}
+
+/* Neutral station chip on a menu item row. */
+.menu-station-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
 @media (max-width: 480px) {
   .kitchen-station-actions {
     width: 100%;

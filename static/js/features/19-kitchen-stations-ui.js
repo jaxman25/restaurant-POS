@@ -294,6 +294,137 @@ function askDeleteKitchenStation(id) {
   ModalManager.open("delete-confirm-modal");
 }
 
+// =============================================
+// MENU ITEM -> STATION MAPPING (Menu Management)
+// =============================================
+//
+// The first version routes each item to one station. The add form and the
+// Stations dialog both use a single-choice select, and PUT rejects more than
+// one id as well.
+
+let menuStationsCache = null;
+
+async function fetchMenuStations(force = false) {
+  if (menuStationsCache && !force) return menuStationsCache;
+  try {
+    const response = await fetch("/api/kitchen-stations", { credentials: "include" });
+    const data = await response.json();
+    if (!data.success) throw new Error(data.error || "Could not load stations");
+    menuStationsCache = (data.stations || []).filter((s) => s.is_active);
+  } catch (error) {
+    menuStationsCache = [];
+  }
+  return menuStationsCache;
+}
+
+function fillStationSelect(select, stations, selectedId) {
+  if (!select) return;
+  if (!stations.length) {
+    select.innerHTML = '<option value="">No stations</option>';
+    return;
+  }
+  select.innerHTML = stations
+    .map((station) => {
+      const selected = Number(station.id) === Number(selectedId) ? " selected" : "";
+      return `<option value="${station.id}"${selected}>${escapeHtml(station.name)} (${escapeHtml(station.code)})</option>`;
+    })
+    .join("");
+}
+
+async function loadStationsForMenuManagement() {
+  const stations = await fetchMenuStations(true);
+  populateNewMenuItemStationSelect(stations);
+}
+
+function populateNewMenuItemStationSelect(stations) {
+  const select = document.getElementById("new-menu-station");
+  if (!select) return;
+  const list = stations || menuStationsCache || [];
+  // New items default to the branch default station.
+  const defaultStation = list.find((s) => s.is_default) || list[0];
+  fillStationSelect(select, list, defaultStation ? defaultStation.id : null);
+}
+
+async function openMenuItemStations(itemId, itemName) {
+  const stations = await fetchMenuStations();
+  if (!stations.length) {
+    showNotification("Add a kitchen station first", "error");
+    return;
+  }
+  const item = (typeof menuItems !== "undefined" ? menuItems : []).find(
+    (entry) => Number(entry.id) === Number(itemId),
+  );
+  const current = item && item.stations && item.stations[0];
+
+  document.getElementById("menu-item-stations-id").value = itemId;
+  const nameLabel = document.getElementById("menu-item-stations-name");
+  if (nameLabel) nameLabel.textContent = itemName || item?.name || "Menu item";
+  fillStationSelect(
+    document.getElementById("menu-item-station-select"),
+    stations,
+    current ? current.id : (stations.find((s) => s.is_default) || stations[0]).id,
+  );
+  ModalManager.open("menu-item-stations-modal");
+}
+
+function closeMenuItemStationsModal() {
+  ModalManager.close("menu-item-stations-modal");
+}
+
+async function saveMenuItemStations() {
+  const itemId = document.getElementById("menu-item-stations-id").value;
+  const select = document.getElementById("menu-item-station-select");
+  const stationId = select ? parseInt(select.value, 10) : NaN;
+  if (!itemId) return;
+  if (!stationId) {
+    showNotification("Choose a station", "error");
+    return;
+  }
+
+  const button = document.getElementById("save-menu-item-stations-btn");
+  const original = button ? button.innerHTML : "";
+  if (button) {
+    button.disabled = true;
+    button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  }
+  try {
+    const response = await fetch(`/api/menu-items/${itemId}/stations`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ station_ids: [stationId] }),
+    });
+    const data = await response.json();
+    if (!data.success) {
+      throw new Error(data.error || "Could not save the station");
+    }
+
+    // Update the cached row so the chip changes without a full reload.
+    if (typeof menuItems !== "undefined" && Array.isArray(menuItems)) {
+      const item = menuItems.find((entry) => Number(entry.id) === Number(itemId));
+      if (item) {
+        item.stations = data.stations || [];
+        if (typeof displayMenuItems === "function") displayMenuItems(menuItems);
+        try {
+          localStorage.setItem("menuItems", JSON.stringify(menuItems));
+        } catch (e) {
+          /* storage can be full or blocked; the list is already updated */
+        }
+      }
+    }
+
+    closeMenuItemStationsModal();
+    showNotification("Item station saved", "success");
+  } catch (error) {
+    showNotification(error.message, "error");
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.innerHTML = original;
+    }
+  }
+}
+
 async function confirmDeleteKitchenStation() {
   const station = findKitchenStation(itemToDelete);
   if (!station) return;

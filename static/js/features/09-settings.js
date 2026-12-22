@@ -336,7 +336,37 @@ window.openMenuManagement = function () {
 
   // Load fresh menu items for display
   loadMenuItemsForDisplay();
+
+  // Fill the station selector from the branch stations.
+  if (typeof loadStationsForMenuManagement === "function") {
+    loadStationsForMenuManagement();
+  }
+
+  // Refresh in the background so station chips match the database; the cached
+  // rows stay visible until the answer arrives.
+  refreshMenuItemsForManagement();
 };
+
+function refreshMenuItemsForManagement() {
+  fetch("/api/menu-items", {
+    credentials: "include",
+    headers: { "Cache-Control": "no-cache" },
+  })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((data) => {
+      if (!data || !data.success) return;
+      menuItems = data.items || [];
+      try {
+        localStorage.setItem("menuItems", JSON.stringify(menuItems));
+      } catch (e) {
+        /* storage can be full or blocked; the list still renders */
+      }
+      displayMenuItems(menuItems);
+    })
+    .catch(() => {
+      /* keep the cached rows when the refresh fails */
+    });
+}
 
 window.closeMenuManagementModal = function () {
   console.log("🔵 Closing menu management");
@@ -446,7 +476,7 @@ function displayMenuItems(items) {
       ? '<span class="badge-success" style="margin-left: 8px;"><i class="fas fa-check"></i> Recipe Ready</span>'
       : '<span class="badge-warning" style="margin-left: 8px;"><i class="fas fa-exclamation-triangle"></i> No Recipe</span>';
 
-    html += `<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 8px;" data-item-id="${item.id}">`;
+    html += `<div class="menu-item-row" style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 8px;" data-item-id="${item.id}">`;
     html += '<div style="display: flex; align-items: center; gap: 15px;">';
     html +=
       '<div style="width: 40px; height: 40px; background: var(--color-success-soft); border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
@@ -455,16 +485,23 @@ function displayMenuItems(items) {
     html += "</div>";
     html += "<div>";
     html += `<div style="font-weight: 600; font-size: 16px; color: var(--color-text-strong);">${safeName}${recipeBadge}</div>`;
-    html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
+    html += '<div style="display: flex; gap: 10px; margin-top: 4px; flex-wrap: wrap; align-items: center;">';
     html += `<span style="background: var(--color-primary-soft); color: var(--color-primary); padding: 2px 8px; border-radius: 12px; font-size: 12px;">${safeCategory}</span>`;
+    // Neutral chip per routed station (one in the first version).
+    (item.stations || []).forEach((station) => {
+      html += `<span class="menu-station-chip" title="Kitchen station"><i class="fas fa-fire"></i> ${escapeHtml(station.name)}</span>`;
+    });
     if (hasRecipe) {
       html += `<span style="color: var(--color-muted); font-size: 12px;"><i class="fas fa-list-ul"></i> ${item.ingredient_count} ingredients</span>`;
     }
     html += "</div>";
     html += "</div>";
     html += "</div>";
-    html += '<div style="display: flex; align-items: center; gap: 20px;">';
+    html += '<div class="menu-item-row-actions" style="display: flex; align-items: center; gap: 20px;">';
     html += `<span style="font-weight: bold; color: var(--color-success); font-size: 20px;">${safePrice}</span>`;
+    html += `<button class="btn-sm btn-secondary menu-stations-btn" data-stations-item-id="${item.id}" data-stations-item-name="${safeName}" title="Choose the station that prepares this item">`;
+    html += '<i class="fas fa-fire"></i> Stations';
+    html += "</button>";
     html += `<button class="btn-sm btn-info recipe-menu-item-btn" data-recipe-item-id="${item.id}" data-recipe-item-name="${safeName}" title="Manage Recipe">`;
     html += '<i class="fas fa-list-ul"></i> Recipe';
     html += "</button>";
@@ -489,6 +526,23 @@ function displayMenuItems(items) {
     btn.removeEventListener("click", handleRecipeClick);
     btn.addEventListener("click", handleRecipeClick);
   });
+  const stationButtons = list.querySelectorAll(".menu-stations-btn");
+  stationButtons.forEach((btn) => {
+    btn.removeEventListener("click", handleMenuItemStationsClick);
+    btn.addEventListener("click", handleMenuItemStationsClick);
+  });
+}
+
+// Separate handler for the Stations button on a menu item row
+function handleMenuItemStationsClick(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  const button = event.currentTarget;
+  const itemId = button.getAttribute("data-stations-item-id");
+  const itemName = button.getAttribute("data-stations-item-name");
+  if (itemId && typeof openMenuItemStations === "function") {
+    openMenuItemStations(parseInt(itemId), itemName);
+  }
 }
 
 // Separate handler function for recipe clicks

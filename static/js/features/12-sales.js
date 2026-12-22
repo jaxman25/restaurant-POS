@@ -2478,6 +2478,9 @@ async function addMenuItemWithRecipe() {
     return;
   }
 
+  const stationSelect = document.getElementById("new-menu-station");
+  const stationId = stationSelect && stationSelect.value ? parseInt(stationSelect.value, 10) : null;
+
   const addBtn = document.querySelector("#menu-management-modal .btn-primary");
   const originalText = addBtn.innerHTML;
   addBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
@@ -2488,7 +2491,9 @@ async function addMenuItemWithRecipe() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ name, price, category }),
+      body: JSON.stringify(
+        stationId ? { name, price, category, station_ids: [stationId] } : { name, price, category },
+      ),
     });
 
     const data = await response.json();
@@ -2531,6 +2536,9 @@ async function addMenuItemWithRecipe() {
     document.getElementById("new-menu-category").value = "Mains";
     window.tempNewItemIngredients = [];
     renderTempIngredients();
+    if (typeof populateNewMenuItemStationSelect === "function") {
+      populateNewMenuItemStationSelect();
+    }
 
     // Refresh menu
     await loadMenuItems();

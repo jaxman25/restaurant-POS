@@ -168,6 +168,7 @@
           "view-branches-modal": "closeViewBranchesModal",
           "kitchen-stations-modal": "closeKitchenStationsModal",
           "edit-kitchen-station-modal": "closeEditKitchenStationModal",
+          "menu-item-stations-modal": "closeMenuItemStationsModal",
           "recipe-management-modal": "closeRecipeManagementModal",
         };
         const fnName = closeMap[id];

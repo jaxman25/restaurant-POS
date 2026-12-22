@@ -31,6 +31,14 @@
                             </select>
                         </div>
                     </div>
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="new-menu-station">Kitchen Station</label>
+                            <select id="new-menu-station" class="form-control" title="Station that prepares this item">
+                                <option value="">Loading stations...</option>
+                            </select>
+                        </div>
+                    </div>
                 
                     <!-- Recipe Ingredients Section (NEW) -->
                     <div class="recipe-section" id="new-item-recipe-section" style="margin-top: 15px; padding: 15px; background: var(--color-surface-subtle); border-radius: 8px;">
@@ -91,6 +99,33 @@
             </div>
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closeMenuManagementModal()"><span data-i18n="close">Close</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Menu Item Stations Modal (child of Menu Management) -->
+    <div id="menu-item-stations-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="menu-item-stations-title">
+        <div class="modal-content" style="max-width: 420px;">
+            <div class="modal-header">
+                <h3 id="menu-item-stations-title"><i class="fas fa-fire"></i> Item Station</h3>
+                <button class="close" onclick="closeMenuItemStationsModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="input-hint" style="margin: 0 0 12px 0;" id="menu-item-stations-name"></p>
+                <input type="hidden" id="menu-item-stations-id">
+                <div class="form-group">
+                    <label for="menu-item-station-select">Kitchen Station</label>
+                    <select id="menu-item-station-select" class="form-control">
+                        <option value="">Loading stations...</option>
+                    </select>
+                    <small class="input-hint">The first version routes each item to one station.</small>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeMenuItemStationsModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="saveMenuItemStations()" id="save-menu-item-stations-btn">
+                    <i class="fas fa-save"></i> Save Station
+                </button>
             </div>
         </div>
     </div>
