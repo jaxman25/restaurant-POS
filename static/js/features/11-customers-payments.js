@@ -118,16 +118,16 @@ function renderCustomersTable() {
 
     const tierDisplay =
       tier === "Gold"
-        ? '<i class="fas fa-crown" style="color: #f1c40f; margin-right: 5px;"></i> Gold'
+        ? '<i class="fas fa-crown" style="color: var(--color-warning); margin-right: 5px;"></i> Gold'
         : tier === "Silver"
-          ? '<i class="fas fa-medal" style="color: #bdc3c7; margin-right: 5px;"></i> Silver'
-          : '<i class="fas fa-medal" style="color: #cd7f32; margin-right: 5px;"></i> Bronze';
+          ? '<i class="fas fa-medal" style="color: var(--color-muted); margin-right: 5px;"></i> Silver'
+          : '<i class="fas fa-medal" style="color: var(--color-warning); margin-right: 5px;"></i> Bronze';
 
     // Format birthday if exists
     const birthdayHtml = customer.birthday
       ? `
         <div class="contact-birthday">
-            <i class="fas fa-birthday-cake" style="color: #e74c3c; margin-right: 5px;"></i> ${new Date(customer.birthday).toLocaleDateString()}
+            <i class="fas fa-birthday-cake" style="color: var(--color-danger); margin-right: 5px;"></i> ${new Date(customer.birthday).toLocaleDateString()}
         </div>
     `
       : "";
@@ -228,7 +228,7 @@ function searchManagementCustomers() {
   if (filtered.length === 0) {
     tbody.innerHTML = `
             <tr>
-                <td colspan="8" style="text-align: center; padding: 60px 20px; color: #95a5a6;">
+                <td colspan="8" style="text-align: center; padding: 60px 20px; color: var(--color-muted);">
                     <i class="fas fa-search" style="font-size: 48px; margin-bottom: 15px; display: block; opacity: 0.5;"></i>
                     No customers found matching "${escapeHtml(searchTerm)}"
                 </td>
@@ -826,7 +826,7 @@ function searchCustomers() {
     // Add hover effect
     newItem.style.cursor = "pointer";
     newItem.onmouseover = function () {
-      this.style.backgroundColor = "#e3f2fd";
+      this.style.backgroundColor = "var(--color-primary-soft)";
     };
     newItem.onmouseout = function () {
       if (!this.classList.contains("selected")) this.style.backgroundColor = "";
@@ -1148,7 +1148,7 @@ function updatePaymentModal() {
       taxableRow.id = "payment-taxable-row";
       taxableRow.className = "payment-row";
       taxableRow.style.fontSize = "11px";
-      taxableRow.style.color = "#7f8c8d";
+      taxableRow.style.color = "var(--color-muted)";
       taxRow.insertAdjacentElement("beforebegin", taxableRow);
     }
   }
@@ -1179,7 +1179,7 @@ function updatePaymentModal() {
       pointsRow = document.createElement("div");
       pointsRow.id = "payment-points-redemption-row";
       pointsRow.className = "payment-row";
-      pointsRow.style.color = "#27ae60";
+      pointsRow.style.color = "var(--color-success)";
       pointsRow.style.fontSize = "13px";
       if (discountRow) {
         discountRow.insertAdjacentElement("afterend", pointsRow);
@@ -1189,7 +1189,7 @@ function updatePaymentModal() {
       }
     }
     pointsRow.innerHTML = `
-            <span><i class="fas fa-star" style="color: #f39c12;"></i> Points Redeemed:</span>
+            <span><i class="fas fa-star" style="color: var(--color-warning);"></i> Points Redeemed:</span>
             <span>-${formatPrice(pointsRedeemed)} (${pointsUsed} pts)</span>
         `;
     pointsRow.style.display = "flex";
@@ -1320,7 +1320,7 @@ function updatePaymentModal() {
       html += `<span>${escapeHtml(item.name)}${item.quantity > 1 ? " (x" + item.quantity + ")" : ""}</span>`;
       html += `<span>${formatPrice(item.total)}</span>`;
       html += `</div>`;
-      html += `<div style="font-size: 10px; color: #7f8c8d; margin-left: 15px;">`;
+      html += `<div style="font-size: 10px; color: var(--color-muted); margin-left: 15px;">`;
       html += `<span>VAT: ${formatPrice(itemVat)} | Taxable: ${formatPrice(itemTaxable)}</span>`;
       html += `</div>`;
       html += "</div>";
@@ -2150,7 +2150,7 @@ async function printReceipt(order) {
   // Add customer info to receipt if available
   const customerHtml = order.customer
     ? `
-        <div style="margin-bottom: 10px; padding: 5px; background: #f1c40f; color: #2c3e50; border-radius: 3px;">
+        <div style="margin-bottom: 10px; padding: 5px; background: var(--color-warning); color: var(--color-text-strong); border-radius: 3px;">
             <p><strong>👤 ${__("Loyalty Customer")}:</strong> ${escapeHtml(order.customer.name)}</p>
             ${order.customer.pointsEarned > 0 ? `<p><strong><i class="fas fa-star"></i> ${__("Points Earned")}:</strong> +${order.customer.pointsEarned}</p>` : ""}
             ${order.customer.pointsUsed > 0 ? `<p><strong> ${__("Points Redeemed")}:</strong> -${order.customer.pointsUsed} points</p>` : ""}
@@ -2176,7 +2176,7 @@ async function printReceipt(order) {
   const pointsRedemptionHtml =
     order.pointsUsed > 0 && order.pointsRedemption > 0
       ? `
-        <div style="display: flex; justify-content: space-between; color: #27ae60; margin-top: 5px;">
+        <div style="display: flex; justify-content: space-between; color: var(--color-success); margin-top: 5px;">
             <span> Points Redeemed (${order.pointsUsed} pts):</span>
             <span>-${formatPrice(order.pointsRedemption)}</span>
         </div>
@@ -2187,7 +2187,7 @@ async function printReceipt(order) {
   const pointsEarnedHtml =
     order.customer && order.customer.pointsEarned > 0
       ? `
-        <div style="display: flex; justify-content: space-between; color: #f39c12; margin-top: 5px; border-top: 1px dashed #dee2e6; padding-top: 8px;">
+        <div style="display: flex; justify-content: space-between; color: var(--color-warning); margin-top: 5px; border-top: 1px dashed var(--color-border); padding-top: 8px;">
             <span><i class="fas fa-star"></i> ${__("Points Earned")}:</span>
             <span>+${order.customer.pointsEarned} pts</span>
         </div>
@@ -2201,7 +2201,7 @@ async function printReceipt(order) {
                 ${fullAddress ? `<p style="margin: 5px 0; font-size: 12px;">${escapeHtml(fullAddress)}</p>` : ""}
                 ${restaurant.phone ? `<p style="margin: 5px 0; font-size: 12px;">${__("tel")}: ${escapeHtml(restaurant.phone)}</p>` : ""}
                 <p style="margin: 5px 0; font-size: 11px;">VAT Registration: Included</p>
-                <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+                <div style="border-top: 1px dashed var(--color-text-strong); margin: 10px 0;"></div>
             </div>
             
             <div style="margin-bottom: 15px;">
@@ -2213,7 +2213,7 @@ async function printReceipt(order) {
             
             ${customerHtml}
             
-            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            <div style="border-top: 1px dashed var(--color-text-strong); margin: 10px 0;"></div>
             
             <div style="margin-bottom: 15px;">
                 <table style="width: 100%; font-size: 14px;">
@@ -2230,26 +2230,26 @@ async function printReceipt(order) {
                 </table>
             </div>
             
-            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            <div style="border-top: 1px dashed var(--color-text-strong); margin: 10px 0;"></div>
             
             <div style="margin-bottom: 15px;">
                 <div style="display: flex; justify-content: space-between;">
                     <span>${__("Subtotal")} (VAT Incl.):</span>
                     <span>${formatPrice(order.subtotal)}</span>
                 </div>
-                <div style="display: flex; justify-content: space-between; font-size: 11px; color: #7f8c8d;">
+                <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--color-muted);">
                     <span>   VAT (16%):</span>
                     <span>${formatPrice(vatAmount)}</span>
                 </div>
-                <div style="display: flex; justify-content: space-between; font-size: 11px; color: #7f8c8d;">
+                <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--color-muted);">
                     <span>   Taxable Amount:</span>
                     <span>${formatPrice(taxableAmount)}</span>
                 </div>
                 ${
                   order.discount > 0
                     ? `
-                <div style="display: flex; justify-content: space-between; color: #27ae60;">
-                    <span><i class="fas fa-trophy" style="color: #f1c40f; margin-right: 5px;"></i> ${__("Tier Discount")}:</span>
+                <div style="display: flex; justify-content: space-between; color: var(--color-success);">
+                    <span><i class="fas fa-trophy" style="color: var(--color-warning); margin-right: 5px;"></i> ${__("Tier Discount")}:</span>
                     <span>-${formatPrice(order.discount)}</span>
                 </div>
                 `
@@ -2266,14 +2266,14 @@ async function printReceipt(order) {
                 `
                     : ""
                 }
-                <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 18px; margin-top: 10px; border-top: 1px solid #000; padding-top: 10px;">
+                <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 18px; margin-top: 10px; border-top: 1px solid var(--color-text-strong); padding-top: 10px;">
                     <span>${__("Total")}:</span>
                     <span>${formatPrice(finalTotal)}</span>
                 </div>
                 ${pointsEarnedHtml}
             </div>
             
-            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            <div style="border-top: 1px dashed var(--color-text-strong); margin: 10px 0;"></div>
             
             <div style="margin-bottom: 15px;">
                 <p><strong>${__("Payment Method")}:</strong> ${order.paymentMethod.toUpperCase()}</p>
@@ -2287,14 +2287,14 @@ async function printReceipt(order) {
                 }
             </div>
             
-            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            <div style="border-top: 1px dashed var(--color-text-strong); margin: 10px 0;"></div>
             
             <div style="text-align: center; font-size: 12px;">
                 <p>${__("Thank You")}</p>
                 <p>${escapeHtml(receiptFooter)}</p>
-                <p style="font-size: 10px; color: #7f8c8d;">VAT (16%) included in menu prices</p>
-                ${order.pointsUsed > 0 ? `<p style="color: #f39c12; margin-top: 8px;"> You saved ${formatPrice(order.pointsRedemption)} with loyalty points!</p>` : ""}
-                ${order.customer && order.customer.pointsEarned > 0 ? `<p style="color: #27ae60;"><i class="fas fa-star"></i> You earned ${order.customer.pointsEarned} loyalty points!</p>` : ""}
+                <p style="font-size: 10px; color: var(--color-muted);">VAT (16%) included in menu prices</p>
+                ${order.pointsUsed > 0 ? `<p style="color: var(--color-warning); margin-top: 8px;"> You saved ${formatPrice(order.pointsRedemption)} with loyalty points!</p>` : ""}
+                ${order.customer && order.customer.pointsEarned > 0 ? `<p style="color: var(--color-success);"><i class="fas fa-star"></i> You earned ${order.customer.pointsEarned} loyalty points!</p>` : ""}
                 <div style="margin-top: 10px;">******************</div>
             </div>
         </div>
@@ -2307,6 +2307,8 @@ async function printReceipt(order) {
                 <head>
                     <title>${__("Receipt")} - ${__("Order Number")} ${order.id}</title>
                     <style>
+                        /* Separate print document: repeat the palette. */
+                        :root { --color-primary: #2563eb; --color-success: #16a34a; --color-danger: #dc2626; --color-warning: #d97706; --color-header: #f08a24; --color-sidebar: #1e293b; --color-sidebar-deep: #0f172a; --color-surface: #ffffff; --color-surface-page: #f8fafc; --color-surface-subtle: #fafbfc; --color-surface-muted: color-mix(in srgb, #e2e8f0 45%, #ffffff); --color-text: #1e293b; --color-text-strong: #0f172a; --color-muted: #64748b; --color-border: #e2e8f0; }
                         body { margin: 0; padding: 20px; font-family: 'Courier New', monospace; }
                         @media print {
                             body { margin: 0; padding: 0; }
@@ -2482,8 +2484,8 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
   // Add customer warnings to ticket
   const warningsHtml = customerNotes
     ? `
-        <div style="background: #ffebee; padding: 8px; margin: 10px 0; border-left: 4px solid #e74c3c; border-radius: 4px;">
-            <strong style="color: #e74c3c;"><i class="fas fa-exclamation-triangle"></i> ${customerNotes}</strong>
+        <div style="background: var(--color-danger-soft); padding: 8px; margin: 10px 0; border-left: 4px solid var(--color-danger); border-radius: 4px;">
+            <strong style="color: var(--color-danger);"><i class="fas fa-exclamation-triangle"></i> ${customerNotes}</strong>
         </div>
     `
     : "";
@@ -2493,7 +2495,7 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
             <div style="text-align: center; margin-bottom: 20px;">
                 <h2 style="margin: 0; font-size: 20px;"><i class="fas fa-fire"></i> KITCHEN TICKET</h2>
                 <h3 style="margin: 5px 0; font-size: 16px;">${escapeHtml(restaurant.name || "Restaurant")}</h3>
-                <div style="border-top: 2px solid #000; margin: 10px 0;"></div>
+                <div style="border-top: 2px solid var(--color-text-strong); margin: 10px 0;"></div>
             </div>
             
             <div style="margin-bottom: 15px;">
@@ -2506,17 +2508,17 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
             
             ${warningsHtml}
             
-            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            <div style="border-top: 1px dashed var(--color-text-strong); margin: 10px 0;"></div>
             
             <div style="margin-bottom: 15px;">
                 <h3 style="margin: 0 0 10px 0; font-size: 14px;">ITEMS TO PREPARE:</h3>
                 ${itemsHtml}
             </div>
             
-            <div style="border-top: 2px solid #000; margin: 10px 0;"></div>
+            <div style="border-top: 2px solid var(--color-text-strong); margin: 10px 0;"></div>
             
             <div style="text-align: center; font-size: 12px;">
-                <p><i class="fas fa-fire" style="color: #e74c3c;"></i> FIRE UP <i class="fas fa-fire" style="color: #e74c3c;"></i></p>
+                <p><i class="fas fa-fire" style="color: var(--color-danger);"></i> FIRE UP <i class="fas fa-fire" style="color: var(--color-danger);"></i></p>
                 <p style="margin-top: 10px;">${escapeHtml(restaurant.name)}</p>
             </div>
         </div>
@@ -2536,6 +2538,8 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
                 <head>
                     <title>Kitchen Ticket - Order #${escapeHtml(String(orderLabel))}</title>
                     <style>
+                        /* Separate print document: repeat the palette. */
+                        :root { --color-primary: #2563eb; --color-success: #16a34a; --color-danger: #dc2626; --color-warning: #d97706; --color-header: #f08a24; --color-sidebar: #1e293b; --color-sidebar-deep: #0f172a; --color-surface: #ffffff; --color-surface-page: #f8fafc; --color-surface-subtle: #fafbfc; --color-surface-muted: color-mix(in srgb, #e2e8f0 45%, #ffffff); --color-text: #1e293b; --color-text-strong: #0f172a; --color-muted: #64748b; --color-border: #e2e8f0; }
                         body { margin: 0; padding: 20px; font-family: 'Courier New', monospace; }
                         @media print {
                             body { margin: 0; padding: 0; }

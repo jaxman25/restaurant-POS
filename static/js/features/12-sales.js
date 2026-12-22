@@ -2413,7 +2413,7 @@ function renderTempIngredients() {
   let html = '<div style="display: flex; flex-direction: column; gap: 5px;">';
   window.tempNewItemIngredients.forEach((ing, index) => {
     html += `
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px; background: white; border-radius: 4px; border: 1px solid #e0e0e0;">
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--color-surface); border-radius: 4px; border: 1px solid var(--color-border);">
                 <span><strong>${escapeHtml(ing.inventory_name)}</strong> - ${ing.quantity} ${ing.unit}</span>
                 <button type="button" class="btn-sm btn-danger" onclick="removeTempIngredient(${index})" style="padding: 2px 8px;">
                     <i class="fas fa-times"></i>
@@ -2633,18 +2633,18 @@ window.manageRecipe = async function (menuItemId, itemName) {
         <button class="close" onclick="window.closeRecipeManagementModal()">&times;</button>
       </div>
       <div class="modal-body">
-        <div style="font-size: 14px; color: #7f8c8d; margin-bottom: 15px;">
+        <div style="font-size: 14px; color: var(--color-muted); margin-bottom: 15px;">
           <i class="fas fa-tag"></i> Item ID: ${menuItemId}
         </div>
         
         <h4 style="margin-bottom: 10px;"><i class="fas fa-utensils"></i> Current Ingredients</h4>
-        <div id="current-recipe-ingredients" style="margin-bottom: 20px; max-height: 300px; overflow-y: auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 10px; background: #fafafa;">
-          <div style="text-align: center; padding: 20px; color: #95a5a6;">
+        <div id="current-recipe-ingredients" style="margin-bottom: 20px; max-height: 300px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 8px; padding: 10px; background: var(--color-surface-subtle);">
+          <div style="text-align: center; padding: 20px; color: var(--color-muted);">
             <i class="fas fa-spinner fa-spin"></i> Loading ingredients...
           </div>
         </div>
         
-        <div style="border-top: 1px solid #e0e0e0; margin: 15px 0;"></div>
+        <div style="border-top: 1px solid var(--color-border); margin: 15px 0;"></div>
         
         <h4 style="margin-bottom: 10px;"><i class="fas fa-plus-circle"></i> Add Ingredient</h4>
         <div style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap;">
@@ -2872,23 +2872,23 @@ window.loadRecipeIngredients = async function (menuItemId) {
     for (const ing of data.ingredients) {
       const lowStockWarning =
         ing.current_stock < ing.quantity
-          ? '<span style="background: #ffebee; color: #e74c3c; padding: 2px 8px; border-radius: 12px; font-size: 11px; margin-left: 10px;"><i class="fas fa-exclamation-triangle"></i> Low Stock!</span>'
+          ? '<span style="background: var(--color-danger-soft); color: var(--color-danger); padding: 2px 8px; border-radius: 12px; font-size: 11px; margin-left: 10px;"><i class="fas fa-exclamation-triangle"></i> Low Stock!</span>'
           : "";
 
       html += `
-        <div data-recipe-ingredient-row="${ing.id}" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; background: white; border-radius: 8px; border-left: 4px solid #27ae60; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+        <div data-recipe-ingredient-row="${ing.id}" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; background: var(--color-surface); border-radius: 8px; border-left: 4px solid var(--color-success); box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
           <div>
             <strong style="font-size: 14px;">${escapeHtml(ing.inventory_name)}</strong>
-            <span style="color: #2c3e50; margin-left: 10px; background: #ecf0f1; padding: 2px 8px; border-radius: 12px;">${ing.quantity} ${escapeHtml(ing.unit)}</span>
+            <span style="color: var(--color-text-strong); margin-left: 10px; background: var(--color-border); padding: 2px 8px; border-radius: 12px;">${ing.quantity} ${escapeHtml(ing.unit)}</span>
             ${lowStockWarning}
-            <div style="font-size: 11px; color: #7f8c8d; margin-top: 4px;">
+            <div style="font-size: 11px; color: var(--color-muted); margin-top: 4px;">
               <i class="fas fa-boxes"></i> Current stock: ${ing.current_stock || 0} ${escapeHtml(ing.inventory_unit || "")}
               ${ing.cost ? ` | <i class="fas fa-money-bill-wave"></i> Cost: ${formatPrice(ing.cost)}/${escapeHtml(ing.inventory_unit || "")}` : ""}
             </div>
           </div>
           <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
             <input type="number" id="recipe-qty-input-${ing.id}" class="form-control recipe-qty-input" data-recipe-ingredient-id="${ing.id}" value="${ing.quantity}" step="0.01" min="0.01" aria-label="Quantity for ${escapeHtml(ing.inventory_name)}" style="width: 90px; font-size: 13px; padding: 4px 6px;">
-            <span style="color: #2c3e50; font-size: 13px;">${escapeHtml(ing.unit)}</span>
+            <span style="color: var(--color-text-strong); font-size: 13px;">${escapeHtml(ing.unit)}</span>
             <button class="btn-sm btn-success recipe-qty-save-btn" data-save-recipe-id="${ing.id}" onclick="window.updateRecipeIngredientQuantity(${ing.id})" style="padding: 4px 10px;" title="Save quantity">
               <i class="fas fa-save"></i> Save
             </button>
@@ -2906,7 +2906,7 @@ window.loadRecipeIngredients = async function (menuItemId) {
     const container = document.getElementById("current-recipe-ingredients");
     if (container) {
       container.innerHTML = `
-        <div style="color: #e74c3c; padding: 20px; text-align: center;">
+        <div style="color: var(--color-danger); padding: 20px; text-align: center;">
           <i class="fas fa-exclamation-triangle"></i> Failed to load ingredients. Please try again.
         </div>
       `;

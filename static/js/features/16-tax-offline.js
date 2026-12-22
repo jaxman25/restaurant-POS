@@ -1029,7 +1029,7 @@ class OfflineSyncManager {
                     </div>
                     <div class="modal-body">
                         <p>This order appears to have already been processed on the server.</p>
-                        <div style="background: #f8f9fa; padding: 10px; margin: 10px 0; border-radius: 5px;">
+                        <div style="background: var(--color-surface-subtle); padding: 10px; margin: 10px 0; border-radius: 5px;">
                             <strong>Local Order:</strong> Order #${item.data.orderNumber || "Unknown"}<br>
                             <strong>Server Order:</strong> Order #${conflictResponse.existing_order_id}
                         </div>

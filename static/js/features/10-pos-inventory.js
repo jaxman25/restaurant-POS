@@ -318,7 +318,7 @@ function updateCartTotals() {
       taxableRow.id = "cart-taxable-row";
       taxableRow.className = "summary-row";
       taxableRow.style.fontSize = "11px";
-      taxableRow.style.color = "#7f8c8d";
+      taxableRow.style.color = "var(--color-muted)";
       taxableRow.style.display = "flex";
       taxableRow.style.justifyContent = "space-between";
       // Insert before the total row
@@ -692,9 +692,9 @@ function suggestInventoryItems() {
       suggestions.className = "inventory-suggestions";
       suggestions.style.marginBottom = "20px";
       suggestions.style.padding = "15px";
-      suggestions.style.background = "#e8f4fd";
+      suggestions.style.background = "var(--color-primary-soft)";
       suggestions.style.borderRadius = "8px";
-      suggestions.style.borderLeft = "4px solid #3498db";
+      suggestions.style.borderLeft = "4px solid var(--color-primary)";
       modalBody.insertBefore(suggestions, modalBody.firstChild);
       suggestionsEl = suggestions;
     }
@@ -704,10 +704,10 @@ function suggestInventoryItems() {
     // Case 1: No menu items exist at all
     if (currentMenuItems.length === 0) {
       suggestionsEl.innerHTML = `
-        <h4 style="margin: 0 0 5px 0; color: #f39c12; font-size: 14px;">
+        <h4 style="margin: 0 0 5px 0; color: var(--color-warning); font-size: 14px;">
           <i class="fas fa-info-circle"></i> No Menu Items Found
         </h4>
-        <p style="margin: 0; color: #2c3e50; font-size: 13px;">
+        <p style="margin: 0; color: var(--color-text-strong); font-size: 13px;">
           Add menu items first to see inventory suggestions.
         </p>
       `;
@@ -718,11 +718,11 @@ function suggestInventoryItems() {
     // Case 2: There are menu items that need inventory/recipe tracking
     if (missingInventory.length > 0) {
       let html = `
-        <h4 style="margin: 0 0 10px 0; color: #2c3e50; font-size: 14px;">
-          <i class="fas fa-lightbulb" style="color: #f39c12;"></i> 
+        <h4 style="margin: 0 0 10px 0; color: var(--color-text-strong); font-size: 14px;">
+          <i class="fas fa-lightbulb" style="color: var(--color-warning);"></i> 
           Suggested Items to Add to Inventory or Create Recipe
         </h4>
-        <p style="margin: 0 0 10px 0; color: #2c3e50; font-size: 13px;">
+        <p style="margin: 0 0 10px 0; color: var(--color-text-strong); font-size: 13px;">
           These menu items don't have inventory tracking or recipes yet. Click to add them:
         </p>
         <div style="display: flex; flex-wrap: wrap; gap: 8px;">
@@ -741,7 +741,7 @@ function suggestInventoryItems() {
 
       // Add note about recipes
       html += `
-        <p style="margin-top: 10px; font-size: 12px; color: #7f8c8d;">
+        <p style="margin-top: 10px; font-size: 12px; color: var(--color-muted);">
           <i class="fas fa-info-circle"></i> 
           Tip: You can also create recipes with multiple ingredients from the Menu Management section.
         </p>
@@ -766,10 +766,10 @@ function suggestInventoryItems() {
 
       if (hasRecipes || hasInventory) {
         suggestionsEl.innerHTML = `
-          <h4 style="margin: 0 0 5px 0; color: #27ae60; font-size: 14px;">
+          <h4 style="margin: 0 0 5px 0; color: var(--color-success); font-size: 14px;">
             <i class="fas fa-check-circle"></i> All Items Tracked
           </h4>
-          <p style="margin: 0; color: #2c3e50; font-size: 13px;">
+          <p style="margin: 0; color: var(--color-text-strong); font-size: 13px;">
             All ${currentMenuItems.length} menu items have ${
               hasRecipes ? "recipes" : "inventory tracking"
             } set up. You can still add more inventory items if needed.
@@ -777,10 +777,10 @@ function suggestInventoryItems() {
         `;
       } else {
         suggestionsEl.innerHTML = `
-          <h4 style="margin: 0 0 5px 0; color: #27ae60; font-size: 14px;">
+          <h4 style="margin: 0 0 5px 0; color: var(--color-success); font-size: 14px;">
             <i class="fas fa-check-circle"></i> Setup Complete
           </h4>
-          <p style="margin: 0; color: #2c3e50; font-size: 13px;">
+          <p style="margin: 0; color: var(--color-text-strong); font-size: 13px;">
             All ${currentMenuItems.length} menu items are configured. No suggestions at this time.
           </p>
         `;
@@ -1379,10 +1379,10 @@ function renderInventoryTransactions() {
           : "badge-info";
     const typeIcon =
       trans.type === "received"
-        ? '<i class="fas fa-arrow-down" style="color: #27ae60; margin-right: 5px;"></i>'
+        ? '<i class="fas fa-arrow-down" style="color: var(--color-success); margin-right: 5px;"></i>'
         : trans.type === "sold"
-          ? '<i class="fas fa-arrow-up" style="color: #e74c3c; margin-right: 5px;"></i>'
-          : '<i class="fas fa-edit" style="color: #f39c12; margin-right: 5px;"></i>';
+          ? '<i class="fas fa-arrow-up" style="color: var(--color-danger); margin-right: 5px;"></i>'
+          : '<i class="fas fa-edit" style="color: var(--color-warning); margin-right: 5px;"></i>';
 
     html += "<tr>";
     html += `<td>${escapeHtml(trans.timestamp || new Date(trans.created_at).toLocaleString())}</td>`;
@@ -1670,13 +1670,13 @@ async function updateTopItems() {
     html += "<td>";
     if (index === 0) {
       html +=
-        '<i class="fas fa-crown" style="color: #f1c40f; margin-right: 5px;"></i> ';
+        '<i class="fas fa-crown" style="color: var(--color-warning); margin-right: 5px;"></i> ';
     } else if (index === 1) {
       html +=
-        '<i class="fas fa-medal" style="color: #bdc3c7; margin-right: 5px;"></i> ';
+        '<i class="fas fa-medal" style="color: var(--color-muted); margin-right: 5px;"></i> ';
     } else if (index === 2) {
       html +=
-        '<i class="fas fa-medal" style="color: #cd7f32; margin-right: 5px;"></i> ';
+        '<i class="fas fa-medal" style="color: var(--color-warning); margin-right: 5px;"></i> ';
     }
     html += "<strong>" + escapeHtml(item.name) + "</strong>";
     html += "</td>";
@@ -1722,7 +1722,7 @@ function updateLowStockAlerts() {
         menuItem.name.toLowerCase() === (item.name || "").toLowerCase(),
     );
     const menuWarning = isOnMenu
-      ? ' <i class="fas fa-tag" style="color: #3498db;"></i> On Menu'
+      ? ' <i class="fas fa-tag" style="color: var(--color-primary);"></i> On Menu'
       : "";
 
     const alertItem = document.createElement("div");
@@ -1743,11 +1743,11 @@ function updateLowStockAlerts() {
     let html =
       '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
     html +=
-      '<i class="fas fa-exclamation-triangle" style="color: #e74c3c;"></i>';
+      '<i class="fas fa-exclamation-triangle" style="color: var(--color-danger);"></i>';
     html += '<div style="flex: 1;">';
     html += "<strong>" + escapeHtml(item.name || "Unnamed Item") + "</strong>";
     html +=
-      '<span style="color: #7f8c8d; margin-left: 5px;">- Out of Stock!' +
+      '<span style="color: var(--color-muted); margin-left: 5px;">- Out of Stock!' +
       menuWarning +
       "</span>";
     html += "</div>";
@@ -1785,11 +1785,11 @@ function updateLowStockAlerts() {
 
     let html =
       '<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px;">';
-    html += '<i class="fas fa-exclamation-circle" style="color: #f39c12;"></i>';
+    html += '<i class="fas fa-exclamation-circle" style="color: var(--color-warning);"></i>';
     html += '<div style="flex: 1;">';
     html += "<strong>" + escapeHtml(item.name || "Unnamed Item") + "</strong>";
     html +=
-      '<span style="color: #7f8c8d; margin-left: 5px;">- Low Stock: ' +
+      '<span style="color: var(--color-muted); margin-left: 5px;">- Low Stock: ' +
       stockDisplay +
       " " +
       (item.unit || "") +
@@ -1926,15 +1926,15 @@ function renderKitchenOrders() {
     let statusDisplay = order.status;
     if (order.status === "new")
       statusDisplay =
-        '<i class="fas fa-bell" style="color: #3498db; margin-right: 5px;"></i> ' +
+        '<i class="fas fa-bell" style="color: var(--color-muted); margin-right: 5px;"></i> ' +
         escapeHtml(__("New"));
     else if (order.status === "preparing")
       statusDisplay =
-        '<i class="fas fa-fire" style="color: #f39c12; margin-right: 5px;"></i> ' +
+        '<i class="fas fa-fire" style="color: var(--color-warning); margin-right: 5px;"></i> ' +
         escapeHtml(__("Preparing"));
     else if (order.status === "ready")
       statusDisplay =
-        '<i class="fas fa-check-circle" style="color: #27ae60; margin-right: 5px;"></i> ' +
+        '<i class="fas fa-check-circle" style="color: var(--color-success); margin-right: 5px;"></i> ' +
         escapeHtml(__("Ready"));
 
     let orderItems = order.items;

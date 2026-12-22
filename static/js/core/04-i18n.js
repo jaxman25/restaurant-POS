@@ -1022,10 +1022,10 @@ function openLanguageSettings() {
 
   // Highlight current language option
   document.querySelectorAll(".language-option").forEach((opt) => {
-    opt.style.borderColor = "#ddd";
+    opt.style.borderColor = "#e2e8f0";
   });
   document.getElementById(`lang-option-${currentLanguage}`).style.borderColor =
-    "#3498db";
+    "#2563eb";
 
   document.getElementById("language-settings-modal").style.display = "flex";
 }
@@ -1038,16 +1038,16 @@ function closeLanguageSettingsModal() {
 // Select language in modal
 function selectLanguage(lang) {
   document.querySelectorAll(".language-option").forEach((opt) => {
-    opt.style.borderColor = "#ddd";
+    opt.style.borderColor = "#e2e8f0";
   });
-  document.getElementById(`lang-option-${lang}`).style.borderColor = "#3498db";
+  document.getElementById(`lang-option-${lang}`).style.borderColor = "#2563eb";
 }
 
 // Save language settings
 function saveLanguageSettings() {
   const selectedLang = Array.from(
     document.querySelectorAll(".language-option"),
-  ).findIndex((opt) => opt.style.borderColor === "rgb(52, 152, 219)");
+  ).findIndex((opt) => opt.style.borderColor === "rgb(37, 99, 235)");
 
   const langs = ["en", "sw", "fr"];
   if (selectedLang >= 0) {

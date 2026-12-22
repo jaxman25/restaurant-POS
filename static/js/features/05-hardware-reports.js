@@ -379,14 +379,14 @@ async function printTestPage() {
                 ${fullAddress ? `<p style="margin: 5px 0;">${escapeHtml(fullAddress)}</p>` : ""}
                 ${restaurant.phone ? `<p style="margin: 5px 0;">${escapeHtml(restaurant.phone)}</p>` : ""}
             </div>
-            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            <div style="border-top: 1px dashed #0f172a; margin: 10px 0;"></div>
             <p><strong>Printer Test Page</strong></p>
             <p>Date: ${new Date().toLocaleString()}</p>
             <p>Printer Type: ${hardwareSettings.printer.type}</p>
             <p>Connection: ${hardwareSettings.printer.type === "network" ? hardwareSettings.printer.ip : "USB"}</p>
-            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            <div style="border-top: 1px dashed #0f172a; margin: 10px 0;"></div>
             <p style="text-align: center;">✅ Printer is working correctly!</p>
-            <div style="border-top: 1px dashed #000; margin: 10px 0;"></div>
+            <div style="border-top: 1px dashed #0f172a; margin: 10px 0;"></div>
             <p style="text-align: center; font-size: 12px;">${escapeHtml(restaurant.name)}</p>
         </div>
     `;
@@ -615,12 +615,12 @@ function updateScannerStatus(connected, deviceName = "") {
 
   if (barcodeInput) {
     if (connected) {
-      barcodeInput.style.borderColor = "#27ae60";
-      barcodeInput.style.backgroundColor = "#e8f5e9";
+      barcodeInput.style.borderColor = "#16a34a";
+      barcodeInput.style.backgroundColor = "var(--color-success-soft)";
       barcodeInput.placeholder = "Scanner ready - Scan barcode...";
     } else {
-      barcodeInput.style.borderColor = "#e74c3c";
-      barcodeInput.style.backgroundColor = "#ffebee";
+      barcodeInput.style.borderColor = "#dc2626";
+      barcodeInput.style.backgroundColor = "var(--color-danger-soft)";
       barcodeInput.placeholder =
         "Scanner disconnected - Type or click to connect";
     }
@@ -1202,10 +1202,10 @@ function showNoDataMessage() {
   if (statsDiv) {
     statsDiv.innerHTML = `
             <div class="stat-card-detailed" style="grid-column: 1 / -1; text-align: center; padding: 40px;">
-                <i class="fas fa-chart-bar" style="font-size: 48px; color: #bdc3c7; margin-bottom: 15px;"></i>
-                <h3 style="color: #7f8c8d; margin-bottom: 10px;">No Data Available</h3>
-                <p style="color: #95a5a6;">No sales data found for the selected period.</p>
-                <p style="color: #95a5a6; margin-top: 10px;">Complete some transactions to see reports here.</p>
+                <i class="fas fa-chart-bar" style="font-size: 48px; color: var(--color-muted); margin-bottom: 15px;"></i>
+                <h3 style="color: var(--color-muted); margin-bottom: 10px;">No Data Available</h3>
+                <p style="color: var(--color-muted);">No sales data found for the selected period.</p>
+                <p style="color: var(--color-muted); margin-top: 10px;">Complete some transactions to see reports here.</p>
             </div>
         `;
   }
@@ -1255,11 +1255,11 @@ function renderReportCharts(categoryData, productData) {
           {
             data: categoryData.map((c) => c.revenue),
             backgroundColor: [
-              "#3498db",
-              "#27ae60",
-              "#f39c12",
-              "#e74c3c",
-              "#9b59b6",
+              "#2563eb",
+              "#16a34a",
+              "#d97706",
+              "#1e293b",
+              "#64748b",
             ],
             borderWidth: 0,
           },
@@ -1302,7 +1302,7 @@ function renderReportCharts(categoryData, productData) {
           {
             label: "Revenue",
             data: topProducts.map((p) => p.revenue),
-            backgroundColor: "#3498db",
+            backgroundColor: "#2563eb",
             borderRadius: 6,
           },
         ],
@@ -1500,14 +1500,17 @@ function exportChart(format, chartId) {
                 <head>
                     <title>${chartTitle} - ${startDate} to ${endDate}</title>
                     <style>
+                        /* The print window is a separate document: repeat the
+                           palette so the shared variables resolve here. */
+                        :root { --color-primary: #2563eb; --color-success: #16a34a; --color-danger: #dc2626; --color-warning: #d97706; --color-header: #f08a24; --color-sidebar: #1e293b; --color-sidebar-deep: #0f172a; --color-surface: #ffffff; --color-surface-page: #f8fafc; --color-surface-subtle: #fafbfc; --color-surface-muted: color-mix(in srgb, #e2e8f0 45%, #ffffff); --color-text: #1e293b; --color-text-strong: #0f172a; --color-muted: #64748b; --color-border: #e2e8f0; }
                         body {
                             font-family: Arial, sans-serif;
                             margin: 40px;
                             text-align: center;
                         }
                         h1 {
-                            color: #2c3e50;
-                            border-bottom: 2px solid #3498db;
+                            color: var(--color-text-strong);
+                            border-bottom: 2px solid var(--color-primary);
                             padding-bottom: 10px;
                             margin-bottom: 20px;
                         }
@@ -1518,20 +1521,20 @@ function exportChart(format, chartId) {
                         img {
                             max-width: 100%;
                             height: auto;
-                            border: 1px solid #ddd;
+                            border: 1px solid var(--color-border);
                             border-radius: 8px;
                             padding: 10px;
                         }
                         .info {
-                            color: #7f8c8d;
+                            color: var(--color-muted);
                             margin: 20px 0;
                             font-size: 14px;
                         }
                         .footer {
                             margin-top: 40px;
-                            color: #7f8c8d;
+                            color: var(--color-muted);
                             font-size: 12px;
-                            border-top: 1px dashed #bdc3c7;
+                            border-top: 1px dashed var(--color-muted);
                             padding-top: 20px;
                         }
                         @media print {
@@ -1552,10 +1555,10 @@ function exportChart(format, chartId) {
                         Generated on: ${new Date().toLocaleString()}
                     </div>
                     <div style="margin-top: 30px;">
-                        <button onclick="window.print()" style="padding: 10px 20px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 10px;">
+                        <button onclick="window.print()" style="padding: 10px 20px; background: var(--color-primary); color: var(--color-surface); border: none; border-radius: 4px; cursor: pointer; margin-right: 10px;">
                             <i class="fas fa-print"></i> Print Chart
                         </button>
-                        <button onclick="window.close()" style="padding: 10px 20px; background: #e74c3c; color: white; border: none; border-radius: 4px; cursor: pointer;">
+                        <button onclick="window.close()" style="padding: 10px 20px; background: var(--color-danger); color: var(--color-surface); border: none; border-radius: 4px; cursor: pointer;">
                             <i class="fas fa-times"></i> Close
                         </button>
                     </div>
@@ -1649,10 +1652,10 @@ function exportData(format) {
       let html =
         '<html><head><meta charset="utf-8"><title>Sales Report</title>';
       html += "<style>";
-      html += "td,th{padding:8px;border:1px solid #ddd;}";
-      html += "th{background:#34495e;color:white;font-weight:bold;}";
-      html += "tr:nth-child(even){background:#f8f9fa;}";
-      html += ".total-row{font-weight:bold;background:#ecf0f1;}";
+      html += "td,th{padding:8px;border:1px solid var(--color-border);}";
+      html += "th{background:var(--color-sidebar);color:white;font-weight:bold;}";
+      html += "tr:nth-child(even){background:var(--color-surface-subtle);}";
+      html += ".total-row{font-weight:bold;background:var(--color-border);}";
       html += "</style>";
       html += "</head><body>";
       html += "<h2>Sales Report</h2>";
@@ -1792,36 +1795,38 @@ function exportData(format) {
                     <head>
                         <title>${reportTypeText} - ${startDate} to ${endDate}</title>
                         <style>
+                            /* Separate print document: repeat the palette. */
+                            :root { --color-primary: #2563eb; --color-success: #16a34a; --color-danger: #dc2626; --color-warning: #d97706; --color-header: #f08a24; --color-sidebar: #1e293b; --color-sidebar-deep: #0f172a; --color-surface: #ffffff; --color-surface-page: #f8fafc; --color-surface-subtle: #fafbfc; --color-surface-muted: color-mix(in srgb, #e2e8f0 45%, #ffffff); --color-text: #1e293b; --color-text-strong: #0f172a; --color-muted: #64748b; --color-border: #e2e8f0; }
                             body {
                                 font-family: Arial, sans-serif;
                                 margin: 40px;
-                                color: #2c3e50;
+                                color: var(--color-text-strong);
                             }
                             h1 {
-                                color: #2c3e50;
-                                border-bottom: 2px solid #3498db;
+                                color: var(--color-text-strong);
+                                border-bottom: 2px solid var(--color-primary);
                                 padding-bottom: 10px;
                             }
                             .restaurant-header {
                                 text-align: center;
                                 margin-bottom: 30px;
                                 padding-bottom: 15px;
-                                border-bottom: 1px solid #ddd;
+                                border-bottom: 1px solid var(--color-border);
                             }
                             .restaurant-name {
                                 font-size: 24px;
                                 font-weight: bold;
                                 margin-bottom: 5px;
-                                color: #2c3e50;
+                                color: var(--color-text-strong);
                             }
                             .restaurant-address {
-                                color: #7f8c8d;
+                                color: var(--color-muted);
                                 font-size: 12px;
                                 margin: 3px 0;
                             }
                             .header {
                                 margin-bottom: 30px;
-                                color: #7f8c8d;
+                                color: var(--color-muted);
                                 line-height: 1.6;
                             }
                             .summary-cards {
@@ -1831,24 +1836,24 @@ function exportData(format) {
                                 flex-wrap: wrap;
                             }
                             .card {
-                                background: #f8f9fa;
-                                border-left: 4px solid #3498db;
+                                background: var(--color-surface-subtle);
+                                border-left: 4px solid var(--color-primary);
                                 padding: 15px 20px;
                                 border-radius: 8px;
                                 min-width: 150px;
                             }
-                            .card.primary { border-left-color: #3498db; }
-                            .card.success { border-left-color: #27ae60; }
-                            .card.warning { border-left-color: #f39c12; }
+                            .card.primary { border-left-color: var(--color-primary); }
+                            .card.success { border-left-color: var(--color-success); }
+                            .card.warning { border-left-color: var(--color-warning); }
                             .card .label {
                                 font-size: 12px;
-                                color: #7f8c8d;
+                                color: var(--color-muted);
                                 margin-bottom: 5px;
                             }
                             .card .value {
                                 font-size: 24px;
                                 font-weight: bold;
-                                color: #2c3e50;
+                                color: var(--color-text-strong);
                             }
                             table {
                                 width: 100%;
@@ -1857,21 +1862,21 @@ function exportData(format) {
                                 font-size: 14px;
                             }
                             th {
-                                background: #34495e;
-                                color: white;
+                                background: var(--color-sidebar);
+                                color: var(--color-surface);
                                 padding: 12px;
                                 text-align: left;
                                 font-weight: 600;
                             }
                             td {
                                 padding: 10px 12px;
-                                border-bottom: 1px solid #ecf0f1;
+                                border-bottom: 1px solid var(--color-border);
                             }
                             tr:nth-child(even) {
-                                background: #f8f9fa;
+                                background: var(--color-surface-subtle);
                             }
                             tr:hover {
-                                background: #f0f0f0;
+                                background: var(--color-surface-muted);
                             }
                             .text-right {
                                 text-align: right;
@@ -1881,14 +1886,14 @@ function exportData(format) {
                             }
                             .total-row {
                                 font-weight: bold;
-                                background: #ecf0f1 !important;
+                                background: var(--color-border) !important;
                             }
                             .footer {
                                 margin-top: 40px;
                                 text-align: center;
-                                color: #7f8c8d;
+                                color: var(--color-muted);
                                 font-size: 12px;
-                                border-top: 1px dashed #bdc3c7;
+                                border-top: 1px dashed var(--color-muted);
                                 padding-top: 20px;
                             }
                             @media print {
@@ -1941,10 +1946,10 @@ function exportData(format) {
                         </div>
                         
                         <div class="no-print" style="text-align: center; margin-top: 30px;">
-                            <button onclick="window.print()" style="padding: 10px 20px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 10px;">
+                            <button onclick="window.print()" style="padding: 10px 20px; background: var(--color-primary); color: var(--color-surface); border: none; border-radius: 4px; cursor: pointer; margin-right: 10px;">
                                 <i class="fas fa-print"></i> Print Report
                             </button>
-                            <button onclick="window.close()" style="padding: 10px 20px; background: #e74c3c; color: white; border: none; border-radius: 4px; cursor: pointer;">
+                            <button onclick="window.close()" style="padding: 10px 20px; background: var(--color-danger); color: var(--color-surface); border: none; border-radius: 4px; cursor: pointer;">
                                 <i class="fas fa-times"></i> Close
                             </button>
                         </div>

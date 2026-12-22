@@ -61,7 +61,7 @@ function calculatePointsDiscount() {
   const previewDiv = document.getElementById("points-discount-preview");
   if (previewDiv) {
     previewDiv.textContent = formatPrice(discountAmount);
-    previewDiv.style.color = discountAmount > 0 ? "#27ae60" : "#7f8c8d";
+    previewDiv.style.color = discountAmount > 0 ? "#16a34a" : "#64748b";
   }
 
   return { points, discountAmount };
@@ -182,7 +182,7 @@ function updatePaymentTotalsAfterRedemption() {
       taxableRow.id = "payment-taxable-row";
       taxableRow.className = "payment-row";
       taxableRow.style.fontSize = "11px";
-      taxableRow.style.color = "#7f8c8d";
+      taxableRow.style.color = "#64748b";
       taxRow.insertAdjacentElement("beforebegin", taxableRow);
     }
   }
@@ -214,14 +214,14 @@ function updatePaymentTotalsAfterRedemption() {
         pointsRow = document.createElement("div");
         pointsRow.id = "payment-points-redemption-row";
         pointsRow.className = "payment-row";
-        pointsRow.style.color = "#27ae60";
+        pointsRow.style.color = "#16a34a";
         pointsRow.style.fontSize = "13px";
         discountRow.insertAdjacentElement("afterend", pointsRow);
       }
     }
     if (pointsRow) {
       pointsRow.innerHTML = `
-                <span><i class="fas fa-star" style="color: #f39c12;"></i> Points Redeemed:</span>
+                <span><i class="fas fa-star" style="color: var(--color-warning);"></i> Points Redeemed:</span>
                 <span>-${formatPrice(pointsRedeemed)} (${pointsUsed} pts)</span>
             `;
       pointsRow.style.display = "flex";
@@ -1223,32 +1223,32 @@ function renderReportStatsByType(type, summary) {
       <div class="stat-card-detailed primary">
         <div class="stat-label">Total Customers</div>
         <div class="stat-value">${summary.total_customers}</div>
-        <div class="stat-trend"><i class="fas fa-users" style="color: #3498db; margin-right: 4px;"></i> registered</div>
+        <div class="stat-trend"><i class="fas fa-users" style="color: var(--color-primary); margin-right: 4px;"></i> registered</div>
       </div>
       <div class="stat-card-detailed gold">
         <div class="stat-label">Gold Tier</div>
         <div class="stat-value">${summary.gold_count}</div>
-        <div class="stat-trend"><i class="fas fa-crown" style="color: #f1c40f; margin-right: 4px;"></i> 1000+ points</div>
+        <div class="stat-trend"><i class="fas fa-crown" style="color: var(--color-warning); margin-right: 4px;"></i> 1000+ points</div>
       </div>
       <div class="stat-card-detailed silver">
         <div class="stat-label">Silver Tier</div>
         <div class="stat-value">${summary.silver_count}</div>
-        <div class="stat-trend"><i class="fas fa-medal" style="color: #bdc3c7; margin-right: 4px;"></i> 500-999 points</div>
+        <div class="stat-trend"><i class="fas fa-medal" style="color: var(--color-muted); margin-right: 4px;"></i> 500-999 points</div>
       </div>
         <div class="stat-card-detailed bronze">
         <div class="stat-label">Bronze Tier</div>
         <div class="stat-value">${summary.bronze_count}</div>
-        <div class="stat-trend"><i class="fas fa-medal" style="color: #cd7f32; margin-right: 4px;"></i> 0-499 points</div>
+        <div class="stat-trend"><i class="fas fa-medal" style="color: var(--color-warning); margin-right: 4px;"></i> 0-499 points</div>
       </div>
       <div class="stat-card-detailed">
         <div class="stat-label">Total Points Issued</div>
         <div class="stat-value">${summary.total_loyalty_points.toLocaleString()}</div>
-        <div class="stat-trend"><i class="fas fa-star" style="color: #f39c12; margin-right: 4px;"></i> loyalty points</div>
+        <div class="stat-trend"><i class="fas fa-star" style="color: var(--color-warning); margin-right: 4px;"></i> loyalty points</div>
       </div>
       <div class="stat-card-detailed">
         <div class="stat-label">Customer Lifetime Value</div>
         <div class="stat-value">${formatPrice(summary.avg_spent_per_customer)}</div>
-        <div class="stat-trend"><i class="fas fa-chart-line" style="color: #27ae60; margin-right: 4px;"></i> average per customer</div>
+        <div class="stat-trend"><i class="fas fa-chart-line" style="color: var(--color-success); margin-right: 4px;"></i> average per customer</div>
       </div>
     `;
   } else if (type === "staff") {
@@ -1348,7 +1348,7 @@ function renderInventoryReportCharts(reportData) {
         datasets: [
           {
             data: Object.values(stockStatus),
-            backgroundColor: ["#27ae60", "#f39c12", "#e74c3c"],
+            backgroundColor: ["#16a34a", "#d97706", "#dc2626"],
             borderWidth: 0,
             hoverOffset: 10,
           },
@@ -1409,7 +1409,7 @@ function renderInventoryReportCharts(reportData) {
             data: topValueItems.map(
               (i) => (parseFloat(i.stock) || 0) * (parseFloat(i.cost) || 0),
             ),
-            backgroundColor: "#3498db",
+            backgroundColor: "#2563eb",
             borderRadius: 6,
             barPercentage: 0.7,
             categoryPercentage: 0.8,
@@ -1482,7 +1482,7 @@ function renderCustomerReportCharts(reportData) {
         datasets: [
           {
             data: Object.values(tierData),
-            backgroundColor: ["#f1c40f", "#bdc3c7", "#cd7f32"],
+            backgroundColor: ["#d97706", "#64748b", "#1e293b"],
             borderWidth: 0,
             hoverOffset: 10,
           },
@@ -1529,7 +1529,7 @@ function renderCustomerReportCharts(reportData) {
           {
             label: "Total Spent",
             data: topCustomers.map((c) => c.total_spent || 0),
-            backgroundColor: "#f39c12",
+            backgroundColor: "#d97706",
             borderRadius: 6,
           },
         ],
@@ -1582,7 +1582,7 @@ function renderStaffReportCharts(reportData) {
           {
             label: "Sales (KSh)",
             data: staffSales.map((s) => s.sales),
-            backgroundColor: "#3498db",
+            backgroundColor: "#2563eb",
             borderRadius: 6,
           },
         ],
@@ -1614,7 +1614,7 @@ function renderStaffReportCharts(reportData) {
           {
             label: "Orders Processed",
             data: staffOrders.map((s) => s.orders),
-            backgroundColor: "#27ae60",
+            backgroundColor: "#16a34a",
             borderRadius: 6,
           },
         ],
@@ -1650,7 +1650,7 @@ function renderFinancialReportCharts(reportData) {
         datasets: [
           {
             data: Object.values(paymentData),
-            backgroundColor: ["#3498db", "#27ae60", "#f39c12", "#e74c3c"],
+            backgroundColor: ["#2563eb", "#16a34a", "#d97706", "#dc2626"],
             borderWidth: 0,
           },
         ],
@@ -1681,12 +1681,12 @@ function renderFinancialReportCharts(reportData) {
           {
             label: "Daily Revenue",
             data: dailyRevenue.map((d) => d.revenue),
-            borderColor: "#e74c3c",
-            backgroundColor: "rgba(231, 76, 60, 0.1)",
+            borderColor: "#dc2626",
+            backgroundColor: "rgba(220, 38, 38, 0.1)",
             tension: 0.4,
             fill: true,
-            pointBackgroundColor: "#e74c3c",
-            pointBorderColor: "#fff",
+            pointBackgroundColor: "#dc2626",
+            pointBorderColor: "var(--color-surface)",
             pointBorderWidth: 2,
             pointRadius: 4,
           },
@@ -2146,7 +2146,7 @@ function updateCLVInsights(summary, goldCount, silverCount, bronzeCount) {
 
   insightsContainer.innerHTML = `
     <div style="display: flex; flex-direction: column; gap: 8px;">
-      ${insights.map((insight) => `<div class="insight-item" style="padding: 8px; background: #f8f9fa; border-radius: 6px; border-left: 3px solid #3498db;">${insight}</div>`).join("")}
+      ${insights.map((insight) => `<div class="insight-item" style="padding: 8px; background: var(--color-surface-subtle); border-radius: 6px; border-left: 3px solid var(--color-primary);">${insight}</div>`).join("")}
       ${insights.length === 0 ? '<div class="empty-state empty-state--compact">Add more customer data to see insights</div>' : ""}
     </div>
   `;
@@ -2178,9 +2178,9 @@ function updateCLVStatsDisplay(summary) {
       100
     ).toFixed(1);
     if (growth > 0) {
-      avgTrendEl.innerHTML = `<span style="color: #27ae60;">↑ ${growth}% predicted growth</span>`;
+      avgTrendEl.innerHTML = `<span style="color: var(--color-success);">↑ ${growth}% predicted growth</span>`;
     } else if (growth < 0) {
-      avgTrendEl.innerHTML = `<span style="color: #e74c3c;">↓ ${Math.abs(growth)}% projected decline</span>`;
+      avgTrendEl.innerHTML = `<span style="color: var(--color-danger);">↓ ${Math.abs(growth)}% projected decline</span>`;
     } else {
       avgTrendEl.innerHTML = `per customer`;
     }
@@ -2264,13 +2264,13 @@ function renderCLVTrendsChart(monthlyTrends) {
         {
           label: "Monthly Revenue",
           data: revenueData,
-          borderColor: "#3498db",
-          backgroundColor: "rgba(52, 152, 219, 0.1)",
+          borderColor: "#2563eb",
+          backgroundColor: "rgba(37, 99, 235, 0.1)",
           tension: 0.4,
           fill: true,
           yAxisID: "y",
-          pointBackgroundColor: "#3498db",
-          pointBorderColor: "#fff",
+          pointBackgroundColor: "#2563eb",
+          pointBorderColor: "var(--color-surface)",
           pointBorderWidth: 2,
           pointRadius: 4,
           pointHoverRadius: 6,
@@ -2278,13 +2278,13 @@ function renderCLVTrendsChart(monthlyTrends) {
         {
           label: "Unique Customers",
           data: customerData,
-          borderColor: "#27ae60",
-          backgroundColor: "rgba(39, 174, 96, 0.1)",
+          borderColor: "#16a34a",
+          backgroundColor: "rgba(22, 163, 74, 0.1)",
           tension: 0.4,
           fill: true,
           yAxisID: "y1",
-          pointBackgroundColor: "#27ae60",
-          pointBorderColor: "#fff",
+          pointBackgroundColor: "#16a34a",
+          pointBorderColor: "var(--color-surface)",
           pointBorderWidth: 2,
           pointRadius: 4,
           pointHoverRadius: 6,
@@ -2292,13 +2292,13 @@ function renderCLVTrendsChart(monthlyTrends) {
         {
           label: "Avg Order Value",
           data: avgOrderData,
-          borderColor: "#f39c12",
-          backgroundColor: "rgba(243, 156, 18, 0.1)",
+          borderColor: "#d97706",
+          backgroundColor: "rgba(217, 119, 6, 0.1)",
           tension: 0.4,
           fill: true,
           yAxisID: "y",
-          pointBackgroundColor: "#f39c12",
-          pointBorderColor: "#fff",
+          pointBackgroundColor: "#d97706",
+          pointBorderColor: "var(--color-surface)",
           pointBorderWidth: 2,
           pointRadius: 4,
           pointHoverRadius: 6,
@@ -2334,13 +2334,13 @@ function renderCLVTrendsChart(monthlyTrends) {
       scales: {
         y: {
           beginAtZero: true,
-          title: { display: true, text: "Revenue (KSh)", color: "#3498db" },
+          title: { display: true, text: "Revenue (KSh)", color: "#2563eb" },
           ticks: { callback: (v) => formatPrice(v) },
         },
         y1: {
           beginAtZero: true,
           position: "right",
-          title: { display: true, text: "Customer Count", color: "#27ae60" },
+          title: { display: true, text: "Customer Count", color: "#16a34a" },
           grid: { drawOnChartArea: false },
         },
       },
@@ -2402,29 +2402,29 @@ function renderCustomerCLVModal(customer, historyData) {
         </div>
         
         <div class="clv-stats-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 25px;">
-            <div class="stat-card" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 12px; padding: 15px; text-align: center;">
+            <div class="stat-card" style="background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%); color: var(--color-surface); border-radius: 12px; padding: 15px; text-align: center;">
                 <div class="stat-label" style="font-size: 12px; opacity: 0.9;">Customer Lifetime Value</div>
                 <div class="stat-value" style="font-size: 32px; font-weight: bold;">${formatPrice(customer.totalSpent || 0)}</div>
                 <div class="stat-trend" style="font-size: 11px;">total spent</div>
             </div>
-            <div class="stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); color: white; border-radius: 12px; padding: 15px; text-align: center;">
+            <div class="stat-card" style="background: var(--color-surface-muted); color: var(--color-surface); border-radius: 12px; padding: 15px; text-align: center;">
                 <div class="stat-label" style="font-size: 12px; opacity: 0.9;">Average Order Value</div>
                 <div class="stat-value" style="font-size: 32px; font-weight: bold;">${formatPrice(avgOrderValue)}</div>
                 <div class="stat-trend" style="font-size: 11px;">per visit</div>
             </div>
-            <div class="stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); color: white; border-radius: 12px; padding: 15px; text-align: center;">
+            <div class="stat-card" style="background: var(--color-success-soft); color: var(--color-surface); border-radius: 12px; padding: 15px; text-align: center;">
                 <div class="stat-label" style="font-size: 12px; opacity: 0.9;">Visit Count</div>
                 <div class="stat-value" style="font-size: 32px; font-weight: bold;">${customer.visitCount || 0}</div>
                 <div class="stat-trend" style="font-size: 11px;">total visits</div>
             </div>
-            <div class="stat-card" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%); color: white; border-radius: 12px; padding: 15px; text-align: center;">
+            <div class="stat-card" style="background: var(--color-warning-soft); color: var(--color-surface); border-radius: 12px; padding: 15px; text-align: center;">
                 <div class="stat-label" style="font-size: 12px; opacity: 0.9;">Loyalty Points</div>
                 <div class="stat-value" style="font-size: 32px; font-weight: bold;">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
                 <div class="stat-trend" style="font-size: 11px;">points earned</div>
             </div>
         </div>
         
-        <div class="customer-info" style="background: #f8f9fa; border-radius: 12px; padding: 15px; margin-bottom: 20px;">
+        <div class="customer-info" style="background: var(--color-surface-subtle); border-radius: 12px; padding: 15px; margin-bottom: 20px;">
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px;">
                 <div><strong><i class="fas fa-phone"></i> Phone:</strong> ${escapeHtml(customer.phone || "N/A")}</div>
                 <div><strong><i class="fas fa-envelope"></i> Email:</strong> ${escapeHtml(customer.email || "N/A")}</div>
@@ -2507,12 +2507,12 @@ function renderCustomerCLVProgressionChart(clvHistory) {
         {
           label: "Customer Lifetime Value",
           data: data,
-          borderColor: "#3498db",
-          backgroundColor: "rgba(52, 152, 219, 0.1)",
+          borderColor: "#2563eb",
+          backgroundColor: "rgba(37, 99, 235, 0.1)",
           tension: 0.4,
           fill: true,
-          pointBackgroundColor: "#3498db",
-          pointBorderColor: "#fff",
+          pointBackgroundColor: "#2563eb",
+          pointBorderColor: "var(--color-surface)",
           pointBorderWidth: 2,
           pointRadius: 5,
           pointHoverRadius: 7,
@@ -2656,7 +2656,7 @@ async function showCustomerCLVDetails(customerId) {
   if (contentDiv) {
     contentDiv.innerHTML = `
             <div style="text-align: center; padding: 40px;">
-                <i class="fas fa-spinner fa-spin" style="font-size: 32px; color: #3498db;"></i>
+                <i class="fas fa-spinner fa-spin" style="font-size: 32px; color: var(--color-primary);"></i>
                 <p style="margin-top: 15px;">Loading customer analytics...</p>
             </div>
         `;
@@ -2743,8 +2743,8 @@ function renderCustomerCLVModalLocal(customer) {
 
   contentDiv.innerHTML = `
         <div class="customer-clv-header" style="text-align: center; margin-bottom: 25px;">
-            <div class="customer-avatar" style="width: 70px; height: 70px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 15px;">
-                <i class="fas fa-user" style="font-size: 32px; color: white;"></i>
+            <div class="customer-avatar" style="width: 70px; height: 70px; background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 15px;">
+                <i class="fas fa-user" style="font-size: 32px; color: var(--color-surface);"></i>
             </div>
             <h2 style="margin: 0 0 5px 0;">${escapeHtml(customer.name)}</h2>
             <div>
@@ -2754,7 +2754,7 @@ function renderCustomerCLVModalLocal(customer) {
         
         <!-- CLV Stats Grid -->
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 25px;">
-            <div class="clv-stat-card" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+            <div class="clv-stat-card" style="background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%); color: var(--color-surface); border-radius: 12px; padding: 20px; text-align: center;">
                 <div style="font-size: 12px; opacity: 0.9; margin-bottom: 8px;">
                     <i class="fas fa-chart-line"></i> Customer Lifetime Value
                 </div>
@@ -2762,7 +2762,7 @@ function renderCustomerCLVModalLocal(customer) {
                 <div style="font-size: 11px; margin-top: 5px;">total lifetime spend</div>
             </div>
             
-            <div class="clv-stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+            <div class="clv-stat-card" style="background: var(--color-surface-muted); color: var(--color-surface); border-radius: 12px; padding: 20px; text-align: center;">
                 <div style="font-size: 12px; opacity: 0.9; margin-bottom: 8px;">
                     <i class="fas fa-shopping-bag"></i> Average Order Value
                 </div>
@@ -2770,7 +2770,7 @@ function renderCustomerCLVModalLocal(customer) {
                 <div style="font-size: 11px; margin-top: 5px;">per transaction</div>
             </div>
             
-            <div class="clv-stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+            <div class="clv-stat-card" style="background: var(--color-success-soft); color: var(--color-surface); border-radius: 12px; padding: 20px; text-align: center;">
                 <div style="font-size: 12px; opacity: 0.9; margin-bottom: 8px;">
                     <i class="fas fa-calendar-check"></i> Total Visits
                 </div>
@@ -2778,7 +2778,7 @@ function renderCustomerCLVModalLocal(customer) {
                 <div style="font-size: 11px; margin-top: 5px;">times visited</div>
             </div>
             
-            <div class="clv-stat-card" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+            <div class="clv-stat-card" style="background: var(--color-warning-soft); color: var(--color-surface); border-radius: 12px; padding: 20px; text-align: center;">
                 <div style="font-size: 12px; opacity: 0.9; margin-bottom: 8px;">
                     <i class="fas fa-star"></i> Loyalty Points
                 </div>
@@ -2788,8 +2788,8 @@ function renderCustomerCLVModalLocal(customer) {
         </div>
         
         <!-- Customer Info -->
-        <div style="background: #f8f9fa; border-radius: 12px; padding: 20px; margin-bottom: 25px;">
-            <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+        <div style="background: var(--color-surface-subtle); border-radius: 12px; padding: 20px; margin-bottom: 25px;">
+            <h4 style="margin: 0 0 15px 0; color: var(--color-text-strong);">
                 <i class="fas fa-info-circle"></i> Customer Information
             </h4>
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px;">
@@ -2804,8 +2804,8 @@ function renderCustomerCLVModalLocal(customer) {
         ${
           clvProgression && clvProgression.length > 0
             ? `
-        <div style="background: white; border-radius: 12px; padding: 20px; margin-bottom: 25px; border: 1px solid #e9ecef;">
-            <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+        <div style="background: var(--color-surface); border-radius: 12px; padding: 20px; margin-bottom: 25px; border: 1px solid var(--color-border);">
+            <h4 style="margin: 0 0 15px 0; color: var(--color-text-strong);">
                 <i class="fas fa-chart-line"></i> CLV Progression Over Time
             </h4>
             <div style="height: 300px;">
@@ -2817,14 +2817,14 @@ function renderCustomerCLVModalLocal(customer) {
         }
         
         <!-- Purchase History -->
-        <div style="background: white; border-radius: 12px; padding: 20px; margin-bottom: 25px; border: 1px solid #e9ecef;">
-            <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+        <div style="background: var(--color-surface); border-radius: 12px; padding: 20px; margin-bottom: 25px; border: 1px solid var(--color-border);">
+            <h4 style="margin: 0 0 15px 0; color: var(--color-text-strong);">
                 <i class="fas fa-history"></i> Purchase History
             </h4>
             <div style="overflow-x: auto; max-height: 300px;">
                 <table style="width: 100%; border-collapse: collapse;">
                     <thead>
-                        <tr style="background: #f8f9fa;">
+                        <tr style="background: var(--color-surface-subtle);">
                             <th style="padding: 10px; text-align: left;">Date</th>
                             <th style="padding: 10px; text-align: right;">Amount</th>
                             <th style="padding: 10px; text-align: right;">Running CLV</th>
@@ -2838,8 +2838,8 @@ function renderCustomerCLVModalLocal(customer) {
         </div>
         
         <!-- CLV Insights -->
-        <div style="background: #e8f5e9; border-radius: 12px; padding: 20px; border-left: 4px solid #27ae60;">
-            <h4 style="margin: 0 0 10px 0; color: #2c3e50;">
+        <div style="background: var(--color-success-soft); border-radius: 12px; padding: 20px; border-left: 4px solid var(--color-success);">
+            <h4 style="margin: 0 0 10px 0; color: var(--color-text-strong);">
                 <i class="fas fa-lightbulb"></i> CLV Insights & Recommendations
             </h4>
             <ul style="margin: 0; padding-left: 20px;">
@@ -2999,13 +2999,13 @@ function renderCLVProgressionChart(clvProgression) {
         {
           label: "Customer Lifetime Value (KSh)",
           data: data,
-          borderColor: "#3498db",
-          backgroundColor: "rgba(52, 152, 219, 0.1)",
+          borderColor: "#2563eb",
+          backgroundColor: "rgba(37, 99, 235, 0.1)",
           borderWidth: 3,
           tension: 0.4,
           fill: true,
-          pointBackgroundColor: "#3498db",
-          pointBorderColor: "#fff",
+          pointBackgroundColor: "#2563eb",
+          pointBorderColor: "var(--color-surface)",
           pointBorderWidth: 2,
           pointRadius: 5,
           pointHoverRadius: 7,
@@ -3063,11 +3063,11 @@ function generateCustomerInsights(
   // Tier progression insight
   if (pointsToNextTier > 0) {
     insights.push(
-      `<i class="fas fa-money-bill-wave" style="color: #27ae60; margin-right: 5px;"></i> Spend ${formatPrice(amountToNextTier)} more to reach ${pointsToNextTier <= 500 ? "Silver" : "Gold"} tier and unlock higher discounts!`,
+      `<i class="fas fa-money-bill-wave" style="color: var(--color-success); margin-right: 5px;"></i> Spend ${formatPrice(amountToNextTier)} more to reach ${pointsToNextTier <= 500 ? "Silver" : "Gold"} tier and unlock higher discounts!`,
     );
   } else {
     insights.push(
-      `<i class="fas fa-trophy" style="color: #f1c40f; margin-right: 5px;"></i> Congratulations! You've reached Gold tier with maximum 10% discount on all orders!`,
+      `<i class="fas fa-trophy" style="color: var(--color-warning); margin-right: 5px;"></i> Congratulations! You've reached Gold tier with maximum 10% discount on all orders!`,
     );
   }
 
@@ -3179,16 +3179,18 @@ function printCustomerCLVReport() {
         <head>
             <title>Customer Lifetime Value Report</title>
             <style>
+                /* Separate print document: repeat the palette. */
+                :root { --color-primary: #2563eb; --color-success: #16a34a; --color-danger: #dc2626; --color-warning: #d97706; --color-header: #f08a24; --color-sidebar: #1e293b; --color-sidebar-deep: #0f172a; --color-surface: #ffffff; --color-surface-page: #f8fafc; --color-surface-subtle: #fafbfc; --color-surface-muted: color-mix(in srgb, #e2e8f0 45%, #ffffff); --color-text: #1e293b; --color-text-strong: #0f172a; --color-muted: #64748b; --color-border: #e2e8f0; }
                 body { font-family: Arial, sans-serif; margin: 40px; }
-                h1 { color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 10px; }
+                h1 { color: var(--color-text-strong); border-bottom: 2px solid var(--color-primary); padding-bottom: 10px; }
                 .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; margin: 20px 0; }
-                .stat-card { background: #f8f9fa; padding: 15px; border-radius: 8px; text-align: center; }
-                .stat-value { font-size: 24px; font-weight: bold; color: #2c3e50; }
+                .stat-card { background: var(--color-surface-subtle); padding: 15px; border-radius: 8px; text-align: center; }
+                .stat-value { font-size: 24px; font-weight: bold; color: var(--color-text-strong); }
                 table { width: 100%; border-collapse: collapse; margin: 20px 0; }
-                th, td { padding: 10px; border: 1px solid #ddd; text-align: left; }
-                th { background: #34495e; color: white; }
+                th, td { padding: 10px; border: 1px solid var(--color-border); text-align: left; }
+                th { background: var(--color-sidebar); color: var(--color-surface); }
                 .text-right { text-align: right; }
-                .footer { margin-top: 40px; text-align: center; color: #7f8c8d; font-size: 12px; }
+                .footer { margin-top: 40px; text-align: center; color: var(--color-muted); font-size: 12px; }
                 @media print {
                     body { margin: 20px; }
                     button { display: none; }
@@ -3682,20 +3684,20 @@ function openGranularPermissionsModal(user, currentPermissions) {
                     <button class="close" onclick="closeGranularPermissionsModal()">&times;</button>
                 </div>
                 <div class="modal-body">
-                    <div class="role-presets" style="background: #f8f9fa; border-radius: 8px; padding: 15px; margin-bottom: 20px;">
+                    <div class="role-presets" style="background: var(--color-surface-subtle); border-radius: 8px; padding: 15px; margin-bottom: 20px;">
                         <h4 style="margin: 0 0 10px 0;"><i class="fas fa-bolt"></i> Quick Role Presets</h4>
-                        <p style="font-size: 12px; color: #7f8c8d; margin-bottom: 10px;">Click a preset to quickly assign all permissions for that role:</p>
+                        <p style="font-size: 12px; color: var(--color-muted); margin-bottom: 10px;">Click a preset to quickly assign all permissions for that role:</p>
                         <div style="display: flex; flex-wrap: wrap; gap: 10px;">
-                            <button class="btn-sm" onclick="applyRolePresetToPermissions('admin')" style="background: #e74c3c; color: white;">Admin (Full Access)</button>
-                            <button class="btn-sm" onclick="applyRolePresetToPermissions('manager')" style="background: #f39c12; color: white;">Manager</button>
-                            <button class="btn-sm" onclick="applyRolePresetToPermissions('supervisor')" style="background: #9b59b6; color: white;">Supervisor</button>
-                            <button class="btn-sm" onclick="applyRolePresetToPermissions('cashier')" style="background: #3498db; color: white;">Cashier</button>
-                            <button class="btn-sm" onclick="applyRolePresetToPermissions('cashier_senior')" style="background: #2980b9; color: white;">Senior Cashier</button>
-                            <button class="btn-sm" onclick="applyRolePresetToPermissions('cook')" style="background: #27ae60; color: white;">Cook</button>
-                            <button class="btn-sm" onclick="applyRolePresetToPermissions('chef')" style="background: #1e8449; color: white;">Chef</button>
-                            <button class="btn-sm" onclick="applyRolePresetToPermissions('waiter')" style="background: #e67e22; color: white;">Waiter</button>
-                            <button class="btn-sm" onclick="applyRolePresetToPermissions('stock_manager')" style="background: #16a085; color: white;">Stock Manager</button>
-                            <button class="btn-sm" onclick="applyRolePresetToPermissions('accountant')" style="background: #7f8c8d; color: white;">Accountant</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('admin')" style="background: var(--color-danger); color: var(--color-surface);">Admin (Full Access)</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('manager')" style="background: var(--color-warning); color: var(--color-surface);">Manager</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('supervisor')" style="background: var(--color-muted); color: var(--color-surface);">Supervisor</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('cashier')" style="background: var(--color-primary); color: var(--color-surface);">Cashier</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('cashier_senior')" style="background: var(--color-primary-hover); color: var(--color-surface);">Senior Cashier</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('cook')" style="background: var(--color-success); color: var(--color-surface);">Cook</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('chef')" style="background: var(--color-success-strong); color: var(--color-surface);">Chef</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('waiter')" style="background: var(--color-warning); color: var(--color-surface);">Waiter</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('stock_manager')" style="background: var(--color-success); color: var(--color-surface);">Stock Manager</button>
+                            <button class="btn-sm" onclick="applyRolePresetToPermissions('accountant')" style="background: var(--color-muted); color: var(--color-surface);">Accountant</button>
                         </div>
                     </div>
                     
@@ -3712,10 +3714,10 @@ function openGranularPermissionsModal(user, currentPermissions) {
   // Generate permission sections
   for (const [categoryKey, category] of Object.entries(permissionCategories)) {
     modalHtml += `
-            <div class="permission-category" style="border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden;">
-                <div class="category-header" style="display: flex; align-items: center; padding: 12px 15px; background: #f8f9fa; cursor: pointer;" onclick="toggleCategorySection('${categoryKey}')">
+            <div class="permission-category" style="border: 1px solid var(--color-border); border-radius: 8px; overflow: hidden;">
+                <div class="category-header" style="display: flex; align-items: center; padding: 12px 15px; background: var(--color-surface-subtle); cursor: pointer;" onclick="toggleCategorySection('${categoryKey}')">
                     <i class="fas fa-chevron-right" style="transition: transform 0.2s; width: 20px;"></i>
-                    <i class="fas ${category.icon}" style="width: 30px; color: #3498db;"></i>
+                    <i class="fas ${category.icon}" style="width: 30px; color: var(--color-primary);"></i>
                     <strong style="flex: 1;">${category.name}</strong>
                     <label class="category-select-all" style="display: flex; align-items: center; gap: 5px; font-size: 12px;">
                         <input type="checkbox" onchange="toggleCategoryPermissions('${categoryKey}', this.checked)">
@@ -3732,7 +3734,7 @@ function openGranularPermissionsModal(user, currentPermissions) {
                 <label class="permission-item" style="display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 4px; cursor: pointer; transition: background 0.2s;">
                     <input type="checkbox" data-perm="${permKey}" ${isChecked ? "checked" : ""} style="width: 16px; height: 16px;">
                     <span style="flex: 1; font-size: 13px;">${permLabel}</span>
-                    <code style="font-size: 10px; color: #95a5a6; background: #f1f3f5; padding: 2px 4px; border-radius: 3px;">${permKey}</code>
+                    <code style="font-size: 10px; color: var(--color-muted); background: var(--color-surface-muted); padding: 2px 4px; border-radius: 3px;">${permKey}</code>
                 </label>
             `;
     }
@@ -3761,7 +3763,7 @@ function openGranularPermissionsModal(user, currentPermissions) {
   setTimeout(() => {
     document.querySelectorAll(".permission-item").forEach((item) => {
       item.addEventListener("mouseenter", () => {
-        item.style.backgroundColor = "#e8f4fd";
+        item.style.backgroundColor = "var(--color-primary-soft)";
       });
       item.addEventListener("mouseleave", () => {
         item.style.backgroundColor = "";
@@ -4308,23 +4310,23 @@ async function loadTablesForSelection() {
         let statusClass = "table-available";
         let statusText = "Available";
         let statusIcon = "🟢";
-        let bgColor = "#e8f5e9";
+        let bgColor = "var(--color-success-soft)";
 
         if (isOccupied) {
           statusClass = "table-occupied";
           statusText = "Occupied";
           statusIcon = "🔴";
-          bgColor = "#ffebee";
+          bgColor = "var(--color-danger-soft)";
         } else if (isReserved) {
           statusClass = "table-reserved";
           statusText = "Reserved";
           statusIcon = "🟡";
-          bgColor = "#fff3e0";
+          bgColor = "var(--color-warning-soft)";
         } else if (isCleaning) {
           statusClass = "table-cleaning";
           statusText = "Cleaning";
           statusIcon = "🧹";
-          bgColor = "#e3f2fd";
+          bgColor = "var(--color-primary-soft)";
         }
 
         const isSelected = selectedTableId === table.id;

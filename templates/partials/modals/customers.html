@@ -52,11 +52,11 @@
                     <div style="flex: 2; min-width: 300px;">
                         <div style="display: flex; gap: 10px;">
                             <div style="position: relative; flex: 1;">
-                                <i class="fas fa-search" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #95a5a6; z-index: 1; pointer-events: none;"></i>
+                                <i class="fas fa-search" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--color-muted); z-index: 1; pointer-events: none;"></i>
                                 <input type="text" id="customer-management-search" class="form-control" 
                                     placeholder="Search by name, phone, or email..." 
                                     onkeyup="searchManagementCustomers()"
-                                    style="padding-left: 35px; border-radius: 8px; border: 1px solid #ddd;">
+                                    style="padding-left: 35px; border-radius: 8px; border: 1px solid var(--color-border);">
                             </div>
                             <button class="btn btn-primary" onclick="showAddCustomerModal()" style="white-space: nowrap;">
                                 <i class="fas fa-user-plus"></i> Add Customer
@@ -68,19 +68,19 @@
                     </div>
                 
                     <!-- Quick Stats -->
-                    <div style="display: flex; gap: 15px; background: #f8f9fa; padding: 8px 16px; border-radius: 40px;">
-                        <span><i class="fas fa-users" style="color: #3498db;"></i> <strong id="total-customers-stat">0</strong></span>
-                        <span><i class="fas fa-crown" style="color: #f1c40f;"></i> <span id="gold-stat-count">0</span></span>
-                        <span><i class="fas fa-medal" style="color: #bdc3c7;"></i> <span id="silver-stat-count">0</span></span>
-                        <span><i class="fas fa-medal" style="color: #cd7f32;"></i> <span id="bronze-stat-count">0</span></span>
+                    <div style="display: flex; gap: 15px; background: var(--color-surface-subtle); padding: 8px 16px; border-radius: 40px;">
+                        <span><i class="fas fa-users" style="color: var(--color-primary);"></i> <strong id="total-customers-stat">0</strong></span>
+                        <span><i class="fas fa-crown" style="color: var(--color-warning);"></i> <span id="gold-stat-count">0</span></span>
+                        <span><i class="fas fa-medal" style="color: var(--color-muted);"></i> <span id="silver-stat-count">0</span></span>
+                        <span><i class="fas fa-medal" style="color: var(--color-warning);"></i> <span id="bronze-stat-count">0</span></span>
                     </div>
                 </div>
             
                 <!-- Customers Table -->
-                <div style="overflow-x: auto; border-radius: 12px; border: 1px solid #e9ecef; background: white;">
+                <div style="overflow-x: auto; border-radius: 12px; border: 1px solid var(--color-border); background: var(--color-surface);">
                     <table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 900px;">
                         <thead>
-                            <tr style="background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%); color: white;">
+                            <tr style="background: linear-gradient(135deg, var(--color-sidebar-deep) 0%, var(--color-sidebar) 100%); color: var(--color-surface);">
                                 <th style="padding: 14px 16px; text-align: left; width: 20%;">Customer</th>
                                 <th style="padding: 14px 16px; text-align: left; width: 20%;">Contact</th>
                                 <th style="padding: 14px 16px; text-align: center; width: 10%;">Points</th>
@@ -91,9 +91,9 @@
                                 <th style="padding: 14px 16px; text-align: center; width: 10%;">Actions</th>
                             </tr>
                         </thead>
-                        <tbody id="customers-table-body" style="background: white;">
+                        <tbody id="customers-table-body" style="background: var(--color-surface);">
                             <tr>
-                                <td colspan="8" style="text-align: center; padding: 60px 20px; color: #95a5a6;">
+                                <td colspan="8" style="text-align: center; padding: 60px 20px; color: var(--color-muted);">
                                     <i class="fas fa-spinner fa-spin" style="font-size: 32px; margin-bottom: 15px; display: block;"></i>
                                     Loading customers...
                                 </td>
@@ -111,7 +111,7 @@
                         </div>
                         <div class="modal-body" id="customer-clv-content">
                             <div style="text-align: center; padding: 40px;">
-                                <i class="fas fa-spinner fa-spin" style="font-size: 32px; color: #3498db;"></i>
+                                <i class="fas fa-spinner fa-spin" style="font-size: 32px; color: var(--color-primary);"></i>
                                 <p style="margin-top: 15px;">Loading customer analytics...</p>
                             </div>
                         </div>
@@ -124,7 +124,7 @@
                     </div>
                 </div>
             </div>
-            <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 15px 20px; border-top: 1px solid #e9ecef;">
+            <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 15px 20px; border-top: 1px solid var(--color-border);">
                 <button class="btn btn-secondary" onclick="closeCustomerManagementModal()">Close</button>
             </div>
         </div>
@@ -141,7 +141,7 @@
         </div>
         <div class="modal-body" id="customer-360-content">
             <div style="text-align: center; padding: 60px;">
-                <i class="fas fa-spinner fa-spin" style="font-size: 48px; color: #3498db;"></i>
+                <i class="fas fa-spinner fa-spin" style="font-size: 48px; color: var(--color-primary);"></i>
                 <p style="margin-top: 20px;">Loading customer profile...</p>
             </div>
         </div>
@@ -328,7 +328,7 @@
             </div>
         </div>
         <div class="modal-footer">
-            <button class="btn btn-primary" onclick="closePosCustomerModal()"><span data-i18n="done">Done</span></button>
+            <button class="btn btn-secondary" onclick="closePosCustomerModal()"><span data-i18n="done">Done</span></button>
         </div>
     </div>
 </div>

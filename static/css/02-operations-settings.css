@@ -55,18 +55,18 @@
 }
 
 .stat-badge.new {
-  background: #e3f2fd;
-  color: #1976d2;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
 }
 
 .stat-badge.preparing {
-  background: #fff3e0;
-  color: #f57c00;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
 }
 
 .stat-badge.ready {
-  background: #e8f5e9;
-  color: #388e3c;
+  background: var(--color-success-soft);
+  color: var(--color-success-strong);
 }
 
 .kitchen-grid {
@@ -76,15 +76,15 @@
 }
 
 .kitchen-order-card {
-  background: white;
+  background: var(--color-surface);
   border-radius: 12px;
   padding: 15px;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
-  border-left: 5px solid var(--primary);
+  border-left: 5px solid var(--color-border);
 }
 
 .kitchen-order-card.new {
-  border-left-color: var(--secondary);
+  border-left-color: var(--color-muted);
 }
 
 .kitchen-order-card.preparing {
@@ -101,13 +101,14 @@
   align-items: center;
   margin-bottom: 10px;
   padding-bottom: 10px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .kitchen-order-table {
   font-weight: bold;
-  background: var(--primary);
-  color: white;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
   padding: 4px 12px;
   border-radius: 20px;
   font-size: 12px;
@@ -129,8 +130,8 @@
 .kitchen-order-footer {
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px dashed #dee2e6;
-  color: #7f8c8d;
+  border-top: 1px dashed var(--color-border);
+  color: var(--color-muted);
   font-size: 12px;
 }
 
@@ -176,7 +177,7 @@
 }
 
 .stat-card {
-  background: white;
+  background: var(--color-surface);
   border-radius: 12px;
   padding: 20px;
   text-align: center;
@@ -199,7 +200,7 @@
 }
 
 .inventory-table-container {
-  background: white;
+  background: var(--color-surface);
   border-radius: 12px;
   padding: 20px;
   overflow-x: auto;
@@ -214,19 +215,19 @@
 .inventory-table th {
   text-align: left;
   padding: 12px;
-  background: #f8f9fa;
+  background: var(--color-surface-subtle);
   font-weight: 600;
   color: var(--dark);
 }
 
 .inventory-table td {
   padding: 12px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .badge-success {
-  background: #e8f5e9;
-  color: #388e3c;
+  background: var(--color-success-soft);
+  color: var(--color-success-strong);
   padding: 4px 8px;
   border-radius: 12px;
   font-size: 11px;
@@ -234,8 +235,8 @@
 }
 
 .badge-warning {
-  background: #fff3e0;
-  color: #f57c00;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
   padding: 4px 8px;
   border-radius: 12px;
   font-size: 11px;
@@ -243,8 +244,8 @@
 }
 
 .badge-danger {
-  background: #ffebee;
-  color: #d32f2f;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
   padding: 4px 8px;
   border-radius: 12px;
   font-size: 11px;
@@ -257,9 +258,9 @@
 }
 
 .delete-btn {
-  background: #ffebee;
-  color: #e74c3c;
-  border: 1px solid #ffcdd2;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  border: 1px solid var(--color-danger-soft-strong);
   padding: 5px 10px;
   border-radius: 4px;
   cursor: pointer;
@@ -267,12 +268,12 @@
 }
 
 .delete-btn:hover {
-  background: #e74c3c;
-  color: white;
+  background: var(--color-danger);
+  color: var(--color-surface);
 }
 
 .warning-icon {
-  color: #e74c3c;
+  color: var(--color-danger);
   margin-right: 5px;
   font-size: 14px;
 }
@@ -293,7 +294,7 @@
 
 .report-controls select {
   padding: 8px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   font-size: 14px;
 }
@@ -305,7 +306,7 @@
 }
 
 .report-card {
-  background: white;
+  background: var(--color-surface);
   border-radius: 12px;
   padding: 20px;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
@@ -320,12 +321,12 @@
 .stat-item {
   text-align: center;
   padding: 15px;
-  background: #f8f9fa;
+  background: var(--color-surface-subtle);
   border-radius: 8px;
 }
 
 .stat-item .stat-label {
-  color: #7f8c8d;
+  color: var(--color-muted);
   font-size: 12px;
   margin-bottom: 5px;
 }
@@ -355,7 +356,7 @@
 .report-table th {
   text-align: left;
   padding: 12px;
-  background: #f8f9fa;
+  background: var(--color-surface-subtle);
   font-weight: 600;
   color: var(--dark);
   border-bottom: 2px solid var(--secondary);
@@ -363,7 +364,7 @@
 
 .report-table td {
   padding: 10px 12px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .revenue-positive {
@@ -380,7 +381,7 @@
 }
 
 .settings-card {
-  background: white;
+  background: var(--color-surface);
   border-radius: 12px;
   padding: 20px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
@@ -400,7 +401,7 @@
   gap: 15px;
   margin-bottom: 15px;
   padding-bottom: 15px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .settings-card-header i {
@@ -415,7 +416,7 @@
 }
 
 .settings-card-body p {
-  color: #7f8c8d;
+  color: var(--color-muted);
   margin-bottom: 20px;
   font-size: 14px;
   line-height: 1.5;
@@ -444,7 +445,7 @@
 
 .modal-content {
   position: relative;
-  background: white;
+  background: var(--color-surface);
   border-radius: var(--radius-xl);
   width: 90%;
   max-width: 500px;
@@ -491,9 +492,11 @@ body.modal-open {
   }
 }
 
+/* Section-header role: every modal/panel header uses the same orange band. */
 .modal-header {
   padding: var(--spacing-lg) var(--spacing-xl);
-  color: white;
+  background: var(--color-header);
+  color: var(--color-text-strong);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -510,7 +513,7 @@ body.modal-open {
   cursor: pointer;
   background: none;
   border: none;
-  color: white;
+  color: var(--color-text-strong);
 }
 
 .close:hover {
@@ -528,7 +531,7 @@ body.modal-open {
   justify-content: flex-end;
   gap: var(--spacing-sm);
   padding: var(--spacing-lg) var(--spacing-xl);
-  border-top: 1px solid #e0e0e0;
+  border-top: 1px solid var(--color-border);
 }
 
 /* Form Styles */
@@ -552,7 +555,7 @@ body.modal-open {
 .form-control {
   width: 100%;
   padding: 8px 12px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   font-size: var(--font-size-sm);
   box-sizing: border-box;
@@ -582,7 +585,7 @@ body.modal-open {
 .input-hint {
   display: block;
   font-size: var(--font-size-xs);
-  color: #7f8c8d;
+  color: var(--color-muted);
   margin-top: var(--spacing-xs);
 }
 
@@ -598,7 +601,7 @@ body.modal-open {
 
 .permission-preview {
   padding: 8px;
-  background: #f8f9fa;
+  background: var(--color-surface-subtle);
   border-radius: 6px;
   min-height: 38px;
 }
@@ -613,28 +616,28 @@ body.modal-open {
 }
 
 .permission-badge.pos {
-  background: #e3f2fd;
-  color: #1976d2;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 
 .permission-badge.kitchen {
-  background: #fff3e0;
-  color: #f57c00;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
 }
 
 .permission-badge.inventory {
-  background: #e8f5e9;
-  color: #388e3c;
+  background: var(--color-success-soft);
+  color: var(--color-success-strong);
 }
 
 .permission-badge.reports {
-  background: #fce4ec;
-  color: #c2185b;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
 }
 
 .permission-badge.admin {
-  background: #ede7f6;
-  color: #5e35b1;
+  background: var(--color-surface-muted);
+  color: var(--color-muted);
 }
 
 .user-management-divider {
@@ -650,14 +653,14 @@ body.modal-open {
   left: 0;
   right: 0;
   height: 1px;
-  background: #e0e0e0;
+  background: var(--color-border);
 }
 
 .user-management-divider span {
   position: relative;
-  background: white;
+  background: var(--color-surface);
   padding: 0 20px;
-  color: #7f8c8d;
+  color: var(--color-muted);
   font-size: 14px;
 }
 
@@ -671,11 +674,11 @@ body.modal-open {
   justify-content: space-between;
   align-items: center;
   padding: 15px;
-  border-bottom: 1px solid #e0e0e0;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .user-item:hover {
-  background: #f8f9fa;
+  background: var(--color-surface-subtle);
 }
 
 .user-item-info {
@@ -695,7 +698,7 @@ body.modal-open {
 }
 
 .user-item-pin {
-  color: #7f8c8d;
+  color: var(--color-muted);
 }
 
 .user-item-role {
@@ -732,14 +735,14 @@ body.modal-open {
   left: 0;
   right: 0;
   height: 1px;
-  background: #e0e0e0;
+  background: var(--color-border);
 }
 
 .menu-management-divider span {
   position: relative;
-  background: white;
+  background: var(--color-surface);
   padding: 0 20px;
-  color: #7f8c8d;
+  color: var(--color-muted);
   font-size: 14px;
 }
 
@@ -753,7 +756,7 @@ body.modal-open {
   justify-content: space-between;
   align-items: center;
   padding: 12px;
-  border-bottom: 1px solid #e0e0e0;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .menu-item-info {
@@ -768,7 +771,7 @@ body.modal-open {
 
 .menu-item-category {
   font-size: 12px;
-  color: #7f8c8d;
+  color: var(--color-muted);
 }
 
 .menu-item-price {
@@ -779,7 +782,7 @@ body.modal-open {
 
 /* Payment Modal Styles */
 .payment-order-summary {
-  background: #f8f9fa;
+  background: var(--color-surface-subtle);
   padding: 15px;
   border-radius: 8px;
   margin-bottom: 20px;
@@ -796,11 +799,11 @@ body.modal-open {
   justify-content: space-between;
   padding: 5px 0;
   font-size: 14px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .payment-totals {
-  border-top: 2px solid #dee2e6;
+  border-top: 2px solid var(--color-border);
   padding-top: 10px;
 }
 
@@ -817,7 +820,7 @@ body.modal-open {
   color: var(--dark);
   margin-top: 5px;
   padding-top: 5px;
-  border-top: 1px solid #dee2e6;
+  border-top: 1px solid var(--color-border);
 }
 
 .payment-methods {
@@ -829,8 +832,8 @@ body.modal-open {
 
 .payment-method-btn {
   padding: 12px;
-  border: 2px solid #dee2e6;
-  background: white;
+  border: 2px solid var(--color-border);
+  background: var(--color-surface);
   border-radius: 8px;
   cursor: pointer;
   display: flex;
@@ -842,11 +845,11 @@ body.modal-open {
 
 .payment-method-btn.active {
   border-color: var(--primary);
-  background: #e8f0fe;
+  background: var(--color-primary-soft);
 }
 
 .payment-fields {
-  background: #f8f9fa;
+  background: var(--color-surface-subtle);
   padding: 15px;
   border-radius: 8px;
   margin-bottom: 20px;
@@ -857,11 +860,11 @@ body.modal-open {
   gap: 15px;
   margin-bottom: 15px;
   font-size: 24px;
-  color: #6c757d;
+  color: var(--color-muted);
 }
 
 .tip-section {
-  border-top: 1px solid #dee2e6;
+  border-top: 1px solid var(--color-border);
   padding-top: 15px;
 }
 
@@ -873,8 +876,8 @@ body.modal-open {
 
 .tip-btn {
   padding: 8px 16px;
-  border: 1px solid #dee2e6;
-  background: white;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
   border-radius: 20px;
   cursor: pointer;
   transition: all 0.3s;
@@ -882,14 +885,14 @@ body.modal-open {
 
 .tip-btn:hover {
   background: var(--primary);
-  color: white;
+  color: var(--color-surface);
 }
 
 /* Inventory Suggestions */
 .inventory-suggestions {
   margin-bottom: 20px;
   padding: 15px;
-  background: #e8f4fd;
+  background: var(--color-primary-soft);
   border-radius: 8px;
   border-left: 4px solid var(--secondary);
 }

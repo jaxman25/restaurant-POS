@@ -33,11 +33,11 @@
                     </div>
                 
                     <!-- Recipe Ingredients Section (NEW) -->
-                    <div class="recipe-section" id="new-item-recipe-section" style="margin-top: 15px; padding: 15px; background: #f8f9fa; border-radius: 8px;">
-                        <h5 style="margin: 0 0 10px 0; color: #2c3e50;">
+                    <div class="recipe-section" id="new-item-recipe-section" style="margin-top: 15px; padding: 15px; background: var(--color-surface-subtle); border-radius: 8px;">
+                        <h5 style="margin: 0 0 10px 0; color: var(--color-text-strong);">
                             <i class="fas fa-list-ul"></i> Recipe Ingredients (Optional)
                         </h5>
-                        <p style="font-size: 12px; color: #7f8c8d; margin-bottom: 10px;">
+                        <p style="font-size: 12px; color: var(--color-muted); margin-bottom: 10px;">
                             Add ingredients that make up this menu item. These will be deducted from inventory when sold.
                         </p>
                     
@@ -63,7 +63,7 @@
                                 <label style="font-size: 12px;">Unit</label>
                                 <input type="text" id="new-item-ingredient-unit" class="form-control" placeholder="Unit" style="font-size: 13px;" readonly>
                             </div>
-                            <button type="button" class="btn-sm btn-primary" onclick="addIngredientToNewItem()" style="margin-bottom: 0;">
+                            <button type="button" class="btn-sm btn-secondary" onclick="addIngredientToNewItem()" style="margin-bottom: 0;">
                                 <i class="fas fa-plus"></i> Add
                             </button>
                         </div>

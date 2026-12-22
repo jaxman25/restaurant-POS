@@ -446,29 +446,29 @@ function displayMenuItems(items) {
       ? '<span class="badge-success" style="margin-left: 8px;"><i class="fas fa-check"></i> Recipe Ready</span>'
       : '<span class="badge-warning" style="margin-left: 8px;"><i class="fas fa-exclamation-triangle"></i> No Recipe</span>';
 
-    html += `<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border: 1px solid #e0e0e0; border-radius: 8px;" data-item-id="${item.id}">`;
+    html += `<div style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 8px;" data-item-id="${item.id}">`;
     html += '<div style="display: flex; align-items: center; gap: 15px;">';
     html +=
-      '<div style="width: 40px; height: 40px; background: #e8f5e9; border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
+      '<div style="width: 40px; height: 40px; background: var(--color-success-soft); border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
     html +=
-      '<i class="fas fa-utensils" style="color: #27ae60; font-size: 20px;"></i>';
+      '<i class="fas fa-utensils" style="color: var(--color-success); font-size: 20px;"></i>';
     html += "</div>";
     html += "<div>";
-    html += `<div style="font-weight: 600; font-size: 16px; color: #2c3e50;">${safeName}${recipeBadge}</div>`;
+    html += `<div style="font-weight: 600; font-size: 16px; color: var(--color-text-strong);">${safeName}${recipeBadge}</div>`;
     html += '<div style="display: flex; gap: 10px; margin-top: 4px;">';
-    html += `<span style="background: #e3f2fd; color: #1976d2; padding: 2px 8px; border-radius: 12px; font-size: 12px;">${safeCategory}</span>`;
+    html += `<span style="background: var(--color-primary-soft); color: var(--color-primary); padding: 2px 8px; border-radius: 12px; font-size: 12px;">${safeCategory}</span>`;
     if (hasRecipe) {
-      html += `<span style="color: #7f8c8d; font-size: 12px;"><i class="fas fa-list-ul"></i> ${item.ingredient_count} ingredients</span>`;
+      html += `<span style="color: var(--color-muted); font-size: 12px;"><i class="fas fa-list-ul"></i> ${item.ingredient_count} ingredients</span>`;
     }
     html += "</div>";
     html += "</div>";
     html += "</div>";
     html += '<div style="display: flex; align-items: center; gap: 20px;">';
-    html += `<span style="font-weight: bold; color: #27ae60; font-size: 20px;">${safePrice}</span>`;
+    html += `<span style="font-weight: bold; color: var(--color-success); font-size: 20px;">${safePrice}</span>`;
     html += `<button class="btn-sm btn-info recipe-menu-item-btn" data-recipe-item-id="${item.id}" data-recipe-item-name="${safeName}" title="Manage Recipe">`;
     html += '<i class="fas fa-list-ul"></i> Recipe';
     html += "</button>";
-    html += `<button class="delete-menu-item-btn" data-delete-item-id="${item.id}" data-item-name="${safeName}" style="padding: 8px 12px; background: #ffebee; color: #e74c3c; border: 1px solid #ffcdd2; border-radius: 4px; cursor: pointer;">`;
+    html += `<button class="delete-menu-item-btn" data-delete-item-id="${item.id}" data-item-name="${safeName}" style="padding: 8px 12px; background: var(--color-danger-soft); color: var(--color-danger); border: 1px solid var(--color-danger-soft-strong); border-radius: 4px; cursor: pointer;">`;
     html += '<i class="fas fa-trash"></i>';
     html += "</button>";
     html += "</div>";
@@ -1187,7 +1187,7 @@ function createRestoreModal() {
                 
                 <div id="restore-preview" style="margin-top: 20px; display: none;">
                     <h4>Backup Summary:</h4>
-                    <div id="restore-summary" style="background: #f8f9fa; padding: 15px; border-radius: 8px;"></div>
+                    <div id="restore-summary" style="background: var(--color-surface-subtle); padding: 15px; border-radius: 8px;"></div>
                 </div>
             </div>
             <div class="modal-footer">
@@ -1271,7 +1271,7 @@ function previewBackup(file) {
                     <div><strong>Audit Logs:</strong></div>
                     <div>${counts.auditLogs}</div>
                 </div>
-                <p style="color: #e74c3c; margin-top: 15px; font-weight: bold;">
+                <p style="color: var(--color-danger); margin-top: 15px; font-weight: bold;">
                     ⚠️ This will replace ALL current data!
                 </p>
             `;

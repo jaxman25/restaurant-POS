@@ -56,7 +56,7 @@
                 </div>
                 
                 <!-- Preview with conversion -->
-                <div class="form-group" style="margin-top: 15px; padding: 10px; background: #f8f9fa; border-radius: 5px;">
+                <div class="form-group" style="margin-top: 15px; padding: 10px; background: var(--color-surface-subtle); border-radius: 5px;">
                     <label data-i18n="preview">Preview (1000 KES):</label>
                     <div style="font-size: 18px; font-weight: bold; text-align: center;" id="currency-preview">KSh 1,000.00</div>
                 </div>
@@ -79,20 +79,20 @@
                 <div class="form-group">
                     <label data-i18n="selectLanguage">Select System Language</label>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-top: 15px;">
-                        <div class="language-option" onclick="selectLanguage('en')" style="cursor: pointer; padding: 15px; border: 2px solid #ddd; border-radius: 8px; text-align: center;" id="lang-option-en">
-                            <div style="font-size: 48px; margin-bottom: 10px;"><i class="fas fa-language" style="color: #1a5d9c;"></i></div>
+                        <div class="language-option" onclick="selectLanguage('en')" style="cursor: pointer; padding: 15px; border: 2px solid var(--color-border); border-radius: 8px; text-align: center;" id="lang-option-en">
+                            <div style="font-size: 48px; margin-bottom: 10px;"><i class="fas fa-language" style="color: var(--color-primary);"></i></div>
                             <div style="font-weight: bold;">English</div>
-                            <div style="font-size: 12px; color: #7f8c8d;">English</div>
+                            <div style="font-size: 12px; color: var(--color-muted);">English</div>
                         </div>
-                        <div class="language-option" onclick="selectLanguage('sw')" style="cursor: pointer; padding: 15px; border: 2px solid #ddd; border-radius: 8px; text-align: center;" id="lang-option-sw">
-                            <div style="font-size: 48px; margin-bottom: 10px;"><i class="fas fa-flag-checkered" style="color: #000000;"></i></div>
+                        <div class="language-option" onclick="selectLanguage('sw')" style="cursor: pointer; padding: 15px; border: 2px solid var(--color-border); border-radius: 8px; text-align: center;" id="lang-option-sw">
+                            <div style="font-size: 48px; margin-bottom: 10px;"><i class="fas fa-flag-checkered" style="color: var(--color-text-strong);"></i></div>
                             <div style="font-weight: bold;">Kiswahili</div>
-                            <div style="font-size: 12px; color: #7f8c8d;">Swahili</div>
+                            <div style="font-size: 12px; color: var(--color-muted);">Swahili</div>
                         </div>
-                        <div class="language-option" onclick="selectLanguage('fr')" style="cursor: pointer; padding: 15px; border: 2px solid #ddd; border-radius: 8px; text-align: center;" id="lang-option-fr">
-                            <div style="font-size: 48px; margin-bottom: 10px;"><i class="fas fa-flag" style="color: #0055a4;"></i></div>
+                        <div class="language-option" onclick="selectLanguage('fr')" style="cursor: pointer; padding: 15px; border: 2px solid var(--color-border); border-radius: 8px; text-align: center;" id="lang-option-fr">
+                            <div style="font-size: 48px; margin-bottom: 10px;"><i class="fas fa-flag" style="color: var(--color-primary);"></i></div>
                             <div style="font-weight: bold;">Français</div>
-                            <div style="font-size: 12px; color: #7f8c8d;">French</div>
+                            <div style="font-size: 12px; color: var(--color-muted);">French</div>
                         </div>
                     </div>
                 </div>
@@ -101,7 +101,7 @@
                 
                 <div class="form-group">
                     <label data-i18n="translationContributors">Translation Contributors</label>
-                    <p style="font-size: 13px; color: #7f8c8d; margin-top: 5px;">
+                    <p style="font-size: 13px; color: var(--color-muted); margin-top: 5px;">
                         English: System Default<br>
                         Kiswahili: Community Translation<br>
                         Français: Community Translation
@@ -110,7 +110,7 @@
                 
                 <div class="form-group">
                     <label data-i18n="missingTranslations">Missing Translations</label>
-                    <p style="font-size: 13px; color: #7f8c8d; margin-top: 5px;" data-i18n="missingTranslationsHint">
+                    <p style="font-size: 13px; color: var(--color-muted); margin-top: 5px;" data-i18n="missingTranslationsHint">
                         Any text not translated will default to English. You can contribute translations by exporting the language file.
                     </p>
                     <button class="btn btn-secondary" onclick="exportLanguageFile()" style="width: 100%; margin-top: 10px;">
@@ -351,7 +351,7 @@
                     <i class="fas fa-qrcode"></i> <span data-i18n="testScanner">Test Scanner</span>
                 </button>
                 
-                <div id="scanner-test-result" style="margin-top: 15px; padding: 10px; background: #f8f9fa; border-radius: 5px; display: none;">
+                <div id="scanner-test-result" style="margin-top: 15px; padding: 10px; background: var(--color-surface-subtle); border-radius: 5px; display: none;">
                     <strong data-i18n="lastScan">Last Scan:</strong> <span id="last-scan-code">-</span>
                 </div>
             </div>

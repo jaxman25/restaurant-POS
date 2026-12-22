@@ -192,12 +192,12 @@ function updateSyncStatus() {
     syncStatus.style.display = "flex";
 
     if (navigator.onLine) {
-      syncStatus.style.background = "#e8f5e9";
-      syncStatus.style.color = "#27ae60";
+      syncStatus.style.background = "var(--color-success-soft)";
+      syncStatus.style.color = "var(--color-success)";
       syncStatus.querySelector("i").classList.add("fa-spin");
     } else {
-      syncStatus.style.background = "#fff3e0";
-      syncStatus.style.color = "#f39c12";
+      syncStatus.style.background = "var(--color-warning-soft)";
+      syncStatus.style.color = "var(--color-warning)";
       syncStatus.querySelector("i").classList.remove("fa-spin");
     }
   } else {
@@ -652,7 +652,7 @@ function showSyncStatusModal() {
                     <button class="close" onclick="closeSyncStatusModal()">&times;</button>
                 </div>
                 <div class="modal-body">
-                    <div class="sync-summary" style="margin-bottom: 20px; padding: 15px; background: #f8f9fa; border-radius: 8px;">
+                    <div class="sync-summary" style="margin-bottom: 20px; padding: 15px; background: var(--color-surface-subtle); border-radius: 8px;">
                         <h4>Sync Queue: ${queueSize} items pending</h4>
                         ${
                           queueSize > 0
@@ -704,9 +704,9 @@ function renderSyncHistory() {
   syncHistory.slice(0, 20).forEach((entry) => {
     const statusIcon = entry.success ? "✅" : "❌";
     html += `
-            <li style="padding: 8px; border-bottom: 1px solid #eee;">
+            <li style="padding: 8px; border-bottom: 1px solid var(--color-border);">
                 ${statusIcon} ${entry.timestamp} - ${entry.action} ${entry.entityType}
-                ${entry.success ? "" : `<span style="color: #e74c3c;"> (Failed)</span>`}
+                ${entry.success ? "" : `<span style="color: var(--color-danger);"> (Failed)</span>`}
             </li>
         `;
   });

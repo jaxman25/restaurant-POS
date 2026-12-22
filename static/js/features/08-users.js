@@ -1390,17 +1390,17 @@ function addUserManagementStyles() {
             justify-content: space-between;
             align-items: center;
             padding: 15px;
-            border-bottom: 1px solid #e0e0e0;
+            border-bottom: 1px solid var(--color-border);
             transition: background 0.2s;
         }
         
         .user-item:hover {
-            background: #f8f9fa;
+            background: var(--color-surface-subtle);
         }
         
         .user-item.current-user {
-            background: #e8f5e9;
-            border-left: 4px solid #27ae60;
+            background: var(--color-success-soft);
+            border-left: 4px solid var(--color-success);
         }
         
         .user-item-info {
@@ -1412,11 +1412,11 @@ function addUserManagementStyles() {
         
         .user-item-avatar i {
             font-size: 40px;
-            color: #7f8c8d;
+            color: var(--color-muted);
         }
         
         .user-item.current-user .user-item-avatar i {
-            color: #27ae60;
+            color: var(--color-success);
         }
         
         .user-item-details {
@@ -1433,8 +1433,8 @@ function addUserManagementStyles() {
         }
         
         .current-user-badge {
-            background: #27ae60;
-            color: white;
+            background: var(--color-success);
+            color: var(--color-surface);
             padding: 2px 8px;
             border-radius: 12px;
             font-size: 11px;
@@ -1455,27 +1455,27 @@ function addUserManagementStyles() {
         }
         
         .user-item-role.role-danger {
-            background: #ffebee;
-            color: #e74c3c;
+            background: var(--color-danger-soft);
+            color: var(--color-danger);
         }
         
         .user-item-role.role-warning {
-            background: #fff3e0;
-            color: #f39c12;
+            background: var(--color-warning-soft);
+            color: var(--color-warning);
         }
         
         .user-item-role.role-success {
-            background: #e8f5e9;
-            color: #27ae60;
+            background: var(--color-success-soft);
+            color: var(--color-success);
         }
         
         .user-item-role.role-info {
-            background: #e3f2fd;
-            color: #3498db;
+            background: var(--color-primary-soft);
+            color: var(--color-primary);
         }
         
         .user-item-pin, .user-item-created {
-            color: #7f8c8d;
+            color: var(--color-muted);
             display: flex;
             align-items: center;
             gap: 4px;
@@ -1491,13 +1491,13 @@ function addUserManagementStyles() {
         }
         
         .branch-badge.all-branches {
-            background: #e8f5e9;
-            color: #27ae60;
+            background: var(--color-success-soft);
+            color: var(--color-success);
         }
         
         .branch-badge.no-branch {
-            background: #ffebee;
-            color: #e74c3c;
+            background: var(--color-danger-soft);
+            color: var(--color-danger);
         }
         
         .user-item-actions {
@@ -1511,17 +1511,17 @@ function addUserManagementStyles() {
             gap: 8px;
             margin-top: 10px;
             padding: 10px;
-            background: #f0f7ff;
+            background: var(--color-primary-soft);
             border-radius: 6px;
         }
         
         .branch-tag {
-            background: white;
+            background: var(--color-surface);
             padding: 4px 10px;
             border-radius: 16px;
             font-size: 12px;
-            border: 1px solid #3498db;
-            color: #3498db;
+            border: 1px solid var(--color-primary);
+            color: var(--color-primary);
             display: inline-flex;
             align-items: center;
             gap: 6px;
@@ -1529,7 +1529,7 @@ function addUserManagementStyles() {
         
         .branch-tag i {
             font-size: 10px;
-            color: #e74c3c;
+            color: var(--color-danger);
             cursor: pointer;
             opacity: 0.7;
         }
@@ -1542,7 +1542,7 @@ function addUserManagementStyles() {
             width: 100%;
             min-height: 100px;
             padding: 8px;
-            border: 1px solid #ddd;
+            border: 1px solid var(--color-border);
             border-radius: 6px;
             font-size: 13px;
         }
@@ -1552,8 +1552,8 @@ function addUserManagementStyles() {
         }
         
         .branch-multi-select option:checked {
-            background: #3498db linear-gradient(0deg, #3498db 0%, #3498db 100%);
-            color: white;
+            background: var(--color-primary) linear-gradient(0deg, var(--color-primary) 0%, var(--color-primary) 100%);
+            color: var(--color-surface);
         }
         
         .permission-checkboxes {
@@ -1567,28 +1567,28 @@ function addUserManagementStyles() {
             display: flex;
             align-items: center;
             padding: 8px 12px;
-            background: white;
-            border: 1px solid #e0e0e0;
+            background: var(--color-surface);
+            border: 1px solid var(--color-border);
             border-radius: 6px;
         }
         
         .permission-checkbox-item:hover {
-            background: #f0f7ff;
-            border-color: #3498db;
+            background: var(--color-primary-soft);
+            border-color: var(--color-primary);
         }
         
         .permission-checkbox-item input[type="checkbox"] {
             width: 18px;
             height: 18px;
             margin-right: 10px;
-            accent-color: #3498db;
+            accent-color: var(--color-primary);
         }
         
         .permission-checkbox-item label {
             flex: 1;
             cursor: pointer;
             font-size: 14px;
-            color: #2c3e50;
+            color: var(--color-text-strong);
         }
         
         .role-preset-badge {
@@ -1605,23 +1605,23 @@ function addUserManagementStyles() {
         }
         
         .role-preset-badge.admin {
-            background: #e74c3c;
-            color: white;
+            background: var(--color-danger);
+            color: var(--color-surface);
         }
         
         .role-preset-badge.manager {
-            background: #f39c12;
-            color: white;
+            background: var(--color-warning);
+            color: var(--color-surface);
         }
         
         .role-preset-badge.cook {
-            background: #27ae60;
-            color: white;
+            background: var(--color-success);
+            color: var(--color-surface);
         }
         
         .role-preset-badge.staff {
-            background: #3498db;
-            color: white;
+            background: var(--color-primary);
+            color: var(--color-surface);
         }
         
         .role-preset-badge:hover {
@@ -1631,7 +1631,7 @@ function addUserManagementStyles() {
         
         .permission-preview {
             padding: 8px;
-            background: #f8f9fa;
+            background: var(--color-surface-subtle);
             border-radius: 6px;
             min-height: 36px;
             display: flex;
@@ -1648,28 +1648,28 @@ function addUserManagementStyles() {
         }
         
         .permission-badge.pos {
-            background: #e3f2fd;
-            color: #1976d2;
+            background: var(--color-primary-soft);
+            color: var(--color-primary);
         }
         
         .permission-badge.kitchen {
-            background: #fff3e0;
-            color: #f57c00;
+            background: var(--color-warning-soft);
+            color: var(--color-warning);
         }
         
         .permission-badge.inventory {
-            background: #e8f5e9;
-            color: #388e3c;
+            background: var(--color-success-soft);
+            color: var(--color-success-strong);
         }
         
         .permission-badge.reports {
-            background: #fce4ec;
-            color: #c2185b;
+            background: var(--color-surface-muted);
+            color: var(--color-text);
         }
         
         .permission-badge.admin {
-            background: #ede7f6;
-            color: #5e35b1;
+            background: var(--color-surface-muted);
+            color: var(--color-muted);
         }
     `;
   document.head.appendChild(style);

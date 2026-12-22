@@ -249,12 +249,12 @@ function showNotification(message, type = "info") {
         top: 20px;
         right: 20px;
         padding: 15px 20px;
-        background: white;
+        background: var(--color-surface);
         border-radius: 8px;
         box-shadow: 0 5px 15px rgba(0,0,0,0.2);
         z-index: ${Z_LAYERS.TOAST};
         animation: slideIn 0.3s;
-        border-left: 4px solid ${type === "success" ? "#27ae60" : type === "error" ? "#e74c3c" : type === "warning" ? "#f39c12" : "#3498db"};
+        border-left: 4px solid ${type === "success" ? "var(--color-success)" : type === "error" ? "var(--color-danger)" : type === "warning" ? "var(--color-warning)" : "var(--color-primary)"};
         display: flex;
         align-items: center;
         gap: 10px;

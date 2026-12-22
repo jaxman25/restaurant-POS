@@ -42,7 +42,7 @@ async function openCustomer360(customerId) {
 
   content.innerHTML = `
         <div style="text-align: center; padding: 60px;">
-            <i class="fas fa-spinner fa-spin" style="font-size: 48px; color: #3498db;"></i>
+            <i class="fas fa-spinner fa-spin" style="font-size: 48px; color: var(--color-primary);"></i>
             <p style="margin-top: 20px;">Loading customer profile...</p>
         </div>
     `;
@@ -85,7 +85,7 @@ async function openCustomer360(customerId) {
     console.error("Error loading customer 360 data:", error);
     content.innerHTML = `
             <div style="text-align: center; padding: 60px;">
-                <i class="fas fa-exclamation-triangle" style="font-size: 48px; color: #e74c3c;"></i>
+                <i class="fas fa-exclamation-triangle" style="font-size: 48px; color: var(--color-danger);"></i>
                 <p style="margin-top: 20px;">Error loading customer profile. Please try again.</p>
                 <button class="btn btn-primary" onclick="openCustomer360(${customerId})">Retry</button>
             </div>
@@ -349,15 +349,15 @@ function renderCustomer360Profile(data) {
   // Get risk color
   const riskColor =
     churnRisk?.risk_level === "high"
-      ? "#e74c3c"
+      ? "var(--color-danger)"
       : churnRisk?.risk_level === "medium"
-        ? "#f39c12"
-        : "#27ae60";
+        ? "var(--color-warning)"
+        : "var(--color-success)";
 
   content.innerHTML = `
         <div class="customer-360-container">
             <!-- Header Section -->
-            <div class="customer-360-header" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 25px; border-radius: 12px; margin-bottom: 20px;">
+            <div class="customer-360-header" style="background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%); color: var(--color-surface); padding: 25px; border-radius: 12px; margin-bottom: 20px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px;">
                     <div style="display: flex; align-items: center; gap: 20px;">
                         <div class="customer-avatar" style="width: 80px; height: 80px; background: rgba(255,255,255,0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center;">
@@ -374,13 +374,13 @@ function renderCustomer360Profile(data) {
                         </div>
                     </div>
                     <div style="display: flex; gap: 10px;">
-                        <button class="btn btn-sm btn-light" onclick="showAddCustomerNote(${customer.id})" style="background: white; color: #667eea;">
+                        <button class="btn btn-sm btn-light" onclick="showAddCustomerNote(${customer.id})" style="background: var(--color-surface); color: var(--color-primary);">
                             <i class="fas fa-sticky-note"></i> Add Note
                         </button>
-                        <button class="btn btn-sm btn-light" onclick="showCustomerFeedbackModal(${customer.id})" style="background: white; color: #667eea;">
+                        <button class="btn btn-sm btn-light" onclick="showCustomerFeedbackModal(${customer.id})" style="background: var(--color-surface); color: var(--color-primary);">
                             <i class="fas fa-star"></i> Add Feedback
                         </button>
-                        <button class="btn btn-sm btn-light" onclick="openCustomerEditModal(${customer.id})" style="background: white; color: #667eea;">
+                        <button class="btn btn-sm btn-light" onclick="openCustomerEditModal(${customer.id})" style="background: var(--color-surface); color: var(--color-primary);">
                           <i class="fas fa-edit"></i> Edit Profile
                         </button>
                     </div>
@@ -389,19 +389,19 @@ function renderCustomer360Profile(data) {
             
             <!-- Stats Grid -->
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px;">
-                <div class="stat-card" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
+                <div class="stat-card" style="background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%);">
                     <div class="stat-value" style="font-size: 28px;">${formatPrice(customer.totalSpent || 0)}</div>
                     <div class="stat-label">Lifetime Value</div>
                 </div>
-                <div class="stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">
+                <div class="stat-card" style="background: var(--color-surface-muted);">
                     <div class="stat-value" style="font-size: 28px;">${customer.visitCount || 0}</div>
                     <div class="stat-label">Total Visits</div>
                 </div>
-                <div class="stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">
+                <div class="stat-card" style="background: var(--color-success-soft);">
                     <div class="stat-value" style="font-size: 28px;">${formatPrice(avgOrderValue)}</div>
                     <div class="stat-label">Avg Order Value</div>
                 </div>
-                <div class="stat-card" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);">
+                <div class="stat-card" style="background: var(--color-warning-soft);">
                     <div class="stat-value" style="font-size: 28px;">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
                     <div class="stat-label">Loyalty Points</div>
                 </div>
@@ -410,7 +410,7 @@ function renderCustomer360Profile(data) {
                     <div class="stat-label">Churn Risk</div>
                     ${churnRisk?.days_since_last_visit ? `<small>Last visit: ${churnRisk.days_since_last_visit} days ago</small>` : ""}
                 </div>
-                <div class="stat-card" style="background: linear-gradient(135deg, #f39c12 0%, #e67e22 100%);">
+                <div class="stat-card" style="background: linear-gradient(135deg, var(--color-header) 0%, var(--color-header) 100%);">
                     <div class="stat-value" style="font-size: 28px;">${feedback.length}</div>
                     <div class="stat-label">Reviews</div>
                     <small>Satisfaction: ${satisfactionScore}/5 <i class="fas fa-star"></i></small>
@@ -420,8 +420,8 @@ function renderCustomer360Profile(data) {
             <!-- Three Column Layout -->
             <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;">
                 <!-- Column 1: Preferences & Notes -->
-                <div style="background: white; border-radius: 12px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
-                    <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+                <div style="background: var(--color-surface); border-radius: 12px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
+                    <h4 style="margin: 0 0 15px 0; color: var(--color-text-strong);">
                         <i class="fas fa-user-cog"></i> Preferences
                     </h4>
                     <div class="preferences-section" style="display: flex; flex-direction: column; gap: 10px; font-size: 13px;">
@@ -438,15 +438,15 @@ function renderCustomer360Profile(data) {
                       notes && notes.length > 0
                         ? `
                     <div style="margin-top: 20px;">
-                        <h4 style="margin: 0 0 10px 0; color: #2c3e50;">
+                        <h4 style="margin: 0 0 10px 0; color: var(--color-text-strong);">
                             <i class="fas fa-sticky-note"></i> Staff Notes (${notes.length})
                         </h4>
                         <div style="max-height: 200px; overflow-y: auto;">
                             ${notes
                               .map(
                                 (n) => `
-                                <div style="background: #f8f9fa; padding: 10px; margin-bottom: 8px; border-radius: 8px; border-left: 3px solid #3498db;">
-                                    <div style="font-size: 12px; color: #7f8c8d;">
+                                <div style="background: var(--color-surface-subtle); padding: 10px; margin-bottom: 8px; border-radius: 8px; border-left: 3px solid var(--color-primary);">
+                                    <div style="font-size: 12px; color: var(--color-muted);">
                                         <i class="fas fa-user"></i> ${escapeHtml(n.staff_name)} • ${new Date(n.visit_date).toLocaleDateString()}
                                         <span class="badge-secondary" style="font-size: 10px;">${escapeHtml(n.category || "general")}</span>
                                     </div>
@@ -458,13 +458,13 @@ function renderCustomer360Profile(data) {
                         </div>
                     </div>
                     `
-                        : '<p style="margin-top: 15px; color: #95a5a6;"><i class="fas fa-info-circle"></i> No staff notes yet</p>'
+                        : '<p style="margin-top: 15px; color: var(--color-muted);"><i class="fas fa-info-circle"></i> No staff notes yet</p>'
                     }
                 </div>
                 
                 <!-- Column 2: Purchase History & Preferences -->
-                <div style="background: white; border-radius: 12px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
-                    <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+                <div style="background: var(--color-surface); border-radius: 12px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
+                    <h4 style="margin: 0 0 15px 0; color: var(--color-text-strong);">
                         <i class="fas fa-history"></i> Recent Purchases
                     </h4>
                     <div style="max-height: 300px; overflow-y: auto;">
@@ -473,7 +473,7 @@ function renderCustomer360Profile(data) {
                             ? `
                             <table style="width: 100%; font-size: 12px;">
                                 <thead>
-                                    <tr style="background: #f8f9fa;">
+                                    <tr style="background: var(--color-surface-subtle);">
                                         <th style="padding: 8px; text-align: left;">Date</th>
                                         <th style="padding: 8px; text-align: right;">Amount</th>
                                         <th style="padding: 8px; text-align: right;">Running CLV</th>
@@ -494,7 +494,7 @@ function renderCustomer360Profile(data) {
                                 </tbody>
                             </table>
                         `
-                            : '<p style="color: #95a5a6;">No purchase history</p>'
+                            : '<p style="color: var(--color-muted);">No purchase history</p>'
                         }
                     </div>
                     
@@ -512,8 +512,8 @@ function renderCustomer360Profile(data) {
                 </div>
                 
                 <!-- Column 3: Feedback & Communications -->
-                <div style="background: white; border-radius: 12px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
-                    <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+                <div style="background: var(--color-surface); border-radius: 12px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
+                    <h4 style="margin: 0 0 15px 0; color: var(--color-text-strong);">
                         <i class="fas fa-star"></i> Customer Feedback
                     </h4>
                     <div style="max-height: 200px; overflow-y: auto;">
@@ -522,22 +522,22 @@ function renderCustomer360Profile(data) {
                             ? feedback
                                 .map(
                                   (f) => `
-                            <div style="background: #f8f9fa; padding: 10px; margin-bottom: 8px; border-radius: 8px;">
+                            <div style="background: var(--color-surface-subtle); padding: 10px; margin-bottom: 8px; border-radius: 8px;">
                                 <div style="display: flex; justify-content: space-between;">
-                                    <span style="color: #f39c12;">${"★".repeat(f.rating)}${"☆".repeat(5 - f.rating)}</span>
-                                    <span style="font-size: 11px; color: #95a5a6;">${new Date(f.created_at).toLocaleDateString()}</span>
+                                    <span style="color: var(--color-warning);">${"★".repeat(f.rating)}${"☆".repeat(5 - f.rating)}</span>
+                                    <span style="font-size: 11px; color: var(--color-muted);">${new Date(f.created_at).toLocaleDateString()}</span>
                                 </div>
                                 <p style="margin: 5px 0 0 0; font-size: 12px;">${escapeHtml(f.comment || "No comment")}</p>
-                                <small style="color: #7f8c8d;">Category: ${escapeHtml(f.category || "overall")}</small>
+                                <small style="color: var(--color-muted);">Category: ${escapeHtml(f.category || "overall")}</small>
                             </div>
                         `,
                                 )
                                 .join("")
-                            : '<p style="color: #95a5a6;">No feedback yet</p>'
+                            : '<p style="color: var(--color-muted);">No feedback yet</p>'
                         }
                     </div>
                     
-                    <h4 style="margin: 20px 0 10px 0; color: #2c3e50;">
+                    <h4 style="margin: 20px 0 10px 0; color: var(--color-text-strong);">
                         <i class="fas fa-bell"></i> Recent Communications
                     </h4>
                     <div style="max-height: 150px; overflow-y: auto;">
@@ -547,7 +547,7 @@ function renderCustomer360Profile(data) {
                                 .slice(0, 5)
                                 .map(
                                   (c) => `
-                            <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px; border-bottom: 1px solid #eee;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px; border-bottom: 1px solid var(--color-border);">
                                 <div>
                                     <i class="fas ${c.type === "email" ? "fa-envelope" : c.type === "sms" ? "fa-sms" : "fa-bell"}"></i>
                                     <span style="font-size: 12px;">${escapeHtml(c.subject || c.type)}</span>
@@ -560,15 +560,15 @@ function renderCustomer360Profile(data) {
                         `,
                                 )
                                 .join("")
-                            : '<p style="color: #95a5a6;">No communication history</p>'
+                            : '<p style="color: var(--color-muted);">No communication history</p>'
                         }
                     </div>
                 </div>
             </div>
             
             <!-- Churn Risk Chart -->
-            <div style="margin-top: 20px; background: white; border-radius: 12px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
-                <h4 style="margin: 0 0 15px 0; color: #2c3e50;">
+            <div style="margin-top: 20px; background: var(--color-surface); border-radius: 12px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
+                <h4 style="margin: 0 0 15px 0; color: var(--color-text-strong);">
                     <i class="fas fa-chart-line"></i> Customer Lifetime Value (CLV) Progression
                 </h4>
                 <div style="height: 250px;">
@@ -621,23 +621,23 @@ function renderEnhancedCustomer360Profile(data) {
 
   const riskColor =
     churnRisk?.risk_level === "high"
-      ? "#e74c3c"
+      ? "var(--color-danger)"
       : churnRisk?.risk_level === "medium"
-        ? "#f39c12"
-        : "#27ae60";
+        ? "var(--color-warning)"
+        : "var(--color-success)";
 
   // Tier icon based on tier
   const tierIcon =
     tier === "Gold"
-      ? '<i class="fas fa-trophy" style="color: #f1c40f;"></i>'
+      ? '<i class="fas fa-trophy" style="color: var(--color-warning);"></i>'
       : tier === "Silver"
-        ? '<i class="fas fa-medal" style="color: #bdc3c7;"></i>'
-        : '<i class="fas fa-medal" style="color: #cd7f32;"></i>';
+        ? '<i class="fas fa-medal" style="color: var(--color-muted);"></i>'
+        : '<i class="fas fa-medal" style="color: var(--color-warning);"></i>';
 
   content.innerHTML = `
         <div class="customer-360-container" onclick="event.stopPropagation()">
             <!-- Header -->
-            <div class="customer-360-header" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 25px; border-radius: 12px; margin-bottom: 20px;">
+            <div class="customer-360-header" style="background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%); color: var(--color-surface); padding: 25px; border-radius: 12px; margin-bottom: 20px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px;">
                     <div style="display: flex; align-items: center; gap: 20px;">
                         <div class="customer-avatar" style="width: 80px; height: 80px; background: rgba(255,255,255,0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center;">
@@ -654,13 +654,13 @@ function renderEnhancedCustomer360Profile(data) {
                         </div>
                     </div>
                     <div style="display: flex; gap: 10px;">
-                        <button class="btn btn-sm btn-light" onclick="showAddCustomerNote(${customer.id}); event.stopPropagation();" style="background: white; color: #667eea;">
+                        <button class="btn btn-sm btn-light" onclick="showAddCustomerNote(${customer.id}); event.stopPropagation();" style="background: var(--color-surface); color: var(--color-primary);">
                             <i class="fas fa-sticky-note"></i> Add Note
                         </button>
-                        <button class="btn btn-sm btn-light" onclick="showCustomerFeedbackModal(${customer.id}); event.stopPropagation();" style="background: white; color: #667eea;">
+                        <button class="btn btn-sm btn-light" onclick="showCustomerFeedbackModal(${customer.id}); event.stopPropagation();" style="background: var(--color-surface); color: var(--color-primary);">
                             <i class="fas fa-star"></i> Add Feedback
                         </button>
-                        <button class="btn btn-sm btn-light" onclick="openCustomerEditModal(${customer.id}); event.stopPropagation();" style="background: white; color: #667eea;">
+                        <button class="btn btn-sm btn-light" onclick="openCustomerEditModal(${customer.id}); event.stopPropagation();" style="background: var(--color-surface); color: var(--color-primary);">
                             <i class="fas fa-edit"></i> Edit Profile
                         </button>
                     </div>
@@ -692,26 +692,26 @@ function renderEnhancedCustomer360Profile(data) {
             <!-- Tab: Overview -->
             <div id="tab-overview" class="customer-360-tab active" onclick="event.stopPropagation()">
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px;">
-                    <div class="clv-stat-card" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+                    <div class="clv-stat-card" style="background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%); color: var(--color-surface); border-radius: 12px; padding: 20px; text-align: center;">
                         <div style="font-size: 12px; opacity: 0.9;"><i class="fas fa-chart-line"></i> Lifetime Value</div>
                         <div style="font-size: 28px; font-weight: bold;">${formatPrice(customer.totalSpent || 0)}</div>
                     </div>
-                    <div class="clv-stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+                    <div class="clv-stat-card" style="background: var(--color-surface-muted); color: var(--color-surface); border-radius: 12px; padding: 20px; text-align: center;">
                         <div style="font-size: 12px; opacity: 0.9;"><i class="fas fa-calendar-check"></i> Total Visits</div>
                         <div style="font-size: 28px; font-weight: bold;">${customer.visitCount || 0}</div>
                     </div>
-                    <div class="clv-stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+                    <div class="clv-stat-card" style="background: var(--color-success-soft); color: var(--color-surface); border-radius: 12px; padding: 20px; text-align: center;">
                         <div style="font-size: 12px; opacity: 0.9;"><i class="fas fa-chart-simple"></i> Avg Order Value</div>
                         <div style="font-size: 28px; font-weight: bold;">${formatPrice(avgOrderValue)}</div>
                     </div>
-                    <div class="clv-stat-card" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%); color: white; border-radius: 12px; padding: 20px; text-align: center;">
+                    <div class="clv-stat-card" style="background: var(--color-warning-soft); color: var(--color-surface); border-radius: 12px; padding: 20px; text-align: center;">
                         <div style="font-size: 12px; opacity: 0.9;"><i class="fas fa-star"></i> Loyalty Points</div>
                         <div style="font-size: 28px; font-weight: bold;">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
                     </div>
                 </div>
                 
                 <!-- Customer Info -->
-                <div style="background: #f8f9fa; border-radius: 12px; padding: 15px; margin-bottom: 20px;">
+                <div style="background: var(--color-surface-subtle); border-radius: 12px; padding: 15px; margin-bottom: 20px;">
                     <h4 style="margin: 0 0 10px 0;"><i class="fas fa-info-circle"></i> Customer Information</h4>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px;">
                         <div><strong><i class="fas fa-phone"></i> Phone:</strong> ${escapeHtml(customer.phone || "Not provided")}</div>
@@ -744,7 +744,7 @@ function renderEnhancedCustomer360Profile(data) {
                 <div style="overflow-x: auto; max-height: 400px;">
                     <table class="data-table" style="width: 100%; border-collapse: collapse;">
                         <thead>
-                            <tr style="background: #f8f9fa;">
+                            <tr style="background: var(--color-surface-subtle);">
                                 <th style="padding: 10px; text-align: left;"><i class="fas fa-calendar"></i> Date</th>
                                 <th style="padding: 10px; text-align: right;"><i class="fas fa-money-bill-wave"></i> Amount</th>
                                 <th style="padding: 10px; text-align: center;"><i class="fas fa-receipt"></i> Items</th>
@@ -761,7 +761,7 @@ function renderEnhancedCustomer360Profile(data) {
             
             <!-- Tab: Preferences -->
             <div id="tab-preferences" class="customer-360-tab" onclick="event.stopPropagation()">
-                <div style="background: white; border-radius: 12px; padding: 20px;">
+                <div style="background: var(--color-surface); border-radius: 12px; padding: 20px;">
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px;">
                         <div>
                             <h4 style="margin: 0 0 10px 0;"><i class="fas fa-heart"></i> Favorite Items</h4>
@@ -772,37 +772,37 @@ function renderEnhancedCustomer360Profile(data) {
                                     ? preferences.favorite_items
                                         .map(
                                           (i) =>
-                                            `<span class="badge-info" style="display: inline-block; background: #e3f2fd; color: #1976d2; padding: 4px 10px; border-radius: 12px; margin: 2px;"><i class="fas fa-utensils"></i> ${escapeHtml(i)}</span>`,
+                                            `<span class="badge-info" style="display: inline-block; background: var(--color-primary-soft); color: var(--color-primary); padding: 4px 10px; border-radius: 12px; margin: 2px;"><i class="fas fa-utensils"></i> ${escapeHtml(i)}</span>`,
                                         )
                                         .join(" ")
-                                    : '<p style="color: #95a5a6;"><i class="fas fa-info-circle"></i> No favorite items recorded</p>'
+                                    : '<p style="color: var(--color-muted);"><i class="fas fa-info-circle"></i> No favorite items recorded</p>'
                                 }
                             </div>
                         </div>
                         <div>
                             <h4 style="margin: 0 0 10px 0;"><i class="fas fa-tag"></i> Favorite Category</h4>
-                            <p>${preferences.favorite_category ? `<i class="fas fa-utensils"></i> ${escapeHtml(preferences.favorite_category)}` : '<span style="color: #95a5a6;"><i class="fas fa-info-circle"></i> Not specified</span>'}</p>
+                            <p>${preferences.favorite_category ? `<i class="fas fa-utensils"></i> ${escapeHtml(preferences.favorite_category)}` : '<span style="color: var(--color-muted);"><i class="fas fa-info-circle"></i> Not specified</span>'}</p>
                         </div>
                         <div>
                             <h4 style="margin: 0 0 10px 0;"><i class="fas fa-wheelchair"></i> Dietary Restrictions</h4>
-                            <p>${preferences.dietary_restrictions ? `<i class="fas fa-exclamation-triangle" style="color: #e74c3c;"></i> ${escapeHtml(preferences.dietary_restrictions)}` : '<span style="color: #95a5a6;"><i class="fas fa-check-circle"></i> None</span>'}</p>
+                            <p>${preferences.dietary_restrictions ? `<i class="fas fa-exclamation-triangle" style="color: var(--color-danger);"></i> ${escapeHtml(preferences.dietary_restrictions)}` : '<span style="color: var(--color-muted);"><i class="fas fa-check-circle"></i> None</span>'}</p>
                         </div>
                         <div>
                             <h4 style="margin: 0 0 10px 0;"><i class="fas fa-chair"></i> Seating Preference</h4>
-                            <p>${preferences.seating_preference ? `<i class="fas fa-chair"></i> ${escapeHtml(preferences.seating_preference)}` : '<span style="color: #95a5a6;"><i class="fas fa-info-circle"></i> Not specified</span>'}</p>
+                            <p>${preferences.seating_preference ? `<i class="fas fa-chair"></i> ${escapeHtml(preferences.seating_preference)}` : '<span style="color: var(--color-muted);"><i class="fas fa-info-circle"></i> Not specified</span>'}</p>
                         </div>
                         <div>
                             <h4 style="margin: 0 0 10px 0;"><i class="fas fa-credit-card"></i> Preferred Payment</h4>
-                            <p>${preferences.preferred_payment_method ? `<i class="fas fa-credit-card"></i> ${escapeHtml(preferences.preferred_payment_method)}` : '<span style="color: #95a5a6;"><i class="fas fa-info-circle"></i> Not specified</span>'}</p>
+                            <p>${preferences.preferred_payment_method ? `<i class="fas fa-credit-card"></i> ${escapeHtml(preferences.preferred_payment_method)}` : '<span style="color: var(--color-muted);"><i class="fas fa-info-circle"></i> Not specified</span>'}</p>
                         </div>
                         <div>
                             <h4 style="margin: 0 0 10px 0;"><i class="fas fa-envelope"></i> Newsletter Opt-in</h4>
-                            <p>${preferences.newsletter_opt_in ? '<i class="fas fa-check-circle" style="color: #27ae60;"></i> Yes' : '<i class="fas fa-times-circle" style="color: #e74c3c;"></i> No'}</p>
+                            <p>${preferences.newsletter_opt_in ? '<i class="fas fa-check-circle" style="color: var(--color-success);"></i> Yes' : '<i class="fas fa-times-circle" style="color: var(--color-danger);"></i> No'}</p>
                         </div>
                     </div>
                     <div style="margin-top: 20px;">
                         <h4 style="margin: 0 0 10px 0;"><i class="fas fa-comment-dots"></i> Special Notes</h4>
-                        <p>${preferences.special_notes ? `<i class="fas fa-sticky-note"></i> ${escapeHtml(preferences.special_notes)}` : '<span style="color: #95a5a6;"><i class="fas fa-info-circle"></i> No special notes</span>'}</p>
+                        <p>${preferences.special_notes ? `<i class="fas fa-sticky-note"></i> ${escapeHtml(preferences.special_notes)}` : '<span style="color: var(--color-muted);"><i class="fas fa-info-circle"></i> No special notes</span>'}</p>
                     </div>
                 </div>
             </div>
@@ -831,32 +831,32 @@ function renderEnhancedCustomer360Profile(data) {
                 <div style="height: 300px; margin-bottom: 20px;">
                     <canvas id="clv-progression-chart-360"></canvas>
                 </div>
-                <div class="clv-insights" style="background: #e8f5e9; border-radius: 12px; padding: 15px;">
-                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-lightbulb" style="color: #f39c12; margin-right: 10px;"></i> CLV Insights</h4>
+                <div class="clv-insights" style="background: var(--color-success-soft); border-radius: 12px; padding: 15px;">
+                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-lightbulb" style="color: var(--color-warning); margin-right: 10px;"></i> CLV Insights</h4>
                     <ul style="margin: 0; padding-left: 0; list-style: none;">
                         <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
-                            <i class="fas fa-chart-line" style="color: #27ae60; width: 22px;"></i>
+                            <i class="fas fa-chart-line" style="color: var(--color-success); width: 22px;"></i>
                             <strong>Total lifetime value:</strong> ${formatPrice(customer.totalSpent || 0)}
                         </li>
                         <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
-                            <i class="fas fa-chart-simple" style="color: #3498db; width: 22px;"></i>
+                            <i class="fas fa-chart-simple" style="color: var(--color-primary); width: 22px;"></i>
                             <strong>Average order value:</strong> ${formatPrice(avgOrderValue)}
                         </li>
                         <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
                             ${
                               (customer.loyaltyPoints || 0) >= 1000
-                                ? '<i class="fas fa-trophy" style="color: #f1c40f; width: 22px;"></i> Gold tier customer - 10% discount on all orders'
+                                ? '<i class="fas fa-trophy" style="color: var(--color-warning); width: 22px;"></i> Gold tier customer - 10% discount on all orders'
                                 : (customer.loyaltyPoints || 0) >= 500
-                                  ? '<i class="fas fa-medal" style="color: #bdc3c7; width: 22px;"></i> Silver tier - 5% discount on all orders'
-                                  : '<i class="fas fa-medal" style="color: #cd7f32; width: 22px;"></i> Bronze tier - Keep spending to unlock discounts!'
+                                  ? '<i class="fas fa-medal" style="color: var(--color-muted); width: 22px;"></i> Silver tier - 5% discount on all orders'
+                                  : '<i class="fas fa-medal" style="color: var(--color-warning); width: 22px;"></i> Bronze tier - Keep spending to unlock discounts!'
                             }
                         </li>
                         <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
-                            <i class="fas fa-bullseye" style="color: #e74c3c; width: 22px;"></i>
+                            <i class="fas fa-bullseye" style="color: var(--color-danger); width: 22px;"></i>
                             ${calculateNextTierMessage(customer.loyaltyPoints || 0)}
                         </li>
                         <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
-                            <i class="fas fa-star" style="color: #f1c40f; width: 22px;"></i>
+                            <i class="fas fa-star" style="color: var(--color-warning); width: 22px;"></i>
                             Customer satisfaction: ${satisfactionScore}/5 stars
                             ${satisfactionScore !== "No ratings" ? `<span style="margin-left: 5px;">${"★".repeat(Math.floor(parseFloat(satisfactionScore)))}${"☆".repeat(5 - Math.floor(parseFloat(satisfactionScore)))}</span>` : ""}
                         </li>
@@ -885,7 +885,7 @@ function calculateNextTierMessage(points) {
     const spendNeeded = needed * 100;
     return `<i class="fas fa-rocket"></i> ${needed} more points to reach Gold tier (10% discount) - Spend about ${formatPrice(spendNeeded)} more!`;
   }
-  return '<i class="fas fa-trophy" style="color: #f1c40f;"></i> You\'ve reached the highest tier! Enjoy 10% off on all orders.';
+  return '<i class="fas fa-trophy" style="color: var(--color-warning);"></i> You\'ve reached the highest tier! Enjoy 10% off on all orders.';
 }
 
 function renderPurchaseHistoryTable(purchases, clvHistory) {
@@ -914,7 +914,7 @@ function renderPurchaseHistoryTable(purchases, clvHistory) {
                 <td style="padding: 10px; text-align: right; font-weight: bold;">${formatPrice(p.amount)}</td>
                 <td style="padding: 10px; text-align: center;">${p.item_count || p.items?.length || "N/A"}</td>
                 <td style="padding: 10px; text-align: center;">${p.payment_method || "Cash"}</td>
-                <td style="padding: 10px; text-align: right; color: #27ae60;">${formatPrice(runningClv)}</td>
+                <td style="padding: 10px; text-align: right; color: var(--color-success);">${formatPrice(runningClv)}</td>
             </tr>
         `;
   });
@@ -930,14 +930,14 @@ function renderFeedbackList(feedback) {
   feedback.forEach((f) => {
     const stars = "★".repeat(f.rating) + "☆".repeat(5 - f.rating);
     html += `
-            <div class="feedback-item" style="background: #f8f9fa; padding: 12px; margin-bottom: 10px; border-radius: 8px; border-left: 4px solid ${f.rating >= 4 ? "#27ae60" : f.rating <= 2 ? "#e74c3c" : "#f39c12"};">
+            <div class="feedback-item" style="background: var(--color-surface-subtle); padding: 12px; margin-bottom: 10px; border-radius: 8px; border-left: 4px solid ${f.rating >= 4 ? "var(--color-success)" : f.rating <= 2 ? "var(--color-danger)" : "var(--color-warning)"};">
                 <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
-                    <span style="color: #f39c12; font-size: 14px;">${stars}</span>
-                    <span style="font-size: 11px; color: #7f8c8d;">${new Date(f.created_at).toLocaleDateString()}</span>
+                    <span style="color: var(--color-warning); font-size: 14px;">${stars}</span>
+                    <span style="font-size: 11px; color: var(--color-muted);">${new Date(f.created_at).toLocaleDateString()}</span>
                 </div>
                 <p style="margin: 5px 0; font-size: 13px;">${escapeHtml(f.comment || "No comment")}</p>
-                <small style="color: #95a5a6;">Category: ${escapeHtml(f.category || "general")}</small>
-                ${f.response ? `<div style="margin-top: 8px; padding: 8px; background: #e8f5e9; border-radius: 6px;"><strong>Response:</strong> ${escapeHtml(f.response)}</div>` : ""}
+                <small style="color: var(--color-muted);">Category: ${escapeHtml(f.category || "general")}</small>
+                ${f.response ? `<div style="margin-top: 8px; padding: 8px; background: var(--color-success-soft); border-radius: 6px;"><strong>Response:</strong> ${escapeHtml(f.response)}</div>` : ""}
             </div>
         `;
   });
@@ -970,15 +970,15 @@ function renderStaffNotesList(notes) {
           : "";
 
     html += `
-            <div class="note-item" style="background: #f8f9fa; padding: 12px; margin-bottom: 10px; border-radius: 8px; border-left: 3px solid ${note.category === "allergy" ? "#e74c3c" : note.category === "special_occasion" ? "#f1c40f" : "#3498db"};">
+            <div class="note-item" style="background: var(--color-surface-subtle); padding: 12px; margin-bottom: 10px; border-radius: 8px; border-left: 3px solid ${note.category === "allergy" ? "var(--color-danger)" : note.category === "special_occasion" ? "var(--color-warning)" : "var(--color-primary)"};">
                 <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
                     <span><i class="fas fa-user"></i> ${escapeHtml(note.staff_name || "Staff")}</span>
-                    <span style="font-size: 11px; color: #7f8c8d;">${new Date(note.visit_date || note.created_at).toLocaleDateString()}</span>
+                    <span style="font-size: 11px; color: var(--color-muted);">${new Date(note.visit_date || note.created_at).toLocaleDateString()}</span>
                 </div>
                 <div style="margin-top: 8px; font-size: 13px;">
                     ${categoryIcon} ${escapeHtml(note.note)}
                 </div>
-                ${note.category ? `<small style="color: #95a5a6; margin-top: 5px; display: block;">Category: ${escapeHtml(note.category)}</small>` : ""}
+                ${note.category ? `<small style="color: var(--color-muted); margin-top: 5px; display: block;">Category: ${escapeHtml(note.category)}</small>` : ""}
             </div>
         `;
   });
@@ -1006,13 +1006,13 @@ function renderCustomer360CLVChartEnhanced(clvHistory) {
         {
           label: "Customer Lifetime Value (KSh)",
           data: data,
-          borderColor: "#3498db",
-          backgroundColor: "rgba(52, 152, 219, 0.1)",
+          borderColor: "var(--color-primary)",
+          backgroundColor: "rgba(37, 99, 235, 0.1)",
           borderWidth: 3,
           tension: 0.4,
           fill: true,
-          pointBackgroundColor: "#3498db",
-          pointBorderColor: "#fff",
+          pointBackgroundColor: "var(--color-primary)",
+          pointBorderColor: "var(--color-surface)",
           pointBorderWidth: 2,
           pointRadius: 5,
           pointHoverRadius: 7,
@@ -1195,7 +1195,7 @@ function showCustomerFeedbackModal(customerId) {
   if (stars) {
     stars.forEach((star) => {
       star.className = "far fa-star";
-      star.style.color = "#bdc3c7";
+      star.style.color = "var(--color-muted)";
     });
   }
 }
@@ -1216,10 +1216,10 @@ function setRating(rating) {
     .forEach((star, index) => {
       if (index < rating) {
         star.className = "fas fa-star";
-        star.style.color = "#f1c40f";
+        star.style.color = "var(--color-warning)";
       } else {
         star.className = "far fa-star";
-        star.style.color = "#bdc3c7";
+        star.style.color = "var(--color-muted)";
       }
     });
 }
@@ -1357,15 +1357,17 @@ function printCustomer360Report() {
         <head>
             <title>Customer 360° Report</title>
             <style>
+                /* Separate print document: repeat the palette. */
+                :root { --color-primary: #2563eb; --color-success: #16a34a; --color-danger: #dc2626; --color-warning: #d97706; --color-header: #f08a24; --color-sidebar: #1e293b; --color-sidebar-deep: #0f172a; --color-surface: #ffffff; --color-surface-page: #f8fafc; --color-surface-subtle: #fafbfc; --color-surface-muted: color-mix(in srgb, #e2e8f0 45%, #ffffff); --color-text: #1e293b; --color-text-strong: #0f172a; --color-muted: #64748b; --color-border: #e2e8f0; }
                 body { font-family: Arial, sans-serif; margin: 40px; }
-                h1 { color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 10px; }
+                h1 { color: var(--color-text-strong); border-bottom: 2px solid var(--color-primary); padding-bottom: 10px; }
                 .header { text-align: center; margin-bottom: 30px; }
                 .section { margin-bottom: 30px; page-break-inside: avoid; }
-                .section h2 { background: #f8f9fa; padding: 10px; border-left: 4px solid #3498db; }
+                .section h2 { background: var(--color-surface-subtle); padding: 10px; border-left: 4px solid var(--color-primary); }
                 table { width: 100%; border-collapse: collapse; margin: 10px 0; }
-                th, td { padding: 8px; border: 1px solid #ddd; text-align: left; }
-                th { background: #34495e; color: white; }
-                .footer { margin-top: 40px; text-align: center; color: #7f8c8d; font-size: 12px; }
+                th, td { padding: 8px; border: 1px solid var(--color-border); text-align: left; }
+                th { background: var(--color-sidebar); color: var(--color-surface); }
+                .footer { margin-top: 40px; text-align: center; color: var(--color-muted); font-size: 12px; }
                 @media print {
                     body { margin: 20px; }
                     button { display: none; }
@@ -1399,18 +1401,18 @@ function addCustomer360Styles() {
   style.id = "customer-360-styles";
   style.textContent = `
         .customer-360-header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%);
         }
         .customer-360-container .stat-card {
-            background: white;
+            background: var(--color-surface);
             border-radius: 12px;
             padding: 15px;
             text-align: center;
             box-shadow: 0 2px 8px rgba(0,0,0,0.08);
         }
         .customer-360-container .badge-info {
-            background: #e3f2fd;
-            color: #1976d2;
+            background: var(--color-primary-soft);
+            color: var(--color-primary);
             padding: 2px 8px;
             border-radius: 12px;
             font-size: 11px;
@@ -1418,15 +1420,15 @@ function addCustomer360Styles() {
             margin: 2px;
         }
         .customer-360-container .badge-secondary {
-            background: #ecf0f1;
-            color: #7f8c8d;
+            background: var(--color-border);
+            color: var(--color-muted);
             padding: 2px 8px;
             border-radius: 12px;
             font-size: 11px;
         }
         .customer-360-container .badge-success {
-            background: #e8f5e9;
-            color: #27ae60;
+            background: var(--color-success-soft);
+            color: var(--color-success);
         }
         .rating-input i {
             cursor: pointer;
@@ -1886,10 +1888,10 @@ function updateLoyaltyTierDisplay() {
   const discount = calculateLoyaltyDiscount() * 100;
 
   const tierDisplayHtml = `
-        <div class="loyalty-tier-badge" style="display: flex; align-items: center; gap: 8px; padding: 5px 10px; background: #f8f9fa; border-radius: 20px; margin-top: 5px;">
+        <div class="loyalty-tier-badge" style="display: flex; align-items: center; gap: 8px; padding: 5px 10px; background: var(--color-surface-subtle); border-radius: 20px; margin-top: 5px;">
             <span class="tier-badge ${tier.toLowerCase()}">${tier}</span>
             <span style="font-size: 12px;">${discount}% off this order</span>
-            <span style="font-size: 11px; color: #7f8c8d;">(${points} pts)</span>
+            <span style="font-size: 11px; color: var(--color-muted);">(${points} pts)</span>
         </div>
     `;
 

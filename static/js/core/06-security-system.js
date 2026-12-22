@@ -146,8 +146,8 @@ function initSessionManagement() {
   const indicator = document.getElementById("session-indicator");
   if (indicator) {
     indicator.classList.remove("warning", "danger");
-    indicator.style.background = "#f8f9fa";
-    indicator.style.color = "#2c3e50";
+    indicator.style.background = "var(--color-surface-subtle)";
+    indicator.style.color = "var(--color-text-strong)";
   }
 
   // Start the session timer
@@ -186,8 +186,8 @@ function resetSessionActivity() {
   if (indicator) {
     indicator.classList.remove("warning", "danger");
     // Reset to normal style
-    indicator.style.background = "#f8f9fa";
-    indicator.style.color = "#2c3e50";
+    indicator.style.background = "var(--color-surface-subtle)";
+    indicator.style.color = "var(--color-text-strong)";
   }
 
   console.log("🔄 Session activity reset");
@@ -250,8 +250,8 @@ function startSessionTimer() {
       const indicator = document.getElementById("session-indicator");
       if (indicator) {
         indicator.classList.add("warning");
-        indicator.style.background = "#fff3e0";
-        indicator.style.color = "#f57c00";
+        indicator.style.background = "var(--color-warning-soft)";
+        indicator.style.color = "#d97706";
       }
       showNotification(
         `Session will expire in ${Math.ceil(remaining / 60000)} minute(s) due to inactivity`,
@@ -265,8 +265,8 @@ function startSessionTimer() {
       if (indicator) {
         indicator.classList.remove("warning");
         indicator.classList.add("danger");
-        indicator.style.background = "#ffebee";
-        indicator.style.color = "#e74c3c";
+        indicator.style.background = "var(--color-danger-soft)";
+        indicator.style.color = "#dc2626";
       }
     }
 
@@ -298,9 +298,9 @@ function updateSessionTimerDisplay() {
   if (remaining <= 300000 && remaining > 0) {
     timerDisplay.style.fontWeight = "bold";
     if (remaining <= 60000) {
-      timerDisplay.style.color = "#e74c3c";
+      timerDisplay.style.color = "#dc2626";
     } else {
-      timerDisplay.style.color = "#f39c12";
+      timerDisplay.style.color = "#d97706";
     }
   } else {
     timerDisplay.style.fontWeight = "normal";
@@ -381,8 +381,8 @@ function extendSession() {
   const indicator = document.getElementById("session-indicator");
   if (indicator) {
     indicator.classList.remove("warning", "danger");
-    indicator.style.background = "#f8f9fa";
-    indicator.style.color = "#2c3e50";
+    indicator.style.background = "var(--color-surface-subtle)";
+    indicator.style.color = "var(--color-text-strong)";
   }
 
   updateSessionTimerDisplay();
@@ -1027,12 +1027,12 @@ function initializeCharts() {
           {
             label: "Sales",
             data: new Array(24).fill(0),
-            borderColor: "#3498db",
-            backgroundColor: "rgba(52, 152, 219, 0.1)",
+            borderColor: "#2563eb",
+            backgroundColor: "rgba(37, 99, 235, 0.1)",
             tension: 0.4,
             fill: true,
-            pointBackgroundColor: "#3498db",
-            pointBorderColor: "#fff",
+            pointBackgroundColor: "#2563eb",
+            pointBorderColor: "var(--color-surface)",
             pointBorderWidth: 2,
             pointRadius: 4,
             pointHoverRadius: 6,
@@ -1090,11 +1090,11 @@ function initializeCharts() {
           {
             data: [0, 0, 0, 0, 0],
             backgroundColor: [
-              "#3498db",
-              "#27ae60",
-              "#f39c12",
-              "#e74c3c",
-              "#9b59b6",
+              "#2563eb",
+              "#16a34a",
+              "#d97706",
+              "#1e293b",
+              "#64748b",
             ],
             borderWidth: 0,
             hoverOffset: 10,

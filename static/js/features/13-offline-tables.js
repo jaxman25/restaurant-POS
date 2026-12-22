@@ -100,12 +100,12 @@ function showNotification(message, type = "info") {
         top: 20px;
         right: 20px;
         padding: 15px 20px;
-        background: white;
+        background: var(--color-surface);
         border-radius: 8px;
         box-shadow: 0 5px 15px rgba(0,0,0,0.2);
         z-index: ${Z_LAYERS.TOAST};
         animation: slideIn 0.3s;
-        border-left: 4px solid ${type === "success" ? "#27ae60" : type === "error" ? "#e74c3c" : type === "warning" ? "#f39c12" : "#3498db"};
+        border-left: 4px solid ${type === "success" ? "var(--color-success)" : type === "error" ? "var(--color-danger)" : type === "warning" ? "var(--color-warning)" : "var(--color-primary)"};
         display: flex;
         align-items: center;
         gap: 10px;
@@ -139,17 +139,17 @@ style.textContent = `
     }
     
     .delete-btn {
-        background: #ffebee;
-        color: #e74c3c;
-        border: 1px solid #ffcdd2;
+        background: var(--color-danger-soft);
+        color: var(--color-danger);
+        border: 1px solid var(--color-danger-soft-strong);
         padding: 5px 10px;
         border-radius: 4px;
         cursor: pointer;
     }
     
     .delete-btn:hover {
-        background: #e74c3c;
-        color: white;
+        background: var(--color-danger);
+        color: var(--color-surface);
     }
     
     .action-buttons {
@@ -158,7 +158,7 @@ style.textContent = `
     }
     
     .warning-icon {
-        color: #e74c3c;
+        color: var(--color-danger);
         margin-right: 5px;
         font-size: 14px;
     }
@@ -166,9 +166,9 @@ style.textContent = `
     .inventory-suggestions {
         margin-bottom: 20px;
         padding: 15px;
-        background: #e8f4fd;
+        background: var(--color-primary-soft);
         border-radius: 8px;
-        border-left: 4px solid #3498db;
+        border-left: 4px solid var(--color-primary);
     }
     
     .alert {
@@ -178,55 +178,47 @@ style.textContent = `
     }
     
     .alert-danger {
-        background-color: #fee;
-        border-left: 4px solid #e74c3c;
+        background-color: var(--color-danger-soft);
+        border-left: 4px solid var(--color-danger);
     }
     
     .alert-warning {
-        background-color: #fff3e0;
-        border-left: 4px solid #f39c12;
+        background-color: var(--color-warning-soft);
+        border-left: 4px solid var(--color-warning);
     }
     
     .alert-success {
-        background-color: #e8f5e9;
-        border-left: 4px solid #27ae60;
+        background-color: var(--color-success-soft);
+        border-left: 4px solid var(--color-success);
         padding: 15px;
         border-radius: 8px;
     }
     
     .alert-info {
-        background-color: #e3f2fd;
-        border-left: 4px solid #3498db;
+        background-color: var(--color-primary-soft);
+        border-left: 4px solid var(--color-primary);
         padding: 15px;
         border-radius: 8px;
     }
     
     /* Customer Management Styles */
-    .badge-gold {
-        background: #f1c40f;
-        color: #2c3e50;
-        padding: 4px 8px;
-        border-radius: 12px;
-        font-size: 11px;
-        font-weight: 500;
-    }
-    
-    .badge-silver {
-        background: #bdc3c7;
-        color: #2c3e50;
-        padding: 4px 8px;
-        border-radius: 12px;
-        font-size: 11px;
-        font-weight: 500;
-    }
-    
+    /* Loyalty tier chips: neutral with an amber accent for the top tier. */
+    .badge-gold,
+    .badge-silver,
     .badge-bronze {
-        background: #cd7f32;
-        color: white;
+        background: var(--color-surface-muted);
+        color: var(--color-text);
+        border: 1px solid var(--color-border);
         padding: 4px 8px;
         border-radius: 12px;
         font-size: 11px;
         font-weight: 500;
+    }
+    
+    .badge-gold {
+        background: var(--color-warning-soft);
+        color: var(--color-warning);
+        border-color: var(--color-warning);
     }
     
     /* Security Styles */
@@ -235,31 +227,31 @@ style.textContent = `
         align-items: center;
         gap: 5px;
         padding: 5px 10px;
-        background: #f8f9fa;
+        background: var(--color-surface-subtle);
         border-radius: 20px;
         font-size: 13px;
-        color: var(--primary);
-        border: 1px solid #e0e0e0;
+        color: var(--color-text-strong);
+        border: 1px solid var(--color-border);
     }
     
     .session-indicator.warning {
-        background: #fff3e0;
-        color: #f57c00;
-        border-color: #f39c12;
+        background: var(--color-warning-soft);
+        color: var(--color-warning);
+        border-color: var(--color-warning);
         animation: pulse 2s infinite;
     }
     
     .session-indicator.danger {
-        background: #ffebee;
-        color: #e74c3c;
-        border-color: #e74c3c;
+        background: var(--color-danger-soft);
+        color: var(--color-danger);
+        border-color: var(--color-danger);
         animation: pulse 1s infinite;
     }
     
     .change-pin-btn {
         background: none;
         border: none;
-        color: white;
+        color: var(--color-surface);
         font-size: 16px;
         cursor: pointer;
         padding: 8px;
@@ -284,7 +276,7 @@ style.textContent = `
     }
     
     .audit-log-table th {
-        background: #f8f9fa;
+        background: var(--color-surface-subtle);
         padding: 10px;
         text-align: left;
         font-weight: 600;
@@ -294,11 +286,11 @@ style.textContent = `
     
     .audit-log-table td {
         padding: 8px 10px;
-        border-bottom: 1px solid #eee;
+        border-bottom: 1px solid var(--color-border);
     }
     
     .audit-log-table tr:hover {
-        background: #f5f5f5;
+        background: var(--color-surface-muted);
     }
     
     .log-action {
@@ -308,17 +300,19 @@ style.textContent = `
         display: inline-block;
     }
     
-    .log-action.login { background: #e3f2fd; color: #1976d2; }
-    .log-action.logout { background: #ffebee; color: #e74c3c; }
-    .log-action.timeout { background: #fff3e0; color: #f57c00; }
-    .log-action.create { background: #e8f5e9; color: #388e3c; }
-    .log-action.update { background: #fff3e0; color: #f57c00; }
-    .log-action.delete { background: #ffebee; color: #e74c3c; }
-    .log-action.payment { background: #e8f5e9; color: #27ae60; }
-    .log-action.lockout { background: #ffebee; color: #e74c3c; }
-    .log-action.pin_change { background: #e3f2fd; color: #1976d2; }
-    .log-action.export { background: #f3e5f5; color: #9c27b0; }
-    .log-action.clear { background: #ffebee; color: #e74c3c; }
+    /* Audit-log chips: neutral for normal events, green only for money,
+       red only for destructive or failed events. */
+    .log-action.login,
+    .log-action.logout,
+    .log-action.timeout,
+    .log-action.create,
+    .log-action.update,
+    .log-action.pin_change,
+    .log-action.export,
+    .log-action.clear { background: var(--color-surface-muted); color: var(--color-text); }
+    .log-action.delete,
+    .log-action.lockout { background: var(--color-danger-soft); color: var(--color-danger); }
+    .log-action.payment { background: var(--color-success-soft); color: var(--color-success); }
     
     /* Report Styles */
     .reports-dashboard {
@@ -328,7 +322,7 @@ style.textContent = `
     }
     
     .report-filters {
-        background: white;
+        background: var(--color-surface);
         border-radius: 12px;
         padding: 20px;
         box-shadow: 0 2px 5px rgba(0,0,0,0.05);
@@ -354,7 +348,7 @@ style.textContent = `
     .filter-group input, .filter-group select {
         width: 100%;
         padding: 8px;
-        border: 1px solid #ddd;
+        border: 1px solid var(--color-border);
         border-radius: 6px;
         font-size: 14px;
     }
@@ -383,7 +377,7 @@ style.textContent = `
     }
     
     .report-card-large {
-        background: white;
+        background: var(--color-surface);
         border-radius: 12px;
         padding: 20px;
         box-shadow: 0 2px 5px rgba(0,0,0,0.05);
@@ -406,17 +400,18 @@ style.textContent = `
     }
     
     .stat-card-detailed {
-        background: white;
+        background: var(--color-surface);
         border-radius: 12px;
         padding: 15px;
         box-shadow: 0 2px 5px rgba(0,0,0,0.05);
-        border-left: 4px solid var(--secondary);
+        border-left: 4px solid var(--color-border);
     }
     
-    .stat-card-detailed.primary { border-left-color: var(--primary); }
-    .stat-card-detailed.success { border-left-color: var(--success); }
-    .stat-card-detailed.warning { border-left-color: var(--warning); }
-    .stat-card-detailed.danger { border-left-color: var(--danger); }
+    .stat-card-detailed.primary,
+    .stat-card-detailed.success,
+    .stat-card-detailed.warning,
+    .stat-card-detailed.danger,
+    .stat-card-detailed.info { border-left-color: var(--color-border); }
     
     .stat-card-detailed .stat-label {
         font-size: 12px;
@@ -447,8 +442,8 @@ style.textContent = `
     
     .export-btn {
         padding: 8px 15px;
-        border: 1px solid #ddd;
-        background: white;
+        border: 1px solid var(--color-border);
+        background: var(--color-surface);
         border-radius: 6px;
         cursor: pointer;
         display: inline-flex;
@@ -458,14 +453,14 @@ style.textContent = `
     }
     
     .export-btn:hover {
-        background: #f8f9fa;
+        background: var(--color-surface-subtle);
         border-color: var(--secondary);
     }
     
-    .export-btn.pdf { color: #e74c3c; }
-    .export-btn.excel { color: #27ae60; }
-    .export-btn.csv { color: #3498db; }
-    .export-btn.print { color: #2c3e50; }
+    .export-btn.pdf { color: var(--color-danger); }
+    .export-btn.excel { color: var(--color-success); }
+    .export-btn.csv { color: var(--color-primary); }
+    .export-btn.print { color: var(--color-text-strong); }
     
     .data-table {
         width: 100%;
@@ -474,7 +469,7 @@ style.textContent = `
     }
     
     .data-table th {
-        background: #f8f9fa;
+        background: var(--color-surface-subtle);
         padding: 12px;
         text-align: left;
         font-weight: 600;
@@ -484,11 +479,11 @@ style.textContent = `
     
     .data-table td {
         padding: 10px 12px;
-        border-bottom: 1px solid #eee;
+        border-bottom: 1px solid var(--color-border);
     }
     
     .data-table tr:hover {
-        background: #f5f5f5;
+        background: var(--color-surface-muted);
     }
     
     .data-table .text-right { text-align: right; }
@@ -503,16 +498,16 @@ style.textContent = `
     
     .pagination button {
         padding: 5px 10px;
-        border: 1px solid #ddd;
-        background: white;
+        border: 1px solid var(--color-border);
+        background: var(--color-surface);
         border-radius: 4px;
         cursor: pointer;
     }
     
     .pagination button.active {
-        background: var(--primary);
-        color: white;
-        border-color: var(--primary);
+        background: var(--color-surface-muted);
+        color: var(--color-text-strong);
+        border-color: var(--color-primary);
     }
     
     /* Hardware Status */
@@ -528,22 +523,22 @@ style.textContent = `
         align-items: center;
         gap: 5px;
         padding: 5px 10px;
-        background: #f8f9fa;
+        background: var(--color-surface-subtle);
         border-radius: 20px;
         font-size: 12px;
-        border: 1px solid #e0e0e0;
+        border: 1px solid var(--color-border);
     }
     
     .printer-status.connected, .scanner-status.connected {
-        background: #e8f5e9;
-        color: #27ae60;
-        border-color: #27ae60;
+        background: var(--color-surface-muted);
+        color: var(--color-text);
+        border-color: var(--color-border);
     }
     
     .printer-status.disconnected, .scanner-status.disconnected {
-        background: #ffebee;
-        color: #e74c3c;
-        border-color: #e74c3c;
+        background: var(--color-warning-soft);
+        color: var(--color-warning);
+        border-color: var(--color-warning);
     }
     
     .barcode-input-container {
@@ -555,7 +550,7 @@ style.textContent = `
     .barcode-input {
         flex: 1;
         padding: 12px;
-        border: 2px solid #3498db;
+        border: 2px solid var(--color-primary);
         border-radius: 8px;
         font-size: 16px;
         letter-spacing: 2px;
@@ -563,12 +558,13 @@ style.textContent = `
     
     .barcode-input:focus {
         outline: none;
-        box-shadow: 0 0 0 3px rgba(52,152,219,0.3);
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.3);
     }
     
     .scanner-mode-badge {
-        background: #3498db;
-        color: white;
+        background: var(--color-surface-muted);
+        color: var(--color-text);
+        border: 1px solid var(--color-border);
         padding: 5px 10px;
         border-radius: 20px;
         font-size: 12px;
@@ -586,8 +582,8 @@ style.textContent = `
     
     .lang-btn {
         padding: 5px 10px;
-        border: 1px solid #ddd;
-        background: white;
+        border: 1px solid var(--color-border);
+        background: var(--color-surface);
         border-radius: 4px;
         cursor: pointer;
         font-size: 12px;
@@ -595,9 +591,10 @@ style.textContent = `
     }
     
     .lang-btn.active {
-        background: var(--primary);
-        color: white;
-        border-color: var(--primary);
+        background: var(--color-surface-muted);
+        color: var(--color-text-strong);
+        border-color: var(--color-border);
+        font-weight: 600;
     }
     
     .lang-btn:hover {
@@ -1168,7 +1165,7 @@ function showAddSectionModal() {
   document.getElementById("section-id").value = "";
   document.getElementById("section-name").value = "";
   document.getElementById("section-description").value = "";
-  document.getElementById("section-color").value = "#3498db";
+  document.getElementById("section-color").value = "var(--color-primary)";
   document.getElementById("section-order").value = "0";
   document.getElementById("section-modal-title").innerHTML =
     '<i class="fas fa-layer-group"></i> Add Section';
@@ -1188,7 +1185,7 @@ function editSection(sectionId) {
   document.getElementById("section-name").value = section.name || "";
   document.getElementById("section-description").value =
     section.description || "";
-  document.getElementById("section-color").value = section.color || "#3498db";
+  document.getElementById("section-color").value = section.color || "var(--color-primary)";
   document.getElementById("section-order").value = section.display_order || 0;
   document.getElementById("section-modal-title").innerHTML =
     '<i class="fas fa-edit"></i> Edit Section';
@@ -1578,7 +1575,7 @@ function loadTablesBySection() {
 
   // Get the selected section's color
   const selectedOption = sectionSelect.options[sectionSelect.selectedIndex];
-  const sectionColor = selectedOption?.getAttribute("data-color") || "#3498db";
+  const sectionColor = selectedOption?.getAttribute("data-color") || "var(--color-primary)";
 
   const filteredTables = restaurantTables.filter(
     (t) => t.section_id == sectionId,
@@ -1598,24 +1595,24 @@ function loadTablesBySection() {
 
     switch (table.status) {
       case "occupied":
-        statusColor = "#ffebee";
+        statusColor = "var(--color-danger-soft)";
         statusIcon =
-          '<i class="fas fa-circle" style="color: #e74c3c; font-size: 10px;"></i>';
+          '<i class="fas fa-circle" style="color: var(--color-danger); font-size: 10px;"></i>';
         break;
       case "reserved":
-        statusColor = "#fff3e0";
+        statusColor = "var(--color-warning-soft)";
         statusIcon =
-          '<i class="fas fa-circle" style="color: #f39c12; font-size: 10px;"></i>';
+          '<i class="fas fa-circle" style="color: var(--color-warning); font-size: 10px;"></i>';
         break;
       case "cleaning":
-        statusColor = "#e3f2fd";
+        statusColor = "var(--color-primary-soft)";
         statusIcon =
-          '<i class="fas fa-broom" style="color: #3498db; font-size: 12px;"></i>';
+          '<i class="fas fa-broom" style="color: var(--color-primary); font-size: 12px;"></i>';
         break;
       default: // available
         statusColor = sectionColor;
         statusIcon =
-          '<i class="fas fa-circle" style="color: #27ae60; font-size: 10px;"></i>';
+          '<i class="fas fa-circle" style="color: var(--color-success); font-size: 10px;"></i>';
         break;
     }
 
@@ -1843,7 +1840,7 @@ function renderTablesOverview() {
     if (!sections[table.section_id]) {
       sections[table.section_id] = {
         name: table.section_name || "Unnamed Section",
-        color: table.section_color || "#3498db",
+        color: table.section_color || "var(--color-primary)",
         tables: [],
         display_order: table.section_order || 0,
       };
@@ -1873,7 +1870,7 @@ function renderTablesOverview() {
         <div class="overview-section-header" style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding-bottom: 5px; border-bottom: 2px solid ${section.color};">
           <span style="display: inline-block; width: 12px; height: 12px; background: ${section.color}; border-radius: 3px;"></span>
           <strong style="color: ${section.color};">${escapeHtml(section.name)}</strong>
-          <span style="font-size: 12px; color: #7f8c8d;">(${sortedTables.length} tables)</span>
+          <span style="font-size: 12px; color: var(--color-muted);">(${sortedTables.length} tables)</span>
         </div>
         <div class="tables-overview-grid-inner" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 12px;">
     `;
@@ -1885,25 +1882,25 @@ function renderTablesOverview() {
         table.status.charAt(0).toUpperCase() + table.status.slice(1);
 
       // Set background color based on status
-      let bgColor = "#e8f5e9"; // default available
+      let bgColor = "var(--color-success-soft)"; // default available
       let borderColor = section.color;
 
       switch (table.status) {
         case "occupied":
-          bgColor = "#ffebee";
-          borderColor = "#e74c3c";
+          bgColor = "var(--color-danger-soft)";
+          borderColor = "var(--color-danger)";
           break;
         case "reserved":
-          bgColor = "#fff3e0";
-          borderColor = "#f39c12";
+          bgColor = "var(--color-warning-soft)";
+          borderColor = "var(--color-warning)";
           break;
         case "cleaning":
-          bgColor = "#e3f2fd";
-          borderColor = "#3498db";
+          bgColor = "var(--color-primary-soft)";
+          borderColor = "var(--color-primary)";
           break;
         default: // available
-          bgColor = "#e8f5e9";
-          borderColor = "#27ae60";
+          bgColor = "var(--color-success-soft)";
+          borderColor = "var(--color-success)";
           break;
       }
 
@@ -1912,19 +1909,19 @@ function renderTablesOverview() {
       switch (table.status) {
         case "occupied":
           statusIcon =
-            '<i class="fas fa-circle" style="color: #e74c3c; font-size: 10px;"></i>';
+            '<i class="fas fa-circle" style="color: var(--color-danger); font-size: 10px;"></i>';
           break;
         case "reserved":
           statusIcon =
-            '<i class="fas fa-circle" style="color: #f39c12; font-size: 10px;"></i>';
+            '<i class="fas fa-circle" style="color: var(--color-warning); font-size: 10px;"></i>';
           break;
         case "cleaning":
           statusIcon =
-            '<i class="fas fa-broom" style="color: #3498db; font-size: 12px;"></i>';
+            '<i class="fas fa-broom" style="color: var(--color-primary); font-size: 12px;"></i>';
           break;
         default:
           statusIcon =
-            '<i class="fas fa-circle" style="color: #27ae60; font-size: 10px;"></i>';
+            '<i class="fas fa-circle" style="color: var(--color-success); font-size: 10px;"></i>';
           break;
       }
 
@@ -1932,8 +1929,8 @@ function renderTablesOverview() {
         <div class="table-card-small ${statusClass}" 
              onclick="showTableDetails(${table.id})" 
              style="cursor: pointer; background: ${bgColor}; border: 2px solid ${borderColor}; border-radius: 10px; padding: 12px 8px; text-align: center; transition: all 0.2s ease;">
-          <div class="table-number-small" style="font-size: 20px; font-weight: bold; color: #2c3e50;">${escapeHtml(table.table_number)}</div>
-          <div class="table-capacity-small" style="font-size: 11px; color: #7f8c8d; margin-top: 5px;">
+          <div class="table-number-small" style="font-size: 20px; font-weight: bold; color: var(--color-text-strong);">${escapeHtml(table.table_number)}</div>
+          <div class="table-capacity-small" style="font-size: 11px; color: var(--color-muted); margin-top: 5px;">
             <i class="fas fa-users"></i> ${table.capacity}
           </div>
           <div class="table-status-small" style="font-size: 10px; margin-top: 8px; font-weight: 500;">
@@ -2192,7 +2189,7 @@ async function showOccupiedTablesModal() {
   occupiedTables.forEach((table) => {
     // Find section color
     const section = tableSections.find((s) => s.id === table.section_id);
-    const sectionColor = section?.color || "#3498db";
+    const sectionColor = section?.color || "var(--color-primary)";
 
     // Format occupied time
     let occupiedTime = "Unknown";
@@ -2209,14 +2206,14 @@ async function showOccupiedTablesModal() {
     }
 
     html += `
-            <div class="occupied-table-card" style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: white; border-left: 5px solid ${sectionColor}; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+            <div class="occupied-table-card" style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: var(--color-surface); border-left: 5px solid ${sectionColor}; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
                 <div>
                     <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 5px;">
-                        <span style="font-size: 20px; font-weight: bold; color: #e74c3c;">🔴</span>
+                        <span style="font-size: 20px; font-weight: bold; color: var(--color-danger);">🔴</span>
                         <span style="font-size: 18px; font-weight: bold;">Table ${escapeHtml(table.table_number)}</span>
                         <span style="font-size: 12px; background: ${sectionColor}20; color: ${sectionColor}; padding: 2px 8px; border-radius: 12px;">${escapeHtml(section?.name || "No Section")}</span>
                     </div>
-                    <div style="font-size: 13px; color: #7f8c8d;">
+                    <div style="font-size: 13px; color: var(--color-muted);">
                         <i class="fas fa-users"></i> ${table.capacity} seats
                         ${occupiedTime !== "Unknown" ? ` | <i class="fas fa-clock"></i> Occupied: ${occupiedTime}` : ""}
                         ${table.occupied_by ? ` | <i class="fas fa-user"></i> Server: ${escapeHtml(table.occupied_by)}` : ""}
@@ -2450,8 +2447,8 @@ function updateOccupiedCountBadge() {
 
   if (manageBtn) {
     if (occupiedTables.length > 0) {
-      manageBtn.style.background = "#e74c3c";
-      manageBtn.style.borderColor = "#e74c3c";
+      manageBtn.style.background = "var(--color-danger)";
+      manageBtn.style.borderColor = "var(--color-danger)";
       manageBtn.style.color = "white";
     } else {
       manageBtn.style.background = "";

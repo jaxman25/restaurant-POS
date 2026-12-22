@@ -976,7 +976,7 @@
 /* Print Styles */
 @media print {
   body {
-    background: white;
+    background: var(--color-surface);
   }
 
   .sidebar,
@@ -991,7 +991,7 @@
   .main-content {
     margin-left: 0;
     padding: 0;
-    background: white;
+    background: var(--color-surface);
   }
 
   .kpi-grid,
@@ -1002,7 +1002,7 @@
 }
 
 .select-hint i {
-  color: #3498db;
+  color: var(--color-primary);
   font-size: 12px;
 }
 
@@ -1013,17 +1013,17 @@
   gap: 8px;
   margin-top: 10px;
   padding: 10px;
-  background: #f0f7ff;
+  background: var(--color-primary-soft);
   border-radius: 6px;
 }
 
 .branch-tag {
-  background: white;
+  background: var(--color-surface);
   padding: 5px 12px;
   border-radius: 20px;
   font-size: 12px;
-  border: 1px solid #3498db;
-  color: #3498db;
+  border: 1px solid var(--color-primary);
+  color: var(--color-primary);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1031,7 +1031,7 @@
 
 .branch-tag i {
   font-size: 10px;
-  color: #e74c3c;
+  color: var(--color-danger);
   cursor: pointer;
   opacity: 0.7;
 }
@@ -1045,25 +1045,18 @@
   font-size: 11px;
   padding: 3px 8px;
   border-radius: 12px;
-  background: #ecf0f1;
-  color: #7f8c8d;
+  background: var(--color-border);
+  color: var(--color-muted);
   margin-left: 10px;
   white-space: nowrap;
 }
 
-.permission-badge.admin {
-  background: #e74c3c;
-  color: white;
-}
-
-.permission-badge.manager {
-  background: #f39c12;
-  color: white;
-}
-
+.permission-badge.admin,
+.permission-badge.manager,
 .permission-badge.staff {
-  background: #3498db;
-  color: white;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
 }
 
 /* Responsive design */
@@ -1085,13 +1078,13 @@
 /* Animation for checkbox hover */
 @keyframes pulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(52, 152, 219, 0.3);
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.3);
   }
   70% {
-    box-shadow: 0 0 0 5px rgba(52, 152, 219, 0);
+    box-shadow: 0 0 0 5px rgba(37, 99, 235, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(52, 152, 219, 0);
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0);
   }
 }
 
@@ -1101,13 +1094,14 @@
 
 /* Additional Branch Management Styles */
 .branch-item.current {
-  border-left: 4px solid #27ae60;
-  background: #f0f9f0;
+  border-left: 4px solid var(--color-success);
+  background: var(--color-success-soft);
 }
 
 .badge-info {
-  background: #3498db;
-  color: white;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
   padding: 2px 8px;
   border-radius: 12px;
   font-size: 11px;
@@ -1121,14 +1115,14 @@
 }
 
 .btn-sm.btn-danger {
-  background: #ffebee;
-  color: #e74c3c;
-  border: 1px solid #ffcdd2;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  border: 1px solid var(--color-danger-soft-strong);
 }
 
 .btn-sm.btn-danger:hover {
-  background: #e74c3c;
-  color: white;
+  background: var(--color-danger);
+  color: var(--color-surface);
 }
 
 /* Notification close button */
@@ -1152,7 +1146,7 @@ input:focus,
 select:focus,
 textarea:focus,
 button:focus {
-  outline: 2px solid #3498db;
+  outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 
@@ -1174,7 +1168,7 @@ button:focus {
   margin-top: -8px;
   border: 2px solid rgba(255, 255, 255, 0.3);
   border-radius: 50%;
-  border-top-color: white;
+  border-top-color: var(--color-surface);
   animation: spin 0.6s linear infinite;
 }
 
