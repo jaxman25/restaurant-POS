@@ -1,0 +1,90 @@
+    <!-- Manage Kitchen Stations Modal -->
+    <div id="kitchen-stations-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="kitchen-stations-title">
+        <div class="modal-content" style="max-width: 720px;">
+            <div class="modal-header">
+                <h3 id="kitchen-stations-title"><i class="fas fa-fire"></i> Manage Kitchen Stations</h3>
+                <button class="close" onclick="closeKitchenStationsModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="input-hint" style="margin: 0 0 12px 0;">
+                    Route menu items to the stations that prepare them. With one station, the Kitchen Display behaves as before.
+                </p>
+
+                <div class="kitchen-station-list" id="kitchen-stations-list" aria-live="polite">
+                    <div class="empty-state empty-state--compact">Loading stations...</div>
+                </div>
+
+                <div class="kitchen-station-add">
+                    <h4><i class="fas fa-plus"></i> Add Station</h4>
+                    <div class="kitchen-station-add-row">
+                        <div class="form-group">
+                            <label for="new-kitchen-station-name">Name</label>
+                            <input type="text" id="new-kitchen-station-name" class="form-control"
+                                   maxlength="80" placeholder="e.g., Grill" autocomplete="off">
+                        </div>
+                        <div class="form-group">
+                            <label for="new-kitchen-station-code">Code</label>
+                            <input type="text" id="new-kitchen-station-code" class="form-control"
+                                   maxlength="20" placeholder="e.g., GRILL" autocomplete="off">
+                        </div>
+                        <div class="form-group">
+                            <label for="new-kitchen-station-order">Order</label>
+                            <input type="number" id="new-kitchen-station-order" class="form-control"
+                                   value="0" min="0" step="1">
+                        </div>
+                    </div>
+                    <button class="btn btn-primary" onclick="createKitchenStation()" id="add-kitchen-station-btn">
+                        <i class="fas fa-plus"></i> Add Station
+                    </button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeKitchenStationsModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Kitchen Station Modal (child of the list above) -->
+    <div id="edit-kitchen-station-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="edit-kitchen-station-title">
+        <div class="modal-content" style="max-width: 480px;">
+            <div class="modal-header">
+                <h3 id="edit-kitchen-station-title"><i class="fas fa-edit"></i> Edit Station</h3>
+                <button class="close" onclick="closeEditKitchenStationModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="edit-kitchen-station-id">
+
+                <div class="form-group">
+                    <label for="edit-kitchen-station-name">Name</label>
+                    <input type="text" id="edit-kitchen-station-name" class="form-control" maxlength="80">
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group half">
+                        <label for="edit-kitchen-station-code">Code</label>
+                        <input type="text" id="edit-kitchen-station-code" class="form-control" maxlength="20">
+                    </div>
+                    <div class="form-group half">
+                        <label for="edit-kitchen-station-order">Order</label>
+                        <input type="number" id="edit-kitchen-station-order" class="form-control" min="0" step="1">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="edit-kitchen-station-active">
+                        <span>Active</span>
+                    </label>
+                    <small class="input-hint" id="edit-kitchen-station-hint">
+                        The default station must stay active.
+                    </small>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeEditKitchenStationModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="saveKitchenStation()" id="save-kitchen-station-btn">
+                    <i class="fas fa-save"></i> Save Station
+                </button>
+            </div>
+        </div>
+    </div>

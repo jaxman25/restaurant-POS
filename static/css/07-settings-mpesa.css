@@ -715,3 +715,107 @@
    PROFESSIONAL POLISH - TRANSITIONS & DEPTH
    ============================================ */
 
+/* ============================================
+   KITCHEN STATION MANAGEMENT
+   Flat palette only: neutral rows, one blue action per modal.
+   ============================================ */
+
+.kitchen-station-list {
+  max-height: 360px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-muted) var(--color-surface-muted);
+}
+
+.kitchen-station-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  flex-wrap: wrap;
+  padding: var(--spacing-md) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.kitchen-station-row:last-child {
+  border-bottom: none;
+}
+
+.kitchen-station-info {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.kitchen-station-name {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  flex-wrap: wrap;
+  color: var(--color-text-strong);
+  font-weight: 600;
+}
+
+.kitchen-station-code {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.kitchen-station-meta {
+  color: var(--color-muted);
+  font-size: var(--font-size-xs);
+  margin-top: 2px;
+}
+
+.kitchen-station-actions {
+  display: flex;
+  gap: var(--spacing-xs);
+  flex-wrap: wrap;
+}
+
+.kitchen-station-add {
+  border-top: 1px solid var(--color-border);
+  margin-top: var(--spacing-md);
+  padding-top: var(--spacing-lg);
+}
+
+.kitchen-station-add h4 {
+  margin: 0 0 var(--spacing-sm) 0;
+  font-size: var(--font-size-md);
+  color: var(--color-text-strong);
+}
+
+.kitchen-station-add-row {
+  display: flex;
+  gap: var(--spacing-md);
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-bottom: var(--spacing-sm);
+}
+
+.kitchen-station-add-row .form-group {
+  flex: 1 1 140px;
+  margin-bottom: 0;
+}
+
+.kitchen-station-add-row .form-group:first-child {
+  flex: 2 1 200px;
+}
+
+.kitchen-station-add-row .form-group:last-child {
+  flex: 0 1 90px;
+}
+
+@media (max-width: 480px) {
+  .kitchen-station-actions {
+    width: 100%;
+  }
+
+  .kitchen-station-actions .btn-sm {
+    flex: 1 1 auto;
+  }
+}
+

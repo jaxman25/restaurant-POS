@@ -29,6 +29,7 @@ const CHECKS = [
   'dining_options.js',
   'dashboard_metrics.js',
   'kitchen_print.js',
+  'kitchen_stations.js',
   'sidebar_collapsed.js',
   'pos_cart_layout.js',
 ];

@@ -47,6 +47,8 @@ const PAIRS = [
   ['restaurant-settings-modal', 'currency-settings-modal'],
   ['table-selection-modal', 'payment-modal'],
   ['pos-customer-modal', 'customer-modal'],
+  ['kitchen-stations-modal', 'edit-kitchen-station-modal'],
+  ['kitchen-stations-modal', 'delete-confirm-modal'],
 ];
 
 const POS_CUSTOMER_WIDTHS = [1920, 1600, 1440, 1280, 1024, 900, 768, 480, 360];
