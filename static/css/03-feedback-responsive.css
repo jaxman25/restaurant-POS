@@ -101,14 +101,17 @@
   }
 }
 
-/* Startup Screen */
+/* Startup Screen.
+   The wizard uses the same card and header band as every modal: a solid white
+   card, an orange section header and dark text, centered on the neutral page
+   surface. No gradient background. */
 .startup-screen {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   bottom: 0;
-  background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%);
+  background: var(--color-surface-page);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -119,18 +122,25 @@
 
 .startup-container {
   background: var(--color-surface);
-  max-height: 85vh;
   overflow-y: auto;
-  padding: var(--spacing-xl);
-  border-radius: var(--radius-xxl);
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
   width: 100%;
   max-width: 700px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
   animation: slideUp 0.5s ease;
   max-height: 90vh;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-muted) var(--color-surface-muted);
+  overflow: hidden;
+}
+
+.startup-body {
+  padding: var(--spacing-xl);
+  overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--color-muted) var(--color-surface-muted);
 }
@@ -154,15 +164,31 @@
   background: var(--secondary);
 }
 
-.startup-header {
-  text-align: center;
-  margin-bottom: var(--spacing-xxl);
+/* The wizard header is a .modal-header band (orange, dark text). */
+.startup-container .startup-header {
+  flex-shrink: 0;
+  border-radius: 0;
+  margin-bottom: 0;
+}
+
+.startup-heading {
+  min-width: 0;
+}
+
+.startup-container .startup-heading h1 {
+  font-size: var(--font-size-lg);
+  color: var(--color-text-strong);
+  margin-bottom: 0;
+}
+
+.startup-logo {
+  flex-shrink: 0;
+  order: 2;
 }
 
 .startup-logo i {
-  font-size: 60px;
-  color: var(--color-primary);
-  margin-bottom: var(--spacing-lg);
+  font-size: 32px;
+  color: var(--color-text-strong);
 }
 
 .startup-container h1,
@@ -246,15 +272,16 @@
   padding: var(--spacing-sm) 0;
 }
 
-.startup-header h1 {
-  color: var(--dark);
-  font-size: var(--font-size-xxxl);
-  margin-bottom: var(--spacing-sm);
+.startup-container .startup-header h1 {
+  color: var(--color-text-strong);
+  font-size: var(--font-size-lg);
+  margin-bottom: 0;
 }
 
 .startup-subtitle {
-  color: var(--color-muted);
-  font-size: var(--font-size-md);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  margin: var(--spacing-xs) 0 0 0;
 }
 
 .setup-progress {
@@ -288,6 +315,21 @@
 .progress-step.active .step-number {
   background: var(--color-primary);
   color: var(--color-surface);
+}
+
+/* Steps before the active one are complete: green number, dark label.
+   :has() lets the later active step mark the earlier siblings without JS. */
+.setup-progress:has(#step2-indicator.active) #step1-indicator .step-number,
+.setup-progress:has(#step3-indicator.active) #step1-indicator .step-number,
+.setup-progress:has(#step3-indicator.active) #step2-indicator .step-number {
+  background: var(--color-success);
+  color: var(--color-surface);
+}
+
+.setup-progress:has(#step2-indicator.active) #step1-indicator .step-label,
+.setup-progress:has(#step3-indicator.active) #step1-indicator .step-label,
+.setup-progress:has(#step3-indicator.active) #step2-indicator .step-label {
+  color: var(--color-text);
 }
 
 .step-label {
@@ -379,8 +421,11 @@
 
 /* Responsive startup screen */
 @media (max-width: 768px) {
-  .startup-container {
+  .startup-body {
     padding: var(--spacing-lg);
+  }
+
+  .startup-container {
     margin: var(--spacing-md);
     max-width: 95%;
   }
@@ -395,7 +440,7 @@
 }
 
 @media (max-width: 480px) {
-  .startup-container {
+  .startup-body {
     padding: var(--spacing-md);
   }
 
@@ -678,9 +723,7 @@
 }
 
 .shimmer {
-  background: linear-gradient(90deg, var(--color-surface-muted) 25%, var(--color-border) 50%, var(--color-surface-muted) 75%);
-  background-size: 1000px 100%;
-  animation: shimmer 2s infinite;
+  background: var(--color-surface-muted);
 }
 
 /* Base mobile optimizations */
@@ -889,7 +932,7 @@
   }
 
   /* Startup screen */
-  .startup-container {
+  .startup-body {
     padding: 20px 15px;
   }
 
@@ -1128,7 +1171,7 @@
     height: calc(100vh - 100px);
   }
 
-  .startup-container {
+  .startup-body {
     padding: 15px;
   }
 
@@ -1171,9 +1214,7 @@
 
 /* Loading states and skeleton screens */
 .skeleton {
-  background: linear-gradient(90deg, var(--color-surface-muted) 25%, var(--color-border) 50%, var(--color-surface-muted) 75%);
-  background-size: 1000px 100%;
-  animation: shimmer 2s infinite;
+  background: var(--color-surface-muted);
   border-radius: 4px;
   height: 20px;
   margin-bottom: 10px;

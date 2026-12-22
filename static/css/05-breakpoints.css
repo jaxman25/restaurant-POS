@@ -806,8 +806,11 @@
     padding: 12px 14px;
   }
 
-  .startup-container {
+  .startup-body {
     padding: 16px 14px;
+  }
+
+  .startup-container {
     margin: 10px;
   }
 
@@ -956,6 +959,9 @@
 
   .startup-container {
     max-height: 85vh;
+  }
+
+  .startup-body {
     padding: 16px;
   }
 }

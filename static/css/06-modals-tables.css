@@ -470,7 +470,7 @@
 
 /* Points Redemption Styles */
 .points-redemption-section {
-  background: linear-gradient(135deg, var(--color-warning-soft) 0%, var(--color-warning-soft) 100%);
+  background: var(--color-warning-soft);
   border-radius: 10px;
   padding: 15px;
   margin: 10px 0;
@@ -573,7 +573,7 @@
 
 /* Table Header */
 .customer-management-table thead tr {
-  background: linear-gradient(135deg, var(--color-sidebar-deep) 0%, var(--color-sidebar) 100%);
+  background: var(--color-sidebar-deep);
 }
 
 .customer-management-table th {
@@ -849,7 +849,7 @@
 .inventory-table .empty-row td {
   text-align: center;
   padding: 80px 20px !important;
-  background: linear-gradient(135deg, var(--color-surface-subtle) 0%, var(--color-surface) 100%);
+  background: var(--color-surface-subtle);
 }
 
 .empty-state-icon-small {
@@ -2435,11 +2435,7 @@
   /* Reset collapsed state on mobile */
   .sidebar.collapsed {
     width: 260px !important;
-    background: linear-gradient(
-      180deg,
-      var(--color-sidebar) 0%,
-      var(--color-sidebar-deep) 100%
-    );
+    background: var(--color-sidebar);
     border-right: none;
     box-shadow: 4px 0 20px rgba(0, 0, 0, 0.15);
   }

@@ -2743,7 +2743,7 @@ function renderCustomerCLVModalLocal(customer) {
 
   contentDiv.innerHTML = `
         <div class="customer-clv-header" style="text-align: center; margin-bottom: 25px;">
-            <div class="customer-avatar" style="width: 70px; height: 70px; background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 15px;">
+            <div class="customer-avatar" style="width: 70px; height: 70px; background: var(--color-primary); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 15px;">
                 <i class="fas fa-user" style="font-size: 32px; color: var(--color-surface);"></i>
             </div>
             <h2 style="margin: 0 0 5px 0;">${escapeHtml(customer.name)}</h2>

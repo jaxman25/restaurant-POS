@@ -1,14 +1,17 @@
     <!-- Startup Setup Screen - First time only -->
     <div id="startup-screen" class="startup-screen">
         <div class="startup-container">
-            <div class="startup-header">
-                <div class="startup-logo">
+            <div class="modal-header startup-header">
+                <div class="startup-heading">
+                    <h1 data-i18n="welcome">Welcome to Your POS System!</h1>
+                    <p class="startup-subtitle" data-i18n="setupSubtitle">Let's get your restaurant set up in just a few steps</p>
+                </div>
+                <div class="startup-logo" aria-hidden="true">
                     <i class="fas fa-utensils"></i>
                 </div>
-                <h1 data-i18n="welcome">Welcome to Your POS System!</h1>
-                <p class="startup-subtitle" data-i18n="setupSubtitle">Let's get your restaurant set up in just a few steps</p>
             </div>
             
+            <div class="startup-body">
             <!-- Progress Bar -->
             <div class="setup-progress">
                 <div class="progress-step active" id="step1-indicator">
@@ -260,10 +263,11 @@
                     <button class="btn btn-secondary" onclick="prevStep()">
                         <i class="fas fa-arrow-left"></i> <span data-i18n="back">Back</span>
                     </button>
-                    <button class="btn btn-success" onclick="completeSetup()" id="complete-setup-btn">
+                    <button class="btn btn-primary" onclick="completeSetup()" id="complete-setup-btn">
                         <i class="fas fa-check-circle"></i> <span data-i18n="completeSetup">Complete Setup</span>
                     </button>
                 </div>
+            </div>
             </div>
         </div>
     </div>

@@ -1552,7 +1552,7 @@ function addUserManagementStyles() {
         }
         
         .branch-multi-select option:checked {
-            background: var(--color-primary) linear-gradient(0deg, var(--color-primary) 0%, var(--color-primary) 100%);
+            background: var(--color-primary);
             color: var(--color-surface);
         }
         

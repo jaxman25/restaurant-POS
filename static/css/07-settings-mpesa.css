@@ -74,7 +74,7 @@
 
 /* M-Pesa Payment Button */
 #payment-modal #method-mpesa {
-  background: linear-gradient(135deg, var(--color-success) 0%, var(--color-success-strong) 100%);
+  background: var(--color-success);
   border-color: var(--color-success-strong);
   color: var(--color-surface);
 }
@@ -84,12 +84,13 @@
 }
 
 #payment-modal #method-mpesa:hover {
+  background: var(--color-success-strong);
   border-color: var(--color-success-strong);
   box-shadow: 0 5px 15px rgba(22, 163, 74, 0.3);
 }
 
 #payment-modal #method-mpesa.active {
-  background: linear-gradient(135deg, var(--color-success) 0%, var(--color-success-strong) 100%);
+  background: var(--color-success);
   border-color: var(--color-success-strong);
   color: var(--color-surface);
   box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.35);
@@ -97,7 +98,7 @@
 
 /* M-Pesa Payment Fields */
 #mpesa-payment-fields {
-  background: linear-gradient(135deg, var(--color-success-soft) 0%, var(--color-success-soft-strong) 100%);
+  background: var(--color-success-soft);
   border-radius: 12px;
   padding: 20px;
 }
@@ -107,16 +108,16 @@
   font-weight: 600;
 }
 
-/* Send Payment Request is the main action of the payment step: primary blue. */
+/* Send Payment Request is an M-Pesa money action: flat success green. */
 #mpesa-pay-btn {
-  background: var(--color-primary);
+  background: var(--color-success);
   color: var(--color-surface);
   font-size: 16px;
   padding: 12px;
 }
 
 #mpesa-pay-btn:hover:not(:disabled) {
-  background: var(--color-primary-hover);
+  background: var(--color-success-strong);
 }
 
 /* Status Badge */
@@ -473,9 +474,8 @@
     font-size: 18px;
   }
 
-  .startup-container {
+  .startup-body {
     padding: 14px;
-    border-radius: 14px;
   }
 
   .startup-header h1 {

@@ -200,7 +200,7 @@
 }
 
 .selected-customer-badge {
-  background: linear-gradient(135deg, var(--color-success-soft) 0%, var(--color-success-soft-strong) 100%);
+  background: var(--color-success-soft);
   border: 2px solid var(--color-success);
   border-radius: 10px;
   padding: 12px 15px;
@@ -238,7 +238,7 @@
 }
 
 .loyalty-benefits {
-  background: linear-gradient(135deg, var(--color-surface-muted) 0%, var(--color-warning-soft) 100%);
+  background: var(--color-surface-muted);
   border-radius: 8px;
   padding: 12px;
   margin-top: 10px;
@@ -1073,7 +1073,7 @@ table td.empty-state-cell {
 }
 
 .branch-multi-select option:checked {
-  background: var(--color-primary) linear-gradient(0deg, var(--color-primary) 0%, var(--color-primary) 100%);
+  background: var(--color-primary);
   color: var(--color-surface);
 }
 
@@ -1419,7 +1419,7 @@ table td.empty-state-cell {
 }
 
 .branch-multi-select option:checked {
-  background: linear-gradient(0deg, var(--color-primary) 0%, var(--color-primary) 100%);
+  background: var(--color-primary);
   color: var(--color-surface);
 }
 

@@ -357,7 +357,7 @@ function renderCustomer360Profile(data) {
   content.innerHTML = `
         <div class="customer-360-container">
             <!-- Header Section -->
-            <div class="customer-360-header" style="background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%); color: var(--color-surface); padding: 25px; border-radius: 12px; margin-bottom: 20px;">
+            <div class="customer-360-header" style="background: var(--color-primary); color: var(--color-surface); padding: 25px; border-radius: 12px; margin-bottom: 20px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px;">
                     <div style="display: flex; align-items: center; gap: 20px;">
                         <div class="customer-avatar" style="width: 80px; height: 80px; background: rgba(255,255,255,0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center;">
@@ -389,7 +389,7 @@ function renderCustomer360Profile(data) {
             
             <!-- Stats Grid -->
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px;">
-                <div class="stat-card" style="background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%);">
+                <div class="stat-card" style="background: var(--color-primary); color: var(--color-surface);">
                     <div class="stat-value" style="font-size: 28px;">${formatPrice(customer.totalSpent || 0)}</div>
                     <div class="stat-label">Lifetime Value</div>
                 </div>
@@ -410,7 +410,7 @@ function renderCustomer360Profile(data) {
                     <div class="stat-label">Churn Risk</div>
                     ${churnRisk?.days_since_last_visit ? `<small>Last visit: ${churnRisk.days_since_last_visit} days ago</small>` : ""}
                 </div>
-                <div class="stat-card" style="background: linear-gradient(135deg, var(--color-header) 0%, var(--color-header) 100%);">
+                <div class="stat-card" style="background: var(--color-header);">
                     <div class="stat-value" style="font-size: 28px;">${feedback.length}</div>
                     <div class="stat-label">Reviews</div>
                     <small>Satisfaction: ${satisfactionScore}/5 <i class="fas fa-star"></i></small>
@@ -637,7 +637,7 @@ function renderEnhancedCustomer360Profile(data) {
   content.innerHTML = `
         <div class="customer-360-container" onclick="event.stopPropagation()">
             <!-- Header -->
-            <div class="customer-360-header" style="background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%); color: var(--color-surface); padding: 25px; border-radius: 12px; margin-bottom: 20px;">
+            <div class="customer-360-header" style="background: var(--color-primary); color: var(--color-surface); padding: 25px; border-radius: 12px; margin-bottom: 20px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px;">
                     <div style="display: flex; align-items: center; gap: 20px;">
                         <div class="customer-avatar" style="width: 80px; height: 80px; background: rgba(255,255,255,0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center;">
@@ -1401,7 +1401,7 @@ function addCustomer360Styles() {
   style.id = "customer-360-styles";
   style.textContent = `
         .customer-360-header {
-            background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sidebar-deep) 100%);
+            background: var(--color-primary);
         }
         .customer-360-container .stat-card {
             background: var(--color-surface);
