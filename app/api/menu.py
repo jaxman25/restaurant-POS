@@ -59,6 +59,179 @@ def _variants_by_item(cur, item_ids):
     return mapped
 
 
+# The menu item carries at most this many sizes. The API refuses more.
+MAX_VARIANTS = 20
+VARIANT_NAME_MAX = 80
+
+
+def _clean_variants(raw_variants):
+    """Validate a whole size list for one item.
+
+    Returns (rows, error) where error is (message, status) or None. The list
+    position becomes the sort order, so moving a row in the request reorders
+    it. A row keeps its id when the manager edits a saved size.
+    """
+    if raw_variants is None:
+        raw_variants = []
+    if not isinstance(raw_variants, list):
+        return None, ('variants must be a list', 400)
+    if len(raw_variants) > MAX_VARIANTS:
+        return None, ('Too many sizes (maximum 20)', 400)
+
+    rows = []
+    seen_names = set()
+    seen_ids = set()
+    for index, raw in enumerate(raw_variants):
+        if not isinstance(raw, dict):
+            return None, ('Each size must be an object', 400)
+
+        name = raw.get('name') or ''
+        if not isinstance(name, str):
+            return None, ('Size name is required', 400)
+        name = sanitize_string(name).strip()
+        if not name:
+            return None, ('Size name is required', 400)
+        if len(name) > VARIANT_NAME_MAX:
+            return None, (f'Size name is too long (maximum {VARIANT_NAME_MAX} characters)', 400)
+        key = name.lower()
+        if key in seen_names:
+            return None, ('A size with this name already exists', 400)
+        seen_names.add(key)
+
+        is_valid, price_error = Validator.validate_price(raw.get('price'))
+        if not is_valid:
+            return None, (f'Size price: {price_error}', 400)
+
+        raw_multiplier = raw.get('recipe_multiplier', 1)
+        if isinstance(raw_multiplier, bool):
+            return None, ('Size multiplier must be a number', 400)
+        try:
+            multiplier = round(float(raw_multiplier), 3)
+        except (TypeError, ValueError):
+            return None, ('Size multiplier must be a number', 400)
+        if multiplier != multiplier or multiplier in (float('inf'), float('-inf')):
+            return None, ('Size multiplier must be a number', 400)
+        if multiplier <= 0:
+            return None, ('Size multiplier must be greater than zero', 400)
+
+        variant_id = raw.get('id')
+        if variant_id is not None:
+            try:
+                variant_id = int(variant_id)
+            except (TypeError, ValueError):
+                return None, ('Size id must be a whole number', 400)
+            if variant_id in seen_ids:
+                return None, ('Each size can appear only once', 400)
+            seen_ids.add(variant_id)
+
+        rows.append({
+            'id': variant_id,
+            'name': name,
+            'price': float(raw['price']),
+            'recipe_multiplier': multiplier,
+            'sort_order': index,
+            'is_active': bool(raw.get('is_active', True)),
+        })
+
+    return rows, None
+
+
+def _variant_ids_for_item(cur, item_id, branch_id):
+    """The saved size ids of one item in this branch."""
+    cur.execute(
+        'SELECT id FROM menu_item_variants WHERE menu_item_id = %s AND branch_id = %s',
+        (item_id, branch_id),
+    )
+    return {row['id'] for row in cur.fetchall()}
+
+
+def _insert_variants(cur, item_id, branch_id, rows):
+    """Insert a validated size list for a new or existing item."""
+    for row in rows:
+        cur.execute("""
+            INSERT INTO menu_item_variants
+                (menu_item_id, branch_id, name, price, recipe_multiplier,
+                 sort_order, is_active)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """, (
+            item_id, branch_id, row['name'], row['price'],
+            row['recipe_multiplier'], row['sort_order'], row['is_active'],
+        ))
+
+
+def _replace_variants(cur, item_id, branch_id, rows):
+    """Replace the whole size list: rows with an id update, the rest are new.
+
+    Saved rows that are not in the list are deleted. Returns an error tuple or
+    None. The caller owns the transaction and commit.
+    """
+    existing = _variant_ids_for_item(cur, item_id, branch_id)
+    for row in rows:
+        if row['id'] is not None and row['id'] not in existing:
+            return ('Size not found for this item', 400)
+
+    kept = {row['id'] for row in rows if row['id'] is not None}
+    removed = existing - kept
+    if removed:
+        cur.execute(
+            'DELETE FROM menu_item_variants '
+            'WHERE menu_item_id = %s AND branch_id = %s AND id = ANY(%s)',
+            (item_id, branch_id, list(removed)),
+        )
+
+    # Park the saved names first. A rename such as Small -> Large next to
+    # Large -> Small would clash with the unique name index on the first row.
+    if kept:
+        cur.execute(
+            "UPDATE menu_item_variants SET name = '~' || id "
+            'WHERE menu_item_id = %s AND branch_id = %s AND id = ANY(%s)',
+            (item_id, branch_id, list(kept)),
+        )
+
+    for row in rows:
+        if row['id'] is None:
+            _insert_variants(cur, item_id, branch_id, [row])
+            continue
+        cur.execute("""
+            UPDATE menu_item_variants
+            SET name = %s, price = %s, recipe_multiplier = %s,
+                sort_order = %s, is_active = %s, updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s AND menu_item_id = %s AND branch_id = %s
+        """, (
+            row['name'], row['price'], row['recipe_multiplier'],
+            row['sort_order'], row['is_active'], row['id'], item_id, branch_id,
+        ))
+    return None
+
+
+def _sync_parent_price(cur, item_id, branch_id):
+    """Set the item price to the lowest positive active size price.
+
+    The item price stays as it was when no size has a positive price, or when
+    every size is switched off. Returns the price now on the item.
+    """
+    cur.execute("""
+        SELECT MIN(price) AS low
+        FROM menu_item_variants
+        WHERE menu_item_id = %s AND branch_id = %s AND is_active AND price > 0
+    """, (item_id, branch_id))
+    row = cur.fetchone()
+    lowest = row['low'] if row else None
+    if lowest is not None:
+        cur.execute(
+            'UPDATE menu_items SET price = %s WHERE id = %s AND branch_id = %s',
+            (lowest, item_id, branch_id),
+        )
+        return float(lowest)
+
+    cur.execute(
+        'SELECT price FROM menu_items WHERE id = %s AND branch_id = %s',
+        (item_id, branch_id),
+    )
+    current = cur.fetchone()
+    return float(current['price']) if current and current['price'] is not None else None
+
+
 def _resolve_station_ids(raw_station_ids, branch_id, cur):
     """Validate station routing for one menu item.
 
@@ -217,6 +390,12 @@ def add_menu_item():
         if cur.fetchone():
             return jsonify({'success': False, 'error': 'Menu item already exists in this branch'}), 400
         
+        # Validate the sizes before any row is written.
+        variants, variant_error = _clean_variants(data.get('variants'))
+        if variant_error:
+            conn.rollback()
+            return jsonify({'success': False, 'error': variant_error[0]}), variant_error[1]
+
         station_ids, station_error = _resolve_station_ids(
             data.get('station_ids'), branch_id, cur
         )
@@ -232,6 +411,10 @@ def add_menu_item():
         """, (name.strip(), float(data['price']), category, branch_id))
         
         item_id = cur.fetchone()['id']
+
+        if variants:
+            _insert_variants(cur, item_id, branch_id, variants)
+            _sync_parent_price(cur, item_id, branch_id)
 
         for station_id in station_ids:
             cur.execute("""
@@ -252,6 +435,15 @@ def add_menu_item():
         
     except Exception as e:
         logger.error(f"Error adding menu item: {e}")
+        if conn:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+        if 'idx_menu_item_variants_item_name' in str(e):
+            return jsonify(
+                {'success': False, 'error': 'A size with this name already exists'}
+            ), 400
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
@@ -389,6 +581,78 @@ def replace_menu_item_stations(item_id):
                 conn.rollback()
             except Exception:
                 pass
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/menu-items/<int:item_id>/variants', methods=['PUT'])
+@login_required
+@granular_permission_required('menu.edit')
+def replace_menu_item_variants(item_id):
+    """Replace the whole size list of one menu item.
+
+    A row with an id is updated, a row without an id is inserted, and a saved
+    row missing from the list is deleted. The item price follows the lowest
+    positive active size price in the same transaction.
+    """
+    validation_error = validate_json_request()
+    if validation_error:
+        return validation_error
+
+    conn = None
+    try:
+        data = request.json or {}
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            conn.rollback()
+            cur.close()
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
+        cur.execute(
+            'SELECT id, name FROM menu_items WHERE id = %s AND branch_id = %s',
+            (item_id, branch_id),
+        )
+        item = cur.fetchone()
+        if not item:
+            conn.rollback()
+            cur.close()
+            return jsonify({'success': False, 'error': 'Menu item not found'}), 404
+
+        rows, error = _clean_variants(data.get('variants'))
+        if not error:
+            error = _replace_variants(cur, item_id, branch_id, rows)
+        if error:
+            conn.rollback()
+            cur.close()
+            return jsonify({'success': False, 'error': error[0]}), error[1]
+
+        price = _sync_parent_price(cur, item_id, branch_id)
+        conn.commit()
+        variants = _variants_by_item(cur, [item_id]).get(item_id, [])
+        cur.close()
+
+        emit_menu_update(branch_id)
+        logger.info(f"Menu item {item_id} now has {len(variants)} sizes")
+        return jsonify({'success': True, 'variants': variants, 'price': price})
+
+    except Exception as e:
+        logger.error(f"Error updating menu item variants: {e}")
+        if conn:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+        if 'idx_menu_item_variants_item_name' in str(e):
+            return jsonify(
+                {'success': False, 'error': 'A size with this name already exists'}
+            ), 400
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:

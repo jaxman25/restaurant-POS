@@ -91,6 +91,7 @@ PUT /api/customers/<int:customer_id>
 PUT /api/kitchen-orders/<int:order_id>/status
 PUT /api/kitchen-stations/<int:station_id>
 PUT /api/menu-items/<int:item_id>/stations
+PUT /api/menu-items/<int:item_id>/variants
 PUT /api/mpesa/config
 PUT /api/recipe-ingredients/<int:ingredient_id>
 PUT /api/restaurant-tables/<int:table_id>

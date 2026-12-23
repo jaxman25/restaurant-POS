@@ -277,5 +277,380 @@ class MenuVariantPayloadTest(unittest.TestCase):
         self.assertEqual([0.25, 1.0], [v['recipe_multiplier'] for v in variants])
 
 
+@unittest.skipUnless(PIN, 'set POS_SMOKE_PIN to run the menu variant tests')
+class MenuVariantApiTest(unittest.TestCase):
+    """Step 2: the manager API that writes the sizes.
+
+    PUT /api/menu-items/<id>/variants replaces the whole list. POST
+    /api/menu-items takes an optional list. Both keep the item price equal to
+    the lowest positive active size price.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        if not database_available():
+            raise unittest.SkipTest('database unavailable')
+        cls.app = create_app()
+        cls.client = cls.app.test_client()
+        response = cls.client.post('/api/auth/login', json={'pin': PIN})
+        if response.status_code != 200:
+            raise unittest.SkipTest(f'login failed: {response.status_code}')
+        with cls.client.session_transaction() as session:
+            cls.branch_id = session.get('branch_id')
+
+    # ---- helpers -------------------------------------------------------
+
+    def setUp(self):
+        self.item_ids = []
+        self.branch_ids = []
+
+    def tearDown(self):
+        for item_id in self.item_ids:
+            self.client.delete(f'/api/menu-items/{item_id}')
+            self.db_execute('DELETE FROM menu_items WHERE id = %s', (item_id,))
+        for branch_id in self.branch_ids:
+            self.db_execute('DELETE FROM branches WHERE id = %s', (branch_id,))
+
+    def db_execute(self, sql, params=()):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            try:
+                cur.execute(sql, params)
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                cur.close()
+        finally:
+            release_db_connection(conn)
+
+    def db_one(self, sql, params=()):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(sql, params)
+            row = cur.fetchone()
+            conn.commit()
+            cur.close()
+            return row
+        finally:
+            release_db_connection(conn)
+
+    def create_item(self, name=None, price=1000, variants=None):
+        payload = {
+            'name': name or f'Variant API {uuid.uuid4().hex[:8]}',
+            'price': price,
+            'category': 'Mains',
+        }
+        if variants is not None:
+            payload['variants'] = variants
+        response = self.client.post('/api/menu-items', json=payload)
+        if response.status_code == 200:
+            item_id = response.get_json()['id']
+            self.item_ids.append(item_id)
+            return item_id, response
+        return None, response
+
+    def put_variants(self, item_id, variants):
+        return self.client.put(
+            f'/api/menu-items/{item_id}/variants', json={'variants': variants}
+        )
+
+    def menu_item(self, item_id):
+        body = self.client.get('/api/menu-items').get_json()
+        for item in body.get('items') or []:
+            if item['id'] == item_id:
+                return item
+        self.fail(f'menu item {item_id} not in GET /api/menu-items')
+
+    def names(self, variants):
+        return [variant['name'] for variant in variants]
+
+    # ---- replace -------------------------------------------------------
+
+    def test_replace_inserts_updates_removes_and_reorders(self):
+        item_id, _ = self.create_item(price=1000)
+
+        response = self.put_variants(item_id, [
+            {'name': 'Small', 'price': 500, 'recipe_multiplier': 0.5},
+            {'name': 'Large', 'price': 900},
+        ])
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        saved = self.menu_item(item_id)['variants']
+        self.assertEqual(['Small', 'Large'], self.names(saved))
+        self.assertEqual([0, 1], [v['sort_order'] for v in saved])
+        self.assertEqual([0.5, 1.0], [v['recipe_multiplier'] for v in saved])
+        small_id, large_id = saved[0]['id'], saved[1]['id']
+
+        # Reorder and rename one saved row, drop the other, add one new row.
+        response = self.put_variants(item_id, [
+            {'id': large_id, 'name': 'Extra Large', 'price': 1200},
+            {'name': 'Medium', 'price': 700, 'is_active': False},
+        ])
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        saved = self.menu_item(item_id)['variants']
+        self.assertEqual(['Extra Large', 'Medium'], self.names(saved))
+        self.assertEqual([0, 1], [v['sort_order'] for v in saved])
+        self.assertEqual(large_id, saved[0]['id'], 'a saved row keeps its id')
+        self.assertEqual(1200.0, saved[0]['price'])
+        self.assertEqual([False], [saved[1]['is_active']])
+        self.assertNotIn(small_id, [v['id'] for v in saved], 'the dropped row is gone')
+
+        # An empty list removes every size.
+        response = self.put_variants(item_id, [])
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([], self.menu_item(item_id)['variants'])
+        self.assertEqual(
+            0,
+            self.db_one(
+                'SELECT COUNT(*) AS n FROM menu_item_variants WHERE menu_item_id = %s',
+                (item_id,),
+            )['n'],
+        )
+
+    def test_swapping_two_saved_names_is_allowed(self):
+        item_id, _ = self.create_item()
+        self.put_variants(item_id, [
+            {'name': 'Small', 'price': 500},
+            {'name': 'Large', 'price': 900},
+        ])
+        saved = self.menu_item(item_id)['variants']
+        small_id, large_id = saved[0]['id'], saved[1]['id']
+
+        response = self.put_variants(item_id, [
+            {'id': small_id, 'name': 'Large', 'price': 500},
+            {'id': large_id, 'name': 'Small', 'price': 900},
+        ])
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        self.assertEqual(['Large', 'Small'], self.names(self.menu_item(item_id)['variants']))
+
+    # ---- parent price --------------------------------------------------
+
+    def test_parent_price_follows_the_lowest_positive_active_size(self):
+        item_id, _ = self.create_item(price=1000)
+
+        self.put_variants(item_id, [
+            {'name': 'Small', 'price': 500},
+            {'name': 'Large', 'price': 900},
+        ])
+        self.assertEqual(500.0, self.menu_item(item_id)['price'])
+
+        # An inactive cheap size and a free size do not pull the price down.
+        self.put_variants(item_id, [
+            {'name': 'Tiny', 'price': 300, 'is_active': False},
+            {'name': 'Free', 'price': 0},
+            {'name': 'Small', 'price': 500},
+            {'name': 'Large', 'price': 900},
+        ])
+        self.assertEqual(500.0, self.menu_item(item_id)['price'])
+
+        # A cheaper active positive size becomes the parent price.
+        response = self.put_variants(item_id, [
+            {'name': 'Small', 'price': 400},
+            {'name': 'Large', 'price': 900},
+        ])
+        self.assertEqual(400.0, response.get_json()['price'])
+        self.assertEqual(400.0, self.menu_item(item_id)['price'])
+
+    def test_all_zero_or_all_inactive_sizes_keep_the_parent_price(self):
+        item_id, _ = self.create_item(price=750)
+
+        self.put_variants(item_id, [
+            {'name': 'Free A', 'price': 0},
+            {'name': 'Free B', 'price': 0},
+        ])
+        self.assertEqual(750.0, self.menu_item(item_id)['price'])
+
+        self.put_variants(item_id, [
+            {'name': 'Off A', 'price': 300, 'is_active': False},
+            {'name': 'Off B', 'price': 900, 'is_active': False},
+        ])
+        self.assertEqual(750.0, self.menu_item(item_id)['price'])
+
+    # ---- validation ----------------------------------------------------
+
+    def test_a_duplicate_name_is_refused_and_nothing_is_written(self):
+        item_id, _ = self.create_item()
+        self.put_variants(item_id, [{'name': 'Small', 'price': 500}])
+        before = self.menu_item(item_id)['variants']
+
+        response = self.put_variants(item_id, [
+            {'name': 'Large', 'price': 900},
+            {'name': 'large', 'price': 950},
+        ])
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            'A size with this name already exists', response.get_json()['error']
+        )
+        self.assertEqual(before, self.menu_item(item_id)['variants'])
+
+    def test_a_bad_price_is_refused(self):
+        item_id, _ = self.create_item()
+        for bad in ('abc', -1, None):
+            response = self.put_variants(item_id, [
+                {'name': f'Bad {bad}', 'price': bad},
+            ])
+            self.assertEqual(response.status_code, 400, f'price {bad!r} was accepted')
+            self.assertIn('price', response.get_json()['error'].lower())
+        self.assertEqual([], self.menu_item(item_id)['variants'])
+
+    def test_a_bad_multiplier_or_an_empty_name_is_refused(self):
+        item_id, _ = self.create_item()
+        for bad in (0, -0.5, 'half', None):
+            response = self.put_variants(item_id, [
+                {'name': 'Small', 'price': 500, 'recipe_multiplier': bad},
+            ])
+            self.assertEqual(response.status_code, 400, f'multiplier {bad!r} was accepted')
+            self.assertIn('multiplier', response.get_json()['error'].lower())
+
+        response = self.put_variants(item_id, [{'name': '   ', 'price': 500}])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('name', response.get_json()['error'].lower())
+
+    def test_more_than_twenty_sizes_are_refused(self):
+        item_id, _ = self.create_item()
+        too_many = [
+            {'name': f'Size {index}', 'price': 100 + index} for index in range(21)
+        ]
+        response = self.put_variants(item_id, too_many)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual('Too many sizes (maximum 20)', response.get_json()['error'])
+        self.assertEqual([], self.menu_item(item_id)['variants'])
+
+        response = self.put_variants(item_id, too_many[:20])
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(20, len(self.menu_item(item_id)['variants']))
+
+    # ---- branch scoping ------------------------------------------------
+
+    def other_branch(self):
+        row = self.db_one(
+            "INSERT INTO branches (name, code, address, phone, email, manager, is_default, settings) "
+            "VALUES ('Variant Other Branch', %s, '', '', '', 'Test', FALSE, '{}'::jsonb) RETURNING id",
+            (f'VB-{uuid.uuid4().hex[:6].upper()}',),
+        )
+        self.branch_ids.append(row['id'])
+        return row['id']
+
+    def test_an_item_from_another_branch_returns_404(self):
+        branch_id = self.other_branch()
+        foreign_item = self.db_one(
+            "INSERT INTO menu_items (name, price, category, branch_id) "
+            "VALUES (%s, 100, 'Mains', %s) RETURNING id",
+            (f'Foreign Variant Item {uuid.uuid4().hex[:6]}', branch_id),
+        )
+        response = self.put_variants(foreign_item['id'], [{'name': 'Small', 'price': 500}])
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            0,
+            self.db_one(
+                'SELECT COUNT(*) AS n FROM menu_item_variants WHERE menu_item_id = %s',
+                (foreign_item['id'],),
+            )['n'],
+        )
+
+    def test_a_size_id_from_another_branch_is_refused(self):
+        branch_id = self.other_branch()
+        foreign_item = self.db_one(
+            "INSERT INTO menu_items (name, price, category, branch_id) "
+            "VALUES (%s, 100, 'Mains', %s) RETURNING id",
+            (f'Foreign Size Item {uuid.uuid4().hex[:6]}', branch_id),
+        )
+        foreign_variant = self.db_one(
+            "INSERT INTO menu_item_variants (menu_item_id, branch_id, name, price) "
+            "VALUES (%s, %s, 'Small', 500) RETURNING id",
+            (foreign_item['id'], branch_id),
+        )
+
+        item_id, _ = self.create_item()
+        response = self.put_variants(item_id, [
+            {'id': foreign_variant['id'], 'name': 'Small', 'price': 500},
+        ])
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual('Size not found for this item', response.get_json()['error'])
+        self.assertEqual([], self.menu_item(item_id)['variants'])
+
+    def test_a_size_id_from_another_item_is_refused(self):
+        first, _ = self.create_item()
+        second, _ = self.create_item()
+        self.put_variants(first, [{'name': 'Small', 'price': 500}])
+        foreign_id = self.menu_item(first)['variants'][0]['id']
+
+        response = self.put_variants(second, [
+            {'id': foreign_id, 'name': 'Small', 'price': 500},
+        ])
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual([], self.menu_item(second)['variants'])
+        self.assertEqual(['Small'], self.names(self.menu_item(first)['variants']))
+
+    # ---- permission ----------------------------------------------------
+
+    def test_put_requires_menu_edit(self):
+        item_id, _ = self.create_item()
+        self.put_variants(item_id, [{'name': 'Small', 'price': 500}])
+
+        with self.app.test_client() as cashier:
+            with cashier.session_transaction() as session:
+                session['user_id'] = 1
+                session['user_name'] = 'variant-tester'
+                session['user_role'] = 'cashier'
+                session['branch_id'] = self.branch_id
+                session['permissions_granular'] = {'menu.view': True}
+            response = cashier.put(
+                f'/api/menu-items/{item_id}/variants',
+                json={'variants': [{'name': 'Large', 'price': 900}]},
+            )
+            self.assertEqual(response.status_code, 403)
+            self.assertIn('menu.edit', response.get_json()['error'])
+
+        self.assertEqual(['Small'], self.names(self.menu_item(item_id)['variants']))
+
+    # ---- create with sizes ---------------------------------------------
+
+    def test_post_creates_the_item_with_sizes_in_one_transaction(self):
+        item_id, response = self.create_item(
+            price=1000,
+            variants=[
+                {'name': '1/4 kg', 'price': 500, 'recipe_multiplier': 0.25},
+                {'name': '1 kg', 'price': 1800},
+            ],
+        )
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+
+        item = self.menu_item(item_id)
+        self.assertEqual(['1/4 kg', '1 kg'], self.names(item['variants']))
+        self.assertEqual([0.25, 1.0], [v['recipe_multiplier'] for v in item['variants']])
+        self.assertEqual(500.0, item['price'], 'the parent price is the lowest size price')
+
+    def test_post_refuses_a_bad_list_before_it_writes_the_item(self):
+        name = f'Bad Variant Item {uuid.uuid4().hex[:8]}'
+        item_id, response = self.create_item(
+            name=name,
+            variants=[{'name': 'Small', 'price': 500}, {'name': 'small', 'price': 600}],
+        )
+        self.assertIsNone(item_id)
+        self.assertEqual(400, response.status_code)
+        self.assertEqual(
+            'A size with this name already exists', response.get_json()['error']
+        )
+        self.assertIsNone(
+            self.db_one('SELECT id FROM menu_items WHERE name = %s', (name,)),
+            'no item row was left behind',
+        )
+
+    def test_post_refuses_more_than_twenty_sizes(self):
+        name = f'Many Variant Item {uuid.uuid4().hex[:8]}'
+        item_id, response = self.create_item(
+            name=name,
+            variants=[{'name': f'Size {i}', 'price': 100 + i} for i in range(21)],
+        )
+        self.assertIsNone(item_id)
+        self.assertEqual(400, response.status_code)
+        self.assertEqual('Too many sizes (maximum 20)', response.get_json()['error'])
+        self.assertIsNone(self.db_one('SELECT id FROM menu_items WHERE name = %s', (name,)))
+
+
 if __name__ == '__main__':
     unittest.main()
