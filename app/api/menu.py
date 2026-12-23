@@ -29,6 +29,36 @@ def _stations_by_item(cur, item_ids):
     return mapped
 
 
+def _variants_by_item(cur, item_ids):
+    """Map item id -> [variant] in one query (no query per item).
+
+    Every variant is returned, active and inactive, because Menu Management has
+    to show a switched-off size. The POS filters on is_active.
+    """
+    if not item_ids:
+        return {}
+    cur.execute("""
+        SELECT id, menu_item_id, name, price, recipe_multiplier, sort_order, is_active
+        FROM menu_item_variants
+        WHERE menu_item_id = ANY(%s)
+        ORDER BY menu_item_id, sort_order, id
+    """, (list(item_ids),))
+    mapped = {}
+    for row in cur.fetchall():
+        mapped.setdefault(row['menu_item_id'], []).append({
+            'id': row['id'],
+            'name': row['name'],
+            'price': float(row['price']) if row['price'] is not None else 0.0,
+            'recipe_multiplier': (
+                float(row['recipe_multiplier'])
+                if row['recipe_multiplier'] is not None else 1.0
+            ),
+            'sort_order': row['sort_order'],
+            'is_active': row['is_active'],
+        })
+    return mapped
+
+
 def _resolve_station_ids(raw_station_ids, branch_id, cur):
     """Validate station routing for one menu item.
 
@@ -114,7 +144,9 @@ def get_menu_items():
             """)
         
         items = cur.fetchall()
-        stations_by_item = _stations_by_item(cur, [item['id'] for item in items])
+        item_ids = [item['id'] for item in items]
+        stations_by_item = _stations_by_item(cur, item_ids)
+        variants_by_item = _variants_by_item(cur, item_ids)
         cur.close()
         
         # Convert Decimal to float for JSON serialization
@@ -124,6 +156,7 @@ def get_menu_items():
             if 'price' in item_dict and item_dict['price'] is not None:
                 item_dict['price'] = float(item_dict['price'])
             item_dict['stations'] = stations_by_item.get(item['id'], [])
+            item_dict['variants'] = variants_by_item.get(item['id'], [])
             items_list.append(item_dict)
         
         logger.info(f"Found {len(items_list)} menu items for branch {branch_id}")

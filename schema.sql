@@ -11,6 +11,7 @@ CREATE DATABASE restaurant_pos;
 DROP TABLE IF EXISTS inventory_transactions CASCADE;
 DROP TABLE IF EXISTS daily_sales CASCADE;
 DROP TABLE IF EXISTS kitchen_orders CASCADE;
+DROP TABLE IF EXISTS menu_item_variants CASCADE;
 DROP TABLE IF EXISTS menu_item_stations CASCADE;
 DROP TABLE IF EXISTS kitchen_stations CASCADE;
 DROP TABLE IF EXISTS recipe_ingredients CASCADE;
@@ -144,6 +145,28 @@ CREATE TABLE menu_item_stations (
     station_id INTEGER NOT NULL REFERENCES kitchen_stations(id) ON DELETE CASCADE,
     PRIMARY KEY (menu_item_id, station_id)
 );
+
+-- =============================================
+-- MENU ITEM VARIANTS TABLE (sizes and portions)
+-- =============================================
+CREATE TABLE menu_item_variants (
+    id SERIAL PRIMARY KEY,
+    menu_item_id INTEGER NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
+    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+    name VARCHAR(80) NOT NULL,
+    price DECIMAL(10,2) NOT NULL,
+    recipe_multiplier DECIMAL(10,3) NOT NULL DEFAULT 1.000,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT menu_item_variants_price_positive CHECK (price >= 0),
+    CONSTRAINT menu_item_variants_multiplier_positive CHECK (recipe_multiplier > 0)
+);
+
+-- One name per item, ignoring case. The same name may repeat on other items.
+CREATE UNIQUE INDEX idx_menu_item_variants_item_name
+    ON menu_item_variants (menu_item_id, LOWER(name));
 
 -- =============================================
 -- INVENTORY ITEMS TABLE
@@ -582,6 +605,9 @@ CREATE INDEX idx_menu_items_name ON menu_items(name);
 
 CREATE INDEX idx_kitchen_stations_branch ON kitchen_stations(branch_id);
 CREATE INDEX idx_menu_item_stations_station ON menu_item_stations(station_id);
+
+CREATE INDEX idx_menu_item_variants_item_order ON menu_item_variants(menu_item_id, sort_order, id);
+CREATE INDEX idx_menu_item_variants_branch ON menu_item_variants(branch_id, is_active);
 
 CREATE INDEX idx_inventory_branch ON inventory_items(branch_id);
 CREATE INDEX idx_inventory_status ON inventory_items(status);
