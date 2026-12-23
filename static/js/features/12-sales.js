@@ -2561,18 +2561,42 @@ async function addMenuItemWithRecipe() {
   }
 }
 
-// Show quick add ingredient modal
-function showQuickAddIngredientModal() {
+// Start Quick Add with empty fields and open it through the shared modal
+// manager, so it stacks above the modal it was launched from instead of
+// replacing it.
+function openQuickAddIngredientModal() {
   document.getElementById("quick-ingredient-name").value = "";
   document.getElementById("quick-ingredient-unit").value = "kg";
   document.getElementById("quick-ingredient-cost").value = "";
   document.getElementById("quick-ingredient-stock").value = "0";
   document.getElementById("quick-ingredient-reorder").value = "10";
-  document.getElementById("quick-add-ingredient-modal").style.display = "flex";
+
+  const modal = document.getElementById("quick-add-ingredient-modal");
+  if (!modal) return;
+  if (typeof ModalManager !== "undefined") {
+    ModalManager.open("quick-add-ingredient-modal");
+  } else {
+    modal.style.display = "flex";
+  }
+}
+
+// Show quick add ingredient modal
+function showQuickAddIngredientModal() {
+  openQuickAddIngredientModal();
 }
 
 function closeQuickAddIngredientModal() {
-  document.getElementById("quick-add-ingredient-modal").style.display = "none";
+  const modal = document.getElementById("quick-add-ingredient-modal");
+  if (!modal) return;
+  // Closing through the manager hands the top back to the parent modal.
+  if (
+    typeof ModalManager !== "undefined" &&
+    ModalManager.isOpen("quick-add-ingredient-modal")
+  ) {
+    ModalManager.close("quick-add-ingredient-modal");
+    return;
+  }
+  modal.style.display = "none";
 }
 
 // Save quick ingredient
@@ -2775,28 +2799,19 @@ window.closeRecipeManagementModal = function () {
 
 // Quick add ingredient for recipe modal
 window.showQuickAddIngredientModalForRecipe = function () {
-  // Remember the menu item across the close: closeRecipeManagementModal()
-  // clears window.currentEditingRecipeItemId.
+  // The recipe modal stays open: Quick Add is its child in the modal stack, so
+  // closing Quick Add goes back to the same recipe modal, not a rebuilt one.
   const menuItemId = window.currentEditingRecipeItemId;
-  const nameDisplay = document.getElementById("recipe-item-name-display");
-  const itemName = nameDisplay ? nameDisplay.textContent : "";
 
-  window.closeRecipeManagementModal();
-
-  document.getElementById("quick-ingredient-name").value = "";
-  document.getElementById("quick-ingredient-unit").value = "kg";
-  document.getElementById("quick-ingredient-cost").value = "";
-  document.getElementById("quick-ingredient-stock").value = "0";
-  document.getElementById("quick-ingredient-reorder").value = "10";
-  document.getElementById("quick-add-ingredient-modal").style.display = "flex";
+  openQuickAddIngredientModal();
 
   window.afterQuickAddCallback = async function () {
     if (!menuItemId) return;
-    const menuItem = menuItems.find((i) => i.id == menuItemId);
-    await window.manageRecipe(
-      menuItemId,
-      (menuItem && menuItem.name) || itemName,
-    );
+    // Refresh the list behind Quick Add. The dropdown was reloaded and the new
+    // ingredient selected by saveQuickIngredient already.
+    if (typeof window.loadRecipeIngredients === "function") {
+      await window.loadRecipeIngredients(menuItemId);
+    }
   };
 };
 

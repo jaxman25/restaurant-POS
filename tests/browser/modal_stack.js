@@ -50,9 +50,84 @@ const PAIRS = [
   ['kitchen-stations-modal', 'edit-kitchen-station-modal'],
   ['kitchen-stations-modal', 'delete-confirm-modal'],
   ['menu-management-modal', 'menu-item-stations-modal'],
+  // Quick Add is a child of Manage Recipe: the recipe modal must stay open
+  // behind it, not be replaced by it.
+  ['recipe-management-modal', 'quick-add-ingredient-modal'],
   // The size chooser must never paint behind an open dialog.
   ['payment-modal', 'menu-variant-modal'],
 ];
+
+// The real click path: Manage Recipe stays open, Quick Add opens on top, and
+// closing Quick Add puts Manage Recipe back on top. This is the guardrail for
+// the bug where Quick Add closed its parent and reopened it afterwards.
+const RECIPE_QUICK_ADD_PROBE = `(async () => {
+  const issues = [];
+  const frame = () => new Promise(r => requestAnimationFrame(() => r()));
+  for (const m of ModalManager.getStack()) ModalManager.close(m.id);
+  if (typeof window.manageRecipe !== 'function') return ['manageRecipe is missing'];
+  if (typeof window.showQuickAddIngredientModalForRecipe !== 'function') {
+    return ['showQuickAddIngredientModalForRecipe is missing'];
+  }
+
+  try {
+    await window.manageRecipe(1, 'Stack Check');
+  } catch (e) {
+    return ['manageRecipe failed: ' + e.message];
+  }
+  const parent = document.getElementById('recipe-management-modal');
+  if (!parent) return ['recipe-management-modal was not created'];
+  if (!ModalManager.isOpen('recipe-management-modal')) issues.push('Manage Recipe is not in the modal stack');
+  const parentZ = parseInt(getComputedStyle(parent).zIndex, 10) || 0;
+
+  const quickAddBtn = [...parent.querySelectorAll('button')]
+    .find(b => /Quick Add New Ingredient/i.test(b.textContent));
+  if (!quickAddBtn) issues.push('the Quick Add New Ingredient button is missing');
+  else quickAddBtn.click();
+  await frame();
+  await frame();
+
+  const child = document.getElementById('quick-add-ingredient-modal');
+  if (!child) {
+    issues.push('quick-add-ingredient-modal is missing');
+  } else {
+    const childZ = parseInt(getComputedStyle(child).zIndex, 10) || 0;
+    if (!ModalManager.isOpen('quick-add-ingredient-modal')) issues.push('Quick Add did not open through ModalManager');
+    if (!(childZ > parentZ)) issues.push('Quick Add is not above Manage Recipe (z ' + childZ + ' vs ' + parentZ + ')');
+    const childCss = getComputedStyle(child);
+    if (childCss.position !== 'fixed' || childCss.backgroundColor === 'rgba(0, 0, 0, 0)' || childCss.backgroundColor === 'transparent') {
+      issues.push('Quick Add has no backdrop');
+    }
+    const box = (child.querySelector('.modal-content') || child).getBoundingClientRect();
+    if (!(box.top >= -1 && box.left >= -1 && box.bottom <= window.innerHeight + 1 && box.right <= window.innerWidth + 1)) {
+      issues.push('Quick Add does not fit the viewport');
+    }
+    const focus = document.activeElement && document.activeElement.closest
+      ? (document.activeElement.closest('.modal') || {}).id || null : null;
+    if (focus !== 'quick-add-ingredient-modal') issues.push('focus is not inside Quick Add (' + (focus || 'none') + ')');
+    const stack = ModalManager.getStack().map(m => m.id);
+    const parentIndex = stack.indexOf('recipe-management-modal');
+    const childIndex = stack.indexOf('quick-add-ingredient-modal');
+    if (!(parentIndex !== -1 && childIndex > parentIndex)) {
+      issues.push('Quick Add is not a child of Manage Recipe in the stack (' + stack.join(' > ') + ')');
+    }
+    if (getComputedStyle(parent).display === 'none') issues.push('Manage Recipe is hidden while Quick Add is open');
+    if (parentZ > childZ) issues.push('the dimmed Manage Recipe paints in front of Quick Add');
+  }
+
+  if (typeof closeQuickAddIngredientModal === 'function') closeQuickAddIngredientModal();
+  await frame();
+  await frame();
+  if (ModalManager.isOpen('quick-add-ingredient-modal')) issues.push('Quick Add stayed open after closing it');
+  if (!ModalManager.isOpen('recipe-management-modal')) issues.push('Manage Recipe is not open after Quick Add closed');
+  const top = ModalManager.getStack().slice(-1)[0];
+  if (!top || top.id !== 'recipe-management-modal') {
+    issues.push('the top modal after closing Quick Add is ' + (top ? top.id : 'none'));
+  }
+  if (parent && getComputedStyle(parent).display === 'none') issues.push('Manage Recipe is not visible after Quick Add closed');
+
+  if (typeof window.closeRecipeManagementModal === 'function') window.closeRecipeManagementModal();
+  return issues;
+})()`;
 
 // A tap on a tile with sizes opens the chooser over the POS panel, starts focus
 // on the first size, and hands focus back to the tile when it closes.
@@ -421,6 +496,13 @@ const SUITE = pairs => `(async () => {
   };
   const closeAll = () => { for (const m of ModalManager.getStack()) ModalManager.close(m.id); };
 
+  // recipe-management-modal is built on demand, so create it before the pairs
+  // or its pair would be skipped as missing.
+  if (!document.getElementById('recipe-management-modal') && typeof window.manageRecipe === 'function') {
+    try { await window.manageRecipe(1, 'Stack Check'); } catch (e) {}
+    closeAll();
+  }
+
   for (const [parentId, childId] of ${JSON.stringify(PAIRS)}) {
     const parent = document.getElementById(parentId);
     const child = document.getElementById(childId);
@@ -700,6 +782,10 @@ const SUITE = pairs => `(async () => {
       const chooserIssues = await evaluate(VARIANT_CHOOSER_PROBE);
       for (const issue of chooserIssues || []) failures.push(`menu-variant-modal at ${width}px: ${issue}`);
       console.log(`menu-variant-modal ${width}px: ${(chooserIssues && chooserIssues.length) ? chooserIssues.join('; ') : 'ok'}`);
+
+      const recipeIssues = await evaluate(RECIPE_QUICK_ADD_PROBE);
+      for (const issue of recipeIssues || []) failures.push(`recipe-management-modal at ${width}px: ${issue}`);
+      console.log(`recipe-management-modal ${width}px: ${(recipeIssues && recipeIssues.length) ? recipeIssues.join('; ') : 'ok'}`);
     }
     // Readable stat cards at both a desktop and a phone width.
     for (const width of [1440, 360]) {
