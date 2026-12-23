@@ -507,12 +507,19 @@ window.completePayment = async function () {
   const order = {
     idempotencyKey: idempotencyKey,
     order_session_id: window.pendingReservation?.order_session_id || null,
-    items: cart.map((item) => ({
-      id: item.id,
-      name: item.name,
-      price: parseFloat(item.price) || 0,
-      category: item.category,
-    })),
+    items: cart.map((item) => {
+      const line = {
+        id: item.id,
+        name: item.name,
+        price: parseFloat(item.price) || 0,
+        category: item.category,
+      };
+      if (item.variant_id) {
+        line.variant_id = item.variant_id;
+        line.variant_name = item.variant_name;
+      }
+      return line;
+    }),
     subtotal: subtotalKES,
     vat_amount: vatAmount,
     taxable_amount: taxableAmount,

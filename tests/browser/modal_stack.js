@@ -50,7 +50,74 @@ const PAIRS = [
   ['kitchen-stations-modal', 'edit-kitchen-station-modal'],
   ['kitchen-stations-modal', 'delete-confirm-modal'],
   ['menu-management-modal', 'menu-item-stations-modal'],
+  // The size chooser must never paint behind an open dialog.
+  ['payment-modal', 'menu-variant-modal'],
 ];
+
+// A tap on a tile with sizes opens the chooser over the POS panel, starts focus
+// on the first size, and hands focus back to the tile when it closes.
+const VARIANT_CHOOSER_PROBE = `(async () => {
+  const issues = [];
+  if (typeof chooseMenuItem !== 'function') return ['chooseMenuItem is missing'];
+  if (typeof closeVariantChooser !== 'function') return ['closeVariantChooser is missing'];
+  for (const m of ModalManager.getStack()) ModalManager.close(m.id);
+
+  const item = {
+    id: 990001,
+    name: 'Chooser Check',
+    price: 900,
+    category: 'Mains',
+    variants: [
+      { id: 990011, name: 'Small', price: 400, is_active: true, sort_order: 0 },
+      { id: 990012, name: 'Large', price: 900, is_active: true, sort_order: 1 },
+    ],
+  };
+  const restore = () => {
+    menuItems = menuItems.filter(i => i.id !== item.id);
+    renderMenu();
+  };
+  // A hidden tab cannot take focus, so show the till first.
+  document.querySelectorAll('#dashboard .tab-content').forEach(t => t.classList.remove('active'));
+  const posTab = document.getElementById('pos-tab');
+  if (posTab) posTab.classList.add('active');
+  menuItems.push(item);
+  renderMenu();
+
+  const tile = [...document.querySelectorAll('#menu-grid .menu-item')]
+    .find(t => t.textContent.includes('Chooser Check'));
+  if (!tile) { restore(); return ['the size tile is not on the menu grid']; }
+  tile.focus();
+  tile.click();
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  const modal = document.getElementById('menu-variant-modal');
+  if (!modal) { restore(); return ['menu-variant-modal is missing']; }
+  if (!ModalManager.isOpen('menu-variant-modal')) issues.push('a size tap did not open the chooser through ModalManager');
+  const css = getComputedStyle(modal);
+  if (!(css.position === 'fixed' && css.backgroundColor !== 'rgba(0, 0, 0, 0)' && css.backgroundColor !== 'transparent')) {
+    issues.push('no visible backdrop behind the chooser');
+  }
+  const box = (modal.querySelector('.modal-content') || modal).getBoundingClientRect();
+  if (!(box.top >= -1 && box.left >= -1 && box.bottom <= window.innerHeight + 1 && box.right <= window.innerWidth + 1)) {
+    issues.push('the chooser does not fit the viewport');
+  }
+  const first = document.querySelector('#variant-options .variant-option');
+  if (!first) issues.push('the chooser shows no size option');
+  if (!first || document.activeElement !== first) {
+    issues.push('focus did not start on the first size');
+  }
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + Math.min(box.height / 2, 60));
+  const owner = hit && hit.closest ? hit.closest('.modal') : null;
+  if (!owner || owner.id !== 'menu-variant-modal') issues.push('the chooser does not paint in front of the POS panel');
+
+  closeVariantChooser();
+  await new Promise(r => requestAnimationFrame(() => r()));
+  if (ModalManager.isOpen('menu-variant-modal')) issues.push('the chooser stayed open after closing it');
+  if (document.activeElement !== tile) issues.push('focus did not return to the tile after closing the chooser');
+
+  restore();
+  return issues;
+})()`;
 
 const POS_CUSTOMER_WIDTHS = [1920, 1600, 1440, 1280, 1024, 900, 768, 480, 360];
 
@@ -629,6 +696,10 @@ const SUITE = pairs => `(async () => {
       const issues = await evaluate(POS_CUSTOMER_PROBE);
       for (const issue of issues || []) failures.push(`pos-customer-modal at ${width}px: ${issue}`);
       console.log(`pos-customer-modal ${width}px: ${(issues && issues.length) ? issues.join('; ') : 'ok'}`);
+
+      const chooserIssues = await evaluate(VARIANT_CHOOSER_PROBE);
+      for (const issue of chooserIssues || []) failures.push(`menu-variant-modal at ${width}px: ${issue}`);
+      console.log(`menu-variant-modal ${width}px: ${(chooserIssues && chooserIssues.length) ? chooserIssues.join('; ') : 'ok'}`);
     }
     // Readable stat cards at both a desktop and a phone width.
     for (const width of [1440, 360]) {

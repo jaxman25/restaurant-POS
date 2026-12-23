@@ -114,6 +114,16 @@ const PROBE = `(() => {
     empty: empty ? box(empty) : null,
     emptyBorder: empty ? getComputedStyle(empty).borderTopStyle : '',
     cartItems: items.querySelectorAll('.cart-item').length,
+    cartLines: [...items.querySelectorAll('.cart-item')].map(el => {
+      const nameEl = el.querySelector('.cart-item-name');
+      return {
+        name: nameEl ? nameEl.textContent : '',
+        nameScrollWidth: nameEl ? nameEl.scrollWidth : 0,
+        nameClientWidth: nameEl ? nameEl.clientWidth : 0,
+        right: el.getBoundingClientRect().right,
+        height: el.getBoundingClientRect().height,
+      };
+    }),
     summary: box(summary),
     actions: box(actions),
     staff: staff ? box(staff) : null,
@@ -212,6 +222,23 @@ function validate(probe, width, state, failures) {
     if (probe.cartItems !== 1 || probe.empty) {
       failures.push(`${label}: one-item cart did not render exactly one item without the placeholder`);
     }
+  } else if (state === 'variants') {
+    // Two sizes of one item are two lines, and a long label wraps inside its
+    // line instead of pushing the price out of the panel.
+    if (probe.cartItems !== 2) {
+      failures.push(`${label}: two sizes of one item rendered ${probe.cartItems} lines, expected 2`);
+    }
+    probe.cartLines.forEach((line, index) => {
+      if (!/\u2014/.test(line.name)) {
+        failures.push(`${label}: cart line ${index + 1} has no size label (${line.name})`);
+      }
+      if (line.nameScrollWidth > line.nameClientWidth + 1) {
+        failures.push(`${label}: cart line ${index + 1} label overflows (${line.nameScrollWidth} > ${line.nameClientWidth})`);
+      }
+      if (line.right > probe.items.right + 1) {
+        failures.push(`${label}: cart line ${index + 1} sticks out of the items area`);
+      }
+    });
   } else if (state === 'many') {
     if (probe.cartItems < 10) {
       failures.push(`${label}: many-item cart rendered ${probe.cartItems} items`);
@@ -322,6 +349,19 @@ function validate(probe, width, state, failures) {
       await reveal();
       await sleep(150);
       validate(await evaluate(PROBE), width, 'one', failures);
+
+      // Two sizes of one item: separate lines, each label wraps inside the panel.
+      await evaluate(`(() => {
+        cart = [
+          { id: 920001, name: 'Family Bucket Chicken With Chips And Kachumbari', price: 500, category: 'Mains', variant_id: 920011, variant_name: '1/4 kg' },
+          { id: 920001, name: 'Family Bucket Chicken With Chips And Kachumbari', price: 1800, category: 'Mains', variant_id: 920012, variant_name: '1 kg' },
+        ];
+        renderCart();
+        return true;
+      })()`);
+      await reveal();
+      await sleep(150);
+      validate(await evaluate(PROBE), width, 'variants', failures);
 
       // Many items: the list scrolls internally, totals/actions do not move.
       await evaluate(`(() => {

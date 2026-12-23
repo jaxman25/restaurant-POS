@@ -28,6 +28,9 @@ const PORT = 9348;
 const ORDER_NUMBER = 4242;
 const ITEM_PRICE = 50;
 const TENDERED = 100;
+const VARIANT_PRICES = [200, 700];
+const VARIANT_TOTAL = VARIANT_PRICES[0] + VARIANT_PRICES[1];
+const VARIANT_TENDERED = 1000;
 
 const CANDIDATES = [
   process.env.CHROME_PATH,
@@ -171,7 +174,7 @@ const numberFrom = text => {
       const origNotify = window.showNotification;
       const origAddKitchen = window.addOrderToKitchen;
       const origRefresh = window.refreshData;
-      let requestBody = null;
+      const requestBodies = [];
 
       window.showNotification = (msg, type) => { notifications.push({ msg, type }); };
       window.addOrderToKitchen = () => {};
@@ -187,7 +190,7 @@ const numberFrom = text => {
       };
       window.fetch = (url, options) => {
         if (String(url).endsWith('/api/orders') && options && options.method === 'POST') {
-          requestBody = JSON.parse(options.body);
+          requestBodies.push(JSON.parse(options.body));
           return Promise.resolve(new Response(
             JSON.stringify({ success: true, order_id: ${ORDER_NUMBER} }),
             { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -229,6 +232,23 @@ const numberFrom = text => {
           await new Promise(r => setTimeout(r, 100));
         }
         await new Promise(r => setTimeout(r, 100));
+
+        // Second sale: two sizes of one dish must print as two receipt lines.
+        cart = [
+          { id: 63, name: 'Nyama Choma', price: 200, category: 'main', variant_id: 601, variant_name: '1/4 kg' },
+          { id: 63, name: 'Nyama Choma', price: 700, category: 'main', variant_id: 602, variant_name: '1 kg' },
+        ];
+        tendered.value = '${VARIANT_TENDERED}';
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = 'Complete Payment';
+        }
+        await completePayment();
+        const secondDeadline = Date.now() + 3000;
+        while (opened.length < 2 && Date.now() < secondDeadline) {
+          await new Promise(r => setTimeout(r, 100));
+        }
+        await new Promise(r => setTimeout(r, 100));
       } finally {
         window.fetch = origFetch;
         window.open = origOpen;
@@ -239,13 +259,15 @@ const numberFrom = text => {
 
       return {
         notifications,
-        requestBody,
+        requestBodies,
         receiptHtml: opened[0] ? opened[0].html : '',
+        variantReceiptHtml: opened[1] ? opened[1].html : '',
       };
     })()`);
 
     const html = result.receiptHtml;
-    const requestBody = result.requestBody;
+    const requestBody = (result.requestBodies || [])[0];
+    const variantHtml = result.variantReceiptHtml || '';
     const failures = [];
 
     if (!html) failures.push('no receipt HTML was written');
@@ -296,6 +318,30 @@ const numberFrom = text => {
     if (Number.isFinite(receiptTendered) && Number.isFinite(receiptChange) &&
         receiptTendered - receiptChange !== receiptTotal) {
       failures.push(`tendered (${receiptTendered}) - change (${receiptChange}) != total (${receiptTotal})`);
+    }
+
+    // Two sizes of one dish: two labelled lines, one total.
+    const variantText = variantHtml.replace(/&#x2F;/g, '/');
+    if (!variantHtml) {
+      failures.push('the two-size sale printed no receipt');
+    } else {
+      if (!/Nyama Choma \u2014 1\/4 kg/.test(variantText)) failures.push('the two-size receipt is missing the 1/4 kg line');
+      if (!/Nyama Choma \u2014 1 kg/.test(variantText)) failures.push('the two-size receipt is missing the 1 kg line');
+      if ((variantText.match(/Nyama Choma/g) || []).length !== 2) {
+        failures.push('the two sizes were merged into one receipt line');
+      }
+      const variantTotalMatch = variantHtml.match(/Total:<\/span>\s*<span>([^<]+)/);
+      const variantTotal = numberFrom(variantTotalMatch && variantTotalMatch[1]);
+      if (variantTotal !== VARIANT_TOTAL) {
+        failures.push(`the two-size receipt total is ${variantTotal}, expected ${VARIANT_TOTAL}`);
+      }
+      const variantBody = (result.requestBodies || [])[1];
+      if (!variantBody || variantBody.total !== VARIANT_TOTAL) {
+        failures.push(`the two-size order sent total ${variantBody && variantBody.total}, expected ${VARIANT_TOTAL}`);
+      }
+      if (!variantBody || variantBody.change !== VARIANT_TENDERED - VARIANT_TOTAL) {
+        failures.push(`the two-size order sent change ${variantBody && variantBody.change}, expected ${VARIANT_TENDERED - VARIANT_TOTAL}`);
+      }
     }
 
     if (failures.length) {

@@ -105,14 +105,233 @@ function renderMenu() {
 
   let html = "";
   for (const item of filtered) {
-    html += '<div class="menu-item" onclick="addToCart(' + item.id + ')">';
-    html += '<div class="menu-item-name">' + escapeHtml(item.name) + "</div>";
+    const variants = activeMenuItemVariants(item);
+    const hasVariants = Array.isArray(item.variants) && item.variants.length > 0;
+    // A tile with sizes opens the chooser. A plain item goes straight to the
+    // cart, as before.
+    const click = hasVariants
+      ? "chooseMenuItem(" + item.id + ")"
+      : "addToCart(" + item.id + ")";
+    // tabindex lets the keyboard reach a tile and lets the chooser hand focus
+    // back to the tile it came from.
     html +=
-      '<div class="price">' + escapeHtml(formatPrice(item.price)) + "</div>";
+      '<div class="menu-item" tabindex="0" role="button" onclick="' +
+      click +
+      '">';
+    html += '<div class="menu-item-name">' + escapeHtml(item.name) + "</div>";
+    if (variants.length) {
+      html +=
+        '<div class="price">' +
+        escapeHtml(__("From")) +
+        " " +
+        escapeHtml(formatPrice(lowestVariantPrice(item))) +
+        "</div>";
+      html +=
+        '<div class="menu-item-sizes">' +
+        variants.length +
+        " " +
+        escapeHtml(__("sizes")) +
+        "</div>";
+    } else if (hasVariants) {
+      html +=
+        '<div class="price">' + escapeHtml(__("Unavailable")) + "</div>";
+    } else {
+      html +=
+        '<div class="price">' + escapeHtml(formatPrice(item.price)) + "</div>";
+    }
     html += "</div>";
   }
 
   grid.innerHTML = html;
+}
+
+// A focused menu tile opens on Enter or Space, like a button.
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const tile =
+    event.target && event.target.closest
+      ? event.target.closest("#menu-grid .menu-item")
+      : null;
+  if (!tile) return;
+  event.preventDefault();
+  tile.click();
+});
+
+// =============================================
+// MENU ITEM SIZES
+// =============================================
+
+/**
+ * The sizes of one menu item that can be sold, in the manager's order.
+ * Inactive sizes are kept in the menu payload for Menu Management, so the POS
+ * filters them here.
+ * @param {Object} item
+ * @returns {Array}
+ */
+function activeMenuItemVariants(item) {
+  const variants = (item && item.variants) || [];
+  return variants
+    .filter((variant) => variant && variant.is_active)
+    .sort(
+      (a, b) =>
+        (parseInt(a.sort_order, 10) || 0) - (parseInt(b.sort_order, 10) || 0) ||
+        (a.id || 0) - (b.id || 0),
+    );
+}
+
+/**
+ * The lowest active size price, used for the "From" price on the tile.
+ * A zero price does not become the "From" price while a paid size exists.
+ * @param {Object} item
+ * @returns {number}
+ */
+function lowestVariantPrice(item) {
+  const prices = activeMenuItemVariants(item).map(
+    (variant) => parseFloat(variant.price) || 0,
+  );
+  const paid = prices.filter((price) => price > 0);
+  if (paid.length) return Math.min(...paid);
+  return prices.length ? Math.min(...prices) : 0;
+}
+
+/**
+ * One label for a cart line, a receipt line and a kitchen line.
+ * This is the only place that joins an item name and a size name.
+ * @param {Object} line
+ * @returns {string}
+ */
+function orderLineLabel(line) {
+  if (!line) return "";
+  const name = line.name || "";
+  return line.variant_name ? name + " \u2014 " + line.variant_name : name;
+}
+
+let variantChooserTrigger = null;
+
+/**
+ * A tap on a tile with sizes. A plain item goes to the cart directly.
+ * @param {number} itemId
+ */
+function chooseMenuItem(itemId) {
+  const item = menuItems.find((i) => i.id === itemId);
+  if (!item) return;
+  if (!Array.isArray(item.variants) || item.variants.length === 0) {
+    addToCart(itemId);
+    return;
+  }
+  openVariantChooser(item);
+}
+
+/**
+ * Show the sizes of one item. The cashier always taps a size: the last choice
+ * is never remembered.
+ * @param {Object} item
+ */
+function openVariantChooser(item) {
+  const list = document.getElementById("variant-options");
+  const nameEl = document.getElementById("menu-variant-item-name");
+  if (!list) return;
+
+  variantChooserTrigger = document.activeElement;
+  if (nameEl) nameEl.textContent = item.name;
+
+  const variants = activeMenuItemVariants(item);
+  if (!variants.length) {
+    list.innerHTML =
+      '<div class="variant-option-empty">' +
+      escapeHtml(__("This item is unavailable")) +
+      "</div>";
+  } else {
+    list.innerHTML = variants
+      .map(
+        (variant) =>
+          '<button type="button" class="variant-option" onclick="addVariantToCart(' +
+          item.id +
+          ", " +
+          variant.id +
+          ')">' +
+          '<span class="variant-option-name">' +
+          escapeHtml(variant.name) +
+          "</span>" +
+          '<span class="variant-option-price">' +
+          escapeHtml(formatPrice(variant.price)) +
+          "</span>" +
+          "</button>",
+      )
+      .join("");
+  }
+
+  ModalManager.open("menu-variant-modal", {
+    onOpen: () => {
+      const first = list.querySelector(".variant-option");
+      if (first) setTimeout(() => first.focus(), 0);
+    },
+    onClose: restoreVariantChooserFocus,
+  });
+}
+
+/** Give the keyboard back to the tile that opened the chooser. */
+function restoreVariantChooserFocus() {
+  const trigger = variantChooserTrigger;
+  variantChooserTrigger = null;
+  if (!trigger || typeof trigger.focus !== "function") return;
+  try {
+    trigger.focus({ preventScroll: true });
+  } catch (e) {
+    trigger.focus();
+  }
+}
+
+/** Close the chooser from the X, the backdrop or Escape. */
+function closeVariantChooser() {
+  if (ModalManager.isOpen("menu-variant-modal")) {
+    ModalManager.close("menu-variant-modal");
+    return;
+  }
+  const modal = document.getElementById("menu-variant-modal");
+  if (modal) modal.style.display = "none";
+  restoreVariantChooserFocus();
+}
+
+/**
+ * Add one size to the cart and close the chooser.
+ * @param {number} itemId
+ * @param {number} variantId
+ */
+function addVariantToCart(itemId, variantId) {
+  const item = menuItems.find((i) => i.id === itemId);
+  if (!item) return;
+
+  const variant = activeMenuItemVariants(item).find(
+    (candidate) => candidate.id === variantId,
+  );
+  if (!variant) {
+    showNotification(__("This item is unavailable"), "error");
+    return;
+  }
+
+  const price = parseFloat(variant.price);
+  if (isNaN(price) || price < 0) {
+    showNotification(`Invalid price for ${item.name}`, "error");
+    return;
+  }
+
+  cart.push({
+    id: item.id,
+    name: item.name,
+    price: price,
+    category: item.category,
+    variant_id: variant.id,
+    variant_name: variant.name,
+  });
+
+  closeVariantChooser();
+  renderCart();
+  document.getElementById("checkout-btn").disabled = false;
+  showNotification(
+    `${escapeHtml(orderLineLabel({ name: item.name, variant_name: variant.name }))} added to cart`,
+    "success",
+  );
 }
 
 // =============================================
@@ -123,6 +342,12 @@ const originalAddToCart = window.addToCart;
 window.addToCart = function (itemId) {
   const item = menuItems.find((i) => i.id === itemId);
   if (item) {
+    // An item with sizes is never sold at its parent price.
+    if (activeMenuItemVariants(item).length) {
+      openVariantChooser(item);
+      return;
+    }
+
     // Validate price
     const price = parseFloat(item.price);
     if (isNaN(price) || price <= 0) {
@@ -154,10 +379,10 @@ function renderCart() {
     return;
   }
 
-  // Group identical items for display
+  // Group identical lines for display. Two sizes of one item are two lines.
   const itemMap = new Map();
   cart.forEach((item) => {
-    const key = `${item.id}-${item.name}`;
+    const key = `${item.id}-${item.variant_id || 0}`;
     const price = parseFloat(item.price) || 0;
 
     if (itemMap.has(key)) {
@@ -169,6 +394,8 @@ function renderCart() {
         name: item.name,
         price: price,
         quantity: 1,
+        variant_id: item.variant_id || null,
+        variant_name: item.variant_name || null,
       });
     }
   });
@@ -182,7 +409,7 @@ function renderCart() {
     html += '<div class="cart-item-info">';
     html +=
       '<div class="cart-item-name">' +
-      escapeHtml(item.name) +
+      escapeHtml(orderLineLabel(item)) +
       (item.quantity > 1 ? " (x" + item.quantity + ")" : "") +
       "</div>";
     html += "</div>";
@@ -191,6 +418,7 @@ function renderCart() {
     html +=
       '<button onclick="removeFromCartByItemId(' +
       item.id +
+      (item.variant_id ? ", " + item.variant_id : "") +
       ')"><i class="fas fa-trash"></i></button>';
     html += "</div>";
     html += "</div>";
@@ -200,16 +428,27 @@ function renderCart() {
   updateCartTotals();
 }
 
-function removeFromCartByItemId(itemId) {
-  // Find the item in cart
-  const itemIndex = cart.findIndex((item) => item.id === itemId);
+/**
+ * Remove one cart line. The old call with only an item id removes a plain line,
+ * so existing callers keep working. A size line needs both ids.
+ * @param {number} itemId
+ * @param {number} [variantId]
+ */
+function removeFromCartByItemId(itemId, variantId) {
+  const hasVariant = variantId !== undefined && variantId !== null;
+  const itemIndex = cart.findIndex((item) => {
+    if (item.id !== itemId) return false;
+    return hasVariant
+      ? (item.variant_id || null) === variantId
+      : !item.variant_id;
+  });
 
   if (itemIndex !== -1) {
-    const itemName = cart[itemIndex].name;
-    cart.splice(itemIndex, 1); // Remove the item
+    const label = orderLineLabel(cart[itemIndex]);
+    cart.splice(itemIndex, 1); // Remove the line
     renderCart();
     document.getElementById("checkout-btn").disabled = cart.length === 0;
-    showNotification(`${itemName} removed from cart`, "info");
+    showNotification(`${label} removed from cart`, "info");
   }
 }
 
@@ -1961,10 +2200,15 @@ function renderKitchenOrders() {
           : tableLower === "delivery"
             ? "delivery"
             : tableText.replace(/^Table\s+/i, ""),
-      items: lines.map((item) => ({
-        name: item.name,
-        quantity: parseInt(item.quantity, 10) || 1,
-      })),
+      items: lines.map((item) => {
+        const line = {
+          name: item.name,
+          quantity: parseInt(item.quantity, 10) || 1,
+        };
+        if (item.variant_name) line.variant_name = item.variant_name;
+        if (item.station_code) line.station_code = item.station_code;
+        return line;
+      }),
       staff: order.created_by,
       time: order.time,
     };
@@ -2001,7 +2245,7 @@ function renderKitchenOrders() {
           '<div class="kitchen-order-item">' +
           (item.quantity || 1) +
           "x " +
-          escapeHtml(item.name || __("unknown")) +
+          escapeHtml(orderLineLabel(item) || __("unknown")) +
           stationChip +
           "</div>";
       }
@@ -2312,7 +2556,12 @@ window.addOrderToKitchen = async function (order) {
     }),
     status: "new",
     created_by: order.staff,
-    items: order.items.map((item) => ({ name: item.name, quantity: 1 })),
+    items: order.items.map((item) => {
+      const line = { name: item.name, quantity: 1 };
+      if (item.variant_name) line.variant_name = item.variant_name;
+      if (item.station_code) line.station_code = item.station_code;
+      return line;
+    }),
     notes: order.notes || "",
     customer_notes: customerNotes,
     customer_allergies: customerAllergies,

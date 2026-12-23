@@ -1085,6 +1085,10 @@ function checkCartAgainstInventory() {
   const outOfStock = [];
 
   cart.forEach((item) => {
+    // A size line is not an inventory item. The server checks the recipe, so
+    // guessing here would warn about a size that shares an ingredient's name.
+    if (item.variant_id) return;
+
     const inventoryItem = inventoryItems.find(
       (inv) => inv.name && inv.name.toLowerCase() === item.name.toLowerCase(),
     );
@@ -1291,10 +1295,10 @@ function updatePaymentModal() {
   // Display items grouped
   const itemsDiv = document.getElementById("payment-items");
   if (itemsDiv) {
-    // Group identical items for display
+    // Group identical lines for display. Two sizes of one item stay apart.
     const itemMap = new Map();
     cart.forEach((item) => {
-      const key = item.name;
+      const key = `${item.id}-${item.variant_id || 0}`;
       const price = parseFloat(item.price) || 0;
 
       if (itemMap.has(key)) {
@@ -1304,6 +1308,7 @@ function updatePaymentModal() {
       } else {
         itemMap.set(key, {
           name: item.name,
+          variant_name: item.variant_name || null,
           price: price,
           quantity: 1,
           total: price,
@@ -1317,7 +1322,7 @@ function updatePaymentModal() {
       const itemTaxable = calculateDynamicTaxableAmount(item.total);
       html += '<div class="payment-item" style="margin-bottom: 5px;">';
       html += `<div style="display: flex; justify-content: space-between;">`;
-      html += `<span>${escapeHtml(item.name)}${item.quantity > 1 ? " (x" + item.quantity + ")" : ""}</span>`;
+      html += `<span>${escapeHtml(orderLineLabel(item))}${item.quantity > 1 ? " (x" + item.quantity + ")" : ""}</span>`;
       html += `<span>${formatPrice(item.total)}</span>`;
       html += `</div>`;
       html += `<div style="font-size: 10px; color: var(--color-muted); margin-left: 15px;">`;
@@ -1572,12 +1577,19 @@ async function completePayment() {
   const order = {
     id: Date.now(),
     table: table,
-    items: cart.map((item) => ({
-      id: item.id,
-      name: item.name,
-      price: parseFloat(item.price) || 0,
-      category: item.category,
-    })),
+    items: cart.map((item) => {
+      const line = {
+        id: item.id,
+        name: item.name,
+        price: parseFloat(item.price) || 0,
+        category: item.category,
+      };
+      if (item.variant_id) {
+        line.variant_id = item.variant_id;
+        line.variant_name = item.variant_name;
+      }
+      return line;
+    }),
     subtotal: subtotalKES,
     vat_amount: vatAmount,
     taxable_amount: taxableAmount,
@@ -1866,10 +1878,12 @@ async function completePayment() {
       }),
       status: "new",
       created_by: order.staff,
-      items: order.items.map((item) => ({
-        name: item.name,
-        quantity: 1,
-      })),
+      items: order.items.map((item) => {
+        const line = { name: item.name, quantity: 1 };
+        if (item.variant_name) line.variant_name = item.variant_name;
+        if (item.station_code) line.station_code = item.station_code;
+        return line;
+      }),
     };
     kitchenOrdersLocal.unshift(kitchenOrder);
     localStorage.setItem("kitchenOrders", JSON.stringify(kitchenOrdersLocal));
@@ -2123,13 +2137,14 @@ async function printReceipt(order) {
 
   const itemMap = new Map();
   order.items.forEach((item) => {
-    const key = item.name;
+    const key = `${item.name}|${item.variant_name || ""}`;
     if (itemMap.has(key)) {
       const existing = itemMap.get(key);
       existing.quantity += 1;
     } else {
       itemMap.set(key, {
         name: item.name,
+        variant_name: item.variant_name || null,
         price: item.price,
         quantity: 1,
       });
@@ -2141,7 +2156,7 @@ async function printReceipt(order) {
     const itemVat = roundToPrecision(item.price * vatFraction, 2);
     const itemTaxable = roundToPrecision(item.price - itemVat, 2);
     itemsHtml += `<tr>
-            <td style="text-align: left;">${escapeHtml(item.name)}</td>
+            <td style="text-align: left;">${escapeHtml(orderLineLabel(item))}</td>
             <td style="text-align: center;">${item.quantity}</td>
             <td style="text-align: right;">${formatPrice(item.price * item.quantity)}</td>
         </tr>`;
@@ -2453,16 +2468,20 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
   }
   if (!Array.isArray(orderItems)) orderItems = [];
 
-  // Group items and keep their quantity
+  // Group items and keep their quantity. A size is its own line, and a station
+  // keeps its own line too, so the cook never sees two portions as one.
   const itemMap = new Map();
   orderItems.forEach((item) => {
     if (!item) return;
     const name = item.name || "Item";
+    const variant_name = item.variant_name || null;
+    const station_code = item.station_code || "";
     const quantity = parseInt(item.quantity, 10) || 1;
-    if (itemMap.has(name)) {
-      itemMap.get(name).quantity += quantity;
+    const key = `${name}|${variant_name || ""}|${station_code}`;
+    if (itemMap.has(key)) {
+      itemMap.get(key).quantity += quantity;
     } else {
-      itemMap.set(name, { name, quantity });
+      itemMap.set(key, { name, variant_name, quantity });
     }
   });
 
@@ -2474,7 +2493,7 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
   let itemsHtml = "";
   itemMap.forEach((item) => {
     itemsHtml += `<div style="font-size: 16px; margin-bottom: 8px;">
-                        <strong>${item.quantity}x ${escapeHtml(item.name)}</strong>
+                        <strong>${item.quantity}x ${escapeHtml(orderLineLabel(item))}</strong>
                       </div>`;
   });
 

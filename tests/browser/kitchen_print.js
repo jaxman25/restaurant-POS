@@ -177,7 +177,21 @@ async function waitForCdp() {
         });
         await sleep(300);
         const directTicket = opened[1] ? opened[1].html : '';
-        return { notifications, cardTicket, directTicket };
+
+        // Two sizes of one dish must be two ticket lines, not one 2x line.
+        await printKitchenTicket({
+          id: 998,
+          table: 'Table 4',
+          items: JSON.stringify([
+            { name: 'Ugali', variant_name: '1/4 kg', quantity: 1 },
+            { name: 'Ugali', variant_name: '1 kg', quantity: 1 },
+          ]),
+          staff: 'Test Server',
+          time: '10:00 AM',
+        });
+        await sleep(300);
+        const variantTicket = opened[2] ? opened[2].html : '';
+        return { notifications, cardTicket, directTicket, variantTicket };
       } finally {
         kitchenOrders = origKitchen;
         window.open = origOpen;
@@ -186,7 +200,7 @@ async function waitForCdp() {
     })()`);
 
     const failures = [];
-    const { cardTicket, directTicket, notifications } = result;
+    const { cardTicket, directTicket, variantTicket, notifications } = result;
     const errorToasts = notifications.filter(n => n.type === 'error');
     if (errorToasts.length) {
       failures.push('error toast shown: ' + errorToasts.map(n => n.msg).join(' | '));
@@ -207,6 +221,16 @@ async function waitForCdp() {
       if (!/2x Ugali/.test(directTicket)) failures.push('direct ticket kept the wrong quantity (expected 2x Ugali)');
       if (!/TAKEOUT/.test(directTicket)) failures.push('direct ticket is missing TAKEOUT');
       if (!/Test Server/.test(directTicket)) failures.push('direct ticket is missing the server');
+    }
+    const variantText = String(variantTicket || '').replace(/&#x2F;/g, '/');
+    if (!variantTicket) {
+      failures.push('the two-size ticket did not open a preview');
+    } else {
+      if (!/1x Ugali \u2014 1\/4 kg/.test(variantText)) failures.push('the two-size ticket is missing the 1/4 kg line');
+      if (!/1x Ugali \u2014 1 kg/.test(variantText)) failures.push('the two-size ticket is missing the 1 kg line');
+      if ((variantText.match(/1x Ugali/g) || []).length !== 2) {
+        failures.push('the two-size ticket did not print two separate lines');
+      }
     }
     if (exceptions.length) {
       failures.push('page exceptions: ' + exceptions.join(' | '));

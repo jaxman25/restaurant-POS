@@ -309,6 +309,11 @@ const languageData = {
     topProducts: "Top Products",
     detailedData: "Detailed Data",
     print: "Print",
+    From: "From",
+    sizes: "sizes",
+    chooseSize: "Choose a size",
+    Unavailable: "Unavailable",
+    "This item is unavailable": "This item is unavailable",
   },
   sw: {
     // Swahili translations
@@ -617,6 +622,11 @@ const languageData = {
     topProducts: "Bidhaa Bora",
     detailedData: "Data ya Kina",
     print: "Chapisha",
+    From: "Kutoka",
+    sizes: "saizi",
+    chooseSize: "Chagua saizi",
+    Unavailable: "Haipatikani",
+    "This item is unavailable": "Bidhaa hii haipatikani",
   },
   fr: {
     // French translations
@@ -927,6 +937,11 @@ const languageData = {
     topProducts: "Produits les Plus Vendus",
     detailedData: "Données Détaillées",
     print: "Imprimer",
+    From: "À partir de",
+    sizes: "tailles",
+    chooseSize: "Choisir une taille",
+    Unavailable: "Indisponible",
+    "This item is unavailable": "Cet article est indisponible",
   },
 };
 

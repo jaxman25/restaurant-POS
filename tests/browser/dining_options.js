@@ -37,6 +37,10 @@ const ITEMS = 4;
 const TOTAL = ITEM_PRICE * ITEMS;
 const TENDERED = 500;
 const CHANGE = TENDERED - TOTAL;
+// A two-size cart: one item sold as 1/4 kg and 1 kg in the same sale.
+const VARIANT_SMALL = 100;
+const VARIANT_LARGE = 150;
+const VARIANT_TOTAL = VARIANT_SMALL + VARIANT_LARGE;
 
 const CANDIDATES = [
   process.env.CHROME_PATH,
@@ -188,8 +192,15 @@ const numberFrom = text => {
         return origFetch(url, options);
       };
 
-      const resetSale = () => {
-        cart = Array.from({ length: ${ITEMS} }, () => ({ id: 62, name: 'Ugali', price: ${ITEM_PRICE}, category: 'main' }));
+      const variantCart = () => [
+        { id: 63, name: 'Nyama Choma', price: ${VARIANT_SMALL}, category: 'main', variant_id: 601, variant_name: '1/4 kg' },
+        { id: 63, name: 'Nyama Choma', price: ${VARIANT_LARGE}, category: 'main', variant_id: 602, variant_name: '1 kg' },
+      ];
+
+      const resetSale = (lines) => {
+        cart = lines
+          ? lines()
+          : Array.from({ length: ${ITEMS} }, () => ({ id: 62, name: 'Ugali', price: ${ITEM_PRICE}, category: 'main' }));
         currentPaymentMethod = 'cash';
         tipAmount = 0;
         selectedCustomer = null;
@@ -202,12 +213,13 @@ const numberFrom = text => {
         if (tax) tax.textContent = '16.0';
       };
 
-      const runScenario = async (type) => {
+      const runScenario = async (type, lines, label) => {
         currentOrderNumber += 1;
         const orderNumber = currentOrderNumber;
         capture = { notifications: [], receipt: '', receiptDoc: null, body: null };
-        const scenario = { type, orderNumber };
-        resetSale();
+        // A labelled scenario still drives a real dining option (Takeout here).
+        const scenario = { type: label || type, flow: type, orderNumber };
+        resetSale(lines);
 
         processPayment();
         await sleep(300);
@@ -287,6 +299,8 @@ const numberFrom = text => {
         document.getElementById('table-selection-modal').style.display = 'none';
         if (typeof ModalManager !== 'undefined') ModalManager.close('table-selection-modal');
 
+        // The same Takeout path, now with two sizes of one dish in the cart.
+        await runScenario('takeout', variantCart, 'variants');
         await runScenario('takeout');
         await runScenario('delivery');
         await runScenario('dine-in');
@@ -336,7 +350,7 @@ const numberFrom = text => {
       failures.push(`summary total is "${summary.total}", expected ${TOTAL.toFixed(2)}`);
     }
 
-    for (const type of ['takeout', 'delivery', 'dine-in']) {
+    for (const type of ['takeout', 'delivery', 'dine-in', 'variants']) {
       const s = scenarios.find(x => x.type === type);
       if (!s) {
         failures.push(`${type}: scenario did not run`);
@@ -347,12 +361,28 @@ const numberFrom = text => {
         failures.push(`${type}: no order POST was sent`);
         continue;
       }
-      if (body.total !== TOTAL) {
-        failures.push(`${type}: sent total is ${body.total}, expected ${TOTAL}`);
+      const expectedTotal = type === 'variants' ? VARIANT_TOTAL : TOTAL;
+      const expectedChange = TENDERED - expectedTotal;
+      if (body.total !== expectedTotal) {
+        failures.push(`${type}: sent total is ${body.total}, expected ${expectedTotal}`);
       }
-      if (body.change !== CHANGE) {
-        failures.push(`${type}: sent change is ${body.change}, expected ${CHANGE}`);
+      if (body.change !== expectedChange) {
+        failures.push(`${type}: sent change is ${body.change}, expected ${expectedChange}`);
       }
+      if (type === 'variants') {
+        const lines = body.items || [];
+        if (lines.length !== 2) {
+          failures.push('variants: sent ' + lines.length + ' lines, expected 2');
+        } else if (!lines[0].variant_id || !lines[1].variant_id || lines[0].variant_id === lines[1].variant_id) {
+          failures.push('variants: the two lines do not carry two distinct variant_id values');
+        } else if (lines[0].variant_name !== '1/4 kg' || lines[1].variant_name !== '1 kg') {
+          failures.push('variants: the lines are missing variant_name');
+        }
+        if (body.table_number !== 'Takeout') {
+          failures.push(`variants: table_number is "${body.table_number}", expected "Takeout"`);
+        }
+      }
+
       if (type === 'takeout' || type === 'delivery') {
         const label = type === 'takeout' ? 'Takeout' : 'Delivery';
         if (body.table_number !== label) {
@@ -364,7 +394,7 @@ const numberFrom = text => {
         if (body.reservation_id) {
           failures.push(`${type}: reservation_id should be empty`);
         }
-      } else {
+      } else if (type === 'dine-in') {
         if (body.table_id !== 1) {
           failures.push(`dine-in: table_id is ${JSON.stringify(body.table_id)}, expected 1`);
         }
@@ -389,14 +419,20 @@ const numberFrom = text => {
       if (receiptOrder !== String(s.orderNumber)) {
         failures.push(`${type}: receipt order number is "${receiptOrder}", expected ${s.orderNumber}`);
       }
-      if (receiptTotal !== TOTAL) {
-        failures.push(`${type}: receipt total is ${receiptTotal}, expected ${TOTAL}`);
+      if (receiptTotal !== expectedTotal) {
+        failures.push(`${type}: receipt total is ${receiptTotal}, expected ${expectedTotal}`);
       }
       if (receiptTendered !== TENDERED) {
         failures.push(`${type}: receipt tendered is ${receiptTendered}, expected ${TENDERED}`);
       }
-      if (receiptChange !== CHANGE) {
-        failures.push(`${type}: receipt change is ${receiptChange}, expected ${CHANGE}`);
+      if (receiptChange !== expectedChange) {
+        failures.push(`${type}: receipt change is ${receiptChange}, expected ${expectedChange}`);
+      }
+      if (type === 'variants') {
+        const receiptText = String(html).replace(/&#x2F;/g, '/');
+        if (!/Nyama Choma \u2014 1\/4 kg/.test(receiptText) || !/Nyama Choma \u2014 1 kg/.test(receiptText)) {
+          failures.push('variants: the receipt is missing a size label');
+        }
       }
       if (receiptTendered - receiptChange !== receiptTotal) {
         failures.push(`${type}: tendered - change != total`);

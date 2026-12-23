@@ -16,6 +16,20 @@
         </div>
     </div>
 
+    <!-- Menu item size chooser -->
+    <div id="menu-variant-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="menu-variant-title">
+        <div class="modal-content" style="max-width: 420px;">
+            <div class="modal-header modal-header-brown">
+                <h3 id="menu-variant-title"><span data-i18n="chooseSize">Choose a size</span></h3>
+                <button type="button" class="close" onclick="closeVariantChooser()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p id="menu-variant-item-name" class="variant-chooser-item"></p>
+                <div id="variant-options" class="variant-options" role="group" aria-labelledby="menu-variant-title"></div>
+            </div>
+        </div>
+    </div>
+
     <!-- Payment Modal -->
     <div id="payment-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="payment-title">
         <div class="modal-content">

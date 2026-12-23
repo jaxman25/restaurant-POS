@@ -225,6 +225,74 @@ const POS_MODALS_PROBE = `(() => {
   return issues;
 })()`;
 
+// The size chooser must be a labelled dialog whose size rows are real buttons
+// with readable names, and it must say "unavailable" instead of offering a size
+// when every size is switched off.
+const VARIANT_CHOOSER_PROBE = `(() => {
+  const issues = [];
+  const modal = document.getElementById('menu-variant-modal');
+  if (!modal) return ['menu-variant-modal is missing'];
+  if (typeof ModalManager !== 'undefined') ModalManager.open('menu-variant-modal');
+  else modal.style.display = 'flex';
+  const content = modal.querySelector('.modal-content');
+  if (!content) issues.push('menu-variant-modal: no .modal-content');
+  if (modal.getAttribute('role') !== 'dialog') issues.push('menu-variant-modal: role is not dialog');
+  if (modal.getAttribute('aria-modal') !== 'true') issues.push('menu-variant-modal: aria-modal is not true');
+  const labelledBy = modal.getAttribute('aria-labelledby');
+  const titleEl = labelledBy ? document.getElementById(labelledBy) : null;
+  if (!titleEl || !titleEl.textContent.trim()) issues.push('menu-variant-modal: no non-empty title linked by aria-labelledby');
+  const closeBtn = modal.querySelector('.close');
+  if (!closeBtn) issues.push('menu-variant-modal: no close button');
+  else if (!(closeBtn.getAttribute('aria-label') || closeBtn.textContent.trim() || closeBtn.getAttribute('title'))) {
+    issues.push('menu-variant-modal: close button has no accessible name');
+  }
+
+  menuItems = menuItems || [];
+  const item = {
+    id: 991001, name: 'A11y Size Check', price: 900, category: 'Mains',
+    variants: [
+      { id: 991011, name: '1/4 kg', price: 450, is_active: true, sort_order: 0 },
+      { id: 991012, name: '1 kg', price: 900, is_active: true, sort_order: 1 },
+    ],
+  };
+  menuItems.push(item);
+  openVariantChooser(item);
+  const options = [...document.querySelectorAll('#variant-options .variant-option')];
+  if (options.length !== 2) issues.push('menu-variant-modal: expected 2 size buttons, found ' + options.length);
+  for (const option of options) {
+    if (option.tagName !== 'BUTTON') issues.push('menu-variant-modal: a size row is not a button');
+    if (!(option.textContent || '').trim()) issues.push('menu-variant-modal: a size button has no text');
+    if (option.getAttribute('aria-label')) issues.push('menu-variant-modal: a size button hides its text behind aria-label');
+    const box = option.getBoundingClientRect();
+    if (box.width < 10 || box.height < 10) issues.push('menu-variant-modal: a size button is not visible');
+  }
+  const listEl = document.getElementById('variant-options');
+  const listBox = listEl ? listEl.getBoundingClientRect() : null;
+  const firstBox = options[0] ? options[0].getBoundingClientRect() : null;
+  if (listBox && firstBox && (firstBox.left < listBox.left - 1 || firstBox.right > listBox.right + 1)) {
+    issues.push('menu-variant-modal: a size button is clipped by the list');
+  }
+
+  const emptyItem = {
+    id: 991002, name: 'A11y Empty Check', price: 0, category: 'Mains',
+    variants: [{ id: 991021, name: 'Old size', price: 100, is_active: false, sort_order: 0 }],
+  };
+  openVariantChooser(emptyItem);
+  const emptyText = listEl ? listEl.textContent : '';
+  if (!/unavailable/i.test(emptyText)) {
+    issues.push('menu-variant-modal: an item with no active size shows no unavailable message');
+  }
+  if (document.querySelectorAll('#variant-options .variant-option').length !== 0) {
+    issues.push('menu-variant-modal: an item with no active size still offers buttons');
+  }
+
+  closeVariantChooser();
+  menuItems = menuItems.filter(i => i.id !== item.id && i.id !== emptyItem.id);
+  if (typeof ModalManager !== 'undefined' && ModalManager.isOpen('menu-variant-modal')) ModalManager.close('menu-variant-modal');
+  else modal.style.display = 'none';
+  return issues;
+})()`;
+
 // The Process Payment modal must show all four methods when M-Pesa is enabled,
 // lay them out as a clean 2×2 grid, and reveal the M-Pesa form when selected.
 const MPESA_PROBE = `(() => {
@@ -518,6 +586,9 @@ const I18N_PROBE = `(() => {
       const mpesaIssues = await evaluate(MPESA_PROBE);
       mpesaModalIssues += mpesaIssues.length;
       for (const issue of mpesaIssues) failures.push(`${width}px: ${issue}`);
+
+      const chooserIssues = await evaluate(VARIANT_CHOOSER_PROBE);
+      for (const issue of chooserIssues) failures.push(`${width}px: ${issue}`);
 
       const modals = await evaluate(MODAL_PROBE);
       for (const m of modals) {
