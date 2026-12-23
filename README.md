@@ -30,6 +30,7 @@ A modern, feature-rich Point of Sale system designed specifically for restaurant
 - **Multi-User System** - Role-based access control (Admin, Manager, Cook, Staff) with granular permissions
 - **Point of Sale** - Fast and intuitive order processing with cart management, discounts, and multiple payment methods
 - **Kitchen Display System** - Real-time order tracking with status transitions (new → preparing → ready)
+- **Kitchen Stations** - Route each menu item to the station that cooks it, filter the kitchen display by station, and track each station's part of a ticket on its own
 - **Inventory Management** - Stock tracking, low stock alerts, stock receiving, and recipe ingredient linking
 - **Customer Management** - Customer 360° profiles with loyalty points, purchase history, feedback, and notes
 - **Sales Reports** - Comprehensive analytics with export options (CSV, Excel, PDF)
@@ -80,6 +81,7 @@ restaurant-pos/
 │   ├── permissions.py      # Permission categories, role templates, decorators
 │   ├── security.py         # Validation, sanitisation, rate limiting, PIN hashing
 │   ├── idempotency.py      # Order idempotency keys
+│   ├── kitchen_routing.py  # Station routing, station status map, derived order status
 │   ├── websockets.py       # Socket.IO handlers and emitters
 │   ├── shutdown.py         # Graceful shutdown
 │   ├── services/           # External integrations
@@ -92,6 +94,7 @@ restaurant-pos/
 │       ├── inventory.py    # /api/inventory*
 │       ├── orders.py       # /api/orders, /api/pos/*
 │       ├── kitchen.py      # /api/kitchen-orders*
+│       ├── kitchen_stations.py # /api/kitchen-stations*
 │       ├── customers.py    # /api/customers*
 │       ├── users.py        # /api/users*, /api/permissions/*
 │       ├── branches.py     # /api/branches*
@@ -103,7 +106,7 @@ restaurant-pos/
 ├── schema.sql              # Full database schema (bootstrap only)
 ├── requirements.txt        # Python dependencies
 ├── .env.example            # Environment variable template
-├── migrations/             # SQL migration scripts (001–010)
+├── migrations/             # SQL migration scripts (001–012)
 ├── migrations.py           # Migration runner (version-tracked)
 ├── tools/                  # One-off admin scripts (run from repo root)
 │   ├── check_pins.py       # PIN management utility
@@ -123,6 +126,8 @@ restaurant-pos/
 │   ├── test_inventory_phase4.py # Recipe deduction, receiving, last-unit race
 │   ├── test_config_phase5.py # Settings, menu rules, branches, role templates
 │   ├── test_customers_phase6.py # Profiles, notes, feedback, deletion, scoping
+│   ├── test_kitchen_stations_phase12.py # Station CRUD, default guard, delete guard
+│   ├── test_order_station_routing_phase5.py # Station lines, derived status, legacy tickets
 │   ├── test_reports_phase7.py # Period windows, totals vs SQL, midnight, scoping
 │   ├── test_mpesa_phase8.py # Callbacks, secret, underpayment, encryption
 │   ├── test_idempotency_phase9.py # Replay, double-click, branch scoping
@@ -134,6 +139,8 @@ restaurant-pos/
 │   │   ├── topbar_layout.js      # Headless top-bar overflow check
 │   │   ├── a11y_audit.js         # Accessible names, focus, modals, i18n
 │   │   ├── modal_stack.js        # Every modal opens in front of its parent
+│   │   ├── kds_station_tabs.js   # KDS station tabs, scoped buttons, printing
+│   │   ├── kds_timer.js          # Auto-complete waits for every station group
 │   │   └── login_lockout.js      # Keypad validation and lockout check
 │   └── manual/
 │       └── auth_console_tests.js # Paste into browser console to run
@@ -150,14 +157,14 @@ restaurant-pos/
 │   │                       #   kebab names are load order; do not reorder
 │   └── js/
 │       ├── core/           # 6 ordered core scripts (base, events, api, i18n, security, boot)
-│       ├── features/       # 12 ordered feature scripts (pos, customers, mpesa, …)
+│       ├── features/       # 14 ordered feature scripts (pos, customers, mpesa, stations, …)
 │       └── shortcuts.js    # Keyboard shortcut handler
 │                           # Classic scripts sharing one global scope: order matters
 ├── docs/
 │   ├── BUGS.md             # Bug documentation
 │   ├── BUG_FIXES.md        # Proposed bug fixes
 │   ├── TESTING_STRATEGY.md # Phased plan per feature area
-│   ├── TEST_PROGRESS.md    # Test results (144 tests)
+│   ├── TEST_PROGRESS.md    # Test results by phase
 │   ├── FUNCTION_REFERENCE.md # Function reference
 │   └── assets/             # Logo and printable documentation
 ├── logs/                   # Application logs
@@ -313,7 +320,7 @@ docker compose up -d                 # db and app
 # ON_ERROR_STOP=0 skips that one message; the rest of the file loads cleanly.
 docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=0 < schema.sql
 docker compose run --rm app python tools/manage_db.py init   # tracking table
-docker compose run --rm migrate      # applies migrations 001–010
+docker compose run --rm migrate      # applies migrations 001–012
 ```
 
 The app answers on `http://127.0.0.1:5000`. It uses Gunicorn with the eventlet
@@ -384,7 +391,7 @@ Edit `.env`:
 docker compose up -d                 # db and app
 docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=0 < schema.sql
 docker compose run --rm app python tools/manage_db.py init
-docker compose run --rm migrate      # applies migrations 001–010
+docker compose run --rm migrate      # applies migrations 001–012
 ```
 
 `schema.sql` creates the database itself, so its `CREATE DATABASE` line reports
@@ -444,6 +451,21 @@ The URL must use the public domain, not `localhost` or an ngrok tunnel.
   network.
 - **No live deploy yet.** The deployment steps are documented, but they have
   not been run on a real server.
+- **One station per menu item.** The `menu_item_stations` join table can hold
+  several rows, but v1 of kitchen stations allows one station per item. The
+  API rejects more than one `station_id`, and the add form and Stations
+  dialog use a single-choice select. Multi-station items are deferred.
+- **No per-station printer routing.** A printed kitchen ticket goes to the
+  printer chosen in Hardware Settings. Printing from a station view adds a
+  station header to the ticket, but it does not pick a different printer
+  for each station yet.
+- **No per-station KDS logins.** Any user with kitchen permission can open
+  any station tab. The chosen station is remembered in the browser per
+  branch, not tied to a user account.
+- **Test runs leave order rows.** The timer browser check places one real
+  order through `/api/orders` each run and leaves it completed on the
+  kitchen feed. There is no route to delete an order, so repeated runs add
+  completed tickets and small sales rows to the database in use.
 
 ## Database Backup & Restore
 
@@ -482,11 +504,11 @@ python tools/manage_db.py create --name add_x  # scaffold the next migration
 python tools/manage_db.py migrate --version 5  # migrate up to a version
 ```
 
-Migrations are in the `migrations/` directory (001–010), covering user preferences, barcodes, suppliers, email notifications, multi-branch fixes, granular permissions, and the per-branch restaurant info fix.
+Migrations are in the `migrations/` directory (001–012), covering user preferences, barcodes, suppliers, email notifications, multi-branch fixes, granular permissions, the per-branch restaurant info fix, kitchen stations (011), and the per-ticket station status map (012).
 
 ## Testing
 
-There are 144 unit/DB tests and 7 browser checks (plus the shared
+There are 170 unit/DB tests and 18 browser checks (plus the shared
 `tests/browser/run_all.js` runner). The structural guardrails use the
 standard-library runner, so nothing is added to `requirements.txt`:
 
@@ -545,8 +567,8 @@ Two tiers need a database:
   and no sales leaking across branches.
 - Every suite that writes cleans up after itself through `tests/support.py`, and
 a full run leaves every table unchanged (checked by comparing row counts before
-and after). The full run is 144 tests. Without `POS_SMOKE_PIN` it is 63 tests
-with 81 skipped, so a green CI build means the read-only checks passed, not that
+and after). The full run is 170 tests. Without `POS_SMOKE_PIN` it is 65 tests
+with 105 skipped, so a green CI build means the read-only checks passed, not that
 the sale path ran.
 - `test_perf_phase11.py` — **opt-in**, asserts that the cost of an order does
 not grow with its line count (measured as table reads, not wall clock), that a
@@ -643,7 +665,7 @@ wrong PINs, so it is safe to point at a live account.
 
 ### All browser checks
 
-`tests/browser/run_all.js` runs all 7 browser checks in `tests/browser/` one
+`tests/browser/run_all.js` runs all 18 browser checks in `tests/browser/` one
 after another and gives one exit status, so a release pass is a single command:
 
 ```bash
@@ -663,6 +685,17 @@ It prints PASS/FAIL per file and exits 1 if any of them failed.
 pins the collapsed sidebar's 44px icon-only nav button and the "No items in
 order" placeholder (centered, dashed, 120px of reserved height).
 
+`tests/browser/kitchen_stations.js` opens Settings, Manage Stations: the dialog
+uses the shared header and card, the default station cannot be deleted, a
+station can be added and deleted through the UI, and the dialog fits
+1440/1024/768/360px. `tests/browser/menu_station_mapping.js` checks the menu
+item station chip and the Stations dialog. `tests/browser/kds_station_tabs.js`
+builds a two-station ticket and checks the station tabs, the All view chips and
+`Ready 1/2 stations`, the scoped status buttons, the print header and the
+1440/768/360px layout. `tests/browser/kds_timer.js` places a real two-station
+order and proves the auto-complete timer waits while one station group is still
+preparing, then completes it and the API answers `completed`.
+
 `tests/browser/menu_manager_empty.js` logs in, opens Menu Management and
 requires the list to settle on either its rows or the shared `.empty-state`
 placeholder — it fails if the panel is left on "Loading menu items...". Set
@@ -677,7 +710,7 @@ reserved padding and background. It skips itself if that range holds a sale.
 Run through this before tagging a release:
 
 1. `POS_SMOKE_PIN=<admin pin> python -m unittest discover` — green (database-gated tests may be skipped).
-2. `LOGIN_PIN=<admin pin> node tests/browser/run_all.js` — all 7 browser checks pass, including the
+2. `LOGIN_PIN=<admin pin> node tests/browser/run_all.js` — all 18 browser checks pass, including the
    menu manager's empty state (`menu_manager_empty.js`).
 3. `POS_SMOKE_PIN=<pin> python -m unittest tests.test_pos_flow -v` — the full
    sale path runs against a real database.
@@ -696,6 +729,34 @@ In **Settings** → **Menu Management**, open the recipe for a menu item.
 Recipe ingredients can be added, removed, and their quantity edited in place:
 change the quantity in the row and click Save. Changes affect inventory
 deduction on sale.
+
+### Kitchen Stations
+
+A kitchen station is a place that prepares food, for example Kitchen, Grill or
+Bar. Stations belong to a branch. Every branch starts with one default station
+(Kitchen, code MAIN), and the default station cannot be deleted.
+
+1. Go to **Settings** → **Manage Stations**
+2. Enter a name and a code (2–20 letters, digits or dashes), then click **Add Station**
+3. Use **Edit** to rename a station, change its code or sort order, or make it inactive
+4. Use **Make default** to pick the station that receives old tickets and unmapped items
+5. A station in use by menu items or open tickets cannot be deleted; the message gives the counts
+
+To route a menu item to a station, go to **Settings** → **Menu Management**.
+The add form has a station selector, and every item row has a **Stations**
+button and a station chip. Version 1 allows one station per menu item.
+
+On the **Kitchen Display**, when the branch has more than one active station, a
+row of tabs shows **All Stations** plus each station. The All view lists every
+line with a station chip and a `Ready 1/2 stations` count. A station view shows
+only that station's lines, and its Start Preparing / Mark Ready buttons move
+only that station's part of the ticket. The chosen station is kept in the
+browser for that branch until the tab is closed. Printing from a station view
+adds a station header to the ticket. A branch with one active station sees no
+tabs and the same screen as before.
+
+The 5-minute auto-complete timer closes a ticket only when every station
+group is ready.
 
 ### Adding Menu Items
 

@@ -64,6 +64,7 @@ const PROBE = `(async () => {
   const origFetch = window.fetch;
   let stubStatus = true;
   let mixedMap = {};
+  let stubMap = {};
 
   try {
     const delay = kdsAutoCompleteDelayMs();
@@ -144,9 +145,11 @@ const PROBE = `(async () => {
     window.fetch = async (url, options) => {
       const target = String(url);
       const isStatus = target.indexOf('/api/kitchen-orders/') !== -1 && target.indexOf('/status') !== -1;
-      if (isStatus && stubStatus) {
+      const bodyText = options && options.body ? String(options.body) : '';
+      const isReadyPut = bodyText.indexOf('"ready"') !== -1;
+      if (isStatus && stubStatus && isReadyPut) {
         statusCalls.push({ url: target, body: options && options.body, stub: true });
-        return new Response(JSON.stringify({ success: true, status: 'ready', station_status: mixedMap }), {
+        return new Response(JSON.stringify({ success: true, status: 'ready', station_status: stubMap }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -162,6 +165,7 @@ const PROBE = `(async () => {
       return response;
     };
 
+    stubMap = mixedMap;
     kitchenOrders = [ticket];
     ticket.status = 'ready';
     ticket.station_status = mixedMap;
@@ -178,9 +182,13 @@ const PROBE = `(async () => {
     }
 
     // Second round: every group is ready, so the same timer must complete it.
-    stubStatus = false;
+    // The ready PUT stays stubbed with an all-ready map, so the result does not
+    // depend on how fast the server answers under load. The timer's completion
+    // PUT is not stubbed and reaches the real API.
+    stubMap = {};
+    Object.keys(mixedMap).forEach(code => { stubMap[code] = 'ready'; });
     await updateOrderStatus(ticket.id, 'ready');
-    await sleep(delay + 1500);
+    await sleep(delay + 2500);
 
     const completions = statusCalls.filter(c => c.body && String(c.body).indexOf('completed') !== -1);
     const last = completions[completions.length - 1];

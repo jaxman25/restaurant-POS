@@ -386,5 +386,83 @@ or deploy to a VPS with a real HTTPS callback URL to complete the flow live.
 
 ---
 
-**Document Version:** 1.3
-**Last Updated:** December 17, 2026
+### 12. Auto-complete closed tickets that were still cooking
+
+**Files:** `app/kitchen_routing.py`, `app/api/kitchen.py`, `app/api/orders.py`,
+`static/js/features/10-pos-inventory.js`
+
+**Symptom:** with more than one kitchen station, the 5-minute auto-complete
+timer took the ticket's `ready` status as proof that every station had
+finished, so a ticket could close while the grill was still cooking. The timer
+also changed only the browser's copy and never told the API.
+
+**Root cause:** the ticket carried a single status. There was no per-station
+state to ask, and the timer never persisted its result.
+
+**Fix:** each line carries `station_code`, and the ticket stores a
+`station_status` map keyed by station code. The API derives the ticket status
+from the groups (all done = `completed`, all ready = `ready`, any started =
+`preparing`). The timer completes the ticket only when every group is ready,
+and it now sends the completion to the API. The delay can be shortened on
+localhost with `?kds_auto_complete_ms=` for the browser check; other hosts keep
+5 minutes.
+
+**Verified:** `tests/test_order_station_routing_phase5.py` and
+`tests/browser/kds_timer.js` (open while one group prepares, completed when
+every group is ready, API answers `completed`).
+
+---
+
+### 13. Duplicate load-order prefix 18
+
+**Files:** `static/js/features/19-kitchen-stations-ui.js`,
+`templates/dashboard.html`
+
+**Symptom:** the new kitchen stations script first used the prefix `18` and
+collided with the core boot script `core/18-boot.js`. The asset guard rejects
+duplicate numeric prefixes, and the script order would have been ambiguous.
+
+**Fix:** renamed the feature file to `19-kitchen-stations-ui.js` so it loads
+after `core/18-boot.js`, and added it to the shell in that order.
+
+**Verified:** `tests/test_assets.py` and
+`tests/browser/kitchen_stations.js`.
+
+---
+
+### 14. Station delete guard keyed by id instead of code
+
+**Files:** `app/api/kitchen_stations.py`
+
+**Risk:** a guard that matched the station's serial id would miss the tickets
+that name the station by code, and a station deleted and re-created with the
+same code would no longer be blocked by its open tickets.
+
+**Fix:** the guard matches `items[].station_code` and the `station_status` key
+by the station code, never by id. Step 2 set this contract and Step 5 keeps it
+on both sides.
+
+**Verified:** `test_open_ticket_blocks_station_delete_until_it_is_closed` in
+`tests/test_order_station_routing_phase5.py`.
+
+---
+
+### 15. Old tickets vanished from a station view
+
+**Files:** `app/kitchen_routing.py`, `app/api/kitchen.py`
+
+**Risk:** tickets created before kitchen stations stored an empty
+`station_status` and no station on their lines, so a station filter would hide
+them.
+
+**Fix:** the kitchen feed fills the branch default station at read time for old
+tickets. The stored value stays `{}`; the default station's status is the
+ticket's own status. Old tickets are never hidden.
+
+**Verified:** `test_old_ticket_without_station_falls_back_to_default` in
+`tests/test_order_station_routing_phase5.py`.
+
+---
+
+**Document Version:** 1.4
+**Last Updated:** December 22, 2026
