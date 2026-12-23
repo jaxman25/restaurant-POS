@@ -1349,78 +1349,42 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    // Handle number keys (0-9)
-    if (e.key >= "0" && e.key <= "9") {
+    // Handle number keys (0-9).
+    // A numeric keypad digit reports e.key "0"-"9" as well, so this one
+    // branch covers both the main row and the numpad. The e.code fallback
+    // below runs only when e.key is not a digit (Num Lock off, where a numpad
+    // key reports End or an arrow). Never run both: that adds two digits.
+    const digitRegex = /^[0-9]$/;
+    const numpadRegex = /^Numpad([0-9])$/;
+    const numpadMatch = numpadRegex.exec(e.code || "");
+    if (digitRegex.test(e.key) || numpadMatch) {
       e.preventDefault();
-      addPin(parseInt(e.key));
+      addPin(digitRegex.test(e.key) ? Number(e.key) : Number(numpadMatch[1]));
+      return;
     }
 
-    // Handle Backspace or Delete
-    if (e.key === "Backspace" || e.key === "Delete") {
+    // Handle Backspace or Delete (numpad Delete when Num Lock is on, and the
+    // numpad decimal key which also clears a digit)
+    if (
+      e.key === "Backspace" ||
+      e.key === "Delete" ||
+      e.code === "NumpadDecimal" ||
+      e.code === "NumpadDelete"
+    ) {
       e.preventDefault();
       deletePin();
+      return;
     }
 
     // Handle Escape or 'c' or 'C' to clear
     if (e.key === "Escape" || e.key === "c" || e.key === "C") {
       e.preventDefault();
       clearPin();
+      return;
     }
 
-    // Handle Enter to submit/login
-    if (e.key === "Enter") {
-      e.preventDefault();
-      if (currentPin.length >= 6) {
-        login();
-      }
-    }
-
-    // Handle numpad keys
-    if (e.code === "Numpad0") {
-      e.preventDefault();
-      addPin(0);
-    }
-    if (e.code === "Numpad1") {
-      e.preventDefault();
-      addPin(1);
-    }
-    if (e.code === "Numpad2") {
-      e.preventDefault();
-      addPin(2);
-    }
-    if (e.code === "Numpad3") {
-      e.preventDefault();
-      addPin(3);
-    }
-    if (e.code === "Numpad4") {
-      e.preventDefault();
-      addPin(4);
-    }
-    if (e.code === "Numpad5") {
-      e.preventDefault();
-      addPin(5);
-    }
-    if (e.code === "Numpad6") {
-      e.preventDefault();
-      addPin(6);
-    }
-    if (e.code === "Numpad7") {
-      e.preventDefault();
-      addPin(7);
-    }
-    if (e.code === "Numpad8") {
-      e.preventDefault();
-      addPin(8);
-    }
-    if (e.code === "Numpad9") {
-      e.preventDefault();
-      addPin(9);
-    }
-    if (e.code === "NumpadDecimal" || e.code === "NumpadDelete") {
-      e.preventDefault();
-      deletePin();
-    }
-    if (e.code === "NumpadEnter") {
+    // Handle Enter to submit/login (numpad Enter sends e.key "Enter")
+    if (e.key === "Enter" || e.code === "NumpadEnter") {
       e.preventDefault();
       if (currentPin.length >= 6) {
         login();

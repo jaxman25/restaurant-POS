@@ -153,7 +153,58 @@ const NOTICE = `(() => {
     })()`);
     check('login screen is shown at boot', loginVisible);
 
+    // 0. One physical key press must add exactly one digit. A numeric keypad
+    //    key reports both e.key "4" and e.code "Numpad4", so a handler that
+    //    listens to both used to add two digits.
+    const pressKey = async (key, code, vk) => {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+      await sleep(40);
+    };
+    const filledDots = `document.getElementById('pin-display').textContent.split('\u2022').length - 1`;
+
+    await evaluate(`(() => { if (typeof clearPin === 'function') clearPin(); return true; })()`);
+    await pressKey('4', 'Numpad4', 100);
+    const oneDot = await evaluate(filledDots);
+    check('one numpad press adds one digit', oneDot === 1, `${oneDot} dot(s)`);
+
+    await evaluate(`(() => { if (typeof clearPin === 'function') clearPin(); return true; })()`);
+    for (const digit of '42873538') {
+      await pressKey(digit, `Numpad${digit}`, 96 + Number(digit));
+    }
+    const numpadDots = await evaluate(filledDots);
+    const numpadPin = await evaluate(`typeof currentPin !== 'undefined' ? currentPin : ''`);
+    check('numpad types 42873538 as 8 digits', numpadDots === 8 && numpadPin === '42873538', `${numpadDots} dot(s), pin=${numpadPin}`);
+
+    // Numpad Delete (Num Lock on) removes one digit, not two.
+    await pressKey('Delete', 'NumpadDecimal', 110);
+    const afterDelete = await evaluate(filledDots);
+    check('numpad Delete removes one digit', afterDelete === 7, `${afterDelete} dot(s)`);
+
+    // Numpad Enter submits once.
+    await evaluate(`(() => {
+      window.__loginCalls = 0;
+      window.__realLogin = window.login;
+      window.login = function () { window.__loginCalls++; };
+      return true;
+    })()`);
+    await pressKey('Enter', 'NumpadEnter', 13);
+    const enterCalls = await evaluate('window.__loginCalls');
+    await evaluate(`(() => {
+      window.login = window.__realLogin;
+      delete window.__realLogin;
+      return true;
+    })()`);
+    check('numpad Enter submits once', enterCalls === 1, `${enterCalls} call(s)`);
+
+    // Main-row digit keys still add exactly one digit.
+    await evaluate(`(() => { if (typeof clearPin === 'function') clearPin(); return true; })()`);
+    await pressKey('7', 'Digit7', 55);
+    const mainKeyDots = await evaluate(filledDots);
+    check('one main-row digit press adds one digit', mainKeyDots === 1, `${mainKeyDots} dot(s)`);
+
     // 1. A short PIN is refused before any request is made.
+    await evaluate(`(() => { if (typeof clearPin === 'function') clearPin(); return true; })()`);
     await evaluate(clickDigits(['1', '2', '3', '4', '5']));
     await evaluate(PRESS_LOGIN);
     await waitFor(`/6-8/.test(${NOTICE})`, 15000);
