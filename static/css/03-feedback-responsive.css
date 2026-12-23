@@ -866,6 +866,11 @@
     min-width: 600px;
   }
 
+  /* Detailed Data report table: scroll sideways instead of squeezing cells */
+  #report-data-table {
+    min-width: 600px;
+  }
+
   /* Report filters */
   .report-filters {
     flex-direction: column;

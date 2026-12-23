@@ -1712,10 +1712,11 @@ function renderReportTableByType(type, report) {
   if (!tableBody) return;
 
   // One source of truth: both the visible table and the exports read these
-  // columns and rows.
+  // columns and rows. The table shows one page (20 rows); exports always get
+  // the full row list.
   const renderRows = (columns, rows, emptyText) => {
     if (typeof setReportExportData === "function") {
-      setReportExportData(type, columns, rows);
+      setReportExportData(type, columns, rows, emptyText);
     }
 
     if (tableHeader) {
@@ -1732,38 +1733,16 @@ function renderReportTableByType(type, report) {
         .join("")}</tr>`;
     }
 
+    // Draw page 1 of the new report, or the empty placeholder (no bar).
+    if (typeof renderReportRowsPage === "function") {
+      renderReportRowsPage();
+      return;
+    }
+
     if (!rows || rows.length === 0) {
       tableBody.innerHTML = `<tr><td colspan="${columns.length}" class="empty-state-cell">${emptyText}</td></tr>`;
       return;
     }
-
-    tableBody.innerHTML = rows
-      .slice(0, 50)
-      .map((row) => {
-        const cells = columns
-          .map((col) => {
-            const cls =
-              col.align === "center"
-                ? ' class="text-center"'
-                : col.align === "right"
-                  ? ' class="text-right"'
-                  : "";
-            const value = row[col.key];
-            const text =
-              col.type === "price"
-                ? formatPrice(Number(value) || 0)
-                : value === null || value === undefined
-                  ? ""
-                  : String(value);
-            const html = col.render
-              ? col.render(value, row)
-              : escapeHtml(text);
-            return `<td${cls}>${html}</td>`;
-          })
-          .join("");
-        return `<tr>${cells}</tr>`;
-      })
-      .join("");
   };
 
   if (type === "sales") {

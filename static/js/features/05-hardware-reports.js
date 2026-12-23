@@ -792,25 +792,32 @@ let reportCharts = {
   products: null,
 };
 
+const REPORT_PAGE_SIZE = 20;
+
 let reportData = {
   currentPage: 1,
-  pageSize: 20,
+  pageSize: REPORT_PAGE_SIZE,
   totalPages: 1,
+  // The full result set. The table draws one page of this list, but every
+  // export reads all of it. Never replace this with the visible page slice.
   data: [],
   columns: [],
+  emptyText: "No data to display",
   exportType: null,
 };
 
 // Store exactly the rows and columns the Detailed Data table shows, so every
 // export reads the same source as the screen.
-function setReportExportData(type, columns, rows) {
+function setReportExportData(type, columns, rows, emptyText) {
   reportData.exportType = type || null;
   reportData.columns = Array.isArray(columns) ? columns : [];
   reportData.data = Array.isArray(rows) ? rows : [];
+  reportData.emptyText = emptyText || "No data to display";
   reportData.totalPages = Math.max(
     1,
     Math.ceil(reportData.data.length / reportData.pageSize),
   );
+  // A new report (new filters or a new type) always starts on page 1.
   reportData.currentPage = 1;
 }
 
@@ -1334,7 +1341,80 @@ function renderReportCharts(categoryData, productData) {
   }
 }
 
-// Render report table with real data
+// Draw one page of the Detailed Data table from reportData.data.
+// This is a view only: exports always use the full reportData.data list.
+function renderReportRowsPage() {
+  const tableBody = document.getElementById("report-table-body");
+  if (!tableBody) return;
+
+  const columns = reportExportColumns();
+  const rows = reportData.data || [];
+
+  if (rows.length === 0) {
+    tableBody.innerHTML = `<tr><td colspan="${columns.length}" class="empty-state-cell">${escapeHtml(reportData.emptyText || "No data to display")}</td></tr>`;
+    updateReportPagination();
+    return;
+  }
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / reportData.pageSize));
+  reportData.totalPages = totalPages;
+  reportData.currentPage = Math.min(
+    Math.max(1, reportData.currentPage),
+    totalPages,
+  );
+
+  const startIdx = (reportData.currentPage - 1) * reportData.pageSize;
+  const pageRows = rows.slice(startIdx, startIdx + reportData.pageSize);
+
+  tableBody.innerHTML = pageRows
+    .map((row) => {
+      const cells = columns
+        .map((col) => {
+          const cls =
+            col.align === "center"
+              ? ' class="text-center"'
+              : col.align === "right"
+                ? ' class="text-right"'
+                : "";
+          const value = row[col.key];
+          const text =
+            col.type === "price"
+              ? formatPrice(Number(value) || 0)
+              : value === null || value === undefined
+                ? ""
+                : String(value);
+          const html = col.render ? col.render(value, row) : escapeHtml(text);
+          return `<td${cls}>${html}</td>`;
+        })
+        .join("");
+      return `<tr>${cells}</tr>`;
+    })
+    .join("");
+
+  updateReportPagination();
+}
+
+// Page numbers to draw, with "..." gaps for long ranges: 1 2 … 8
+function reportPageList(current, total) {
+  if (total <= 5) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+
+  const pages = new Set([1, total]);
+  for (let i = current - 1; i <= current + 1; i++) {
+    if (i >= 1 && i <= total) pages.add(i);
+  }
+
+  const sorted = Array.from(pages).sort((a, b) => a - b);
+  const list = [];
+  sorted.forEach((page, index) => {
+    if (index > 0 && page - sorted[index - 1] > 1) list.push("...");
+    list.push(page);
+  });
+  return list;
+}
+
+// Render report table with real data (legacy path, kept for old callers)
 function renderReportTable(salesData) {
   const tableBody = document.getElementById("report-table-body");
   const tableHeader = document.getElementById("report-table-header");
@@ -1386,26 +1466,45 @@ function renderReportTable(salesData) {
 // Update report pagination display
 function updateReportPagination() {
   const paginationDiv = document.getElementById("report-pagination");
-  if (!paginationDiv || reportData.totalPages <= 1) return;
+  if (!paginationDiv) return;
 
-  let html = "";
-  const maxButtons = 5;
-  const startPage = Math.max(
-    1,
-    reportData.currentPage - Math.floor(maxButtons / 2),
-  );
-  const endPage = Math.min(reportData.totalPages, startPage + maxButtons - 1);
+  const totalRows = (reportData.data || []).length;
 
-  // Previous button
-  html += `<button onclick="goToReportPage(${reportData.currentPage - 1})" ${reportData.currentPage === 1 ? "disabled" : ""}><i class="fas fa-chevron-left"></i></button>`;
-
-  // Page numbers
-  for (let i = startPage; i <= endPage; i++) {
-    html += `<button onclick="goToReportPage(${i})" class="${i === reportData.currentPage ? "active" : ""}">${i}</button>`;
+  // No rows: keep the empty placeholder and show no pagination bar.
+  if (totalRows === 0) {
+    paginationDiv.innerHTML = "";
+    paginationDiv.style.display = "none";
+    return;
   }
 
-  // Next button
-  html += `<button onclick="goToReportPage(${reportData.currentPage + 1})" ${reportData.currentPage === reportData.totalPages ? "disabled" : ""}><i class="fas fa-chevron-right"></i></button>`;
+  paginationDiv.style.display = "";
+
+  const totalPages = Math.max(1, Math.ceil(totalRows / reportData.pageSize));
+  reportData.totalPages = totalPages;
+  reportData.currentPage = Math.min(
+    Math.max(1, reportData.currentPage),
+    totalPages,
+  );
+
+  const firstRow = (reportData.currentPage - 1) * reportData.pageSize + 1;
+  const lastRow = Math.min(
+    reportData.currentPage * reportData.pageSize,
+    totalRows,
+  );
+
+  let html = `<span class="pagination-info">Showing ${firstRow}&ndash;${lastRow} of ${totalRows}</span>`;
+
+  html += `<button type="button" class="pagination-step" onclick="goToReportPage(${reportData.currentPage - 1})" ${reportData.currentPage === 1 ? "disabled" : ""}><i class="fas fa-chevron-left" aria-hidden="true"></i> Previous</button>`;
+
+  reportPageList(reportData.currentPage, totalPages).forEach((page) => {
+    if (page === "...") {
+      html += `<span class="pagination-ellipsis">…</span>`;
+      return;
+    }
+    html += `<button type="button" onclick="goToReportPage(${page})" class="${page === reportData.currentPage ? "active" : ""}" ${page === reportData.currentPage ? 'aria-current="page"' : ""}>${page}</button>`;
+  });
+
+  html += `<button type="button" class="pagination-step" onclick="goToReportPage(${reportData.currentPage + 1})" ${reportData.currentPage === totalPages ? "disabled" : ""}>Next <i class="fas fa-chevron-right" aria-hidden="true"></i></button>`;
 
   paginationDiv.innerHTML = html;
 }
@@ -1414,8 +1513,21 @@ function updateReportPagination() {
 function goToReportPage(page) {
   if (page < 1 || page > reportData.totalPages) return;
   reportData.currentPage = page;
-  renderReportTable(reportData.data);
+  renderReportRowsPage();
 }
+
+// A filter change starts a new view: go back to page 1.
+function resetReportPageOnFilterChange() {
+  reportData.currentPage = 1;
+  if ((reportData.data || []).length > 0) renderReportRowsPage();
+}
+
+document.addEventListener("DOMContentLoaded", function () {
+  ["report-type", "group-by", "start-date", "end-date"].forEach((id) => {
+    const field = document.getElementById(id);
+    if (field) field.addEventListener("change", resetReportPageOnFilterChange);
+  });
+});
 
 // Export chart as image/PDF
 function exportChart(format, chartId) {
@@ -1578,7 +1690,9 @@ function exportChart(format, chartId) {
   }
 }
 
-// Export data in various formats
+// Export data in various formats.
+// Exports are NOT page-scoped: they always write every row of the report
+// (reportData.data), never just the page shown in the Detailed Data table.
 function exportData(format) {
   const data = reportData.data || [];
   const columns = reportExportColumns();

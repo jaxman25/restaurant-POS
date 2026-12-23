@@ -25,6 +25,7 @@ const CHECKS = [
   'menu_manager_empty.js',
   'reports_empty_row.js',
   'reports_export.js',
+  'reports_pagination.js',
   'receipt_totals.js',
   'dining_options.js',
   'dashboard_metrics.js',
