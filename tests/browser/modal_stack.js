@@ -115,18 +115,22 @@ const POS_CUSTOMER_PROBE = `(async () => {
   return issues;
 })()`;
 
-// The Customer 360 and CLV stat cards must stay readable. Both used to paint
-// white text on pale pastel card backgrounds, which made the labels and values
-// nearly invisible. Render each modal from a stub customer and measure the
-// label/value contrast against the card background (AA: 4.5 for text, 3 for the
-// large value numbers).
-const STAT_CARD_CONTRAST_PROBE = `(async () => {
-  const issues = [];
+// Colour helpers used by the contrast probes below. They run inside the page.
+const CONTRAST_HELPERS = `
+  // color-mix() is reported as color(srgb 0.96 0.86 0.75), not rgba, so the
+  // parser has to read both forms or every mixed token looks transparent.
   const parse = value => {
-    const m = String(value).match(/rgba?\\(([^)]+)\\)/);
-    if (!m) return null;
-    const p = m[1].split(',').map(Number);
-    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+    const text = String(value);
+    const rgb = text.match(/rgba?\\(([^)]+)\\)/);
+    if (rgb) {
+      const p = rgb[1].split(',').map(Number);
+      return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+    }
+    const srgb = text.match(/color\\(srgb\\s+([^)]+)\\)/);
+    if (!srgb) return null;
+    const p = srgb[1].split(/[\\s\\/]+/).filter(Boolean).map(Number);
+    if (p.length < 3) return null;
+    return { r: p[0] * 255, g: p[1] * 255, b: p[2] * 255, a: p.length > 3 ? p[3] : 1 };
   };
   const lum = c => {
     const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
@@ -143,6 +147,16 @@ const STAT_CARD_CONTRAST_PROBE = `(async () => {
     b: c.b * c.a + 255 * (1 - c.a),
     a: 1,
   });
+`;
+
+// The Customer 360 and CLV stat cards must stay readable. Both used to paint
+// white text on pale pastel card backgrounds, which made the labels and values
+// nearly invisible. Render each modal from a stub customer and measure the
+// label/value contrast against the card background (AA: 4.5 for text, 3 for the
+// large value numbers).
+const STAT_CARD_CONTRAST_PROBE = `(async () => {
+  const issues = [];
+${CONTRAST_HELPERS}
   const check = (modalId) => {
     const modal = document.getElementById(modalId);
     if (!modal) { issues.push(modalId + ': the modal is missing'); return; }
@@ -195,6 +209,81 @@ const STAT_CARD_CONTRAST_PROBE = `(async () => {
     ModalManager.close('customer-clv-modal');
   }
 
+  return issues;
+})()`;
+
+// The loyalty tier pill under the customer name must stay readable in both
+// headers. It used to paint white text on a near-white pill (the silver and
+// bronze rules in 06-modals-tables.css won the cascade), so the tier looked
+// empty. Render both modals once per tier and measure the pill's own text and
+// icon against its own background (AA: 4.5 for text, 3 for the icon).
+const TIER_BADGE_CONTRAST_PROBE = `(async () => {
+  const issues = [];
+${CONTRAST_HELPERS}
+  const checkBadge = (modalId, tierLabel) => {
+    const modal = document.getElementById(modalId);
+    if (!modal) { issues.push(modalId + ': the modal is missing'); return; }
+    const badge = modal.querySelector('.tier-badge');
+    if (!badge) { issues.push(modalId + ': the ' + tierLabel + ' header has no tier badge'); return; }
+    const style = getComputedStyle(badge);
+    const bg = parse(style.backgroundColor);
+    if (!bg || bg.a < 0.99) {
+      issues.push(modalId + ': the ' + tierLabel + ' tier badge has no solid tinted background (' + style.backgroundColor + ')');
+      return;
+    }
+    const bgSolid = overWhite(bg);
+    const fg = parse(style.color);
+    if (!fg) { issues.push(modalId + ': the ' + tierLabel + ' tier badge has no text color'); return; }
+    const text = ratio(overWhite(fg), bgSolid);
+    if (!(text >= 4.5)) {
+      issues.push(modalId + ': the ' + tierLabel + ' tier badge text contrast is ' + text.toFixed(2) + ':1, below 4.5:1');
+    }
+    const icon = badge.querySelector('i');
+    if (icon) {
+      const iconColor = parse(getComputedStyle(icon).color);
+      if (!iconColor) {
+        issues.push(modalId + ': the ' + tierLabel + ' tier badge icon has no color');
+      } else {
+        const iconRatio = ratio(overWhite(iconColor), bgSolid);
+        if (!(iconRatio >= 3)) {
+          issues.push(modalId + ': the ' + tierLabel + ' tier badge icon contrast is ' + iconRatio.toFixed(2) + ':1, below 3:1');
+        }
+      }
+    }
+  };
+  const render360 = (customer) => {
+    ModalManager.open('customer-360-modal');
+    renderEnhancedCustomer360Profile({
+      customer, preferences: {}, communications: [], feedback: [], notes: [],
+      churnRisk: { risk_level: 'low', risk_score: 0 }, clvHistory: [], purchases: [], segmentInfo: {},
+    });
+    checkBadge('customer-360-modal', customer.name);
+    ModalManager.close('customer-360-modal');
+  };
+  const renderClv = (customer) => {
+    ModalManager.open('customer-clv-modal');
+    renderCustomerCLVModalLocal(customer);
+    checkBadge('customer-clv-modal', customer.name);
+    ModalManager.close('customer-clv-modal');
+  };
+  if (typeof renderEnhancedCustomer360Profile !== 'function') {
+    issues.push('renderEnhancedCustomer360Profile is missing');
+  } else if (typeof renderCustomerCLVModalLocal !== 'function') {
+    issues.push('renderCustomerCLVModalLocal is missing');
+  } else {
+    // 1000+ points is Gold, 500+ is Silver, below that is Bronze.
+    for (const [tier, points] of [['Gold', 1200], ['Silver', 600], ['Bronze', 10]]) {
+      const customer = {
+        id: 'tier-contrast-' + tier.toLowerCase(), name: tier + ' Check',
+        phone: '0700000000', totalSpent: 125, visitCount: 2,
+        loyaltyPoints: points, createdAt: new Date().toISOString(),
+      };
+      for (const render of [render360, renderClv]) {
+        try { render({ ...customer }); }
+        catch (e) { issues.push('the ' + tier + ' badge did not render: ' + e.message); }
+      }
+    }
+  }
   return issues;
 })()`;
 
@@ -548,6 +637,10 @@ const SUITE = pairs => `(async () => {
       const contrastIssues = await evaluate(STAT_CARD_CONTRAST_PROBE);
       for (const issue of contrastIssues || []) failures.push(`${issue} (at ${width}px)`);
       console.log(`stat card contrast ${width}px: ${(contrastIssues && contrastIssues.length) ? contrastIssues.join('; ') : 'ok'}`);
+
+      const badgeIssues = await evaluate(TIER_BADGE_CONTRAST_PROBE);
+      for (const issue of badgeIssues || []) failures.push(`${issue} (at ${width}px)`);
+      console.log(`tier badge contrast ${width}px: ${(badgeIssues && badgeIssues.length) ? badgeIssues.join('; ') : 'ok'}`);
     }
 
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });

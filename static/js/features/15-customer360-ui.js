@@ -626,13 +626,10 @@ function renderEnhancedCustomer360Profile(data) {
         ? "var(--color-warning)"
         : "var(--color-success)";
 
-  // Tier icon based on tier
+  // Tier icon based on tier. The icon takes the badge text color: its own paler
+  // color fell below 3:1 on the badge tint.
   const tierIcon =
-    tier === "Gold"
-      ? '<i class="fas fa-trophy" style="color: var(--color-warning);"></i>'
-      : tier === "Silver"
-        ? '<i class="fas fa-medal" style="color: var(--color-muted);"></i>'
-        : '<i class="fas fa-medal" style="color: var(--color-warning);"></i>';
+    tier === "Gold" ? '<i class="fas fa-trophy"></i>' : '<i class="fas fa-medal"></i>';
 
   content.innerHTML = `
         <div class="customer-360-container" onclick="event.stopPropagation()">

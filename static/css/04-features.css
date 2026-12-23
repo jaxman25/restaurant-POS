@@ -469,34 +469,37 @@
   white-space: nowrap;
 }
 
-/* Tier Badges */
+/* Tier Badges
+   One pill style for every tier, everywhere. Gold is amber, silver and bronze
+   are neutral (docs/COLORS.md rule 5). The text always sits on a solid tinted
+   background at 12:1 or better, so the label and its icon stay readable on a
+   white page and inside the blue profile header. The icon inherits this color:
+   do not give it its own color, or it drops below 3:1 on the pale tint. */
 .tier-badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 4px 12px;
   border-radius: 20px;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.4;
   text-align: center;
   white-space: nowrap;
+  border: 1px solid transparent;
 }
 
-/* Tier chips are status chips: amber accent for the top tier, neutral below. */
 .tier-badge.gold {
-  background: var(--color-warning-soft);
-  color: var(--color-warning);
-  border: 1px solid var(--color-warning);
+  background: var(--color-warning-soft-strong);
+  border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-surface));
+  color: var(--color-text-strong);
 }
 
-.tier-badge.silver {
-  background: var(--color-surface-muted);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
-}
-
+.tier-badge.silver,
 .tier-badge.bronze {
-  background: var(--color-surface-subtle);
-  color: var(--color-muted);
-  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  border-color: var(--color-border);
+  color: var(--color-text);
 }
 
 /* Action Buttons Container */
