@@ -12,6 +12,7 @@ import uuid
 
 from app import create_app
 from db import get_db_connection, release_db_connection
+from tests.support import purge_test_sales
 
 PIN = os.environ.get('POS_SMOKE_PIN')
 
@@ -650,6 +651,354 @@ class MenuVariantApiTest(unittest.TestCase):
         self.assertEqual(400, response.status_code)
         self.assertEqual('Too many sizes (maximum 20)', response.get_json()['error'])
         self.assertIsNone(self.db_one('SELECT id FROM menu_items WHERE name = %s', (name,)))
+
+
+@unittest.skipUnless(PIN, 'set POS_SMOKE_PIN to run the menu variant tests')
+class MenuVariantOrderTest(unittest.TestCase):
+    """Step 3: an order line can carry a size.
+
+    The server prices the line from the size row, stores the size name on the
+    line and deducts the recipe times the size multiplier. Each case builds its
+    own inventory item, menu item and recipe, then removes them.
+    """
+
+    RECIPE_QUANTITY = 1
+
+    @classmethod
+    def setUpClass(cls):
+        if not database_available():
+            raise unittest.SkipTest('database unavailable')
+        cls.app = create_app()
+        cls.client = cls.app.test_client()
+        response = cls.client.post('/api/auth/login', json={'pin': PIN})
+        if response.status_code != 200:
+            raise unittest.SkipTest(f'login failed: {response.status_code}')
+        with cls.client.session_transaction() as session:
+            cls.branch_id = session.get('branch_id')
+        stations = cls.client.get('/api/kitchen-stations').get_json().get('stations') or []
+        cls.default_station = next((s for s in stations if s.get('is_default')), None)
+
+    @classmethod
+    def tearDownClass(cls):
+        # Every fixture here is named "MV ..."; drop the sales it booked.
+        purge_test_sales(['MV '])
+
+    def setUp(self):
+        self.fixtures = {}
+        self.branch_ids = []
+        self.build_fixture(f'MV Dish {uuid.uuid4().hex[:8]}', stock=10)
+
+    def tearDown(self):
+        if 'recipe_id' in self.fixtures:
+            self.client.delete(f"/api/recipe-ingredients/{self.fixtures['recipe_id']}")
+        if 'menu_item_id' in self.fixtures:
+            self.client.delete(f"/api/menu-items/{self.fixtures['menu_item_id']}")
+        if 'inventory_id' in self.fixtures:
+            self.client.delete(f"/api/inventory/{self.fixtures['inventory_id']}")
+        for branch_id in self.branch_ids:
+            self.db_execute('DELETE FROM branches WHERE id = %s', (branch_id,))
+
+    # ---- helpers -------------------------------------------------------
+
+    def db_execute(self, sql, params=()):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            try:
+                cur.execute(sql, params)
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                cur.close()
+        finally:
+            release_db_connection(conn)
+
+    def db_one(self, sql, params=()):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(sql, params)
+            row = cur.fetchone()
+            conn.commit()
+            cur.close()
+            return row
+        finally:
+            release_db_connection(conn)
+
+    def build_fixture(self, name, stock=10, with_recipe=True):
+        inventory = self.client.post('/api/inventory', json={
+            'name': f'MV Stock {uuid.uuid4().hex[:8]}', 'unit': 'g',
+            'reorder': 1, 'cost': 2.0, 'stock': stock, 'category': 'Other',
+        }).get_json()
+        self.assertTrue(inventory.get('success'), inventory)
+        self.fixtures['inventory_id'] = inventory['id']
+
+        menu = self.client.post('/api/menu-items', json={
+            'name': name, 'price': 1000, 'category': 'Mains',
+        }).get_json()
+        self.assertTrue(menu.get('success'), menu)
+        self.fixtures['menu_item_id'] = menu['id']
+
+        if with_recipe:
+            recipe = self.client.post(
+                f"/api/menu-items/{menu['id']}/ingredients",
+                json={
+                    'inventory_item_id': inventory['id'],
+                    'quantity': self.RECIPE_QUANTITY,
+                    'unit': 'g',
+                },
+            ).get_json()
+            self.assertTrue(recipe.get('success'), recipe)
+            self.fixtures['recipe_id'] = recipe['id']
+        return self.fixtures
+
+    def set_variants(self, variants):
+        response = self.client.put(
+            f"/api/menu-items/{self.fixtures['menu_item_id']}/variants",
+            json={'variants': variants},
+        )
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        return {v['name']: v for v in response.get_json()['variants']}
+
+    def stock(self):
+        payload = self.client.get('/api/inventory').get_json()
+        for item in payload.get('inventory') or []:
+            if item['id'] == self.fixtures['inventory_id']:
+                return round(float(item['stock']), 3)
+        self.fail('inventory item disappeared')
+
+    def place(self, lines):
+        items = []
+        for line in lines:
+            payload = {'quantity': 1}
+            payload.update(line)
+            items.append(payload)
+        return self.client.post('/api/orders', json={
+            'items': items,
+            'total': 0,
+            'paymentMethod': 'Cash',
+            'table': 'takeout',
+            'tip': 0,
+        }, headers={'X-Idempotency-Key': f'variants-{uuid.uuid4()}'})
+
+    def sale(self, order_number):
+        row = self.db_one(
+            'SELECT subtotal, total, items FROM daily_sales '
+            'WHERE order_number = %s AND branch_id = %s',
+            (order_number, self.branch_id),
+        )
+        self.assertIsNotNone(row, f'no sale for order {order_number}')
+        items = row['items']
+        if isinstance(items, str):
+            import json as _json
+            items = _json.loads(items)
+        return row['subtotal'], row['total'], items
+
+    def ticket(self, order_number):
+        row = self.db_one(
+            'SELECT items, station_status FROM kitchen_orders '
+            'WHERE order_number = %s AND branch_id = %s',
+            (order_number, self.branch_id),
+        )
+        self.assertIsNotNone(row, f'no kitchen ticket for order {order_number}')
+        items = row['items']
+        if isinstance(items, str):
+            import json as _json
+            items = _json.loads(items)
+        return items, row['station_status']
+
+    def item_id(self):
+        return self.fixtures['menu_item_id']
+
+    def item_name(self):
+        payload = self.client.get('/api/menu-items').get_json()
+        for item in payload.get('items') or []:
+            if item['id'] == self.item_id():
+                return item['name']
+        self.fail('menu item disappeared')
+
+    # ---- pricing -------------------------------------------------------
+
+    def test_a_size_price_is_used_and_the_client_price_is_ignored(self):
+        sizes = self.set_variants([
+            {'name': 'Small', 'price': 500, 'recipe_multiplier': 0.25},
+            {'name': 'Large', 'price': 1800},
+        ])
+
+        response = self.place([{
+            'id': self.item_id(), 'name': self.item_name(),
+            'price': 1, 'variant_id': sizes['Large']['id'],
+        }])
+        body = response.get_json()
+        self.assertTrue(body.get('success'), body)
+
+        subtotal, total, items = self.sale(body['order_id'])
+        self.assertEqual(1800.0, float(subtotal), 'the size price must win')
+        self.assertEqual(1800.0, float(items[0]['price']))
+        self.assertEqual(sizes['Large']['id'], items[0]['variant_id'])
+        self.assertEqual('Large', items[0]['variant_name'])
+        self.assertEqual(self.item_name(), items[0]['name'], 'the line keeps the item name')
+        self.assertGreater(float(total), 0)
+
+    # ---- rejections ----------------------------------------------------
+
+    def test_an_item_with_sizes_needs_a_size(self):
+        self.set_variants([{'name': 'Small', 'price': 500}])
+        body = self.place([{'id': self.item_id(), 'name': self.item_name()}]).get_json()
+        self.assertFalse(body.get('success'), body)
+        self.assertEqual(f'Choose a size for {self.item_name()}', body['error'])
+
+    def test_a_size_on_an_item_without_sizes_is_refused(self):
+        body = self.place([{
+            'id': self.item_id(), 'name': self.item_name(), 'variant_id': 999999,
+        }]).get_json()
+        self.assertFalse(body.get('success'), body)
+        self.assertEqual(f'{self.item_name()} has no sizes', body['error'])
+
+    def test_a_size_from_another_item_is_refused(self):
+        self.set_variants([{'name': 'Small', 'price': 500}])
+        other = self.client.post('/api/menu-items', json={
+            'name': f'MV Other {uuid.uuid4().hex[:8]}',
+            'price': 900,
+            'category': 'Mains',
+        }).get_json()
+        other_id = other['id']
+        self.addCleanup(lambda: self.client.delete(f'/api/menu-items/{other_id}'))
+        other_size = self.client.put(
+            f'/api/menu-items/{other_id}/variants',
+            json={'variants': [{'name': 'Huge', 'price': 900}]},
+        ).get_json()['variants'][0]
+
+        body = self.place([{
+            'id': self.item_id(), 'name': self.item_name(),
+            'variant_id': other_size['id'],
+        }]).get_json()
+        self.assertFalse(body.get('success'), body)
+        self.assertEqual(f'Size not found for {self.item_name()}', body['error'])
+
+    def test_a_size_from_another_branch_is_refused(self):
+        branch = self.db_one(
+            "INSERT INTO branches (name, code, address, phone, email, manager, is_default, settings) "
+            "VALUES ('MV Other Branch', %s, '', '', '', 'Test', FALSE, '{}'::jsonb) RETURNING id",
+            (f'MVO-{uuid.uuid4().hex[:6].upper()}',),
+        )
+        self.branch_ids.append(branch['id'])
+
+        self.set_variants([{'name': 'Small', 'price': 500}])
+        # A size row that carries another branch id cannot be read here.
+        foreign = self.db_one(
+            "INSERT INTO menu_item_variants (menu_item_id, branch_id, name, price) "
+            "VALUES (%s, %s, 'Foreign', 300) RETURNING id",
+            (self.item_id(), branch['id']),
+        )
+
+        body = self.place([{
+            'id': self.item_id(), 'name': self.item_name(),
+            'variant_id': foreign['id'],
+        }]).get_json()
+        self.assertFalse(body.get('success'), body)
+        self.assertEqual(f'Size not found for {self.item_name()}', body['error'])
+
+    def test_an_inactive_size_is_refused(self):
+        sizes = self.set_variants([
+            {'name': 'Small', 'price': 500},
+            {'name': 'Large', 'price': 1800, 'is_active': False},
+        ])
+        body = self.place([{
+            'id': self.item_id(), 'name': self.item_name(),
+            'variant_id': sizes['Large']['id'],
+        }]).get_json()
+        self.assertFalse(body.get('success'), body)
+        self.assertEqual(
+            f'Large of {self.item_name()} is no longer available', body['error']
+        )
+
+    def test_an_item_with_only_inactive_sizes_never_uses_the_parent_price(self):
+        self.set_variants([
+            {'name': 'Small', 'price': 500, 'is_active': False},
+            {'name': 'Large', 'price': 1800, 'is_active': False},
+        ])
+        body = self.place([{'id': self.item_id(), 'name': self.item_name()}]).get_json()
+        self.assertFalse(body.get('success'), body)
+        self.assertEqual(f'{self.item_name()} is not available', body['error'])
+        self.assertEqual(10, self.stock())
+
+    # ---- kitchen ticket ------------------------------------------------
+
+    def test_the_kitchen_line_has_the_size_and_the_parent_station(self):
+        sizes = self.set_variants([
+            {'name': 'Small', 'price': 500, 'recipe_multiplier': 0.25},
+            {'name': 'Large', 'price': 1800},
+        ])
+        body = self.place([
+            {'id': self.item_id(), 'name': self.item_name(),
+             'variant_id': sizes['Small']['id']},
+            {'id': self.item_id(), 'name': self.item_name(),
+             'variant_id': sizes['Large']['id']},
+            {'id': self.item_id(), 'name': self.item_name(),
+             'variant_id': sizes['Large']['id']},
+        ]).get_json()
+        self.assertTrue(body.get('success'), body)
+
+        items, station_status = self.ticket(body['order_id'])
+        labels = sorted((line.get('variant_name'), line['quantity']) for line in items)
+        self.assertEqual([('Large', 2), ('Small', 1)], labels)
+        for line in items:
+            self.assertEqual(self.item_name(), line['name'])
+            if self.default_station:
+                self.assertEqual(self.default_station['code'], line.get('station_code'))
+
+        # station_status keeps one key per station code. A size adds no key.
+        self.assertEqual(
+            {self.default_station['code']} if self.default_station else set(),
+            set(station_status.keys()),
+        )
+
+    def test_a_line_without_a_size_keeps_the_old_ticket_shape(self):
+        name = self.item_name()
+        body = self.place([{'id': self.item_id(), 'name': name}]).get_json()
+        self.assertTrue(body.get('success'), body)
+        items, _ = self.ticket(body['order_id'])
+        self.assertEqual(1, len(items))
+        self.assertNotIn('variant_name', items[0])
+        self.assertNotIn('variant_id', items[0])
+        self.assertEqual(name, items[0]['name'])
+
+    # ---- inventory -----------------------------------------------------
+
+    def test_two_sizes_of_one_item_use_one_and_a_quarter_recipe_units(self):
+        sizes = self.set_variants([
+            {'name': '1/4 kg', 'price': 500, 'recipe_multiplier': 0.25},
+            {'name': '1 kg', 'price': 1800},
+        ])
+        self.assertEqual(10, self.stock())
+
+        body = self.place([
+            {'id': self.item_id(), 'name': self.item_name(),
+             'variant_id': sizes['1/4 kg']['id']},
+            {'id': self.item_id(), 'name': self.item_name(),
+             'variant_id': sizes['1 kg']['id']},
+        ]).get_json()
+        self.assertTrue(body.get('success'), body)
+
+        self.assertEqual(8.75, self.stock(), '0.25 + 1.0 recipe units must leave 8.75')
+        sold = [
+            row for row in self.client.get('/api/inventory/transactions').get_json()
+            .get('transactions') or []
+            if row.get('item_id') == self.fixtures['inventory_id'] and row.get('type') == 'sold'
+        ]
+        self.assertEqual(1, len(sold), sold)
+        self.assertEqual(1.25, round(float(sold[0]['quantity']), 3))
+
+    def test_an_item_without_sizes_deducts_as_before(self):
+        self.assertEqual(10, self.stock())
+        body = self.place([{
+            'id': self.item_id(), 'name': self.item_name(), 'quantity': 2,
+        }]).get_json()
+        self.assertTrue(body.get('success'), body)
+        self.assertEqual(8, self.stock(), 'two lines must consume two recipe units')
 
 
 if __name__ == '__main__':

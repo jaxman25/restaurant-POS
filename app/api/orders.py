@@ -202,10 +202,27 @@ def _process_order_transaction(data, idempotency_key, conn=None):
         """, item_ids + [branch_id])
         
         menu_items_map = {row['id']: row for row in cur.fetchall()}
-        
+
+        # Sizes for the items in this order, in one query. The line stores the
+        # size name, so a later rename or delete still prints what was sold.
+        cur.execute("""
+            SELECT id, menu_item_id, name, price, recipe_multiplier, is_active
+            FROM menu_item_variants
+            WHERE menu_item_id = ANY(%s) AND branch_id = %s
+        """, (list(menu_items_map.keys()), branch_id))
+
+        variants_by_id = {}
+        variants_by_item = {}
+        for row in cur.fetchall():
+            variants_by_id[row['id']] = row
+            variants_by_item.setdefault(row['menu_item_id'], []).append(row)
+
         # Validate all items exist and calculate subtotal
         subtotal_calc = 0
         validated_items = []
+        # Recipe units per item, not item counts: a size uses part of the
+        # recipe (1/4 kg uses 0.25 of the 1 kg recipe).
+        item_units = {}
         
         for item in data.get('items', []):
             menu_item_id = item.get('id')
@@ -227,15 +244,76 @@ def _process_order_transaction(data, idempotency_key, conn=None):
                 return {'success': False, 'error': f'Invalid quantity for {db_item["name"]}: {raw_quantity}'}
             
             price = float(db_item['price'])
+            variant_id = None
+            variant_name = None
+            recipe_multiplier = 1.0
+
+            raw_variant_id = item.get('variant_id')
+            if raw_variant_id in (None, ''):
+                raw_variant_id = None
+
+            item_variants = variants_by_item.get(menu_item_id, [])
+            if raw_variant_id is None:
+                # An item with sizes is never sold at the parent price.
+                if any(variant['is_active'] for variant in item_variants):
+                    return {
+                        'success': False,
+                        'error': f'Choose a size for {db_item["name"]}'
+                    }
+                if item_variants:
+                    return {
+                        'success': False,
+                        'error': f'{db_item["name"]} is not available'
+                    }
+            else:
+                try:
+                    raw_variant_id = int(raw_variant_id)
+                except (TypeError, ValueError):
+                    return {
+                        'success': False,
+                        'error': f'Size not found for {db_item["name"]}'
+                    }
+                if not item_variants:
+                    return {
+                        'success': False,
+                        'error': f'{db_item["name"]} has no sizes'
+                    }
+                variant = variants_by_id.get(raw_variant_id)
+                if not variant or variant['menu_item_id'] != menu_item_id:
+                    return {
+                        'success': False,
+                        'error': f'Size not found for {db_item["name"]}'
+                    }
+                if not variant['is_active']:
+                    return {
+                        'success': False,
+                        'error': (
+                            f'{variant["name"]} of {db_item["name"]} '
+                            'is no longer available'
+                        )
+                    }
+                # The price comes from the size row, never from the request.
+                variant_id = variant['id']
+                variant_name = variant['name']
+                recipe_multiplier = float(variant['recipe_multiplier'] or 1.0)
+                price = float(variant['price'])
+
             subtotal_calc += price * quantity
-            
-            validated_items.append({
+            item_units[menu_item_id] = round(
+                item_units.get(menu_item_id, 0) + quantity * recipe_multiplier, 3
+            )
+
+            line = {
                 'id': menu_item_id,
                 'name': db_item['name'],
                 'price': price,
                 'quantity': quantity,
                 'category': db_item['category']
-            })
+            }
+            if variant_id is not None:
+                line['variant_id'] = variant_id
+                line['variant_name'] = variant_name
+            validated_items.append(line)
         
         if not validated_items:
             return {'success': False, 'error': 'No valid items in order'}
@@ -408,15 +486,20 @@ def _process_order_transaction(data, idempotency_key, conn=None):
 
         routed_items = attach_stations(validated_items, stations_by_item, default_station)
 
-        # Group items for kitchen display: one line per item and station.
+        # Group items for kitchen display: one line per item, size and station.
         item_map = {}
         for item in routed_items:
-            key = (item['name'], item.get('station_code'), item.get('station_name'))
+            key = (
+                item['name'], item.get('variant_name'),
+                item.get('station_code'), item.get('station_name')
+            )
             item_map[key] = item_map.get(key, 0) + item['quantity']
 
         kitchen_items = []
-        for (name, station_code, station_name), qty in item_map.items():
+        for (name, variant_name, station_code, station_name), qty in item_map.items():
             line = {'name': name, 'quantity': qty}
+            if variant_name:
+                line['variant_name'] = variant_name
             if station_code:
                 line['station_code'] = station_code
                 line['station_name'] = station_name or station_code
@@ -557,9 +640,7 @@ def _process_order_transaction(data, idempotency_key, conn=None):
         low_stock_warnings = []
         
         # Get recipe ingredients for ordered items
-        menu_item_quantities = {}
-        for item in validated_items:
-            menu_item_quantities[item['id']] = menu_item_quantities.get(item['id'], 0) + item['quantity']
+        menu_item_quantities = item_units
         
         if menu_item_quantities:
             ingredient_requirements = {}
@@ -586,7 +667,7 @@ def _process_order_transaction(data, idempotency_key, conn=None):
             for ingredient in cur.fetchall():
                 inv_id = ingredient['inventory_item_id']
                 order_qty = menu_item_quantities.get(ingredient['menu_item_id'], 1)
-                required_qty = float(ingredient['recipe_quantity']) * order_qty
+                required_qty = round(float(ingredient['recipe_quantity']) * order_qty, 3)
                 
                 if inv_id not in ingredient_requirements:
                     ingredient_requirements[inv_id] = {
@@ -597,7 +678,9 @@ def _process_order_transaction(data, idempotency_key, conn=None):
                         'cost': float(ingredient['cost']) if ingredient['cost'] else 0,
                         'reorder': ingredient['reorder']
                     }
-                ingredient_requirements[inv_id]['required'] += required_qty
+                ingredient_requirements[inv_id]['required'] = round(
+                    ingredient_requirements[inv_id]['required'] + required_qty, 3
+                )
             
             if ingredient_requirements:
                 # Deduct inventory
