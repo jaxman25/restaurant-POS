@@ -187,6 +187,61 @@ async function waitForCdp() {
     const orders = visible.rows.map(r => r.order);
     const failures = [];
 
+    // Item Sales: one row per item and size, with the same rows in the export.
+    const readItemSales = `(() => {
+      const card = document.getElementById('item-sales-card');
+      const body = document.getElementById('item-sales-body');
+      const heads = [...document.querySelectorAll('#report-table-header th')].map(th => th.textContent.trim());
+      const itemHeads = [...document.querySelectorAll('#item-sales-table thead th')].map(th => th.textContent.trim());
+      const rows = [...(body ? body.querySelectorAll('tr') : [])].map(tr => {
+        const cells = [...tr.querySelectorAll('td')].map(td => td.textContent.trim());
+        return { item: cells[0] || '', variant: cells[1] || '', units: cells[2] || '', revenue: cells[3] || '', share: cells[4] || '' };
+      }).filter(r => r.item);
+      return {
+        shown: card ? getComputedStyle(card).display !== 'none' : false,
+        heads: itemHeads,
+        detailHeads: heads,
+        rows,
+      };
+    })()`;
+    const itemSales = await evaluate(readItemSales);
+    const withVariant = itemSales.rows.filter(r => r.variant && r.variant !== '—');
+    // The Excel and PDF files are HTML, and the shared escaper writes "/" as
+    // an entity. Read them as text before looking for a size label.
+    const htmlText = html => String(html)
+      .replace(/&#x2F;/gi, '/')
+      .replace(/&#39;/gi, "'")
+      .replace(/&quot;/gi, '"')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&amp;/gi, '&');
+
+    if (!itemSales.shown) failures.push('the Item Sales table is not shown for a sales report with rows');
+    if (itemSales.heads.join('|') !== 'Item|Variant|Units|Revenue|Share of sales') {
+      failures.push('the Item Sales headers are ' + JSON.stringify(itemSales.heads));
+    }
+    if (itemSales.detailHeads.includes('Variant')) {
+      failures.push('the sales detail table gained a Variant column');
+    }
+    if (itemSales.rows.length > 20) {
+      failures.push(`the Item Sales table shows ${itemSales.rows.length} rows, expected at most 20`);
+    }
+    const revenueNumbers = itemSales.rows.map(r => Number(String(r.revenue).replace(/[^0-9.]/g, '')));
+    for (let i = 1; i < revenueNumbers.length; i++) {
+      if (revenueNumbers[i] > revenueNumbers[i - 1] + 0.001) {
+        failures.push('the Item Sales rows are not sorted by revenue');
+        break;
+      }
+    }
+    if (itemSales.rows.some(r => !/^\d+(\.\d+)?%$/.test(r.share))) {
+      failures.push('an Item Sales row has no share value: ' + JSON.stringify(itemSales.rows.map(r => r.share)));
+    }
+    // Every item+variant pair must be one row, so a size split is visible.
+    const pairKeys = itemSales.rows.map(r => r.item + '|' + r.variant);
+    if (new Set(pairKeys).size !== pairKeys.length) {
+      failures.push('the Item Sales table repeats an item + variant pair');
+    }
+
     // Capture downloads and print windows instead of writing files.
     await evaluate(`(() => {
       window.__downloads = [];
@@ -252,6 +307,15 @@ async function waitForCdp() {
       if (!result.text.includes('Date') || !result.text.includes('Order #')) failures.push('CSV is missing the table headers');
       const missing = orders.filter(o => !result.text.includes(o));
       if (missing.length) failures.push(`CSV is missing visible orders: ${missing.slice(0, 5).join(', ')}`);
+      if (!result.text.includes('Item Sales') || !result.text.includes('Share of sales')) {
+        failures.push('CSV is missing the Item Sales block');
+      }
+      if (itemSales.rows.length && !result.text.includes(itemSales.rows[0].item)) {
+        failures.push('CSV is missing the first Item Sales row');
+      }
+      if (withVariant.length && !result.text.includes(withVariant[0].variant)) {
+        failures.push(`CSV is missing the size label ${withVariant[0].variant}`);
+      }
       if (result.notifications.some(n => /No data to export/i.test(n.msg))) failures.push('CSV showed the no-data toast with rows on screen');
     }
 
@@ -265,6 +329,12 @@ async function waitForCdp() {
       }
       const missing = orders.filter(o => !result.text.includes(o));
       if (missing.length) failures.push(`Excel is missing visible orders: ${missing.slice(0, 5).join(', ')}`);
+      if (!result.text.includes('Item Sales') || !result.text.includes('Share of sales')) {
+        failures.push('Excel is missing the Item Sales block');
+      }
+      if (withVariant.length && !htmlText(result.text).includes(withVariant[0].variant)) {
+        failures.push(`Excel is missing the size label ${withVariant[0].variant}`);
+      }
       if (result.notifications.some(n => /No data to export/i.test(n.msg))) failures.push('Excel showed the no-data toast with rows on screen');
     }
 
@@ -277,6 +347,12 @@ async function waitForCdp() {
       }
       const missing = orders.filter(o => !result.html.includes(o));
       if (missing.length) failures.push(`PDF is missing visible orders: ${missing.slice(0, 5).join(', ')}`);
+      if (!result.html.includes('Item Sales') || !result.html.includes('Share of sales')) {
+        failures.push('PDF is missing the Item Sales block');
+      }
+      if (withVariant.length && !htmlText(result.html).includes(withVariant[0].variant)) {
+        failures.push(`PDF is missing the size label ${withVariant[0].variant}`);
+      }
       if (result.notifications.some(n => /No data to export/i.test(n.msg))) failures.push('PDF showed the no-data toast with rows on screen');
     }
 
@@ -327,7 +403,8 @@ async function waitForCdp() {
       failures.forEach(f => console.error('- ' + f));
       process.exitCode = 1;
     } else {
-      console.log(`OK: Excel, CSV and PDF each exported ${orders.length} visible row(s); the empty report showed the no-data toast only.`);
+      const sizeNote = withVariant.length ? `, ${withVariant.length} size row(s)` : '';
+      console.log(`OK: Excel, CSV and PDF each exported ${orders.length} visible row(s) and the Item Sales block (${itemSales.rows.length} item row(s)${sizeNote}); the empty report showed the no-data toast only.`);
     }
   } catch (err) {
     console.error('Reports export check failed to run:', err.message);

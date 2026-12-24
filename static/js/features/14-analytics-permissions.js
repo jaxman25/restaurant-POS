@@ -1163,6 +1163,12 @@ function renderReport(type, reportData) {
 
   // Render data table
   renderReportTableByType(type, reportData);
+
+  // Item Sales (sales only): one row per item and size, and the same rows go
+  // into the export store. Other reports hide the card and clear the rows.
+  if (typeof renderItemSalesTable === "function") {
+    renderItemSalesTable(type === "sales" ? reportData.raw_data || [] : []);
+  }
 }
 
 // Render stats based on report type

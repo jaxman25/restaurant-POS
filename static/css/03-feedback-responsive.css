@@ -1487,6 +1487,27 @@
   align-items: center;
 }
 
+/* One short line next to an Item Sales style heading. */
+.report-card-hint {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-muted);
+  text-align: right;
+}
+
+/* On a phone the hint goes under the title instead of beside it. */
+@media (max-width: 640px) {
+  .report-card-large h3 {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .report-card-hint {
+    width: 100%;
+    text-align: left;
+  }
+}
+
 .stats-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

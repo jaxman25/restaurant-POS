@@ -369,7 +369,9 @@ async function waitForCdp() {
     if (csv.kind !== 'blob' || !csv.text) {
       failures.push('CSV did not download a file');
     } else {
-      const lines = csv.text.trim().split(/\r?\n/);
+      // The export carries a second block (Item Sales) after a blank line.
+      const detailText = csv.text.split(/\r?\n\r?\n/)[0];
+      const lines = detailText.trim().split(/\r?\n/);
       if (lines.length - 1 !== total) {
         failures.push(`CSV has ${lines.length - 1} data row(s), expected all ${total}`);
       }
@@ -382,7 +384,9 @@ async function waitForCdp() {
     if (excel.kind !== 'blob' || !excel.text) {
       failures.push('Excel did not download a file');
     } else {
-      const cellRows = (excel.text.match(/<tr>/g) || []).length - 1; // minus the header row
+      // Count only the detailed rows, not the Item Sales block below them.
+      const excelDetail = excel.text.split('Item Sales')[0];
+      const cellRows = (excelDetail.match(/<tr>/g) || []).length - 1; // minus the header row
       if (cellRows !== total) failures.push(`Excel has ${cellRows} data row(s), expected all ${total}`);
       if (offPageOrder && !excel.text.includes(offPageOrder)) {
         failures.push(`Excel is missing ${offPageOrder}, a row that was only on page 2`);
@@ -393,7 +397,9 @@ async function waitForCdp() {
     if (pdf.kind !== 'print' || !pdf.html) {
       failures.push('PDF did not produce a printable report');
     } else {
-      const printRows = (pdf.html.match(/<tr>/g) || []).length - 1; // minus the header row
+      // Count only the detailed rows, not the Item Sales block below them.
+      const pdfDetail = pdf.html.split('Item Sales')[0];
+      const printRows = (pdfDetail.match(/<tr>/g) || []).length - 1; // minus the header row
       if (printRows !== total) failures.push(`PDF has ${printRows} data row(s), expected all ${total}`);
       if (offPageOrder && !pdf.html.includes(offPageOrder)) {
         failures.push(`PDF is missing ${offPageOrder}, a row that was only on page 2`);

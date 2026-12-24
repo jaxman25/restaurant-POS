@@ -804,21 +804,137 @@ let reportData = {
   columns: [],
   emptyText: "No data to display",
   exportType: null,
+  // The Item Sales block (item + size rows). Excel, CSV and PDF append it to
+  // the detailed rows, so the export matches both tables on the screen.
+  itemSales: null,
 };
 
 // Store exactly the rows and columns the Detailed Data table shows, so every
-// export reads the same source as the screen.
-function setReportExportData(type, columns, rows, emptyText) {
+// export reads the same source as the screen. The optional fifth argument
+// carries the Item Sales rows; leaving it out clears them for a new report.
+function setReportExportData(type, columns, rows, emptyText, itemSales) {
   reportData.exportType = type || null;
   reportData.columns = Array.isArray(columns) ? columns : [];
   reportData.data = Array.isArray(rows) ? rows : [];
   reportData.emptyText = emptyText || "No data to display";
+  setReportItemSalesData(itemSales);
   reportData.totalPages = Math.max(
     1,
     Math.ceil(reportData.data.length / reportData.pageSize),
   );
   // A new report (new filters or a new type) always starts on page 1.
   reportData.currentPage = 1;
+}
+
+// The Item Sales table writes its rows here. They live in the same export
+// store as the detailed rows, so Excel, CSV and PDF pick them up unchanged.
+function setReportItemSalesData(itemSales) {
+  reportData.itemSales =
+    itemSales && Array.isArray(itemSales.columns) && itemSales.columns.length
+      ? {
+          title: itemSales.title || __("itemSales"),
+          columns: itemSales.columns,
+          rows: Array.isArray(itemSales.rows) ? itemSales.rows : [],
+        }
+      : null;
+}
+
+// One row per item and size. totals and the charts stay per parent item.
+const REPORT_ITEM_SALES_LIMIT = 20;
+
+// A sale may carry items as an array or as a JSON string (older rows).
+function reportSaleItems(sale) {
+  const raw = sale && sale.items;
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  return [];
+}
+
+function buildItemSalesRows(salesRows, limit = REPORT_ITEM_SALES_LIMIT) {
+  const map = new Map();
+  let grandTotal = 0;
+
+  (salesRows || []).forEach((sale) => {
+    reportSaleItems(sale).forEach((line) => {
+      const name = (line && line.name ? String(line.name) : "").trim();
+      if (!name) return;
+      // Old sales have no variant_name; a simple item never has one.
+      const variant = line.variant_name ? String(line.variant_name) : "—";
+      const units = Number(line.quantity) || 1;
+      const revenue = (Number(line.price) || 0) * units;
+      const key = name + "\u0000" + variant;
+      const entry = map.get(key) || { item: name, variant, units: 0, revenue: 0 };
+      entry.units += units;
+      entry.revenue += revenue;
+      map.set(key, entry);
+      grandTotal += revenue;
+    });
+  });
+
+  const rows = [...map.values()]
+    .sort(
+      (a, b) =>
+        b.revenue - a.revenue ||
+        b.units - a.units ||
+        a.item.localeCompare(b.item),
+    )
+    .slice(0, limit)
+    .map((entry) => ({
+      item: entry.item,
+      variant: entry.variant,
+      units: entry.units,
+      revenue: entry.revenue,
+      share:
+        grandTotal > 0
+          ? `${((entry.revenue / grandTotal) * 100).toFixed(1)}%`
+          : "0.0%",
+    }));
+
+  const columns = [
+    { key: "item", label: __("item") },
+    { key: "variant", label: __("variant") },
+    { key: "units", label: __("units"), align: "center" },
+    { key: "revenue", label: __("revenue"), align: "right", type: "price" },
+    { key: "share", label: __("shareOfSales"), align: "right" },
+  ];
+
+  return { title: __("itemSales"), columns, rows };
+}
+
+// Draw the Item Sales table and hand the same rows to the export store.
+function renderItemSalesTable(salesRows) {
+  const card = document.getElementById("item-sales-card");
+  const body = document.getElementById("item-sales-body");
+  if (!card || !body) return;
+
+  const built = buildItemSalesRows(salesRows || []);
+  setReportItemSalesData(built.rows.length ? built : null);
+
+  if (!built.rows.length) {
+    card.style.display = "none";
+    body.innerHTML = "";
+    return;
+  }
+
+  card.style.display = "";
+  body.innerHTML = built.rows
+    .map(
+      (row) => `<tr>
+        <td>${escapeHtml(row.item)}</td>
+        <td>${escapeHtml(row.variant)}</td>
+        <td class="text-center">${row.units}</td>
+        <td class="text-right">${escapeHtml(formatPrice(row.revenue))}</td>
+        <td class="text-right">${escapeHtml(row.share)}</td>
+      </tr>`,
+    )
+    .join("");
 }
 
 function reportExportColumns() {
@@ -1746,6 +1862,22 @@ function exportData(format) {
         csvRows.push(values.join(","));
       });
 
+      // The Item Sales block goes below, with the same rows as the screen.
+      if (reportData.itemSales && reportData.itemSales.rows.length) {
+        const block = reportData.itemSales;
+        csvRows.push("");
+        csvRows.push(csvEscape(block.title || __("itemSales")));
+        csvRows.push(block.columns.map((col) => csvEscape(col.label)).join(","));
+        block.rows.forEach((row) => {
+          const values = block.columns.map((col) =>
+            col.type === "price"
+              ? cellRaw(row, col)
+              : csvEscape(cellRaw(row, col)),
+          );
+          csvRows.push(values.join(","));
+        });
+      }
+
       const csvString = csvRows.join("\n");
       const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
@@ -1818,6 +1950,39 @@ function exportData(format) {
 
       html += "</table>";
       html += `<p><em>${data.length} rows total</em></p>`;
+
+      // Second block: the Item Sales table, one row per item and size.
+      const itemBlock = reportData.itemSales;
+      if (itemBlock && itemBlock.rows.length) {
+        html += `<h2>${escapeHtml(itemBlock.title || __("itemSales"))}</h2>`;
+        html += '<table border="1" cellspacing="0" cellpadding="5"><thead><tr>';
+        itemBlock.columns.forEach((col) => {
+          const align =
+            col.align === "right"
+              ? ' align="right"'
+              : col.align === "center"
+                ? ' align="center"'
+                : "";
+          html += `<th${align}>${escapeHtml(col.label)}</th>`;
+        });
+        html += "</tr></thead><tbody>";
+        itemBlock.rows.forEach((row) => {
+          html += "<tr>";
+          itemBlock.columns.forEach((col) => {
+            const align =
+              col.align === "right"
+                ? ' align="right"'
+                : col.align === "center"
+                  ? ' align="center"'
+                  : "";
+            html += `<td${align}>${escapeHtml(cellText(row, col))}</td>`;
+          });
+          html += "</tr>";
+        });
+        html += "</tbody></table>";
+        html += `<p><em>${itemBlock.rows.length} item rows</em></p>`;
+      }
+
       html += "</body></html>";
 
       const blob = new Blob([html], { type: "application/vnd.ms-excel" });
@@ -1885,6 +2050,45 @@ function exportData(format) {
             `<td class="text-right"><strong>${formatPrice(totalSum)}</strong></td>` +
             "<td></td>".repeat(after) +
             "</tr>";
+        }
+
+        // Item Sales block for the printed report: item, size, units, revenue.
+        let itemSalesHtml = "";
+        const printItemBlock = reportData.itemSales;
+        if (printItemBlock && printItemBlock.rows.length) {
+          const head = printItemBlock.columns
+            .map((col) => {
+              const cls =
+                col.align === "center"
+                  ? ' class="text-center"'
+                  : col.align === "right"
+                    ? ' class="text-right"'
+                    : "";
+              return `<th${cls}>${escapeHtml(col.label)}</th>`;
+            })
+            .join("");
+          const body = printItemBlock.rows
+            .map((row) => {
+              const cells = printItemBlock.columns
+                .map((col) => {
+                  const cls =
+                    col.align === "center"
+                      ? ' class="text-center"'
+                      : col.align === "right"
+                        ? ' class="text-right"'
+                        : "";
+                  return `<td${cls}>${escapeHtml(cellText(row, col))}</td>`;
+                })
+                .join("");
+              return `<tr>${cells}</tr>`;
+            })
+            .join("");
+          itemSalesHtml = `
+                        <h3>${escapeHtml(printItemBlock.title || __("itemSales"))}</h3>
+                        <table>
+                            <thead><tr>${head}</tr></thead>
+                            <tbody>${body}</tbody>
+                        </table>`;
         }
 
         // Get report type for title
@@ -2052,6 +2256,7 @@ function exportData(format) {
                                 ${totalRowHtml}
                             </tbody>
                         </table>
+                        ${itemSalesHtml}
                         
                         <div class="footer">
                             <p>${escapeHtml(restaurant.name || "Restaurant POS")}</p>

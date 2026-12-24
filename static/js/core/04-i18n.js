@@ -330,6 +330,11 @@ const languageData = {
     variantMoveUp: "Move size up",
     variantMoveDown: "Move size down",
     variantRemove: "Remove size",
+    itemSales: "Item Sales",
+    itemSalesHint: "One row per item and size, sorted by revenue. Totals above stay per item.",
+    variant: "Variant",
+    units: "Units",
+    shareOfSales: "Share of sales",
   },
   sw: {
     // Swahili translations
@@ -659,6 +664,11 @@ const languageData = {
     variantMoveUp: "Sogeza saizi juu",
     variantMoveDown: "Sogeza saizi chini",
     variantRemove: "Ondoa saizi",
+    itemSales: "Mauzo kwa Bidhaa",
+    itemSalesHint: "Mstari mmoja kwa bidhaa na saizi, kwa mapato. Jumla hapo juu hubaki kwa bidhaa.",
+    variant: "Saizi",
+    units: "Idadi",
+    shareOfSales: "Sehemu ya mauzo",
   },
   fr: {
     // French translations
@@ -990,6 +1000,11 @@ const languageData = {
     variantMoveUp: "Déplacer la taille vers le haut",
     variantMoveDown: "Déplacer la taille vers le bas",
     variantRemove: "Supprimer la taille",
+    itemSales: "Ventes par article",
+    itemSalesHint: "Une ligne par article et par taille, triée par revenu. Les totaux ci-dessus restent par article.",
+    variant: "Taille",
+    units: "Unités",
+    shareOfSales: "Part des ventes",
   },
 };
 

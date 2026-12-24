@@ -523,6 +523,30 @@
                             </div>
                         </div>
                         
+                        <!-- Item Sales: one row per item and size, built on the client -->
+                        <div class="report-card-large" id="item-sales-card" style="display: none;">
+                            <h3>
+                                <span data-i18n="itemSales">Item Sales</span>
+                                <small class="report-card-hint" data-i18n="itemSalesHint">One row per item and size, sorted by revenue. Totals above stay per item.</small>
+                            </h3>
+                            <div style="overflow-x: auto;">
+                                <table class="data-table" id="item-sales-table">
+                                    <thead>
+                                        <tr>
+                                            <th data-i18n="item">Item</th>
+                                            <th data-i18n="variant">Variant</th>
+                                            <th class="text-center" data-i18n="units">Units</th>
+                                            <th class="text-right" data-i18n="revenue">Revenue</th>
+                                            <th class="text-right" data-i18n="shareOfSales">Share of sales</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="item-sales-body">
+                                        <!-- Will be populated by JS -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
                         <!-- Data Table -->
                         <div class="report-card-large">
                             <h3>

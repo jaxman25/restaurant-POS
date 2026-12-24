@@ -38,6 +38,7 @@ const CHECKS = [
   'pos_cart_layout.js',
   'menu_variants_pos.js',
   'menu_variants_manager.js',
+  'reports_item_sales.js',
 ];
 
 const filter = process.argv[2];
