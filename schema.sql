@@ -11,6 +11,7 @@ CREATE DATABASE restaurant_pos;
 DROP TABLE IF EXISTS inventory_transactions CASCADE;
 DROP TABLE IF EXISTS daily_sales CASCADE;
 DROP TABLE IF EXISTS kitchen_orders CASCADE;
+DROP TABLE IF EXISTS menu_item_components CASCADE;
 DROP TABLE IF EXISTS menu_item_variants CASCADE;
 DROP TABLE IF EXISTS menu_item_stations CASCADE;
 DROP TABLE IF EXISTS kitchen_stations CASCADE;
@@ -136,6 +137,34 @@ CREATE UNIQUE INDEX idx_kitchen_stations_branch_code
 CREATE UNIQUE INDEX idx_kitchen_stations_one_default
     ON kitchen_stations (branch_id)
     WHERE is_default;
+
+-- =============================================
+-- MENU ITEM COMPONENTS (combo parts)
+-- =============================================
+CREATE TABLE menu_item_components (
+    id SERIAL PRIMARY KEY,
+    combo_item_id INTEGER NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
+    component_item_id INTEGER NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
+    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+    quantity DECIMAL(8,3) NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT menu_item_components_not_self CHECK (combo_item_id <> component_item_id),
+    CONSTRAINT menu_item_components_quantity_positive CHECK (quantity > 0),
+    CONSTRAINT uq_menu_item_components UNIQUE (combo_item_id, component_item_id)
+);
+
+-- The menu list and the order transaction read one combo's parts in this order.
+CREATE INDEX idx_menu_item_components_combo
+    ON menu_item_components (combo_item_id, sort_order, id);
+
+-- "Which combos use this item?" — the delete guard and the manager dialog.
+CREATE INDEX idx_menu_item_components_component
+    ON menu_item_components (component_item_id);
+
+-- Branch scoping on every read.
+CREATE INDEX idx_menu_item_components_branch
+    ON menu_item_components (branch_id);
 
 -- =============================================
 -- MENU ITEM -> STATION ROUTING
