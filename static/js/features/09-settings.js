@@ -490,34 +490,37 @@ function displayMenuItems(items) {
     // Get recipe status
     const hasRecipe = item.ingredient_count > 0;
     const recipeBadge = hasRecipe
-      ? '<span class="badge-success" style="margin-left: 8px;"><i class="fas fa-check"></i> Recipe Ready</span>'
-      : '<span class="badge-warning" style="margin-left: 8px;"><i class="fas fa-exclamation-triangle"></i> No Recipe</span>';
+      ? '<span class="badge-success"><i class="fas fa-check"></i> Recipe Ready</span>'
+      : '<span class="badge-warning"><i class="fas fa-exclamation-triangle"></i> No Recipe</span>';
 
-    html += `<div class="menu-item-row" style="display: flex; justify-content: space-between; align-items: center; padding: 15px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 8px;" data-item-id="${item.id}">`;
-    html += '<div style="display: flex; align-items: center; gap: 15px;">';
-    html +=
-      '<div style="width: 40px; height: 40px; background: var(--color-success-soft); border-radius: 8px; display: flex; align-items: center; justify-content: center;">';
-    html +=
-      '<i class="fas fa-utensils" style="color: var(--color-success); font-size: 20px;"></i>';
+    // Two lines inside one row: the name with its badges, then the meta chips.
+    // The price and the four buttons sit in one group, so nothing clips.
+    html += `<div class="menu-item-row" data-item-id="${item.id}">`;
+    html += '<div class="menu-item-main">';
+    html += '<div class="menu-item-icon"><i class="fas fa-utensils"></i></div>';
+    html += '<div class="menu-item-text">';
+    html += '<div class="menu-item-title">';
+    html += `<span class="menu-item-name">${safeName}</span>`;
+    html += recipeBadge;
+    html += variantBadge;
     html += "</div>";
-    html += "<div>";
-    html += `<div style="font-weight: 600; font-size: 16px; color: var(--color-text-strong);">${safeName}${recipeBadge}${variantBadge}</div>`;
-    html += '<div style="display: flex; gap: 10px; margin-top: 4px; flex-wrap: wrap; align-items: center;">';
-    html += `<span style="background: var(--color-primary-soft); color: var(--color-primary); padding: 2px 8px; border-radius: 12px; font-size: 12px;">${safeCategory}</span>`;
+    html += '<div class="menu-item-meta">';
+    html += `<span class="menu-item-category">${safeCategory}</span>`;
     // Neutral chip per routed station (one in the first version).
     (item.stations || []).forEach((station) => {
       html += `<span class="menu-station-chip" title="Kitchen station"><i class="fas fa-fire"></i> ${escapeHtml(station.name)}</span>`;
     });
     if (hasRecipe) {
-      html += `<span style="color: var(--color-muted); font-size: 12px;"><i class="fas fa-list-ul"></i> ${item.ingredient_count} ingredients</span>`;
+      html += `<span class="menu-item-ingredients"><i class="fas fa-list-ul"></i> ${item.ingredient_count} ingredients</span>`;
     }
     html += "</div>";
     html += "</div>";
     html += "</div>";
-    html += '<div class="menu-item-row-actions" style="display: flex; align-items: center; gap: 20px;">';
+    html += '<div class="menu-item-row-side">';
     html += allVariantsOff
-      ? `<span class="menu-item-price" style="font-size: 14px;">${safePrice}</span>`
-      : `<span class="menu-item-price" style="font-weight: bold; color: var(--color-success); font-size: 20px;">${safePrice}</span>`;
+      ? `<span class="menu-item-price menu-item-price--off">${safePrice}</span>`
+      : `<span class="menu-item-price">${safePrice}</span>`;
+    html += '<div class="menu-item-row-actions">';
     html += `<button class="btn-sm btn-secondary menu-variants-btn" data-variants-item-id="${item.id}" data-variants-item-name="${safeName}" title="Add or change the sizes of this item">`;
     html += '<i class="fas fa-layer-group"></i> <span data-i18n="variants">Variants</span>';
     html += "</button>";
@@ -527,9 +530,10 @@ function displayMenuItems(items) {
     html += `<button class="btn-sm btn-info recipe-menu-item-btn" data-recipe-item-id="${item.id}" data-recipe-item-name="${safeName}" title="Manage Recipe">`;
     html += '<i class="fas fa-list-ul"></i> Recipe';
     html += "</button>";
-    html += `<button class="delete-menu-item-btn" data-delete-item-id="${item.id}" data-item-name="${safeName}" style="padding: 8px 12px; background: var(--color-danger-soft); color: var(--color-danger); border: 1px solid var(--color-danger-soft-strong); border-radius: 4px; cursor: pointer;">`;
+    html += `<button class="delete-menu-item-btn" data-delete-item-id="${item.id}" data-item-name="${safeName}" aria-label="Delete ${safeName}">`;
     html += '<i class="fas fa-trash"></i>';
     html += "</button>";
+    html += "</div>";
     html += "</div>";
     html += "</div>";
   });

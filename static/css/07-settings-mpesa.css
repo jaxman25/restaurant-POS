@@ -809,17 +809,214 @@
   flex: 0 1 90px;
 }
 
-/* Menu item rows wrap their price and actions on a narrow modal. */
-@media (max-width: 640px) {
+/* ===== Menu Management: one scroll container ===== */
+/* The modal sizes to its content up to 90vh. Only the body scrolls; the list
+   inside it must not have a second scrollbar. */
+#menu-management-modal .modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+}
+
+#menu-management-modal .modal-header,
+#menu-management-modal .modal-footer {
+  flex: 0 0 auto;
+}
+
+#menu-management-modal .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+}
+
+.menu-items-list {
+  max-height: none;
+  overflow: visible;
+}
+
+/* ===== Menu item row ===== */
+/* One row: icon, name with badges, meta chips, price, then the four buttons.
+   Every part is a flex item, so a badge can never clip the name. */
+.menu-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.menu-item-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.menu-item-icon {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-success-soft);
+  border-radius: 8px;
+}
+
+.menu-item-icon i {
+  color: var(--color-success);
+  font-size: 18px;
+}
+
+.menu-item-text {
+  min-width: 0;
+}
+
+.menu-item-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--color-text-strong);
+}
+
+.menu-item-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.menu-item-title .badge-success,
+.menu-item-title .badge-warning,
+.menu-item-title .menu-variant-badge {
+  margin-left: 0;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.menu-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.menu-item-category {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.menu-item-ingredients {
+  color: var(--color-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.menu-item-row-side {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 0 0 auto;
+}
+
+.menu-item-price {
+  font-weight: 700;
+  font-size: 20px;
+  color: var(--color-success);
+  white-space: nowrap;
+}
+
+.menu-item-price--off {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--color-muted);
+}
+
+.menu-item-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.delete-menu-item-btn {
+  padding: 8px 12px;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  border: 1px solid var(--color-danger-soft-strong);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+/* Below 900px the price and buttons move to their own line. */
+@media (max-width: 900px) {
   .menu-item-row {
     flex-wrap: wrap;
-    gap: var(--spacing-sm);
+    align-items: flex-start;
+  }
+
+  .menu-item-row-side {
+    width: 100%;
+    justify-content: space-between;
+    gap: 10px;
   }
 
   .menu-item-row-actions {
-    width: 100%;
-    gap: var(--spacing-sm) !important;
-    justify-content: space-between;
+    gap: 6px;
+  }
+}
+
+/* On a phone the price takes its own line and the four buttons share the next. */
+@media (max-width: 480px) {
+  #menu-management-modal .modal-body {
+    padding: var(--spacing-md);
+  }
+
+  .menu-item-row {
+    padding: 10px;
+  }
+
+  .menu-item-icon {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+  }
+
+  .menu-item-row-side {
+    flex-wrap: wrap;
+  }
+
+  .menu-item-price {
+    flex: 1 1 100%;
+  }
+
+  .menu-item-row-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .menu-item-row-actions > button {
+    flex: 0 1 auto;
+    padding: 6px;
+    font-size: 12px;
+  }
+
+  /* The delete button stays a small square at the end of the line. */
+  .menu-item-row-actions > button.delete-menu-item-btn {
+    flex: 0 0 auto;
   }
 }
 
@@ -948,7 +1145,6 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-left: 8px;
   background: var(--color-surface-muted);
   color: var(--color-text);
   border-radius: var(--radius-sm);
@@ -982,45 +1178,4 @@
   }
 }
 
-/* A price range and a count badge must stay on one line on the row. */
-.menu-item-price {
-  white-space: nowrap;
-}
 
-.menu-item-row .badge-success,
-.menu-item-row .badge-warning,
-.menu-variant-badge {
-  white-space: nowrap;
-}
-
-/* Four row buttons need a little less air than three did. */
-@media (min-width: 641px) {
-  .menu-item-row-actions {
-    gap: 12px !important;
-    flex-shrink: 0;
-  }
-}
-
-/* On a phone the four actions wrap instead of running past the row. */
-@media (max-width: 640px) {
-  .menu-item-row-actions {
-    flex-wrap: wrap;
-    row-gap: 6px;
-  }
-
-  .menu-item-row-actions > button {
-    flex: 1 1 auto;
-    padding: 6px 8px;
-    font-size: 12px;
-  }
-
-  /* The delete button stays a small square at the end of the line. */
-  .menu-item-row-actions > button.delete-menu-item-btn {
-    flex: 0 0 auto;
-    margin-left: auto;
-  }
-
-  .menu-item-price {
-    white-space: normal;
-  }
-}

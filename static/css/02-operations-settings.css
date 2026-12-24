@@ -807,9 +807,10 @@ body.modal-open {
   font-size: 14px;
 }
 
+/* No scrollbar of its own: the Menu Management body is the one scroller. */
 .menu-items-list {
-  max-height: 300px;
-  overflow-y: auto;
+  max-height: none;
+  overflow: visible;
 }
 
 .menu-item-row {
