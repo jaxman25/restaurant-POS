@@ -63,6 +63,169 @@ def _variants_by_item(cur, item_ids):
 MAX_VARIANTS = 20
 VARIANT_NAME_MAX = 80
 
+# A combo carries at most this many parts, and each part quantity has a ceiling
+# so a typing slip cannot turn into a huge stock deduction.
+MAX_COMPONENTS = 20
+COMPONENT_QUANTITY_MAX = 99
+
+COMBO_RECIPE_ERROR = "A combo uses its components' recipes."
+COMBO_MULTIPLIER_ERROR = (
+    'A combo size changes the price only. Set the recipe multiplier to 1.'
+)
+
+
+def _components_by_item(cur, item_ids):
+    """Map item id -> [component] in one query (no query per item).
+
+    A combo is a normal menu item that owns component rows, so an item with no
+    rows is a plain item and the list is empty.
+    """
+    if not item_ids:
+        return {}
+    cur.execute("""
+        SELECT c.id, c.combo_item_id, c.component_item_id, c.quantity,
+               c.sort_order, m.name
+        FROM menu_item_components c
+        JOIN menu_items m ON m.id = c.component_item_id
+        WHERE c.combo_item_id = ANY(%s)
+        ORDER BY c.combo_item_id, c.sort_order, c.id
+    """, (list(item_ids),))
+    mapped = {}
+    for row in cur.fetchall():
+        mapped.setdefault(row['combo_item_id'], []).append({
+            'id': row['id'],
+            'component_item_id': row['component_item_id'],
+            'name': row['name'],
+            'quantity': float(row['quantity']) if row['quantity'] is not None else 1.0,
+            'sort_order': row['sort_order'],
+        })
+    return mapped
+
+
+def _is_combo(cur, item_id, branch_id):
+    """True when this item is a combo, that is, it owns component rows."""
+    cur.execute(
+        'SELECT 1 FROM menu_item_components '
+        'WHERE combo_item_id = %s AND branch_id = %s LIMIT 1',
+        (item_id, branch_id),
+    )
+    return cur.fetchone() is not None
+
+
+def _clean_components(raw_components, branch_id, cur, combo_item_id=None):
+    """Validate a whole parts list for one combo before anything is written.
+
+    Returns (rows, error) where error is (message, status) or None. Each row is
+    {component_item_id, quantity, sort_order}; the list position becomes the
+    sort order, so moving a row in the request reorders it. The caller owns the
+    transaction, and a refused list writes nothing.
+    """
+    if raw_components is None:
+        raw_components = []
+    if not isinstance(raw_components, list):
+        return None, ('components must be a list', 400)
+    if len(raw_components) > MAX_COMPONENTS:
+        return None, (f'Too many components (maximum {MAX_COMPONENTS})', 400)
+
+    rows = []
+    seen = set()
+    for index, raw in enumerate(raw_components):
+        if not isinstance(raw, dict):
+            return None, ('Each component must be an object', 400)
+
+        raw_id = raw.get('component_item_id')
+        if isinstance(raw_id, bool):
+            return None, ('Component item id must be a whole number', 400)
+        try:
+            component_item_id_value = int(raw_id)
+        except (TypeError, ValueError):
+            return None, ('Component item id must be a whole number', 400)
+        if combo_item_id is not None and component_item_id_value == combo_item_id:
+            return None, ('A combo cannot contain itself', 400)
+        if component_item_id_value in seen:
+            return None, ('A component can appear only once', 400)
+        seen.add(component_item_id_value)
+
+        raw_quantity = raw.get('quantity', 1)
+        if isinstance(raw_quantity, bool):
+            return None, ('Component quantity must be a number', 400)
+        try:
+            quantity = round(float(raw_quantity), 3)
+        except (TypeError, ValueError):
+            return None, ('Component quantity must be a number', 400)
+        if quantity != quantity or quantity in (float('inf'), float('-inf')):
+            return None, ('Component quantity must be a number', 400)
+        if quantity <= 0:
+            return None, ('Component quantity must be greater than zero', 400)
+        if quantity > COMPONENT_QUANTITY_MAX:
+            return None, (
+                f'Component quantity must be {COMPONENT_QUANTITY_MAX} or less',
+                400,
+            )
+
+        rows.append({
+            'component_item_id': component_item_id_value,
+            'quantity': quantity,
+            'sort_order': index,
+        })
+
+    # Every part must be a plain item of this branch. One query, so a 20-row
+    # list costs one read, and the check still runs before any write.
+    if rows:
+        cur.execute("""
+            SELECT m.id, m.name,
+                   EXISTS (
+                       SELECT 1 FROM menu_item_components c
+                       WHERE c.combo_item_id = m.id
+                   ) AS is_combo
+            FROM menu_items m
+            WHERE m.id = ANY(%s) AND m.branch_id = %s
+        """, ([row['component_item_id'] for row in rows], branch_id))
+        found = {row['id']: row for row in cur.fetchall()}
+        for row in rows:
+            item = found.get(row['component_item_id'])
+            if not item:
+                return None, (
+                    f'Component item {row["component_item_id"]} not found in this branch',
+                    400,
+                )
+            if item['is_combo']:
+                return None, (
+                    f'{item["name"]} is a combo. A combo cannot contain another combo.',
+                    400,
+                )
+    return rows, None
+
+
+def _insert_components(cur, combo_item_id, branch_id, rows):
+    """Insert a validated parts list for a new or existing combo."""
+    for row in rows:
+        cur.execute("""
+            INSERT INTO menu_item_components
+                (combo_item_id, component_item_id, branch_id, quantity,
+                 sort_order)
+            VALUES (%s, %s, %s, %s, %s)
+        """, (
+            combo_item_id, row['component_item_id'], branch_id,
+            row['quantity'], row['sort_order'],
+        ))
+
+
+def _replace_components(cur, combo_item_id, branch_id, rows):
+    """Replace the whole parts list of one combo.
+
+    The list is deleted and written again, so a reorder or a quantity change
+    needs no per-row bookkeeping and the saved ids in the response are final.
+    The caller owns the transaction and commit.
+    """
+    cur.execute(
+        'DELETE FROM menu_item_components '
+        'WHERE combo_item_id = %s AND branch_id = %s',
+        (combo_item_id, branch_id),
+    )
+    _insert_components(cur, combo_item_id, branch_id, rows)
+    return None
+
 
 def _clean_variants(raw_variants):
     """Validate a whole size list for one item.
@@ -320,6 +483,7 @@ def get_menu_items():
         item_ids = [item['id'] for item in items]
         stations_by_item = _stations_by_item(cur, item_ids)
         variants_by_item = _variants_by_item(cur, item_ids)
+        components_by_item = _components_by_item(cur, item_ids)
         cur.close()
         
         # Convert Decimal to float for JSON serialization
@@ -330,6 +494,8 @@ def get_menu_items():
                 item_dict['price'] = float(item_dict['price'])
             item_dict['stations'] = stations_by_item.get(item['id'], [])
             item_dict['variants'] = variants_by_item.get(item['id'], [])
+            item_dict['components'] = components_by_item.get(item['id'], [])
+            item_dict['has_components'] = bool(item_dict['components'])
             items_list.append(item_dict)
         
         logger.info(f"Found {len(items_list)} menu items for branch {branch_id}")
@@ -396,6 +562,15 @@ def add_menu_item():
             conn.rollback()
             return jsonify({'success': False, 'error': variant_error[0]}), variant_error[1]
 
+        # Validate the parts before any row is written: a refused list leaves
+        # no menu item behind.
+        components, component_error = _clean_components(
+            data.get('components'), branch_id, cur
+        )
+        if component_error:
+            conn.rollback()
+            return jsonify({'success': False, 'error': component_error[0]}), component_error[1]
+
         station_ids, station_error = _resolve_station_ids(
             data.get('station_ids'), branch_id, cur
         )
@@ -415,6 +590,9 @@ def add_menu_item():
         if variants:
             _insert_variants(cur, item_id, branch_id, variants)
             _sync_parent_price(cur, item_id, branch_id)
+
+        if components:
+            _insert_components(cur, item_id, branch_id, components)
 
         for station_id in station_ids:
             cur.execute("""
@@ -481,7 +659,30 @@ def delete_menu_item(item_id):
             cur.close()
             logger.warning(f"Menu item {item_id} not found in branch {branch_id}")
             return jsonify({'success': False, 'error': 'Menu item not found'}), 404
-        
+
+        # A combo that names this item as a part would silently lose it, so the
+        # delete is refused and the combos are named, like the station guard.
+        cur.execute("""
+            SELECT DISTINCT c.name
+            FROM menu_item_components mic
+            JOIN menu_items c ON c.id = mic.combo_item_id
+            WHERE mic.component_item_id = %s AND mic.branch_id = %s
+            ORDER BY c.name
+        """, (item_id, branch_id))
+        combo_names = [row['name'] for row in cur.fetchall()]
+        if combo_names:
+            cur.close()
+            combo_word = 'combo' if len(combo_names) == 1 else 'combos'
+            return jsonify({
+                'success': False,
+                'error': (
+                    f'Item is used by {len(combo_names)} {combo_word}: '
+                    + ', '.join(combo_names)
+                    + '. Remove it from the combo first.'
+                ),
+                'combos': combo_names,
+            }), 400
+
         # Delete the menu item (with branch check for security)
         cur.execute("DELETE FROM menu_items WHERE id = %s AND branch_id = %s", (item_id, branch_id))
         conn.commit()
@@ -625,7 +826,15 @@ def replace_menu_item_variants(item_id):
             cur.close()
             return jsonify({'success': False, 'error': 'Menu item not found'}), 404
 
+        # A combo has no recipe of its own, so its sizes may only move the
+        # price. A multiplier other than 1 would make the field lie.
+        combo = _is_combo(cur, item_id, branch_id)
+
         rows, error = _clean_variants(data.get('variants'))
+        if not error and combo and any(
+            row['recipe_multiplier'] != 1 for row in rows
+        ):
+            error = (COMBO_MULTIPLIER_ERROR, 400)
         if not error:
             error = _replace_variants(cur, item_id, branch_id, rows)
         if error:
@@ -653,6 +862,78 @@ def replace_menu_item_variants(item_id):
             return jsonify(
                 {'success': False, 'error': 'A size with this name already exists'}
             ), 400
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/menu-items/<int:item_id>/components', methods=['PUT'])
+@login_required
+@granular_permission_required('menu.edit')
+def replace_menu_item_components(item_id):
+    """Replace the whole parts list of one combo menu item.
+
+    An empty list turns the item back into a plain item. The list is validated
+    in full before anything is written, so a refused request changes nothing.
+    """
+    validation_error = validate_json_request()
+    if validation_error:
+        return validation_error
+
+    conn = None
+    try:
+        data = request.json or {}
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            conn.rollback()
+            cur.close()
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
+        cur.execute(
+            'SELECT id, name FROM menu_items WHERE id = %s AND branch_id = %s',
+            (item_id, branch_id),
+        )
+        item = cur.fetchone()
+        if not item:
+            conn.rollback()
+            cur.close()
+            return jsonify({'success': False, 'error': 'Menu item not found'}), 404
+
+        rows, error = _clean_components(
+            data.get('components'), branch_id, cur, combo_item_id=item_id
+        )
+        if not error:
+            error = _replace_components(cur, item_id, branch_id, rows)
+        if error:
+            conn.rollback()
+            cur.close()
+            return jsonify({'success': False, 'error': error[0]}), error[1]
+
+        conn.commit()
+        components = _components_by_item(cur, [item_id]).get(item_id, [])
+        cur.close()
+
+        emit_menu_update(branch_id)
+        logger.info(f"Menu item {item_id} now has {len(components)} components")
+        return jsonify({
+            'success': True,
+            'components': components,
+            'has_components': bool(components),
+        })
+
+    except Exception as e:
+        logger.error(f"Error updating menu item components: {e}")
+        if conn:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
@@ -738,7 +1019,12 @@ def add_menu_item_ingredient(menu_item_id):
         
         cur = conn.cursor()
         branch_id = session.get('branch_id')
-        
+
+        # A combo takes its stock from its parts, so it must own no recipe.
+        if _is_combo(cur, menu_item_id, branch_id):
+            cur.close()
+            return jsonify({'success': False, 'error': COMBO_RECIPE_ERROR}), 400
+
         # Check if ingredient already exists
         cur.execute("""
             SELECT id FROM recipe_ingredients 
