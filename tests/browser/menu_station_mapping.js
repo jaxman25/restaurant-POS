@@ -102,6 +102,7 @@ const PROBE = `(async () => {
       return { issues };
     }
     if (!row.querySelector('.menu-stations-btn')) issues.push('the item row has no Stations button');
+    if (!row.querySelector('.menu-variants-btn')) issues.push('the item row has no Variants button');
     if (!row.querySelector('.menu-station-chip')) issues.push('the item row has no station chip');
 
     row.querySelector('.menu-stations-btn').click();

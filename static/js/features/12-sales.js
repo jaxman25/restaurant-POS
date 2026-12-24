@@ -2473,7 +2473,27 @@ async function addMenuItemWithRecipe() {
     return;
   }
 
-  if (isNaN(price) || price <= 0) {
+  // Sizes are optional. With sizes the item price comes from the lowest size,
+  // so the price field above may stay empty.
+  const variantRows = typeof readNewItemVariants === "function" ? readNewItemVariants() : [];
+  if (variantRows.length > 0) {
+    const variantError = validateVariantRows(variantRows);
+    if (variantError) {
+      showNotification(variantError, "error");
+      return;
+    }
+  }
+
+  let finalPrice = price;
+  if (variantRows.length > 0) {
+    if (isNaN(finalPrice) || finalPrice <= 0) {
+      finalPrice = lowestVariantPrice();
+      if (finalPrice === null) {
+        showNotification("Please enter a price for at least one size", "error");
+        return;
+      }
+    }
+  } else if (isNaN(finalPrice) || finalPrice <= 0) {
     showNotification("Please enter a valid price", "error");
     return;
   }
@@ -2487,13 +2507,22 @@ async function addMenuItemWithRecipe() {
   addBtn.disabled = true;
 
   try {
+    const payload = { name, price: finalPrice, category };
+    if (stationId) payload.station_ids = [stationId];
+    if (variantRows.length > 0) {
+      payload.variants = variantRows.map((row) => ({
+        name: row.name,
+        price: Number(row.price),
+        recipe_multiplier: row.multiplier === "" ? 1 : Number(row.multiplier),
+        is_active: row.is_active,
+      }));
+    }
+
     const response = await fetch("/api/menu-items", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify(
-        stationId ? { name, price, category, station_ids: [stationId] } : { name, price, category },
-      ),
+      body: JSON.stringify(payload),
     });
 
     const data = await response.json();
@@ -2534,6 +2563,7 @@ async function addMenuItemWithRecipe() {
     document.getElementById("new-menu-name").value = "";
     document.getElementById("new-menu-price").value = "";
     document.getElementById("new-menu-category").value = "Mains";
+    if (typeof clearNewItemVariants === "function") clearNewItemVariants();
     window.tempNewItemIngredients = [];
     renderTempIngredients();
     if (typeof populateNewMenuItemStationSelect === "function") {

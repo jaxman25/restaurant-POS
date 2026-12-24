@@ -845,3 +845,182 @@
   }
 }
 
+
+/* ===== Menu item sizes (variants) editor ===== */
+.variant-editor-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.variant-editor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--spacing-sm) var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.variant-editor-fields {
+  display: flex;
+  gap: var(--spacing-sm);
+  min-width: 0;
+}
+
+.variant-editor-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.variant-editor-field--name {
+  flex: 2 1 130px;
+}
+
+.variant-editor-field--price,
+.variant-editor-field--multiplier {
+  flex: 1 1 96px;
+}
+
+.variant-editor-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.variant-editor-field .form-control {
+  font-size: 13px;
+  width: 100%;
+}
+
+.variant-editor-row-side {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+}
+
+.variant-editor-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.variant-editor-active input {
+  margin: 0;
+}
+
+.variant-editor-order {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.variant-editor-order .btn-sm {
+  padding: 6px 8px;
+}
+
+.variant-editor-hint {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--color-muted);
+  line-height: 1.4;
+}
+
+/* A factor that is easy to type by accident reads as a warning, not a hint. */
+.variant-editor-hint.is-warning {
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+  border-radius: var(--radius-sm);
+  padding: 4px 8px;
+  font-weight: 600;
+}
+
+/* Neutral count badge and unavailable price on a menu item row. */
+.menu-variant-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.menu-variant-unavailable {
+  color: var(--color-muted);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .variant-editor-row {
+    grid-template-columns: 1fr;
+  }
+
+  .variant-editor-fields {
+    flex-wrap: wrap;
+  }
+
+  .variant-editor-field--name {
+    flex: 1 1 100%;
+  }
+
+  .variant-editor-field--price,
+  .variant-editor-field--multiplier {
+    flex: 1 1 40%;
+  }
+}
+
+/* A price range and a count badge must stay on one line on the row. */
+.menu-item-price {
+  white-space: nowrap;
+}
+
+.menu-item-row .badge-success,
+.menu-item-row .badge-warning,
+.menu-variant-badge {
+  white-space: nowrap;
+}
+
+/* Four row buttons need a little less air than three did. */
+@media (min-width: 641px) {
+  .menu-item-row-actions {
+    gap: 12px !important;
+    flex-shrink: 0;
+  }
+}
+
+/* On a phone the four actions wrap instead of running past the row. */
+@media (max-width: 640px) {
+  .menu-item-row-actions {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .menu-item-row-actions > button {
+    flex: 1 1 auto;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+
+  /* The delete button stays a small square at the end of the line. */
+  .menu-item-row-actions > button.delete-menu-item-btn {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+
+  .menu-item-price {
+    white-space: normal;
+  }
+}

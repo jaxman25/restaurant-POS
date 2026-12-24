@@ -40,6 +40,23 @@
                         </div>
                     </div>
                 
+                    <!-- Sizes / portions (optional) -->
+                    <div class="variant-editor" id="new-item-variants-section" style="margin-top: 15px; padding: 15px; background: var(--color-surface-subtle); border-radius: 8px;">
+                        <h5 style="margin: 0 0 6px 0; color: var(--color-text-strong);">
+                            <i class="fas fa-layer-group"></i> <span data-i18n="variants">Variants</span>
+                        </h5>
+                        <p class="input-hint" style="margin: 0 0 10px 0;">
+                            Leave empty for a simple item. With sizes, the price above is replaced by the lowest size price.
+                        </p>
+                        <div id="new-item-variants-rows" class="variant-editor-rows"></div>
+                        <div id="new-item-variants-empty" class="input-hint">No sizes yet.</div>
+                        <div style="margin-top: 10px;">
+                            <button type="button" class="btn-sm btn-secondary" onclick="addNewItemVariantRow()" title="Add a size or portion to this new item">
+                                <i class="fas fa-plus"></i> <span data-i18n="addVariant">Add size</span>
+                            </button>
+                        </div>
+                    </div>
+
                     <!-- Recipe Ingredients Section (NEW) -->
                     <div class="recipe-section" id="new-item-recipe-section" style="margin-top: 15px; padding: 15px; background: var(--color-surface-subtle); border-radius: 8px;">
                         <h5 style="margin: 0 0 10px 0; color: var(--color-text-strong);">
@@ -125,6 +142,35 @@
                 <button class="btn btn-secondary" onclick="closeMenuItemStationsModal()">Cancel</button>
                 <button class="btn btn-primary" onclick="saveMenuItemStations()" id="save-menu-item-stations-btn">
                     <i class="fas fa-save"></i> Save Station
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Menu Item Variants Modal (child of Menu Management) -->
+    <div id="menu-item-variants-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="menu-item-variants-title">
+        <div class="modal-content" style="max-width: 720px;">
+            <div class="modal-header">
+                <h3 id="menu-item-variants-title"><i class="fas fa-layer-group"></i> <span data-i18n="variants">Variants</span></h3>
+                <button class="close" onclick="closeMenuItemVariantsModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="input-hint" style="margin: 0 0 12px 0;" id="menu-item-variants-name"></p>
+                <input type="hidden" id="menu-item-variants-id">
+                <div id="menu-item-variants-rows" class="variant-editor-rows"></div>
+                <div id="menu-item-variants-empty" class="empty-state empty-state--compact" style="display: none;">
+                    <span data-i18n="noVariants">No variants. This item sells as one item.</span>
+                </div>
+                <div style="margin-top: 10px;">
+                    <button type="button" class="btn-sm btn-secondary" id="add-menu-item-variant-btn" onclick="addMenuItemVariantRow()" title="Add a size or portion to this item">
+                        <i class="fas fa-plus"></i> <span data-i18n="addVariant">Add size</span>
+                    </button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeMenuItemVariantsModal()" data-i18n="cancel">Cancel</button>
+                <button class="btn btn-primary" onclick="saveMenuItemVariants()" id="save-menu-item-variants-btn" title="Save the whole size list for this item">
+                    <i class="fas fa-save"></i> <span data-i18n="saveChanges">Save Changes</span>
                 </button>
             </div>
         </div>

@@ -37,6 +37,7 @@ const CHECKS = [
   'sidebar_collapsed.js',
   'pos_cart_layout.js',
   'menu_variants_pos.js',
+  'menu_variants_manager.js',
 ];
 
 const filter = process.argv[2];

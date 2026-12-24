@@ -468,7 +468,24 @@ function displayMenuItems(items) {
   items.forEach((item) => {
     const safeName = escapeHtml(item.name);
     const safeCategory = escapeHtml(item.category);
-    const safePrice = escapeHtml(formatPrice(item.price));
+
+    // Sizes: the row shows the lowest–highest active size price instead of the
+    // single item price, and a neutral count badge. Every size switched off
+    // reads as unavailable, the same way the till tile does.
+    const allVariants = Array.isArray(item.variants) ? item.variants : [];
+    const activeVariants = allVariants.filter((variant) => variant.is_active);
+    const hasVariants = allVariants.length > 0;
+    const allVariantsOff = hasVariants && activeVariants.length === 0;
+    const variantBadge = hasVariants
+      ? `<span class="menu-variant-badge" title="This item sells in ${allVariants.length} sizes"><i class="fas fa-layer-group"></i> ${escapeHtml(
+          __("variantsCount").replace("{count}", allVariants.length),
+        )}</span>`
+      : "";
+    const safePrice = allVariantsOff
+      ? `<span class="menu-variant-unavailable">${escapeHtml(__("Unavailable"))}</span>`
+      : hasVariants
+        ? escapeHtml(menuVariantRangeText(activeVariants))
+        : escapeHtml(formatPrice(item.price));
 
     // Get recipe status
     const hasRecipe = item.ingredient_count > 0;
@@ -484,7 +501,7 @@ function displayMenuItems(items) {
       '<i class="fas fa-utensils" style="color: var(--color-success); font-size: 20px;"></i>';
     html += "</div>";
     html += "<div>";
-    html += `<div style="font-weight: 600; font-size: 16px; color: var(--color-text-strong);">${safeName}${recipeBadge}</div>`;
+    html += `<div style="font-weight: 600; font-size: 16px; color: var(--color-text-strong);">${safeName}${recipeBadge}${variantBadge}</div>`;
     html += '<div style="display: flex; gap: 10px; margin-top: 4px; flex-wrap: wrap; align-items: center;">';
     html += `<span style="background: var(--color-primary-soft); color: var(--color-primary); padding: 2px 8px; border-radius: 12px; font-size: 12px;">${safeCategory}</span>`;
     // Neutral chip per routed station (one in the first version).
@@ -498,7 +515,12 @@ function displayMenuItems(items) {
     html += "</div>";
     html += "</div>";
     html += '<div class="menu-item-row-actions" style="display: flex; align-items: center; gap: 20px;">';
-    html += `<span style="font-weight: bold; color: var(--color-success); font-size: 20px;">${safePrice}</span>`;
+    html += allVariantsOff
+      ? `<span class="menu-item-price" style="font-size: 14px;">${safePrice}</span>`
+      : `<span class="menu-item-price" style="font-weight: bold; color: var(--color-success); font-size: 20px;">${safePrice}</span>`;
+    html += `<button class="btn-sm btn-secondary menu-variants-btn" data-variants-item-id="${item.id}" data-variants-item-name="${safeName}" title="Add or change the sizes of this item">`;
+    html += '<i class="fas fa-layer-group"></i> <span data-i18n="variants">Variants</span>';
+    html += "</button>";
     html += `<button class="btn-sm btn-secondary menu-stations-btn" data-stations-item-id="${item.id}" data-stations-item-name="${safeName}" title="Choose the station that prepares this item">`;
     html += '<i class="fas fa-fire"></i> Stations';
     html += "</button>";
@@ -531,6 +553,33 @@ function displayMenuItems(items) {
     btn.removeEventListener("click", handleMenuItemStationsClick);
     btn.addEventListener("click", handleMenuItemStationsClick);
   });
+  const variantButtons = list.querySelectorAll(".menu-variants-btn");
+  variantButtons.forEach((btn) => {
+    btn.removeEventListener("click", handleMenuItemVariantsButtonClick);
+    btn.addEventListener("click", handleMenuItemVariantsButtonClick);
+  });
+}
+
+// Lowest–highest price of the active sizes, e.g. "KSh 500 – 1,800".
+function menuVariantRangeText(variants) {
+  const prices = (variants || [])
+    .map((variant) => Number(variant.price))
+    .filter((price) => isFinite(price));
+  if (!prices.length) return "";
+  const number = (value) =>
+    value.toLocaleString("en-KE", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const low = Math.min(...prices);
+  const high = Math.max(...prices);
+  return low === high ? `KSh ${number(low)}` : `KSh ${number(low)} – ${number(high)}`;
+}
+
+function handleMenuItemVariantsButtonClick(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  const button = event.currentTarget;
+  const itemId = button.getAttribute("data-variants-item-id");
+  const itemName = button.getAttribute("data-variants-item-name");
+  if (itemId) openMenuItemVariants(parseInt(itemId, 10), itemName);
 }
 
 // Separate handler for the Stations button on a menu item row
@@ -572,6 +621,365 @@ function handleDeleteClick(event) {
     deleteMenuItem(parseInt(itemId));
   }
 }
+
+// ===== Menu item sizes (variants) editor =====
+// Shared by the Add New Menu Item form (scope "new") and the Variants dialog
+// (scope "dialog"). The API validates the same rules; we check them here first
+// so the manager gets the message without a round trip.
+const MAX_MENU_VARIANTS = 20;
+// Recipe rows of the item open in the Variants dialog: { quantity, unit, inventory_name }.
+let menuItemVariantsRecipeRows = [];
+
+function variantNumber(value) {
+  const n = Number(value);
+  if (!isFinite(n)) return "";
+  return String(Math.round(n * 1000) / 1000);
+}
+
+function variantScopeContainers(scope) {
+  const isDialog = scope === "dialog";
+  return {
+    rows: document.getElementById(isDialog ? "menu-item-variants-rows" : "new-item-variants-rows"),
+    empty: document.getElementById(isDialog ? "menu-item-variants-empty" : "new-item-variants-empty"),
+  };
+}
+
+function variantRecipeRows(scope) {
+  if (scope === "dialog") return menuItemVariantsRecipeRows || [];
+  const list = Array.isArray(window.tempNewItemIngredients) ? window.tempNewItemIngredients : [];
+  return list.map((row) => ({
+    quantity: Number(row.quantity) || 0,
+    unit: row.unit || row.inventory_unit || "",
+    inventory_name: row.inventory_name || "",
+  }));
+}
+
+// Hint under the multiplier field: the factor in the units the manager typed.
+function variantHintFor(scope, multiplier) {
+  const rows = variantRecipeRows(scope);
+  const m = Number(multiplier);
+  if (!rows.length) {
+    return { text: __("variantNoRecipeHint"), warning: false };
+  }
+  if (isFinite(m) && m > 10) {
+    return {
+      text: __("variantMultiplierWarning").replace("{multiplier}", variantNumber(m)),
+      warning: true,
+    };
+  }
+  const first = rows[0];
+  const base = `${variantNumber(first.quantity)} ${first.unit}`.trim();
+  const amount = `${variantNumber((Number(first.quantity) || 0) * (isFinite(m) ? m : 0))} ${first.unit} ${first.inventory_name}`
+    .replace(/\s+/g, " ")
+    .trim();
+  let text = __("usesRecipeHint")
+    .replace("{multiplier}", variantNumber(m))
+    .replace("{recipe}", base)
+    .replace("{amount}", amount);
+  if (rows.length > 1) {
+    text += " " + __("variantMoreRows").replace("{count}", rows.length - 1);
+  }
+  return { text, warning: false };
+}
+
+function variantEditorRowHtml(row, scope) {
+  const name = escapeHtml(row.name || "");
+  const price = row.price === null || row.price === undefined ? "" : escapeHtml(String(row.price));
+  const multiplier = row.multiplier === null || row.multiplier === undefined ? "1" : escapeHtml(String(row.multiplier));
+  const idAttr = row.id ? ` data-variant-id="${escapeHtml(String(row.id))}"` : "";
+  const active = row.active !== undefined ? row.active : row.is_active;
+  const checked = active === false ? "" : " checked";
+  return `
+    <div class="variant-editor-row" data-variant-row data-variant-scope="${scope}"${idAttr}>
+      <div class="variant-editor-fields">
+        <label class="variant-editor-field variant-editor-field--name">
+          <span class="variant-editor-label">${__("variantName")}</span>
+          <input type="text" class="form-control" data-variant-field="name" maxlength="80" placeholder="e.g. Small" value="${name}">
+        </label>
+        <label class="variant-editor-field variant-editor-field--price">
+          <span class="variant-editor-label">${__("variantPrice")}</span>
+          <input type="number" class="form-control" data-variant-field="price" step="0.01" min="0" placeholder="e.g. 500" value="${price}">
+        </label>
+        <label class="variant-editor-field variant-editor-field--multiplier">
+          <span class="variant-editor-label">${__("variantMultiplier")}</span>
+          <input type="number" class="form-control" data-variant-field="multiplier" step="0.001" min="0.001" value="${multiplier}" title="${escapeHtml(__("variantMultiplierHelp"))}">
+        </label>
+      </div>
+      <div class="variant-editor-row-side">
+        <label class="variant-editor-active">
+          <input type="checkbox" data-variant-field="active"${checked}>
+          <span>${__("variantActive")}</span>
+        </label>
+        <div class="variant-editor-order">
+          <button type="button" class="btn-sm btn-secondary" data-variant-action="up" aria-label="${escapeHtml(__("variantMoveUp"))}" title="${escapeHtml(__("variantMoveUp"))}"><i class="fas fa-arrow-up"></i></button>
+          <button type="button" class="btn-sm btn-secondary" data-variant-action="down" aria-label="${escapeHtml(__("variantMoveDown"))}" title="${escapeHtml(__("variantMoveDown"))}"><i class="fas fa-arrow-down"></i></button>
+          <button type="button" class="btn-sm btn-secondary" data-variant-action="remove" aria-label="${escapeHtml(__("variantRemove"))}" title="${escapeHtml(__("variantRemove"))}"><i class="fas fa-trash"></i></button>
+        </div>
+      </div>
+      <div class="variant-editor-hint" data-variant-hint></div>
+    </div>`;
+}
+
+function renderVariantRows(scope, rows) {
+  const { rows: container, empty } = variantScopeContainers(scope);
+  if (!container) return;
+  const list = Array.isArray(rows) ? rows : [];
+  container.innerHTML = list.map((row) => variantEditorRowHtml(row, scope)).join("");
+  container.style.display = list.length ? "" : "none";
+  if (empty) empty.style.display = list.length ? "none" : "";
+  updateVariantHints(scope);
+
+  if (!container.dataset.variantWired) {
+    container.dataset.variantWired = "1";
+    container.addEventListener("click", handleMenuItemVariantsClick);
+    // Typing a factor updates its own hint line, nothing else.
+    container.addEventListener("input", (event) => {
+      const input = event.target;
+      if (!input || input.getAttribute("data-variant-field") !== "multiplier") return;
+      const rowEl = input.closest("[data-variant-row]");
+      const hint = rowEl && rowEl.querySelector("[data-variant-hint]");
+      if (!hint) return;
+      const result = variantHintFor(scope, input.value);
+      hint.textContent = result.text;
+      hint.classList.toggle("is-warning", !!result.warning);
+    });
+  }
+}
+
+function updateVariantHints(scope) {
+  const { rows: container } = variantScopeContainers(scope);
+  if (!container) return;
+  container.querySelectorAll("[data-variant-row]").forEach((rowEl) => {
+    const input = rowEl.querySelector('[data-variant-field="multiplier"]');
+    const hint = rowEl.querySelector("[data-variant-hint]");
+    if (!hint) return;
+    const result = variantHintFor(scope, input ? input.value : 1);
+    hint.textContent = result.text;
+    hint.classList.toggle("is-warning", !!result.warning);
+  });
+}
+
+// Read the visible rows as the API expects them. Numbers stay raw strings here;
+// validateVariantRows() reports the bad ones with the API wording.
+function readVariantRows(scope) {
+  const { rows: container } = variantScopeContainers(scope);
+  if (!container) return [];
+  return [...container.querySelectorAll("[data-variant-row]")].map((rowEl) => {
+    const field = (name) => rowEl.querySelector(`[data-variant-field="${name}"]`);
+    const active = field("active");
+    return {
+      id: rowEl.getAttribute("data-variant-id") || null,
+      name: (field("name")?.value || "").trim(),
+      price: (field("price")?.value || "").trim(),
+      multiplier: (field("multiplier")?.value || "").trim(),
+      is_active: active ? active.checked : true,
+    };
+  });
+}
+
+// Same checks and messages as the server (_clean_variants). Returns an error
+// text or null when the list is fine.
+function validateVariantRows(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  if (rows.length > MAX_MENU_VARIANTS) {
+    return `Too many sizes (maximum ${MAX_MENU_VARIANTS})`;
+  }
+  const seen = new Set();
+  for (const row of rows) {
+    if (!row.name) return "Size name is required";
+    if (row.name.length > 80) return "Size name is too long (maximum 80 characters)";
+    const key = row.name.toLowerCase();
+    if (seen.has(key)) return "A size with this name already exists";
+    seen.add(key);
+
+    const price = Number(row.price);
+    if (row.price === "" || !isFinite(price) || price < 0) {
+      return "Size price: Price must be a number of zero or more";
+    }
+    const multiplier = Number(row.multiplier === "" ? 1 : row.multiplier);
+    if (row.multiplier !== "" && !isFinite(multiplier)) {
+      return "Size multiplier must be a number";
+    }
+    if (multiplier <= 0) return "Size multiplier must be greater than zero";
+  }
+  return null;
+}
+
+function addVariantRowToScope(scope) {
+  const existing = readVariantRows(scope);
+  if (existing.length >= MAX_MENU_VARIANTS) {
+    showNotification(`Too many sizes (maximum ${MAX_MENU_VARIANTS})`, "error");
+    return;
+  }
+  existing.push({ id: null, name: "", price: "", multiplier: "1", is_active: true });
+  renderVariantRows(scope, existing);
+  const { rows: container } = variantScopeContainers(scope);
+  const last = container && container.querySelector("[data-variant-row]:last-child [data-variant-field='name']");
+  if (last) last.focus();
+}
+
+function addNewItemVariantRow() {
+  addVariantRowToScope("new");
+}
+
+function addMenuItemVariantRow() {
+  addVariantRowToScope("dialog");
+}
+
+// One click handler for up / down / remove inside either editor.
+function handleMenuItemVariantsClick(event) {
+  const button = event.target.closest("[data-variant-action]");
+  if (!button) return;
+  event.preventDefault();
+  const rowEl = button.closest("[data-variant-row]");
+  if (!rowEl) return;
+  const scope = rowEl.getAttribute("data-variant-scope") || "dialog";
+  const action = button.getAttribute("data-variant-action");
+  const rows = readVariantRows(scope);
+  const index = [...rowEl.parentElement.querySelectorAll("[data-variant-row]")].indexOf(rowEl);
+  if (index < 0) return;
+
+  if (action === "remove") {
+    rows.splice(index, 1);
+  } else if (action === "up" && index > 0) {
+    [rows[index - 1], rows[index]] = [rows[index], rows[index - 1]];
+  } else if (action === "down" && index < rows.length - 1) {
+    [rows[index + 1], rows[index]] = [rows[index], rows[index + 1]];
+  } else {
+    return;
+  }
+  renderVariantRows(scope, rows);
+}
+
+function readNewItemVariants() {
+  return readVariantRows("new");
+}
+
+function clearNewItemVariants() {
+  renderVariantRows("new", []);
+}
+
+// Lowest positive price of the active sizes, or null when there is none.
+function lowestVariantPrice() {
+  const prices = readNewItemVariants()
+    .filter((row) => row.is_active && Number(row.price) > 0)
+    .map((row) => Number(row.price));
+  return prices.length ? Math.min(...prices) : null;
+}
+
+async function openMenuItemVariants(itemId, itemName) {
+  const item = (typeof menuItems !== "undefined" ? menuItems : []).find(
+    (entry) => Number(entry.id) === Number(itemId),
+  );
+  const nameLabel = document.getElementById("menu-item-variants-name");
+  if (nameLabel) nameLabel.textContent = itemName || item?.name || "";
+  document.getElementById("menu-item-variants-id").value = itemId;
+  menuItemVariantsRecipeRows = [];
+
+  // The API spells the fields differently from the editor rows.
+  const savedRows = ((item && item.variants) || []).map((variant) => ({
+    id: variant.id,
+    name: variant.name,
+    price: variant.price,
+    multiplier: variant.recipe_multiplier === undefined ? 1 : variant.recipe_multiplier,
+    active: variant.is_active !== false,
+  }));
+  renderVariantRows("dialog", savedRows);
+  ModalManager.open("menu-item-variants-modal");
+
+  // Load the recipe rows for the hint. Failure is fine: the hint says
+  // "No recipe yet", which is also true when the request fails.
+  try {
+    const response = await fetch(`/api/menu-items/${itemId}/ingredients`, {
+      credentials: "include",
+    });
+    const data = await response.json();
+    if (data && data.success && Array.isArray(data.ingredients)) {
+      menuItemVariantsRecipeRows = data.ingredients.map((row) => ({
+        quantity: Number(row.quantity) || 0,
+        unit: row.unit || row.inventory_unit || "",
+        inventory_name: row.inventory_name || "",
+      }));
+      updateVariantHints("dialog");
+    }
+  } catch (error) {
+    console.warn("Could not load the recipe for the size hint:", error);
+  }
+}
+
+function closeMenuItemVariantsModal() {
+  ModalManager.close("menu-item-variants-modal");
+}
+
+async function saveMenuItemVariants() {
+  const itemId = document.getElementById("menu-item-variants-id").value;
+  if (!itemId) return;
+  const rows = readVariantRows("dialog");
+  const error = validateVariantRows(rows);
+  if (error) {
+    showNotification(error, "error");
+    return;
+  }
+
+  const payload = rows.map((row) => ({
+    ...(row.id ? { id: Number(row.id) } : {}),
+    name: row.name,
+    price: Number(row.price),
+    recipe_multiplier: row.multiplier === "" ? 1 : Number(row.multiplier),
+    is_active: row.is_active,
+  }));
+
+  const button = document.getElementById("save-menu-item-variants-btn");
+  const original = button ? button.innerHTML : "";
+  if (button) {
+    button.disabled = true;
+    button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  }
+  try {
+    const response = await fetch(`/api/menu-items/${itemId}/variants`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ variants: payload }),
+    });
+    const data = await response.json();
+    if (!data.success) {
+      throw new Error(data.error || "Could not save the sizes");
+    }
+
+    // Update the cached row so the badge and price range change without a reload.
+    if (typeof menuItems !== "undefined" && Array.isArray(menuItems)) {
+      const item = menuItems.find((entry) => Number(entry.id) === Number(itemId));
+      if (item) {
+        item.variants = data.variants || [];
+        if (data.price !== undefined && data.price !== null) item.price = data.price;
+        if (typeof displayMenuItems === "function") displayMenuItems(menuItems);
+        try {
+          localStorage.setItem("menuItems", JSON.stringify(menuItems));
+        } catch (e) {
+          /* storage can be full or blocked; the list is already updated */
+        }
+      }
+    }
+
+    closeMenuItemVariantsModal();
+    showNotification("Sizes saved", "success");
+  } catch (error) {
+    showNotification(error.message, "error");
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.innerHTML = original;
+    }
+  }
+}
+
+// The modal buttons and the ESC map use these by name.
+window.openMenuItemVariants = openMenuItemVariants;
+window.closeMenuItemVariantsModal = closeMenuItemVariantsModal;
+window.saveMenuItemVariants = saveMenuItemVariants;
+window.addMenuItemVariantRow = addMenuItemVariantRow;
+window.addNewItemVariantRow = addNewItemVariantRow;
 
 // Add new menu item
 async function addMenuItem() {

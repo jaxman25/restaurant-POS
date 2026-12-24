@@ -125,12 +125,18 @@ async function waitForCdp() {
       return;
     }
 
-    const itemCount = await evaluate(`(async () => {
+    const apiState = await evaluate(`(async () => {
       const res = await fetch('/api/menu-items', { credentials: 'include' });
-      if (!res.ok) return -1;
+      if (!res.ok) return { count: -1, withVariants: -1 };
       const data = await res.json();
-      return Array.isArray(data.items) ? data.items.length : -1;
+      const items = Array.isArray(data.items) ? data.items : null;
+      if (!items) return { count: -1, withVariants: -1 };
+      return {
+        count: items.length,
+        withVariants: items.filter(i => Array.isArray(i.variants) && i.variants.length > 0).length,
+      };
     })()`);
+    const itemCount = apiState.count;
 
     await evaluate('openMenuManagement()');
 
@@ -139,8 +145,11 @@ async function waitForCdp() {
       if (!list) return { missing: true };
       const placeholder = list.querySelector('.empty-state');
       const cs = placeholder ? getComputedStyle(placeholder) : null;
+      const rows = [...list.querySelectorAll('[data-item-id]')];
       return {
-        rows: list.querySelectorAll('[data-item-id]').length,
+        rows: rows.length,
+        rowsWithoutVariantsButton: rows.filter(r => !r.querySelector('.menu-variants-btn')).length,
+        badges: rows.filter(r => r.querySelector('.menu-variant-badge')).length,
         stuck: /Loading menu items/i.test(list.textContent || ''),
         placeholder: placeholder ? {
           text: placeholder.textContent.trim(),
@@ -163,6 +172,13 @@ async function waitForCdp() {
       failures.push('the menu manager list never appeared');
     } else {
       if (state.stuck) failures.push('the list is still showing "Loading menu items..." after 10s');
+      if (state.rowsWithoutVariantsButton > 0) {
+        failures.push(state.rowsWithoutVariantsButton + ' menu row(s) have no Variants button');
+      }
+      // A row that has sizes must say so, with a badge next to its name.
+      if (apiState.withVariants > 0 && state.badges < apiState.withVariants) {
+        failures.push(`${apiState.withVariants} item(s) have sizes but only ${state.badges} row(s) show a size badge`);
+      }
       if (itemCount === 0 && !state.placeholder) {
         failures.push('the menu is empty but no .empty-state placeholder is rendered');
       } else if (itemCount > 0 && state.rows !== itemCount) {
