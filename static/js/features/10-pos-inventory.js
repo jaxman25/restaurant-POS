@@ -203,7 +203,14 @@ function lowestVariantPrice(item) {
 function orderLineLabel(line) {
   if (!line) return "";
   const name = line.name || "";
-  return line.variant_name ? name + " \u2014 " + line.variant_name : name;
+  const label = line.variant_name ? name + " \u2014 " + line.variant_name : name;
+  // A kitchen line made for a combo says which combo it belongs to. The combo
+  // itself is never a kitchen line, and its sale line carries no combo_name,
+  // so a receipt and a plain ticket read exactly as before.
+  if (line.combo_name) {
+    return label + " \u2014 " + __("inCombo").replace("{combo}", line.combo_name);
+  }
+  return label;
 }
 
 let variantChooserTrigger = null;
@@ -2207,6 +2214,8 @@ function renderKitchenOrders() {
         };
         if (item.variant_name) line.variant_name = item.variant_name;
         if (item.station_code) line.station_code = item.station_code;
+        // A station ticket for a combo keeps the combo tag on its own part.
+        if (item.combo_name) line.combo_name = item.combo_name;
         return line;
       }),
       staff: order.created_by,

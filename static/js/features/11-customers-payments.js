@@ -2476,12 +2476,15 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
     const name = item.name || "Item";
     const variant_name = item.variant_name || null;
     const station_code = item.station_code || "";
+    // A combo part keeps its own line, so the same dish sold plainly and
+    // inside a combo never merges on paper.
+    const combo_name = item.combo_name || null;
     const quantity = parseInt(item.quantity, 10) || 1;
-    const key = `${name}|${variant_name || ""}|${station_code}`;
+    const key = `${name}|${variant_name || ""}|${station_code}|${combo_name || ""}`;
     if (itemMap.has(key)) {
       itemMap.get(key).quantity += quantity;
     } else {
-      itemMap.set(key, { name, variant_name, quantity });
+      itemMap.set(key, { name, variant_name, quantity, combo_name });
     }
   });
 
