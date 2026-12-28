@@ -98,7 +98,6 @@ async function waitForCdp() {
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Page.navigate', { url: APP_URL + '/' });
-    await sleep(6000);
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 
     const evaluate = async expression => {
@@ -114,6 +113,26 @@ async function waitForCdp() {
       return result.value;
     };
 
+    // Wait on the state each step needs, never on a fixed delay: under load the
+    // page can take much longer than a few seconds to paint its controls.
+    const keypadReady = await (async () => {
+      const deadline = Date.now() + 90000;
+      while (Date.now() < deadline) {
+        try {
+          // The keypad is server-rendered; its inline onclick needs the login
+          // script to be loaded before a click does anything.
+          if (await evaluate("(() => { const keys = document.querySelectorAll('.pin-btn'); return keys.length >= 10 && !!document.querySelector('.login-btn') && typeof addPin === 'function' && typeof login === 'function'; })()")) return true;
+        } catch { /* the page is still loading */ }
+        await sleep(250);
+      }
+      return false;
+    })();
+    if (!keypadReady) {
+      console.error('The login keypad never appeared, so the check cannot sign in.');
+      process.exitCode = 2;
+      return;
+    }
+
     const tapped = await evaluate(`(() => {
       const digits = ${JSON.stringify(PIN)}.split('');
       const keys = digits.map(d => document.querySelector('.pin-btn[aria-label="' + d + '"]'));
@@ -128,36 +147,51 @@ async function waitForCdp() {
       process.exitCode = 2;
       return;
     }
-    let booted = false;
-    for (let i = 0; i < 120; i++) {
-      await sleep(250);
-      booted = await evaluate(`(() => {
-        const dash = document.getElementById('dashboard');
-        const signedIn = typeof currentUser !== 'undefined' && !!currentUser;
-        return !!(signedIn && dash && getComputedStyle(dash).display !== 'none');
-      })()`);
-      if (booted) break;
-    }
+    const booted = await (async () => {
+      const deadline = Date.now() + 90000;
+      while (Date.now() < deadline) {
+        try {
+          if (await evaluate(`(() => {
+            const dash = document.getElementById('dashboard');
+            const signedIn = typeof currentUser !== 'undefined' && !!currentUser;
+            return !!(signedIn && dash && getComputedStyle(dash).display !== 'none');
+          })()`)) return true;
+        } catch { /* the page is still loading */ }
+        await sleep(250);
+      }
+      return false;
+    })();
     if (!booted) {
       const error = await evaluate("document.getElementById('login-error')?.textContent || ''");
-      console.error(`Signing in with LOGIN_PIN=${PIN} did not open the dashboard (${error || 'no error shown'}).`);
+      const pinLen = await evaluate("typeof currentPin !== 'undefined' ? currentPin.length : -1");
+      console.error(`Signing in with LOGIN_PIN=${PIN} did not open the dashboard (login error: ${JSON.stringify(error || 'no error shown')}; PIN digits held: ${pinLen}).`);
       process.exitCode = 2;
       return;
     }
 
-    let tabOpen = false;
-    for (let i = 0; i < 20; i++) {
-      await evaluate("switchTab('reports')");
-      await sleep(500);
-      tabOpen = await evaluate("(() => { const t = document.getElementById('reports-tab'); return !!(t && t.getClientRects().length); })()");
-      if (tabOpen) break;
-    }
-    if (!tabOpen) {
-      console.error('The Reports tab never became visible.');
+    // Wait for the Reports tab and the controls this check drives, not for a
+    // fixed sleep after login.
+    const reportsReady = `(() => {
+      const tab = document.getElementById('reports-tab');
+      const type = document.getElementById('report-type');
+      const start = document.getElementById('start-date');
+      const end = document.getElementById('end-date');
+      return !!(tab && tab.getClientRects().length && type && start && end);
+    })()`;
+    const openReports = async (timeoutMs = 60000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        await evaluate("switchTab('reports')").catch(() => {});
+        await sleep(250);
+        if (await evaluate(reportsReady).catch(() => false)) return true;
+      }
+      return false;
+    };
+    if (!(await openReports())) {
+      console.error('The Reports tab never became visible with its filter controls.');
       process.exitCode = 2;
       return;
     }
-    await sleep(1000);
 
     const today = await evaluate(`(() => {
       const d = new Date();
@@ -200,19 +234,30 @@ async function waitForCdp() {
     }
     if (seed.seeded) {
       console.log(`NOTE: seeded ${seed.seeded} order(s) so the report has more than one page.`);
-      // Reload the page so the client holds the new sales.
+      // Reload the page so the client holds the new sales, then wait for the
+      // same states as a fresh start instead of fixed sleeps.
       await send('Page.reload');
-      await sleep(5000);
-      for (let i = 0; i < 60; i++) {
-        await sleep(250);
-        const ready = await evaluate(`typeof currentUser !== 'undefined' && !!currentUser && !!document.getElementById('reports-tab')`);
-        if (ready) break;
+      const reloaded = await (async () => {
+        const deadline = Date.now() + 90000;
+        while (Date.now() < deadline) {
+          try {
+            if (await evaluate(`document.readyState === 'complete' && typeof currentUser !== 'undefined' && !!currentUser && !!document.getElementById('dashboard')`)) return true;
+            const keypad = await evaluate("document.querySelectorAll('.pin-btn').length >= 10");
+            if (keypad) return false;
+          } catch { /* reloading */ }
+          await sleep(250);
+        }
+        return false;
+      })();
+      if (!reloaded) {
+        console.error('The page did not come back signed in after the reload.');
+        process.exitCode = 2;
+        return;
       }
-      for (let i = 0; i < 20; i++) {
-        await evaluate("switchTab('reports')");
-        await sleep(400);
-        const open = await evaluate("(() => { const t = document.getElementById('reports-tab'); return !!(t && t.getClientRects().length); })()");
-        if (open) break;
+      if (!(await openReports())) {
+        console.error('The Reports tab never became visible after the reload.');
+        process.exitCode = 2;
+        return;
       }
     }
 
@@ -250,7 +295,8 @@ async function waitForCdp() {
     })()`;
 
     let state = null;
-    for (let i = 0; i < 40; i++) {
+    const stateDeadline = Date.now() + 30000;
+    while (Date.now() < stateDeadline) {
       await sleep(250);
       state = await evaluate(readState);
       if (!state.missing && (state.empty || (state.rows && state.rows.length))) break;
@@ -286,15 +332,20 @@ async function waitForCdp() {
     if (!next1 || next1.disabled) failures.push('Next is disabled on page 1 of a multi-page report');
     if (!page1.buttons.some(b => b.active && b.text === '1')) failures.push('page number 1 is not marked active');
 
-    // Next: move to the second slice.
+    // Next: move to the second slice. Poll for the new label, do not sleep.
     await evaluate(`(() => {
       const bar = document.getElementById('report-pagination');
       const next = [...bar.querySelectorAll('button')].find(b => /Next/i.test(b.textContent));
       next.click();
       return true;
     })()`);
-    await sleep(300);
-    const page2 = await evaluate(readState);
+    let page2 = null;
+    const page2Deadline = Date.now() + 15000;
+    while (Date.now() < page2Deadline) {
+      await sleep(100);
+      page2 = await evaluate(readState);
+      if (parseInfo(page2.info)?.first === PAGE_SIZE + 1) break;
+    }
     const p2 = parseInfo(page2.info);
     if (!p2 || p2.first !== PAGE_SIZE + 1 || p2.last !== Math.min(PAGE_SIZE * 2, total)) {
       failures.push(`page 2 label is "${page2.info}", expected "Showing ${PAGE_SIZE + 1}-${Math.min(PAGE_SIZE * 2, total)} of ${total}"`);
@@ -310,8 +361,13 @@ async function waitForCdp() {
       prev.click();
       return true;
     })()`);
-    await sleep(300);
-    const back = await evaluate(readState);
+    let back = null;
+    const backDeadline = Date.now() + 15000;
+    while (Date.now() < backDeadline) {
+      await sleep(100);
+      back = await evaluate(readState);
+      if (parseInfo(back.info)?.first === 1) break;
+    }
     if (back.rows[0]?.order !== page1.rows[0]?.order) failures.push('Previous did not return to the first page rows');
     const backInfo = parseInfo(back.info);
     if (!backInfo || backInfo.first !== 1) failures.push(`after Previous the label is "${back.info}"`);
@@ -350,12 +406,11 @@ async function waitForCdp() {
       );
       if (!btn) return { error: 'button not found' };
       btn.click();
-      for (let i = 0; i < 50; i++) {
+      // Poll for the export output instead of assuming it is ready: the PDF
+      // path awaits a restaurant-info fetch, so it can take a while under load.
+      for (let i = 0; i < 200; i++) {
         if (window.__lastBlob || window.__lastPrint || window.__notifications.length) break;
         await new Promise(r => setTimeout(r, 100));
-      }
-      if (!window.__lastBlob && !window.__lastPrint && !window.__notifications.length) {
-        await new Promise(r => setTimeout(r, 1000));
       }
       if (window.__lastBlob) {
         return { kind: 'blob', text: await window.__lastBlob.text(), name: window.__downloads[0]?.name || '' };
@@ -413,8 +468,13 @@ async function waitForCdp() {
       if (next && !next.disabled) next.click();
       return true;
     })()`);
-    await sleep(300);
-    const beforeFilter = parseInfo((await evaluate(readState)).info);
+    let beforeFilter = null;
+    const beforeFilterDeadline = Date.now() + 15000;
+    while (Date.now() < beforeFilterDeadline) {
+      await sleep(100);
+      beforeFilter = parseInfo((await evaluate(readState)).info);
+      if (beforeFilter && beforeFilter.first !== 1) break;
+    }
     if (!beforeFilter || beforeFilter.first === 1) failures.push('could not move to page 2 before the filter change');
 
     await evaluate(`(() => {
@@ -423,8 +483,13 @@ async function waitForCdp() {
       groupBy.dispatchEvent(new Event('change', { bubbles: true }));
       return true;
     })()`);
-    await sleep(300);
-    const afterFilter = await evaluate(readState);
+    let afterFilter = null;
+    const afterFilterDeadline = Date.now() + 15000;
+    while (Date.now() < afterFilterDeadline) {
+      await sleep(100);
+      afterFilter = await evaluate(readState);
+      if (parseInfo(afterFilter.info)?.first === 1) break;
+    }
     const afterInfo = parseInfo(afterFilter.info);
     if (!afterInfo || afterInfo.first !== 1) {
       failures.push(`after a filter change the label is "${afterFilter.info}", expected it to start at 1`);
@@ -435,9 +500,15 @@ async function waitForCdp() {
 
     // A new report from the filters also starts on page 1.
     await evaluate('generateReport()');
-    await sleep(800);
-    const regeneratedState = await evaluate(readState);
-    const regenerated = parseInfo(regeneratedState.info);
+    let regeneratedState = null;
+    let regenerated = null;
+    const regeneratedDeadline = Date.now() + 30000;
+    while (Date.now() < regeneratedDeadline) {
+      await sleep(150);
+      regeneratedState = await evaluate(readState);
+      regenerated = parseInfo(regeneratedState.info);
+      if (regenerated && regenerated.first === 1 && regeneratedState.rows && regeneratedState.rows.length) break;
+    }
     if (!regenerated || regenerated.first !== 1) {
       failures.push(`a regenerated report does not start at page 1 (label "${regeneratedState.info}")`);
     }
@@ -450,7 +521,8 @@ async function waitForCdp() {
     })()`);
     await evaluate('generateReport()');
     let emptyState = null;
-    for (let i = 0; i < 40; i++) {
+    const emptyStateDeadline = Date.now() + 30000;
+    while (Date.now() < emptyStateDeadline) {
       await sleep(250);
       emptyState = await evaluate(readState);
       if (emptyState.empty) break;

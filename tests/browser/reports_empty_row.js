@@ -96,7 +96,6 @@ async function waitForCdp() {
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Page.navigate', { url: APP_URL + '/' });
-    await sleep(6000);
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 
     const evaluate = async expression => {
@@ -108,6 +107,24 @@ async function waitForCdp() {
       if (exceptionDetails) throw new Error(exceptionDetails.text);
       return result.value;
     };
+
+    // Wait for the login keypad and the script that drives it, not for a fixed
+    // delay: under load the page can take much longer than six seconds.
+    const keypadReady = await (async () => {
+      const deadline = Date.now() + 90000;
+      while (Date.now() < deadline) {
+        try {
+          if (await evaluate("(() => { const keys = document.querySelectorAll('.pin-btn'); return keys.length >= 10 && !!document.querySelector('.login-btn') && typeof addPin === 'function' && typeof login === 'function'; })()")) return true;
+        } catch { /* the page is still loading */ }
+        await sleep(250);
+      }
+      return false;
+    })();
+    if (!keypadReady) {
+      console.error('The login keypad never appeared, so the check cannot sign in.');
+      process.exitCode = 2;
+      return;
+    }
 
     // Log in the way a cashier would: tap the PIN on the keypad, then Login. The
     // tabs only lay out once the dashboard is really up.
@@ -126,7 +143,7 @@ async function waitForCdp() {
       return;
     }
     let booted = false;
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 360; i++) {
       await sleep(250);
       booted = await evaluate(`(() => {
         const dash = document.getElementById('dashboard');

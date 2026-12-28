@@ -116,7 +116,6 @@ const numberFrom = text => {
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Page.navigate', { url: APP_URL + '/' });
-    await sleep(6000);
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 
     const evaluate = async expression => {
@@ -125,9 +124,30 @@ const numberFrom = text => {
         returnByValue: true,
         awaitPromise: true,
       });
-      if (exceptionDetails) throw new Error(exceptionDetails.text);
+      if (exceptionDetails) {
+        const why = exceptionDetails.exception?.description || exceptionDetails.text || 'unknown error';
+        throw new Error(`evaluate failed: ${why} (expression: ${String(expression).slice(0, 120)})`);
+      }
       return result.value;
     };
+
+    // Wait for the login keypad and the script that drives it, not for a fixed
+    // delay: under load the page can take much longer than six seconds.
+    const keypadReady = await (async () => {
+      const deadline = Date.now() + 90000;
+      while (Date.now() < deadline) {
+        try {
+          if (await evaluate("(() => { const keys = document.querySelectorAll('.pin-btn'); return keys.length >= 10 && !!document.querySelector('.login-btn') && typeof addPin === 'function' && typeof login === 'function'; })()")) return true;
+        } catch { /* the page is still loading */ }
+        await sleep(250);
+      }
+      return false;
+    })();
+    if (!keypadReady) {
+      console.error('The login keypad never appeared, so the check cannot sign in.');
+      process.exitCode = 2;
+      return;
+    }
 
     const tapped = await evaluate(`(() => {
       const digits = ${JSON.stringify(PIN)}.split('');
@@ -144,7 +164,7 @@ const numberFrom = text => {
       return;
     }
     let booted = false;
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 360; i++) {
       await sleep(250);
       booted = await evaluate(`(() => {
         const dash = document.getElementById('dashboard');
@@ -162,6 +182,16 @@ const numberFrom = text => {
 
     const result = await evaluate(`(async () => {
       const sleep = ms => new Promise(r => setTimeout(r, ms));
+      // Wait for a condition rather than a fixed delay: under load the next
+      // screen or the receipt can take longer than a few hundred ms.
+      const waitFor = async (isReady, timeoutMs = 15000) => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          try { if (isReady()) return true; } catch { /* not ready yet */ }
+          await sleep(100);
+        }
+        return false;
+      };
       const out = { summary: {}, scenarios: [], cleanup: {} };
       const origFetch = window.fetch;
       const origOpen = window.open;
@@ -222,7 +252,10 @@ const numberFrom = text => {
         resetSale(lines);
 
         processPayment();
-        await sleep(300);
+        await waitFor(() => {
+          const total = document.getElementById('preview-total');
+          return !!(total && String(total.textContent).trim());
+        });
         if (type === 'dine-in') {
           selectOrderType('dine-in');
           const sec = document.getElementById('table-selection-section');
@@ -230,7 +263,7 @@ const numberFrom = text => {
           if (sectionOption) {
             sec.value = sectionOption.value;
             await loadTablesForSelection();
-            await sleep(300);
+            await waitFor(() => !!document.querySelector('.table-select-card[data-table-id="1"]'), 5000);
             const card = document.querySelector('.table-select-card[data-table-id="1"]');
             if (card) card.click();
             else { selectedTableId = 1; selectedTableNumber = '001'; }
@@ -243,7 +276,10 @@ const numberFrom = text => {
         }
 
         await confirmTableSelection();
-        await sleep(300);
+        await waitFor(() => {
+          const modal = document.getElementById('payment-modal');
+          return !!(modal && getComputedStyle(modal).display !== 'none');
+        });
         scenario.paymentModalOpen = getComputedStyle(document.getElementById('payment-modal')).display;
 
         if (type === 'dine-in' && window.pendingReservation) {
@@ -269,15 +305,29 @@ const numberFrom = text => {
           submitBtn.innerHTML = 'Complete Payment';
           submitBtn.click();
         }
-        // Receipt printing is async (restaurant info lookup); wait for it.
-        const receiptDeadline = Date.now() + 4000;
-        while (
-          Date.now() < receiptDeadline &&
-          !(capture.receiptDoc && capture.receiptDoc.html)
-        ) {
-          await sleep(100);
-        }
-        await sleep(150);
+        // Receipt printing is async (restaurant info lookup) and the print
+        // window is filled in more than one step, so wait until the numbers
+        // this check reads are actually on the receipt, not for a fixed delay.
+        const receiptNumbersShown = () => {
+          const html = capture.receiptDoc ? capture.receiptDoc.html : '';
+          if (!html) return false;
+          // Only the presence of the values matters here; the exact numbers are
+          // asserted below, so a wrong value still fails the check.
+          const valueShown = label => {
+            const at = html.indexOf(label);
+            if (at < 0) return false;
+            return /[0-9]/.test(html.slice(at + label.length, at + label.length + 80));
+          };
+          return valueShown('Order Number:</strong>')
+            && valueShown('Total:</span>')
+            && valueShown('Amount Tendered:</strong>')
+            && valueShown('Change Due:</strong>');
+        };
+        const receiptComplete = await waitFor(
+          () => !!capture.body && receiptNumbersShown(),
+          20000,
+        );
+        if (!receiptComplete) scenario.receiptWaitExpired = true;
         scenario.body = capture.body;
         scenario.receipt = capture.receiptDoc ? capture.receiptDoc.html : '';
         scenario.notifications = capture.notifications;
@@ -287,7 +337,10 @@ const numberFrom = text => {
       try {
         resetSale();
         processPayment();
-        await sleep(300);
+        await waitFor(() => {
+          const total = document.getElementById('preview-total');
+          return !!(total && String(total.textContent).trim());
+        });
         const previewSub = document.getElementById('preview-subtotal');
         const previewTax = document.getElementById('preview-tax');
         const previewTotal = document.getElementById('preview-total');
@@ -406,6 +459,9 @@ const numberFrom = text => {
         }
       }
 
+      if (s.receiptWaitExpired) {
+        failures.push(`${type}: the receipt never showed an order number, total, tendered and change within 20s`);
+      }
       const html = s.receipt || '';
       const orderMatch = html.match(/Order Number:<\/strong>\s*([^<]+)/);
       const totalMatch = html.match(/Total:<\/span>\s*<span>([^<]+)/);

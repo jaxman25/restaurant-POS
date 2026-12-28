@@ -153,16 +153,52 @@ const VARIANT_CHOOSER_PROBE = `(async () => {
     renderMenu();
   };
   // A hidden tab cannot take focus, so show the till first.
-  document.querySelectorAll('#dashboard .tab-content').forEach(t => t.classList.remove('active'));
-  const posTab = document.getElementById('pos-tab');
-  if (posTab) posTab.classList.add('active');
-  menuItems.push(item);
-  renderMenu();
+  const showTill = () => {
+    // The app's own boot can hide the dashboard again after the check reveals
+    // it, so re-assert visibility on every wait step.
+    const login = document.querySelector('#login-screen');
+    if (login) login.style.display = 'none';
+    const dash = document.getElementById('dashboard');
+    if (dash) dash.style.display = 'block';
+    document.querySelectorAll('#dashboard .tab-content').forEach(t => t.classList.remove('active'));
+    const posTab = document.getElementById('pos-tab');
+    if (posTab) posTab.classList.add('active');
+    // The category filter hides items from other categories; show them all so
+    // the injected tile is drawn whatever filter the till last used.
+    if (typeof currentFilter !== 'undefined' && currentFilter !== 'all') currentFilter = 'all';
+  };
 
-  const tile = [...document.querySelectorAll('#menu-grid .menu-item')]
-    .find(t => t.textContent.includes('Chooser Check'));
-  if (!tile) { restore(); return ['the size tile is not on the menu grid']; }
+  // The app may still be finishing its own boot (last-tab restore, first menu
+  // paint), which can hide the till again. Wait until the injected tile is
+  // really drawn and can take focus, instead of assuming one render is enough.
+  let tile = null;
+  const tileDeadline = Date.now() + 20000;
+  while (Date.now() < tileDeadline) {
+    showTill();
+    menuItems = menuItems.filter(i => i.id !== item.id);
+    menuItems.push(item);
+    renderMenu();
+    tile = [...document.querySelectorAll('#menu-grid .menu-item')]
+      .find(t => t.textContent.includes('Chooser Check'));
+    if (tile && tile.getClientRects().length) break;
+    tile = null;
+    await new Promise(r => setTimeout(r, 200));
+  }
+  if (!tile) {
+    const grid = document.getElementById('menu-grid');
+    const detail = 'menuItems: ' + (typeof menuItems !== 'undefined' ? menuItems.length : 'undefined') +
+      '; has the item: ' + (typeof menuItems !== 'undefined' && menuItems.some(i => i.id === item.id)) +
+      '; filter: ' + (typeof currentFilter !== 'undefined' ? currentFilter : 'undefined') +
+      '; search: ' + JSON.stringify((document.getElementById('menu-search') || {}).value || '') +
+      '; grid children: ' + (grid ? grid.children.length : 'no grid') +
+      '; grid text: ' + JSON.stringify(grid ? String(grid.textContent).slice(0, 60) : '') +
+      '; grid shown: ' + (grid ? grid.getClientRects().length > 0 : false) +
+      '; till shown: ' + ((document.getElementById('pos-tab') || {}).getClientRects ? document.getElementById('pos-tab').getClientRects().length > 0 : false);
+    restore();
+    return ['the size tile is not on the menu grid (' + detail + ')'];
+  }
   tile.focus();
+  if (document.activeElement !== tile) { restore(); return ['the size tile cannot take focus']; }
   tile.click();
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
@@ -186,10 +222,24 @@ const VARIANT_CHOOSER_PROBE = `(async () => {
   const owner = hit && hit.closest ? hit.closest('.modal') : null;
   if (!owner || owner.id !== 'menu-variant-modal') issues.push('the chooser does not paint in front of the POS panel');
 
+  const who = el => !el ? 'nothing' : (el.id ? '#' + el.id : (el.className ? el.tagName + '.' + String(el.className).split(' ')[0] : el.tagName));
+  const focusBefore = who(document.activeElement);
+  const stack = (ModalManager.openModals || []).filter(m => m.id === 'menu-variant-modal');
+  const onCloseReady = stack.some(m => m.options && typeof m.options.onClose === 'function');
+  const triggerIsTile = typeof variantChooserTrigger !== 'undefined' && variantChooserTrigger === tile;
+  const reachable = !!(tile.getClientRects().length);
   closeVariantChooser();
   await new Promise(r => requestAnimationFrame(() => r()));
   if (ModalManager.isOpen('menu-variant-modal')) issues.push('the chooser stayed open after closing it');
-  if (document.activeElement !== tile) issues.push('focus did not return to the tile after closing the chooser');
+  if (document.activeElement !== tile) {
+    issues.push('focus did not return to the tile after closing the chooser (focus on the option: ' +
+      focusBefore + '; focus after close: ' + who(document.activeElement) +
+      '; tile still in the page: ' + document.contains(tile) +
+      '; tile rendered: ' + reachable +
+      '; trigger was the tile: ' + triggerIsTile +
+      '; onClose registered: ' + onCloseReady +
+      '; chooser stack entries: ' + stack.length + ')');
+  }
 
   restore();
   return issues;

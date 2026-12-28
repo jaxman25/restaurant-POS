@@ -91,7 +91,6 @@ async function waitForCdp() {
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Page.navigate', { url: APP_URL + '/' });
-    await sleep(6000);
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 
     const evaluate = async expression => {
@@ -103,6 +102,31 @@ async function waitForCdp() {
       if (exceptionDetails) throw new Error(exceptionDetails.text);
       return result.value;
     };
+
+    // Wait on the state each step needs, never on a fixed delay: under load the
+    // page can take much longer than a few seconds to paint its controls.
+    const waitUntil = async (expression, timeoutMs = 90000, intervalMs = 250) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        try {
+          if (await evaluate(expression)) return true;
+        } catch { /* the page is still loading */ }
+        await sleep(intervalMs);
+      }
+      return false;
+    };
+
+    // The keypad is server-rendered; its inline onclick needs the login script
+    // to be loaded before a click does anything.
+    const keypadReady = await waitUntil(
+      "(() => { const keys = document.querySelectorAll('.pin-btn'); return keys.length >= 10 && !!document.querySelector('.login-btn') && typeof addPin === 'function' && typeof login === 'function'; })()",
+      90000,
+    );
+    if (!keypadReady) {
+      console.error('The login keypad never appeared, so the check cannot sign in.');
+      process.exitCode = 2;
+      return;
+    }
 
     const tapped = await evaluate(`(() => {
       const digits = ${JSON.stringify(PIN)}.split('');
@@ -118,36 +142,39 @@ async function waitForCdp() {
       process.exitCode = 2;
       return;
     }
-    let booted = false;
-    for (let i = 0; i < 120; i++) {
-      await sleep(250);
-      booted = await evaluate(`(() => {
-        const dash = document.getElementById('dashboard');
-        const signedIn = typeof currentUser !== 'undefined' && !!currentUser;
-        return !!(signedIn && dash && getComputedStyle(dash).display !== 'none');
-      })()`);
-      if (booted) break;
-    }
+    const booted = await waitUntil(`(() => {
+      const dash = document.getElementById('dashboard');
+      const signedIn = typeof currentUser !== 'undefined' && !!currentUser;
+      return !!(signedIn && dash && getComputedStyle(dash).display !== 'none');
+    })()`, 90000);
     if (!booted) {
       const error = await evaluate("document.getElementById('login-error')?.textContent || ''");
-      console.error(`Signing in with LOGIN_PIN=${PIN} did not open the dashboard (${error || 'no error shown'}).`);
+      const pinLen = await evaluate("typeof currentPin !== 'undefined' ? currentPin.length : -1");
+      console.error(`Signing in with LOGIN_PIN=${PIN} did not open the dashboard (login error: ${JSON.stringify(error || 'no error shown')}; PIN digits held: ${pinLen}).`);
       process.exitCode = 2;
       return;
     }
 
+    // Wait for the Reports tab and the controls this check drives, not for a
+    // fixed sleep after login.
+    const reportsReady = `(() => {
+      const tab = document.getElementById('reports-tab');
+      const type = document.getElementById('report-type');
+      const start = document.getElementById('start-date');
+      const end = document.getElementById('end-date');
+      return !!(tab && tab.getClientRects().length && type && start && end);
+    })()`;
     let tabOpen = false;
-    for (let i = 0; i < 20; i++) {
-      await evaluate("switchTab('reports')");
-      await sleep(500);
-      tabOpen = await evaluate("(() => { const t = document.getElementById('reports-tab'); return !!(t && t.getClientRects().length); })()");
-      if (tabOpen) break;
+    for (let i = 0; i < 240 && !tabOpen; i++) {
+      await evaluate("switchTab('reports')").catch(() => {});
+      await sleep(250);
+      tabOpen = await evaluate(reportsReady).catch(() => false);
     }
     if (!tabOpen) {
-      console.error('The Reports tab never became visible.');
+      console.error('The Reports tab never became visible with its filter controls.');
       process.exitCode = 2;
       return;
     }
-    await sleep(1000);
 
     const today = await evaluate(`(() => {
       const d = new Date();
@@ -176,7 +203,8 @@ async function waitForCdp() {
     })()`;
 
     let visible = await evaluate(readRows);
-    for (let i = 0; i < 40 && (visible.missing || (visible.rows && visible.rows.length === 0)); i++) {
+    const rowsDeadline = Date.now() + 30000;
+    while (Date.now() < rowsDeadline && (visible.missing || (visible.rows && visible.rows.length === 0))) {
       await sleep(250);
       visible = await evaluate(readRows);
     }
@@ -204,7 +232,15 @@ async function waitForCdp() {
         rows,
       };
     })()`;
-    const itemSales = await evaluate(readItemSales);
+    const itemSales = await (async () => {
+      let last = await evaluate(readItemSales);
+      const deadline = Date.now() + 15000;
+      while (Date.now() < deadline && !(last.shown && last.rows.length)) {
+        await sleep(250);
+        last = await evaluate(readItemSales);
+      }
+      return last;
+    })();
     const withVariant = itemSales.rows.filter(r => r.variant && r.variant !== '—');
     // The Excel and PDF files are HTML, and the shared escaper writes "/" as
     // an entity. Read them as text before looking for a size label.
@@ -276,13 +312,11 @@ async function waitForCdp() {
       );
       if (!btn) return { error: 'button not found' };
       btn.click();
-      for (let i = 0; i < 50; i++) {
+      // Poll for the export output instead of assuming it is ready: the PDF
+      // path awaits a restaurant-info fetch, so it can take a while under load.
+      for (let i = 0; i < 200; i++) {
         if (window.__lastBlob || window.__lastPrint || window.__notifications.length) break;
         await new Promise(r => setTimeout(r, 100));
-      }
-      // Give PDF async restaurant-info fetch a moment to finish.
-      if (!window.__lastBlob && !window.__lastPrint && !window.__notifications.length) {
-        await new Promise(r => setTimeout(r, 1000));
       }
       if (window.__lastBlob) {
         return {
@@ -377,7 +411,8 @@ async function waitForCdp() {
       })()`);
       await evaluate('generateReport()');
       let empty = { empty: false };
-      for (let i = 0; i < 40; i++) {
+      const emptyDeadline = Date.now() + 30000;
+      while (Date.now() < emptyDeadline) {
         await sleep(250);
         empty = await evaluate(`(() => {
           const body = document.getElementById('report-table-body');

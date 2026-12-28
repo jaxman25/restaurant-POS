@@ -240,7 +240,19 @@ const MENU_PROBE = `(() => {
     await evaluate("document.getElementById('main-sidebar').classList.add('collapsed')");
     await waitFor("(() => { const n=document.querySelector('.nav-item'); return !!n && n.getBoundingClientRect().height === 44; })()", 15000);
     await reveal();
-    const navBox = await evaluate("(() => { const n=document.querySelector('.nav-item'); if(!n) return null; const r=n.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })()");
+    // Measure only once the item is drawn: reveal() and the app's own boot can
+    // leave it at zero size for a moment, and a zero box is not a layout answer.
+    const navBox = await (async () => {
+      let box = null;
+      const deadline = Date.now() + 15000;
+      while (Date.now() < deadline) {
+        box = await evaluate("(() => { const n=document.querySelector('.nav-item'); if(!n) return null; const r=n.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })()");
+        if (box && box[0] > 0 && box[1] > 0) return box;
+        await reveal();
+        await sleep(250);
+      }
+      return box;
+    })();
     if (!navBox || navBox[0] < 40 || navBox[0] > 48 || navBox[1] !== 44) {
       failures.push('collapsed nav item is ' + JSON.stringify(navBox) + ', expected ~44x44');
     }

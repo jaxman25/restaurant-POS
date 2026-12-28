@@ -48,9 +48,23 @@ if (files.length === 0) {
   process.exit(2);
 }
 
+// A small pause between checks so the single worker (Chrome and the app) has
+// time to settle before the next check starts. The checks themselves wait on
+// conditions; this is only breathing room.
+const GAP_MS = 1000;
+const pause = ms => {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+    const until = Date.now() + ms;
+    while (Date.now() < until) { /* fallback busy wait */ }
+  }
+};
+
 const here = __dirname;
 const results = [];
-for (const file of files) {
+for (const [index, file] of files.entries()) {
+  if (index > 0) pause(GAP_MS);
   const started = Date.now();
   console.log(`\n=== ${file} ===`);
   const run = spawnSync(process.execPath, [path.join(here, file)], {
@@ -60,6 +74,7 @@ for (const file of files) {
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   results.push({ file, status: run.status, seconds });
 }
+pause(GAP_MS);
 
 console.log('\n=== summary ===');
 let failed = 0;

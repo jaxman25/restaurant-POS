@@ -134,6 +134,28 @@ const PROBE = `(() => {
   };
 })()`;
 
+// The panel must be laid out before it is measured. Under load the browser
+// can report zero sizes for a moment after a render or a viewport change.
+const LAYOUT_READY = `(() => {
+  const panel = document.querySelector('#pos-tab .pos-cart');
+  if (!panel) return false;
+  const tools = panel.querySelector('.customer-section');
+  const add = tools && tools.querySelector('.customer-search-toggle');
+  const occupied = tools && tools.querySelector('#manage-occupied-tables-btn');
+  const items = panel.querySelector('#cart-items');
+  const summary = panel.querySelector(':scope > .cart-summary');
+  const actions = panel.querySelector(':scope > .cart-actions');
+  const header = panel.querySelector(':scope > h2');
+  if (!tools || !add || !occupied || !items || !summary || !actions || !header) return false;
+  const size = el => el.getBoundingClientRect();
+  const p = size(panel);
+  return p.width > 0 && p.height > 0
+    && size(header).height > 0 && size(tools).height > 0
+    && size(add).height > 0 && size(occupied).height > 0
+    && size(items).height > 0 && size(summary).height > 0
+    && size(actions).height > 0;
+})()`;
+
 function validate(probe, width, state, failures) {
   const label = `${width}px ${state}`;
   if (!probe || probe.missing) {
@@ -328,6 +350,14 @@ function validate(probe, width, state, failures) {
     await reveal();
 
     const failures = [];
+    const measure = async (width, state) => {
+      const ready = await waitFor(LAYOUT_READY, 15000);
+      if (!ready) {
+        failures.push(`${width}px ${state}: the POS panel never laid out (a control stayed at zero size)`);
+        return;
+      }
+      validate(await evaluate(PROBE), width, state, failures);
+    };
     for (const width of SIZES) {
       await send('Emulation.setDeviceMetricsOverride', {
         width,
@@ -336,19 +366,17 @@ function validate(probe, width, state, failures) {
         mobile: false,
       });
       await reveal();
-      await sleep(250);
+      await waitFor(LAYOUT_READY, 15000);
 
       // Empty cart: big drop-zone, pinned totals and actions.
       await evaluate("(() => { cart = []; selectedCustomer = null; renderCart(); document.getElementById('checkout-btn').disabled = true; return true; })()");
       await reveal();
-      await sleep(150);
-      validate(await evaluate(PROBE), width, 'empty', failures);
+      await measure(width, 'empty');
 
       // One item: placeholder goes away, structure stays.
       await evaluate("(() => { cart = [{ id: 900001, name: 'Layout Test Item', price: 250, category: 'Mains' }]; renderCart(); return true; })()");
       await reveal();
-      await sleep(150);
-      validate(await evaluate(PROBE), width, 'one', failures);
+      await measure(width, 'one');
 
       // Two sizes of one item: separate lines, each label wraps inside the panel.
       await evaluate(`(() => {
@@ -360,19 +388,25 @@ function validate(probe, width, state, failures) {
         return true;
       })()`);
       await reveal();
-      await sleep(150);
-      validate(await evaluate(PROBE), width, 'variants', failures);
+      await measure(width, 'variants');
 
       // Many items: the list scrolls internally, totals/actions do not move.
       await evaluate(`(() => {
         cart = Array.from({ length: 20 }, (_, i) => ({ id: 910000 + i, name: 'Layout Item ' + (i + 1), price: 100 + i, category: 'Mains' }));
         renderCart();
-        const items = document.getElementById('cart-items');
-        if (items) items.scrollTop = items.scrollHeight;
         return true;
       })()`);
       await reveal();
-      await sleep(150);
+      if (await waitFor(LAYOUT_READY, 15000)) {
+        // Scroll only after the panel is sized: a scrollTop set before that has
+        // no effect, so wait until the items area really moved.
+        const scrollDeadline = Date.now() + 5000;
+        while (Date.now() < scrollDeadline) {
+          const moved = await evaluate("(() => { const items = document.getElementById('cart-items'); if (!items) return false; items.scrollTop = items.scrollHeight; return items.scrollTop > 0; })()");
+          if (moved) break;
+          await sleep(100);
+        }
+      }
       validate(await evaluate(PROBE), width, 'many', failures);
     }
 
