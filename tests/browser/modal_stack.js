@@ -51,6 +51,7 @@ const PAIRS = [
   ['kitchen-stations-modal', 'delete-confirm-modal'],
   ['menu-management-modal', 'menu-item-stations-modal'],
   ['menu-management-modal', 'menu-item-variants-modal'],
+  ['menu-management-modal', 'menu-item-components-modal'],
   // Quick Add is a child of Manage Recipe: the recipe modal must stay open
   // behind it, not be replaced by it.
   ['recipe-management-modal', 'quick-add-ingredient-modal'],

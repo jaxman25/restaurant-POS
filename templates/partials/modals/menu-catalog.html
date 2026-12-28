@@ -57,6 +57,22 @@
                         </div>
                     </div>
 
+                    <!-- Combo parts (optional) -->
+                    <div class="combo-parts-editor" id="new-item-components-section" style="margin-top: 15px; padding: 15px; background: var(--color-surface-subtle); border-radius: 8px;">
+                        <h5 style="margin: 0 0 6px 0; color: var(--color-text-strong);">
+                            <i class="fas fa-box-open"></i> <span data-i18n="comboParts">Combo parts</span>
+                        </h5>
+                        <p class="input-hint" style="margin: 0 0 10px 0;" data-i18n="comboPartsHint">A combo is sold at one price. Its parts come off their own recipes.</p>
+                        <div id="new-item-components-rows" class="variant-editor-rows"></div>
+                        <div id="new-item-components-empty" class="input-hint">No parts yet.</div>
+                        <div style="margin-top: 10px;">
+                            <button type="button" class="btn-sm btn-secondary" id="add-new-item-part-btn" onclick="addNewItemComponentRow()" aria-label="Add a part to this combo">
+                                <i class="fas fa-plus"></i> <span data-i18n="addPart">Add part</span>
+                            </button>
+                        </div>
+                        <p class="input-hint" id="new-item-components-summary" aria-live="polite" style="margin: 10px 0 0 0;"></p>
+                    </div>
+
                     <!-- Recipe Ingredients Section (NEW) -->
                     <div class="recipe-section" id="new-item-recipe-section" style="margin-top: 15px; padding: 15px; background: var(--color-surface-subtle); border-radius: 8px;">
                         <h5 style="margin: 0 0 10px 0; color: var(--color-text-strong);">
@@ -136,6 +152,7 @@
                         <option value="">Loading stations...</option>
                     </select>
                     <small class="input-hint">The first version routes each item to one station.</small>
+                    <small class="input-hint" id="menu-item-stations-combo-hint" style="display: none;" data-i18n="comboStationsHint">Stations come from the parts.</small>
                 </div>
             </div>
             <div class="modal-footer">
@@ -157,6 +174,7 @@
             <div class="modal-body">
                 <p class="input-hint" style="margin: 0 0 12px 0;" id="menu-item-variants-name"></p>
                 <input type="hidden" id="menu-item-variants-id">
+                <p class="input-hint" id="menu-item-variants-combo-hint" style="display: none;" data-i18n="comboSizeHint">Sizes change the price only; the parts stay the same.</p>
                 <div id="menu-item-variants-rows" class="variant-editor-rows"></div>
                 <div id="menu-item-variants-empty" class="empty-state empty-state--compact" style="display: none;">
                     <span data-i18n="noVariants">No variants. This item sells as one item.</span>
@@ -170,6 +188,42 @@
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closeMenuItemVariantsModal()" data-i18n="cancel">Cancel</button>
                 <button class="btn btn-primary" onclick="saveMenuItemVariants()" id="save-menu-item-variants-btn" title="Save the whole size list for this item">
+                    <i class="fas fa-save"></i> <span data-i18n="saveChanges">Save Changes</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Menu Item Combo Parts Modal (child of Menu Management) -->
+    <div id="menu-item-components-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="menu-item-components-title">
+        <div class="modal-content" style="max-width: 720px;">
+            <div class="modal-header">
+                <h3 id="menu-item-components-title"><i class="fas fa-box-open"></i> <span data-i18n="comboParts">Combo parts</span></h3>
+                <button class="close" onclick="closeMenuItemComponentsModal()" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="input-hint" style="margin: 0 0 12px 0;" id="menu-item-components-name"></p>
+                <input type="hidden" id="menu-item-components-id">
+                <p class="input-hint" style="margin: 0 0 12px 0;" data-i18n="comboUsesComponentRecipes">A combo uses its components' recipes.</p>
+                <div id="menu-item-components-rows" class="variant-editor-rows"></div>
+                <div id="menu-item-components-empty" class="empty-state empty-state--compact" style="display: none;">
+                    <span data-i18n="noComboParts">No parts yet.</span>
+                </div>
+                <div style="margin-top: 10px;">
+                    <button type="button" class="btn-sm btn-secondary" id="add-menu-item-part-btn" onclick="addMenuItemComponentRow()" aria-label="Add a part to this combo">
+                        <i class="fas fa-plus"></i> <span data-i18n="addPart">Add part</span>
+                    </button>
+                </div>
+                <div class="form-group" style="margin-top: 15px;">
+                    <label for="menu-item-combo-price" data-i18n="comboPrice">Combo price</label>
+                    <input type="number" id="menu-item-combo-price" class="form-control" readonly aria-readonly="true" step="0.01" min="0" title="The combo price is the item price">
+                    <small class="input-hint" data-i18n="comboPriceHint">The combo price is the item price. Change it in the add form, or per size in the Sizes dialog.</small>
+                </div>
+                <p class="input-hint" id="menu-item-components-summary" aria-live="polite" style="margin: 8px 0 0 0;"></p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeMenuItemComponentsModal()" data-i18n="cancel">Cancel</button>
+                <button class="btn btn-primary" onclick="saveMenuItemComponents()" id="save-menu-item-components-btn" title="Save the whole part list for this combo">
                     <i class="fas fa-save"></i> <span data-i18n="saveChanges">Save Changes</span>
                 </button>
             </div>

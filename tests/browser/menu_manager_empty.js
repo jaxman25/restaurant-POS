@@ -151,6 +151,7 @@ async function waitForCdp() {
       return {
         count: items.length,
         withVariants: items.filter(i => Array.isArray(i.variants) && i.variants.length > 0).length,
+        withParts: items.filter(i => i.has_components).length,
       };
     })()`);
     const itemCount = apiState.count;
@@ -166,6 +167,8 @@ async function waitForCdp() {
       return {
         rows: rows.length,
         rowsWithoutVariantsButton: rows.filter(r => !r.querySelector('.menu-variants-btn')).length,
+        rowsWithoutPartsButton: rows.filter(r => !r.querySelector('.menu-components-btn')).length,
+        rowsWithPartsBadge: rows.filter(r => r.querySelector('.menu-combo-badge')).length,
         badges: rows.filter(r => r.querySelector('.menu-variant-badge')).length,
         stuck: /Loading menu items/i.test(list.textContent || ''),
         placeholder: placeholder ? {
@@ -191,6 +194,13 @@ async function waitForCdp() {
       if (state.stuck) failures.push('the list is still showing "Loading menu items..." after 10s');
       if (state.rowsWithoutVariantsButton > 0) {
         failures.push(state.rowsWithoutVariantsButton + ' menu row(s) have no Variants button');
+      }
+      // Every row offers Parts, and only a combo row shows the combo badge.
+      if (state.rowsWithoutPartsButton > 0) {
+        failures.push(state.rowsWithoutPartsButton + ' menu row(s) have no Parts button');
+      }
+      if (state.rowsWithPartsBadge !== apiState.withParts) {
+        failures.push(`${apiState.withParts} item(s) have parts but ${state.rowsWithPartsBadge} row(s) show a combo badge`);
       }
       // A row that has sizes must say so, with a badge next to its name.
       if (apiState.withVariants > 0 && state.badges < apiState.withVariants) {

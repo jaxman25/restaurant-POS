@@ -2498,6 +2498,25 @@ async function addMenuItemWithRecipe() {
     return;
   }
 
+  // Combo parts are optional. A combo is sold at one price, and its sizes may
+  // change the price only, so a part forces the size multiplier to stay 1.
+  const componentRows = typeof readNewItemComponents === "function" ? readNewItemComponents() : [];
+  if (componentRows.length > 0) {
+    const componentError = validateComponentRows(componentRows);
+    if (componentError) {
+      showNotification(componentError, "error");
+      return;
+    }
+    const badMultiplier = variantRows.some((row) => {
+      const multiplier = row.multiplier === "" ? 1 : Number(row.multiplier);
+      return multiplier !== 1;
+    });
+    if (badMultiplier) {
+      showNotification(__("comboSizeMultiplier"), "error");
+      return;
+    }
+  }
+
   const stationSelect = document.getElementById("new-menu-station");
   const stationId = stationSelect && stationSelect.value ? parseInt(stationSelect.value, 10) : null;
 
@@ -2513,8 +2532,16 @@ async function addMenuItemWithRecipe() {
       payload.variants = variantRows.map((row) => ({
         name: row.name,
         price: Number(row.price),
-        recipe_multiplier: row.multiplier === "" ? 1 : Number(row.multiplier),
+        recipe_multiplier: componentRows.length > 0
+          ? 1
+          : row.multiplier === "" ? 1 : Number(row.multiplier),
         is_active: row.is_active,
+      }));
+    }
+    if (componentRows.length > 0) {
+      payload.components = componentRows.map((row) => ({
+        component_item_id: Number(row.component_item_id),
+        quantity: Number(row.quantity),
       }));
     }
 
@@ -2564,6 +2591,7 @@ async function addMenuItemWithRecipe() {
     document.getElementById("new-menu-price").value = "";
     document.getElementById("new-menu-category").value = "Mains";
     if (typeof clearNewItemVariants === "function") clearNewItemVariants();
+    if (typeof clearNewItemComponents === "function") clearNewItemComponents();
     window.tempNewItemIngredients = [];
     renderTempIngredients();
     if (typeof populateNewMenuItemStationSelect === "function") {

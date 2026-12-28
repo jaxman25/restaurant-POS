@@ -35,6 +35,7 @@ const CHECKS = [
   'kds_station_tabs.js',
   'kds_timer.js',
   'combos_kitchen.js',
+  'combos_manager.js',
   'sidebar_collapsed.js',
   'pos_cart_layout.js',
   'menu_variants_pos.js',

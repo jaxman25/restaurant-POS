@@ -345,6 +345,79 @@ const MPESA_PROBE = `(() => {
   return issues;
 })()`;
 
+// Every field and button the combo parts editor adds must have a name: the
+// part select and its quantity are dynamic rows, and the dialog is opened from
+// the menu list, so they only exist here.
+const COMBO_FORM_PROBE = `(async () => {
+  const issues = [];
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const named = (el) => {
+    if (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title')) return true;
+    if (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) return true;
+    return !!el.closest('label');
+  };
+  const describe = (el) => el.tagName.toLowerCase() +
+    (el.id ? '#' + el.id : '') +
+    (el.className && typeof el.className === 'string' && el.className.trim()
+      ? '.' + el.className.trim().split(/\\s+/)[0] : '');
+  const buttonName = (el) => (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '').trim();
+
+  const check = (root, label) => {
+    if (!root) return;
+    root.querySelectorAll('input:not([type="hidden"]), select').forEach(el => {
+      if (!named(el)) issues.push(label + ': ' + describe(el) + ' has no label');
+    });
+    root.querySelectorAll('button').forEach(el => {
+      if (!buttonName(el)) issues.push(label + ': ' + describe(el) + ' has no name');
+    });
+  };
+
+  try {
+    const menuModal = document.getElementById('menu-management-modal');
+    if (!menuModal) return ['menu-management-modal is missing'];
+    menuModal.style.display = 'flex';
+    if (typeof addNewItemComponentRow !== 'function') {
+      issues.push('addNewItemComponentRow is missing');
+    } else {
+      addNewItemComponentRow();
+      await sleep(100);
+      const section = document.getElementById('new-item-components-section');
+      check(section, 'add form parts');
+      if (!section || !section.querySelector('[data-component-row]')) {
+        issues.push('the add form did not add a part row to check');
+      }
+    }
+
+    const plain = (Array.isArray(menuItems) ? menuItems : []).find(item => !item.has_components);
+    if (plain && typeof openMenuItemComponents === 'function') {
+      await openMenuItemComponents(plain.id, plain.name);
+      await sleep(200);
+      const dialog = document.getElementById('menu-item-components-modal');
+      if (!dialog || getComputedStyle(dialog).display === 'none') {
+        issues.push('the Parts dialog did not open for the label check');
+      } else {
+        if (typeof addMenuItemComponentRow === 'function') {
+          addMenuItemComponentRow();
+          await sleep(100);
+        }
+        check(dialog, 'parts dialog');
+        const price = document.getElementById('menu-item-combo-price');
+        if (price && !named(price)) issues.push('parts dialog: the combo price field has no label');
+        if (typeof ModalManager !== 'undefined') ModalManager.close('menu-item-components-modal');
+        else dialog.style.display = 'none';
+      }
+    }
+
+    if (typeof clearNewItemComponents === 'function') clearNewItemComponents();
+    menuModal.style.display = 'none';
+    return issues;
+  } catch (error) {
+    try { document.getElementById('menu-management-modal').style.display = 'none'; } catch (e) {}
+    issues.push('parts label probe error: ' + error.message);
+    return issues;
+  }
+})()`;
+
 const I18N_PROBE = `(() => {
   const langs = Object.keys(languageData);
   const en = Object.keys(languageData.en);
@@ -568,6 +641,10 @@ const I18N_PROBE = `(() => {
     })()`);
     if (!mpesaSetup.buttonShown) failures.push('M-Pesa setup: button did not show for an enabled branch');
     if (!mpesaSetup.gridHasMpesa) failures.push('M-Pesa setup: grid did not get the has-mpesa class');
+
+    // ---- combo parts labels --------------------------------------------
+    const comboIssues = await evaluate(COMBO_FORM_PROBE);
+    for (const issue of comboIssues || []) failures.push(issue);
 
     // ---- modals per width --------------------------------------------
     const modalRows = [];

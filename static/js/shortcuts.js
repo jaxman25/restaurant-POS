@@ -170,6 +170,7 @@
           "edit-kitchen-station-modal": "closeEditKitchenStationModal",
           "menu-item-stations-modal": "closeMenuItemStationsModal",
           "menu-item-variants-modal": "closeMenuItemVariantsModal",
+          "menu-item-components-modal": "closeMenuItemComponentsModal",
           "recipe-management-modal": "closeRecipeManagementModal",
         };
         const fnName = closeMap[id];

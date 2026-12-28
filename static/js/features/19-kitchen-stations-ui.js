@@ -364,6 +364,9 @@ async function openMenuItemStations(itemId, itemName) {
     stations,
     current ? current.id : (stations.find((s) => s.is_default) || stations[0]).id,
   );
+  // A combo has no station of its own: its parts keep theirs.
+  const comboHint = document.getElementById("menu-item-stations-combo-hint");
+  if (comboHint) comboHint.style.display = item && item.has_components ? "" : "none";
   ModalManager.open("menu-item-stations-modal");
 }
 

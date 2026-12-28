@@ -103,6 +103,9 @@ const PROBE = `(async () => {
     }
     if (!row.querySelector('.menu-stations-btn')) issues.push('the item row has no Stations button');
     if (!row.querySelector('.menu-variants-btn')) issues.push('the item row has no Variants button');
+    if (!row.querySelector('.menu-components-btn')) issues.push('the item row has no Parts button');
+    if (!row.querySelector('.recipe-menu-item-btn')) issues.push('a plain item row lost its Recipe button');
+    if (row.querySelector('.menu-combo-badge')) issues.push('a plain item row shows a combo badge');
     if (!row.querySelector('.menu-station-chip')) issues.push('the item row has no station chip');
 
     row.querySelector('.menu-stations-btn').click();

@@ -493,6 +493,21 @@ function displayMenuItems(items) {
       ? '<span class="badge-success"><i class="fas fa-check"></i> Recipe Ready</span>'
       : '<span class="badge-warning"><i class="fas fa-exclamation-triangle"></i> No Recipe</span>';
 
+    // A combo is an item that owns part rows. It has no recipe of its own, so
+    // the recipe badge says nothing useful: a neutral part count replaces it.
+    const isCombo = !!item.has_components;
+    const comboParts = Array.isArray(item.components) ? item.components : [];
+    const comboBadge = isCombo
+      ? `<span class="menu-combo-badge" title="This item is a combo"><i class="fas fa-box-open"></i> ${escapeHtml(
+          __("combo"),
+        )} \u00b7 ${escapeHtml(
+          __(comboParts.length === 1 ? "comboPartOne" : "comboPartsCount").replace(
+            "{count}",
+            comboParts.length,
+          ),
+        )}</span>`
+      : "";
+
     // Two lines inside one row: the name with its badges, then the meta chips.
     // The price and the four buttons sit in one group, so nothing clips.
     html += `<div class="menu-item-row" data-item-id="${item.id}">`;
@@ -501,8 +516,9 @@ function displayMenuItems(items) {
     html += '<div class="menu-item-text">';
     html += '<div class="menu-item-title">';
     html += `<span class="menu-item-name">${safeName}</span>`;
-    html += recipeBadge;
+    if (!isCombo) html += recipeBadge;
     html += variantBadge;
+    html += comboBadge;
     html += "</div>";
     html += '<div class="menu-item-meta">';
     html += `<span class="menu-item-category">${safeCategory}</span>`;
@@ -524,12 +540,18 @@ function displayMenuItems(items) {
     html += `<button class="btn-sm btn-secondary menu-variants-btn" data-variants-item-id="${item.id}" data-variants-item-name="${safeName}" title="Add or change the sizes of this item">`;
     html += '<i class="fas fa-layer-group"></i> <span data-i18n="variants">Variants</span>';
     html += "</button>";
+    html += `<button class="btn-sm btn-secondary menu-components-btn" data-components-item-id="${item.id}" data-components-item-name="${safeName}" title="Choose the parts of this combo" aria-label="Choose the parts of ${safeName}">`;
+    html += `<i class="fas fa-box-open"></i> <span data-i18n="comboParts">${escapeHtml(__("comboParts"))}</span>`;
+    html += "</button>";
     html += `<button class="btn-sm btn-secondary menu-stations-btn" data-stations-item-id="${item.id}" data-stations-item-name="${safeName}" title="Choose the station that prepares this item">`;
     html += '<i class="fas fa-fire"></i> Stations';
     html += "</button>";
-    html += `<button class="btn-sm btn-info recipe-menu-item-btn" data-recipe-item-id="${item.id}" data-recipe-item-name="${safeName}" title="Manage Recipe">`;
-    html += '<i class="fas fa-list-ul"></i> Recipe';
-    html += "</button>";
+    // A combo has no recipe of its own: its parts carry theirs.
+    if (!isCombo) {
+      html += `<button class="btn-sm btn-info recipe-menu-item-btn" data-recipe-item-id="${item.id}" data-recipe-item-name="${safeName}" title="Manage Recipe">`;
+      html += '<i class="fas fa-list-ul"></i> Recipe';
+      html += "</button>";
+    }
     html += `<button class="delete-menu-item-btn" data-delete-item-id="${item.id}" data-item-name="${safeName}" aria-label="Delete ${safeName}">`;
     html += '<i class="fas fa-trash"></i>';
     html += "</button>";
@@ -561,6 +583,11 @@ function displayMenuItems(items) {
   variantButtons.forEach((btn) => {
     btn.removeEventListener("click", handleMenuItemVariantsButtonClick);
     btn.addEventListener("click", handleMenuItemVariantsButtonClick);
+  });
+  const componentButtons = list.querySelectorAll(".menu-components-btn");
+  componentButtons.forEach((btn) => {
+    btn.removeEventListener("click", handleMenuItemComponentsButtonClick);
+    btn.addEventListener("click", handleMenuItemComponentsButtonClick);
   });
 }
 
@@ -626,6 +653,317 @@ function handleDeleteClick(event) {
   }
 }
 
+// ===== Menu item combo parts editor =====
+// Shared by the Add New Menu Item form (scope "new") and the Parts dialog
+// (scope "dialog"). A part is a plain menu item of this branch: a combo cannot
+// contain another combo, and the API checks the same rules again.
+const MAX_MENU_COMPONENTS = 20;
+// True while the Variants dialog edits a combo: the multiplier is fixed at 1.
+let menuItemVariantsComboMode = false;
+
+function componentScopeContainers(scope) {
+  const isDialog = scope === "dialog";
+  return {
+    rows: document.getElementById(isDialog ? "menu-item-components-rows" : "new-item-components-rows"),
+    empty: document.getElementById(isDialog ? "menu-item-components-empty" : "new-item-components-empty"),
+    summary: document.getElementById(isDialog ? "menu-item-components-summary" : "new-item-components-summary"),
+  };
+}
+
+// Items that may be a part: plain items of this branch. A combo is never a
+// part of another combo.
+function componentCandidates(scope) {
+  const ownId = scope === "dialog"
+    ? Number(document.getElementById("menu-item-components-id").value)
+    : null;
+  return (Array.isArray(menuItems) ? menuItems : []).filter(
+    (item) =>
+      !item.has_components &&
+      !(Array.isArray(item.components) && item.components.length) &&
+      Number(item.id) !== ownId,
+  );
+}
+
+function readComponentRows(scope) {
+  const { rows: container } = componentScopeContainers(scope);
+  if (!container) return [];
+  return [...container.querySelectorAll("[data-component-row]")].map((rowEl) => {
+    const item = rowEl.querySelector('[data-component-field="item"]');
+    const quantity = rowEl.querySelector('[data-component-field="quantity"]');
+    return {
+      component_item_id: item && item.value ? Number(item.value) : null,
+      quantity: quantity ? quantity.value.trim() : "1",
+    };
+  });
+}
+
+// Same rules and wording as the server (_clean_components), checked here first.
+function validateComponentRows(rows) {
+  if (rows.length > MAX_MENU_COMPONENTS) {
+    return `Too many components (maximum ${MAX_MENU_COMPONENTS})`;
+  }
+  const seen = new Set();
+  for (const row of rows) {
+    if (!row.component_item_id) return "Choose a part item for every row";
+    if (seen.has(row.component_item_id)) return "A component can appear only once";
+    seen.add(row.component_item_id);
+    const quantity = Number(row.quantity);
+    if (row.quantity === "" || !isFinite(quantity) || quantity <= 0) {
+      return "Component quantity must be greater than zero";
+    }
+    if (quantity > 99) return "Component quantity must be 99 or less";
+  }
+  return null;
+}
+
+function componentRowHtml(row, scope) {
+  const candidates = componentCandidates(scope);
+  const selected = row.component_item_id ? Number(row.component_item_id) : null;
+  const options = ['<option value="">-- Select item --</option>'].concat(
+    candidates.map((item) => {
+      const chosen = selected === Number(item.id) ? " selected" : "";
+      return `<option value="${item.id}"${chosen}>${escapeHtml(item.name)}</option>`;
+    }),
+  ).join("");
+  const quantity = row.quantity === undefined || row.quantity === null || row.quantity === ""
+    ? "1"
+    : escapeHtml(String(row.quantity));
+  return `
+    <div class="variant-editor-row combo-part-row" data-component-row data-component-scope="${scope}">
+      <div class="variant-editor-fields">
+        <label class="variant-editor-field variant-editor-field--name">
+          <span class="variant-editor-label">${escapeHtml(__("partItem"))}</span>
+          <select class="form-control" data-component-field="item" aria-label="${escapeHtml(__("partItem"))}">${options}</select>
+        </label>
+        <label class="variant-editor-field variant-editor-field--price">
+          <span class="variant-editor-label">${escapeHtml(__("partQuantity"))}</span>
+          <input type="number" class="form-control" data-component-field="quantity" step="0.001" min="0.001" max="99" value="${quantity}" aria-label="${escapeHtml(__("partQuantity"))}">
+        </label>
+      </div>
+      <div class="variant-editor-row-side">
+        <div class="variant-editor-order">
+          <button type="button" class="btn-sm btn-secondary" data-component-action="up" aria-label="${escapeHtml(__("variantMoveUp"))}" title="${escapeHtml(__("variantMoveUp"))}"><i class="fas fa-arrow-up"></i></button>
+          <button type="button" class="btn-sm btn-secondary" data-component-action="down" aria-label="${escapeHtml(__("variantMoveDown"))}" title="${escapeHtml(__("variantMoveDown"))}"><i class="fas fa-arrow-down"></i></button>
+          <button type="button" class="btn-sm btn-secondary" data-component-action="remove" aria-label="${escapeHtml(__("comboRemovePart"))}" title="${escapeHtml(__("comboRemovePart"))}"><i class="fas fa-trash"></i></button>
+        </div>
+      </div>
+    </div>`;
+}
+
+// The a-la-carte sum is a hint only: nothing here is ever priced or charged.
+function updateComponentSummary(scope) {
+  const { summary } = componentScopeContainers(scope);
+  if (!summary) return;
+  const rows = readComponentRows(scope);
+  if (!rows.length) {
+    summary.textContent = "";
+    return;
+  }
+  let partsTotal = 0;
+  rows.forEach((row) => {
+    const item = (Array.isArray(menuItems) ? menuItems : []).find(
+      (entry) => Number(entry.id) === Number(row.component_item_id),
+    );
+    const price = item ? Number(item.price) || 0 : 0;
+    partsTotal += price * (Number(row.quantity) || 0);
+  });
+  const priceField = scope === "dialog"
+    ? document.getElementById("menu-item-combo-price")
+    : document.getElementById("new-menu-price");
+  const comboPrice = priceField ? Number(priceField.value) : 0;
+  let text = __("comboPartsCost")
+    .replace("{parts}", formatPrice(partsTotal))
+    .replace("{price}", formatPrice(isFinite(comboPrice) ? comboPrice : 0));
+  const saving = partsTotal - (isFinite(comboPrice) ? comboPrice : 0);
+  if (saving > 0.001) {
+    text += " " + __("comboSaving").replace("{saving}", formatPrice(saving));
+  }
+  summary.textContent = text;
+}
+
+function renderComponentRows(scope, rows) {
+  const { rows: container, empty } = componentScopeContainers(scope);
+  if (!container) return;
+  const list = Array.isArray(rows) ? rows : [];
+  container.innerHTML = list.map((row) => componentRowHtml(row, scope)).join("");
+  container.style.display = list.length ? "" : "none";
+  if (empty) empty.style.display = list.length ? "none" : "";
+  updateComponentSummary(scope);
+
+  if (!container.dataset.componentWired) {
+    container.dataset.componentWired = "1";
+    container.addEventListener("click", handleComponentRowClick);
+    container.addEventListener("change", (event) => {
+      const field = event.target && event.target.getAttribute("data-component-field");
+      if (field === "item") updateComponentSummary(scope);
+    });
+    container.addEventListener("input", (event) => {
+      const field = event.target && event.target.getAttribute("data-component-field");
+      if (field === "quantity") updateComponentSummary(scope);
+    });
+    // The add form prices the combo in its own price field; typing there moves
+    // the a-la-carte hint with it.
+    if (scope === "new") {
+      const priceField = document.getElementById("new-menu-price");
+      if (priceField && !priceField.dataset.componentWired) {
+        priceField.dataset.componentWired = "1";
+        priceField.addEventListener("input", () => updateComponentSummary("new"));
+      }
+    }
+  }
+}
+
+// One click handler for up / down / remove inside either parts editor.
+function handleComponentRowClick(event) {
+  const button = event.target.closest("[data-component-action]");
+  if (!button) return;
+  event.preventDefault();
+  const rowEl = button.closest("[data-component-row]");
+  if (!rowEl) return;
+  const scope = rowEl.getAttribute("data-component-scope") || "dialog";
+  const action = button.getAttribute("data-component-action");
+  const rows = readComponentRows(scope);
+  const index = [...rowEl.parentElement.querySelectorAll("[data-component-row]")].indexOf(rowEl);
+  if (index < 0) return;
+  if (action === "remove") {
+    rows.splice(index, 1);
+  } else if (action === "up" && index > 0) {
+    [rows[index - 1], rows[index]] = [rows[index], rows[index - 1]];
+  } else if (action === "down" && index < rows.length - 1) {
+    [rows[index + 1], rows[index]] = [rows[index], rows[index + 1]];
+  } else {
+    return;
+  }
+  renderComponentRows(scope, rows);
+}
+
+function addComponentRowToScope(scope) {
+  const existing = readComponentRows(scope);
+  if (existing.length >= MAX_MENU_COMPONENTS) {
+    showNotification(`Too many components (maximum ${MAX_MENU_COMPONENTS})`, "error");
+    return;
+  }
+  existing.push({ component_item_id: null, quantity: "1" });
+  renderComponentRows(scope, existing);
+  const { rows: container } = componentScopeContainers(scope);
+  const last = container && container.querySelector("[data-component-row]:last-child [data-component-field='item']");
+  if (last) last.focus();
+}
+
+function addNewItemComponentRow() {
+  addComponentRowToScope("new");
+}
+
+function addMenuItemComponentRow() {
+  addComponentRowToScope("dialog");
+}
+
+function readNewItemComponents() {
+  return readComponentRows("new");
+}
+
+function clearNewItemComponents() {
+  renderComponentRows("new", []);
+}
+
+async function openMenuItemComponents(itemId, itemName) {
+  const item = (Array.isArray(menuItems) ? menuItems : []).find(
+    (entry) => Number(entry.id) === Number(itemId),
+  );
+  const nameLabel = document.getElementById("menu-item-components-name");
+  if (nameLabel) nameLabel.textContent = itemName || item?.name || "";
+  document.getElementById("menu-item-components-id").value = itemId;
+  const priceField = document.getElementById("menu-item-combo-price");
+  if (priceField) priceField.value = item ? Number(item.price) || 0 : 0;
+
+  // The API spells the fields differently from the editor rows.
+  const savedRows = ((item && item.components) || []).map((row) => ({
+    component_item_id: row.component_item_id,
+    quantity: row.quantity,
+  }));
+  renderComponentRows("dialog", savedRows);
+  ModalManager.open("menu-item-components-modal");
+}
+
+function closeMenuItemComponentsModal() {
+  ModalManager.close("menu-item-components-modal");
+}
+
+async function saveMenuItemComponents() {
+  const itemId = document.getElementById("menu-item-components-id").value;
+  if (!itemId) return;
+  const rows = readComponentRows("dialog");
+  const error = validateComponentRows(rows);
+  if (error) {
+    showNotification(error, "error");
+    return;
+  }
+
+  const payload = rows.map((row) => ({
+    component_item_id: Number(row.component_item_id),
+    quantity: Number(row.quantity),
+  }));
+
+  const button = document.getElementById("save-menu-item-components-btn");
+  const original = button ? button.innerHTML : "";
+  if (button) {
+    button.disabled = true;
+    button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  }
+  try {
+    const response = await fetch(`/api/menu-items/${itemId}/components`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ components: payload }),
+    });
+    const data = await response.json();
+    if (!data.success) {
+      throw new Error(data.error || "Could not save the parts");
+    }
+
+    // Update the cached row so the badge and the Parts button agree without a
+    // reload, then refresh the list and the localStorage copy.
+    if (Array.isArray(menuItems)) {
+      const item = menuItems.find((entry) => Number(entry.id) === Number(itemId));
+      if (item) {
+        item.components = data.components || [];
+        item.has_components = !!data.has_components;
+        if (typeof displayMenuItems === "function") displayMenuItems(menuItems);
+        try {
+          localStorage.setItem("menuItems", JSON.stringify(menuItems));
+        } catch (e) {
+          /* storage can be full or blocked; the list is already updated */
+        }
+      }
+    }
+
+    closeMenuItemComponentsModal();
+    showNotification("Combo parts saved", "success");
+  } catch (error) {
+    showNotification(error.message, "error");
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.innerHTML = original;
+    }
+  }
+}
+
+function handleMenuItemComponentsButtonClick(event) {
+  event.preventDefault();
+  const button = event.currentTarget;
+  const itemId = button.getAttribute("data-components-item-id");
+  const itemName = button.getAttribute("data-components-item-name");
+  if (itemId) openMenuItemComponents(parseInt(itemId, 10), itemName);
+}
+
+window.openMenuItemComponents = openMenuItemComponents;
+window.closeMenuItemComponentsModal = closeMenuItemComponentsModal;
+window.saveMenuItemComponents = saveMenuItemComponents;
+window.addMenuItemComponentRow = addMenuItemComponentRow;
+window.addNewItemComponentRow = addNewItemComponentRow;
+
 // ===== Menu item sizes (variants) editor =====
 // Shared by the Add New Menu Item form (scope "new") and the Variants dialog
 // (scope "dialog"). The API validates the same rules; we check them here first
@@ -689,7 +1027,17 @@ function variantHintFor(scope, multiplier) {
 function variantEditorRowHtml(row, scope) {
   const name = escapeHtml(row.name || "");
   const price = row.price === null || row.price === undefined ? "" : escapeHtml(String(row.price));
-  const multiplier = row.multiplier === null || row.multiplier === undefined ? "1" : escapeHtml(String(row.multiplier));
+  // A combo has no recipe of its own, so a size only changes the price: the
+  // multiplier is fixed at 1 and the API rejects anything else.
+  const comboRow = scope === "dialog" && menuItemVariantsComboMode;
+  const multiplier = comboRow
+    ? "1"
+    : row.multiplier === null || row.multiplier === undefined
+      ? "1"
+      : escapeHtml(String(row.multiplier));
+  const multiplierAttrs = comboRow
+    ? ` readonly aria-readonly="true" aria-label="${escapeHtml(__("variantMultiplier"))}" title="${escapeHtml(__("comboSizeMultiplier"))}"`
+    : ` title="${escapeHtml(__("variantMultiplierHelp"))}"`;
   const idAttr = row.id ? ` data-variant-id="${escapeHtml(String(row.id))}"` : "";
   const active = row.active !== undefined ? row.active : row.is_active;
   const checked = active === false ? "" : " checked";
@@ -706,7 +1054,7 @@ function variantEditorRowHtml(row, scope) {
         </label>
         <label class="variant-editor-field variant-editor-field--multiplier">
           <span class="variant-editor-label">${__("variantMultiplier")}</span>
-          <input type="number" class="form-control" data-variant-field="multiplier" step="0.001" min="0.001" value="${multiplier}" title="${escapeHtml(__("variantMultiplierHelp"))}">
+          <input type="number" class="form-control" data-variant-field="multiplier" step="0.001" min="0.001" value="${multiplier}"${multiplierAttrs}>
         </label>
       </div>
       <div class="variant-editor-row-side">
@@ -753,6 +1101,17 @@ function renderVariantRows(scope, rows) {
 function updateVariantHints(scope) {
   const { rows: container } = variantScopeContainers(scope);
   if (!container) return;
+  if (scope === "dialog" && menuItemVariantsComboMode) {
+    // The size does not touch the parts, so a recipe hint would be wrong.
+    container.querySelectorAll("[data-variant-row]").forEach((rowEl) => {
+      const hint = rowEl.querySelector("[data-variant-hint]");
+      if (hint) {
+        hint.textContent = __("comboSizeHint");
+        hint.classList.remove("is-warning");
+      }
+    });
+    return;
+  }
   container.querySelectorAll("[data-variant-row]").forEach((rowEl) => {
     const input = rowEl.querySelector('[data-variant-field="multiplier"]');
     const hint = rowEl.querySelector("[data-variant-hint]");
@@ -888,6 +1247,9 @@ async function openMenuItemVariants(itemId, itemName) {
     multiplier: variant.recipe_multiplier === undefined ? 1 : variant.recipe_multiplier,
     active: variant.is_active !== false,
   }));
+  menuItemVariantsComboMode = !!(item && item.has_components);
+  const comboHint = document.getElementById("menu-item-variants-combo-hint");
+  if (comboHint) comboHint.style.display = menuItemVariantsComboMode ? "" : "none";
   renderVariantRows("dialog", savedRows);
   ModalManager.open("menu-item-variants-modal");
 
@@ -929,7 +1291,9 @@ async function saveMenuItemVariants() {
     ...(row.id ? { id: Number(row.id) } : {}),
     name: row.name,
     price: Number(row.price),
-    recipe_multiplier: row.multiplier === "" ? 1 : Number(row.multiplier),
+    recipe_multiplier: menuItemVariantsComboMode
+      ? 1
+      : row.multiplier === "" ? 1 : Number(row.multiplier),
     is_active: row.is_active,
   }));
 
