@@ -217,12 +217,65 @@ def _process_order_transaction(data, idempotency_key, conn=None):
             variants_by_id[row['id']] = row
             variants_by_item.setdefault(row['menu_item_id'], []).append(row)
 
+        # Parts for the combos in this order, in one query. A combo is a normal
+        # menu item that owns component rows: it is sold at its own price, its
+        # parts go to the kitchen and each part's recipe comes off stock. The
+        # line stores the part name and its station at sale time, the same rule
+        # a size name follows.
+        cur.execute("""
+            SELECT
+                c.combo_item_id,
+                c.component_item_id,
+                c.quantity,
+                mi.name AS component_name
+            FROM menu_item_components c
+            JOIN menu_items mi ON mi.id = c.component_item_id
+            WHERE c.combo_item_id = ANY(%s) AND c.branch_id = %s
+                  AND mi.branch_id = c.branch_id
+            ORDER BY c.combo_item_id, c.sort_order, c.id
+        """, (list(menu_items_map.keys()), branch_id))
+
+        components_by_item = {}
+        for row in cur.fetchall():
+            components_by_item.setdefault(row['combo_item_id'], []).append(row)
+
+        # Route each line to its kitchen station. A combo has no station of its
+        # own, so the map also carries every part, which is what the expanded
+        # kitchen lines look up. The station code (not the serial id) keys the
+        # station_status map: the station delete guard matches both by code.
+        routed_item_ids = set(menu_items_map.keys())
+        for parts in components_by_item.values():
+            routed_item_ids.update(part['component_item_id'] for part in parts)
+        cur.execute("""
+            SELECT mis.menu_item_id, s.id, s.code, s.name
+            FROM menu_item_stations mis
+            JOIN kitchen_stations s ON s.id = mis.station_id
+            WHERE mis.menu_item_id = ANY(%s) AND s.branch_id = %s AND s.is_active
+        """, (list(routed_item_ids), branch_id))
+        stations_by_item = {
+            row['menu_item_id']: {'id': row['id'], 'code': row['code'], 'name': row['name']}
+            for row in cur.fetchall()
+        }
+
+        cur.execute("""
+            SELECT id, code, name FROM kitchen_stations
+            WHERE branch_id = %s AND is_default
+            ORDER BY id LIMIT 1
+        """, (branch_id,))
+        default_station = cur.fetchone()
+
+        def station_of(menu_item_id):
+            """The station that makes one menu item, else the branch default."""
+            return stations_by_item.get(menu_item_id) or default_station
+
         # Validate all items exist and calculate subtotal
         subtotal_calc = 0
         validated_items = []
         # Recipe units per item, not item counts: a size uses part of the
         # recipe (1/4 kg uses 0.25 of the 1 kg recipe).
         item_units = {}
+        # Flat kitchen lines: real items and the expanded parts of combos.
+        kitchen_lines = []
         
         for item in data.get('items', []):
             menu_item_id = item.get('id')
@@ -299,9 +352,6 @@ def _process_order_transaction(data, idempotency_key, conn=None):
                 price = float(variant['price'])
 
             subtotal_calc += price * quantity
-            item_units[menu_item_id] = round(
-                item_units.get(menu_item_id, 0) + quantity * recipe_multiplier, 3
-            )
 
             line = {
                 'id': menu_item_id,
@@ -310,10 +360,60 @@ def _process_order_transaction(data, idempotency_key, conn=None):
                 'quantity': quantity,
                 'category': db_item['category']
             }
+
+            parts = components_by_item.get(menu_item_id) or []
+            if parts:
+                # A combo is one sale line at one price. It has no station, no
+                # recipe and no stock of its own: the parts carry all three.
+                combo_components = []
+                for part in parts:
+                    part_station = station_of(part['component_item_id'])
+                    combo_components.append({
+                        'id': part['component_item_id'],
+                        'name': part['component_name'],
+                        'quantity': float(part['quantity']),
+                        'station_code': part_station['code'] if part_station else None,
+                        'station_name': (
+                            (part_station.get('name') or part_station['code'])
+                            if part_station else None
+                        ),
+                    })
+                    # Stock comes off each part's own recipe, once per part unit.
+                    # A combo size changes the price only (multiplier 1), so the
+                    # size multiplier never enters this sum.
+                    part_id = part['component_item_id']
+                    item_units[part_id] = round(
+                        item_units.get(part_id, 0)
+                        + quantity * float(part['quantity']),
+                        3,
+                    )
+                line['combo_components'] = combo_components
+            else:
+                item_units[menu_item_id] = round(
+                    item_units.get(menu_item_id, 0) + quantity * recipe_multiplier, 3
+                )
+
             if variant_id is not None:
                 line['variant_id'] = variant_id
                 line['variant_name'] = variant_name
             validated_items.append(line)
+
+            # The kitchen ticket is flat: one entry per dish a station makes.
+            # The combo parent is never an entry, only its parts.
+            if parts:
+                for part in parts:
+                    kitchen_lines.append({
+                        'id': part['component_item_id'],
+                        'name': part['component_name'],
+                        'quantity': quantity * float(part['quantity']),
+                        'combo_name': db_item['name'],
+                        'combo_quantity': quantity,
+                    })
+            else:
+                plain_line = {'id': menu_item_id, 'name': db_item['name'], 'quantity': quantity}
+                if variant_name:
+                    plain_line['variant_name'] = variant_name
+                kitchen_lines.append(plain_line)
         
         if not validated_items:
             return {'success': False, 'error': 'No valid items in order'}
@@ -462,47 +562,37 @@ def _process_order_transaction(data, idempotency_key, conn=None):
             table_display = f"Table {table_status}"
         sale_table_number = table_display if is_takeaway else table_status
         
-        # Route each line to its kitchen station. The station code (not the
-        # serial id) goes on the line and keys the station_status map: the
-        # station delete guard matches both by code.
-        menu_item_ids = [item['id'] for item in validated_items]
-        cur.execute("""
-            SELECT mis.menu_item_id, s.id, s.code, s.name
-            FROM menu_item_stations mis
-            JOIN kitchen_stations s ON s.id = mis.station_id
-            WHERE mis.menu_item_id = ANY(%s) AND s.branch_id = %s AND s.is_active
-        """, (menu_item_ids, branch_id))
-        stations_by_item = {
-            row['menu_item_id']: {'id': row['id'], 'code': row['code'], 'name': row['name']}
-            for row in cur.fetchall()
-        }
+        # Only the flat lines reach the station router: the combo parent is not
+        # a line anyone cooks, so it never gets a station or a ticket line.
+        routed_items = attach_stations(kitchen_lines, stations_by_item, default_station)
 
-        cur.execute("""
-            SELECT id, code, name FROM kitchen_stations
-            WHERE branch_id = %s AND is_default
-            ORDER BY id LIMIT 1
-        """, (branch_id,))
-        default_station = cur.fetchone()
-
-        routed_items = attach_stations(validated_items, stations_by_item, default_station)
-
-        # Group items for kitchen display: one line per item, size and station.
+        # Group items for kitchen display: one line per item, size, station and
+        # combo. combo_name is part of the key, so the same dish sold plainly
+        # and inside a combo stays two lines.
         item_map = {}
         for item in routed_items:
             key = (
                 item['name'], item.get('variant_name'),
-                item.get('station_code'), item.get('station_name')
+                item.get('station_code'), item.get('station_name'),
+                item.get('combo_name')
             )
-            item_map[key] = item_map.get(key, 0) + item['quantity']
+            entry = item_map.setdefault(key, {'quantity': 0, 'combo_quantity': 0})
+            entry['quantity'] += item['quantity']
+            entry['combo_quantity'] += item.get('combo_quantity') or 0
 
         kitchen_items = []
-        for (name, variant_name, station_code, station_name), qty in item_map.items():
-            line = {'name': name, 'quantity': qty}
+        for (name, variant_name, station_code, station_name, combo_name), totals in item_map.items():
+            line = {'name': name, 'quantity': totals['quantity']}
             if variant_name:
                 line['variant_name'] = variant_name
             if station_code:
                 line['station_code'] = station_code
                 line['station_name'] = station_name or station_code
+            # Omitted on a plain line, exactly like variant_name, so a plain
+            # order keeps byte-identical kitchen lines.
+            if combo_name:
+                line['combo_name'] = combo_name
+                line['combo_quantity'] = totals['combo_quantity']
             kitchen_items.append(line)
 
         station_status = {

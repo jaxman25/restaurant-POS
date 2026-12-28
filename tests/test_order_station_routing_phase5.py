@@ -50,6 +50,7 @@ class OrderStationRoutingTest(unittest.TestCase):
     def setUp(self):
         self.created_stations = []
         self.created_items = []
+        self.created_combos = []
         self.created_order_numbers = []
         self.created_ticket_ids = []
 
@@ -67,6 +68,9 @@ class OrderStationRoutingTest(unittest.TestCase):
         finally:
             release_db_connection(conn)
 
+        # Combos first: a part cannot be deleted while a combo uses it.
+        for combo_id in self.created_combos:
+            self.client.delete(f'/api/menu-items/{combo_id}')
         for item_id in self.created_items:
             self.client.delete(f'/api/menu-items/{item_id}')
         for station_id in self.created_stations:
@@ -106,6 +110,22 @@ class OrderStationRoutingTest(unittest.TestCase):
         item_id = response.get_json()['id']
         self.created_items.append(item_id)
         return item_id
+
+    def create_combo(self, part_ids, price=300):
+        payload = {
+            'name': f'Route Combo {uuid.uuid4().hex[:8]}',
+            'price': price,
+            'category': 'Mains',
+            'components': [
+                {'component_item_id': part_id, 'quantity': 1}
+                for part_id in part_ids
+            ],
+        }
+        response = self.client.post('/api/menu-items', json=payload)
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        combo_id = response.get_json()['id']
+        self.created_combos.append(combo_id)
+        return {'id': combo_id, 'name': payload['name']}
 
     def place_order(self, item_ids):
         payload = {
@@ -159,6 +179,12 @@ class OrderStationRoutingTest(unittest.TestCase):
         names = {line.get('station_name') for line in ticket['items']}
         self.assertIn(grill['name'], names)
 
+        # The grouping key gained a combo slot, but it must stay out of a plain
+        # line, exactly like variant_name.
+        for line in ticket['items']:
+            self.assertNotIn('combo_name', line)
+            self.assertNotIn('combo_quantity', line)
+
         # Keyed by code, never by serial id.
         self.assertEqual(
             ticket['station_status'],
@@ -166,6 +192,31 @@ class OrderStationRoutingTest(unittest.TestCase):
         )
         self.assertNotIn(str(grill['id']), ticket['station_status'])
         self.assertEqual(ticket['status'], 'new')
+
+    def test_a_dish_sold_plain_and_in_a_combo_stays_two_lines(self):
+        grill = self.create_station()
+        dish = self.create_item(grill['id'])
+        combo = self.create_combo([dish])
+
+        order_number = self.place_order([dish, combo['id']])
+        ticket = self.kitchen_ticket(order_number)
+
+        lines = ticket['items']
+        self.assertEqual(
+            2, len(lines),
+            'the same dish plain and inside a combo must not merge into one line',
+        )
+        plain = [line for line in lines if 'combo_name' not in line]
+        inside = [line for line in lines if 'combo_name' in line]
+        self.assertEqual(1, len(plain), lines)
+        self.assertEqual(1, len(inside), lines)
+        self.assertEqual(1, plain[0]['quantity'])
+        self.assertEqual(1, inside[0]['quantity'])
+        self.assertEqual(combo['name'], inside[0]['combo_name'])
+        self.assertEqual(1, inside[0]['combo_quantity'])
+        for line in lines:
+            self.assertEqual(grill['code'], line['station_code'])
+        self.assertEqual({grill['code']: 'new'}, ticket['station_status'])
 
     # ---- station scoped status ----------------------------------------
 
