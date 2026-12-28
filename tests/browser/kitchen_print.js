@@ -181,8 +181,18 @@ async function waitForCdp() {
         const card = document.querySelector('.kitchen-order-card');
         const printBtn = card ? card.querySelector('.kitchen-order-actions .btn-info') : null;
         if (!printBtn) throw new Error('kitchen print button not found');
+        // Wait for the finished document, not a fixed delay: a slow run draws
+        // the ticket after the sleep.
+        const waitOpened = async (count) => {
+          const deadline = Date.now() + 8000;
+          while (Date.now() < deadline) {
+            const doc = opened[count - 1];
+            if (opened.length >= count && doc && doc.html && /<\\/html>/i.test(doc.html)) return;
+            await sleep(50);
+          }
+        };
         printBtn.click();
-        await sleep(600);
+        await waitOpened(1);
         const cardTicket = opened[0] ? opened[0].html : '';
 
         await printKitchenTicket({
@@ -192,7 +202,7 @@ async function waitForCdp() {
           staff: 'Test Server',
           time: '09:30 AM',
         });
-        await sleep(300);
+        await waitOpened(2);
         const directTicket = opened[1] ? opened[1].html : '';
 
         // Two sizes of one dish must be two ticket lines, not one 2x line.
@@ -206,7 +216,7 @@ async function waitForCdp() {
           staff: 'Test Server',
           time: '10:00 AM',
         });
-        await sleep(300);
+        await waitOpened(3);
         const variantTicket = opened[2] ? opened[2].html : '';
         return { notifications, cardTicket, directTicket, variantTicket };
       } finally {

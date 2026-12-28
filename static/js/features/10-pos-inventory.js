@@ -119,6 +119,10 @@ function renderMenu() {
       click +
       '">';
     html += '<div class="menu-item-name">' + escapeHtml(item.name) + "</div>";
+    // A combo is a normal tile that says so. Its parts stay out of the till.
+    if (item.has_components) {
+      html += '<div class="menu-item-combo">' + escapeHtml(__("combo")) + "</div>";
+    }
     if (variants.length) {
       html +=
         '<div class="price">' +

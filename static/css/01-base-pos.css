@@ -1091,6 +1091,18 @@ body {
   margin-top: var(--spacing-sm);
 }
 
+/* A combo says so in neutral text, next to its price. No new colour. */
+.menu-item-combo {
+  display: inline-block;
+  margin-top: var(--spacing-xs);
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted, #eef1f4);
+  color: var(--color-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+
 /* An item with sizes says how many it offers. Neutral text, no new colour. */
 .menu-item-sizes {
   margin-top: var(--spacing-xs);
