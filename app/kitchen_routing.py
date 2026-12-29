@@ -50,18 +50,63 @@ def normalise_station_status(raw_status, order_status, default_code):
     return mapping
 
 
-def attach_stations(lines, stations_by_menu_item, default_station):
+def load_category_rules(cur, branch_id):
+    """Map lower(category) -> station for one branch, in one query.
+
+    A rule is a default for new items, not a lock: an explicit
+    menu_item_stations row still wins. Inactive stations are skipped, so an
+    inactive station never receives a line.
+    """
+    cur.execute("""
+        SELECT LOWER(r.category) AS category, s.id, s.code, s.name
+        FROM kitchen_station_category_rules r
+        JOIN kitchen_stations s ON s.id = r.station_id
+        WHERE r.branch_id = %s AND s.branch_id = %s AND s.is_active
+    """, (branch_id, branch_id))
+    return {
+        row['category']: {'id': row['id'], 'code': row['code'], 'name': row['name']}
+        for row in cur.fetchall()
+    }
+
+
+def station_for_item(menu_item_id, category, stations_by_item, category_rules,
+                     default_station):
+    """The station that makes one menu item.
+
+    Precedence, the same in the order API and the menu API: an explicit row,
+    then the category rule, then the branch default. One station per item still
+    holds; the rule only decides which station that is.
+    """
+    station = (stations_by_item or {}).get(menu_item_id)
+    if station:
+        return station
+    key = (category or '').strip().lower()
+    if key:
+        rule = (category_rules or {}).get(key)
+        if rule:
+            return rule
+    return default_station
+
+
+def attach_stations(lines, stations_by_menu_item, default_station,
+                    category_rules=None):
     """Return order lines with station_code/station_name filled in.
 
-    New lines already carry the station. Lines from old tickets get the branch
-    default station at read time.
+    New lines already carry the station. A line without one follows the same
+    precedence as the rest of routing: explicit row, category rule, branch
+    default. Old tickets therefore still land on the default station.
     """
     result = []
     for line in lines or []:
         item = dict(line)
-        station = stations_by_menu_item.get(item.get('id')) if item.get('id') else None
         if not item.get('station_code'):
-            if not station and default_station:
+            station = None
+            if item.get('id'):
+                station = station_for_item(
+                    item.get('id'), item.get('category'), stations_by_menu_item,
+                    category_rules, default_station,
+                )
+            elif default_station:
                 station = default_station
             if station:
                 item['station_code'] = station['code']

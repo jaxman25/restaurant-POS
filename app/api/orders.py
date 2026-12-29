@@ -1,6 +1,6 @@
 """POS orders, discounts and the order transaction."""
 from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
-from app.kitchen_routing import attach_stations
+from app.kitchen_routing import attach_stations, load_category_rules, station_for_item
 
 bp = Blueprint('orders', __name__)
 
@@ -227,7 +227,8 @@ def _process_order_transaction(data, idempotency_key, conn=None):
                 c.combo_item_id,
                 c.component_item_id,
                 c.quantity,
-                mi.name AS component_name
+                mi.name AS component_name,
+                mi.category AS component_category
             FROM menu_item_components c
             JOIN menu_items mi ON mi.id = c.component_item_id
             WHERE c.combo_item_id = ANY(%s) AND c.branch_id = %s
@@ -264,9 +265,15 @@ def _process_order_transaction(data, idempotency_key, conn=None):
         """, (branch_id,))
         default_station = cur.fetchone()
 
-        def station_of(menu_item_id):
-            """The station that makes one menu item, else the branch default."""
-            return stations_by_item.get(menu_item_id) or default_station
+        # Category rules: a default for items with no explicit station. An
+        # explicit menu_item_stations row still wins (see station_for_item).
+        category_rules = load_category_rules(cur, branch_id)
+
+        def station_of(menu_item_id, category):
+            """Explicit row, then the category rule, then the branch default."""
+            return station_for_item(
+                menu_item_id, category, stations_by_item, category_rules, default_station
+            )
 
         # Validate all items exist and calculate subtotal
         subtotal_calc = 0
@@ -366,7 +373,7 @@ def _process_order_transaction(data, idempotency_key, conn=None):
                 # The station is recorded on the sale line at sale time. The
                 # receipt reads it from here, so a later routing change never
                 # relabels an old sale, and a plain line keeps one station.
-                line_station = station_of(menu_item_id)
+                line_station = station_of(menu_item_id, db_item['category'])
                 if line_station:
                     line['station_code'] = line_station['code']
                     line['station_name'] = line_station.get('name') or line_station['code']
@@ -375,7 +382,9 @@ def _process_order_transaction(data, idempotency_key, conn=None):
                 # recipe and no stock of its own: the parts carry all three.
                 combo_components = []
                 for part in parts:
-                    part_station = station_of(part['component_item_id'])
+                    part_station = station_of(
+                        part['component_item_id'], part.get('component_category')
+                    )
                     combo_components.append({
                         'id': part['component_item_id'],
                         'name': part['component_name'],
@@ -414,11 +423,17 @@ def _process_order_transaction(data, idempotency_key, conn=None):
                         'id': part['component_item_id'],
                         'name': part['component_name'],
                         'quantity': quantity * float(part['quantity']),
+                        'category': part.get('component_category'),
                         'combo_name': db_item['name'],
                         'combo_quantity': quantity,
                     })
             else:
-                plain_line = {'id': menu_item_id, 'name': db_item['name'], 'quantity': quantity}
+                plain_line = {
+                    'id': menu_item_id,
+                    'name': db_item['name'],
+                    'quantity': quantity,
+                    'category': db_item['category'],
+                }
                 if variant_name:
                     plain_line['variant_name'] = variant_name
                 kitchen_lines.append(plain_line)
@@ -572,7 +587,9 @@ def _process_order_transaction(data, idempotency_key, conn=None):
         
         # Only the flat lines reach the station router: the combo parent is not
         # a line anyone cooks, so it never gets a station or a ticket line.
-        routed_items = attach_stations(kitchen_lines, stations_by_item, default_station)
+        routed_items = attach_stations(
+            kitchen_lines, stations_by_item, default_station, category_rules
+        )
 
         # Group items for kitchen display: one line per item, size, station and
         # combo. combo_name is part of the key, so the same dish sold plainly

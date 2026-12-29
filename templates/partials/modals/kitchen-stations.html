@@ -37,6 +37,21 @@
                         <i class="fas fa-plus"></i> Add Station
                     </button>
                 </div>
+
+                <!-- Auto-routing by category. Hidden with one active station. -->
+                <div class="category-routing-section" id="category-routing-section" style="display: none;">
+                    <h4>
+                        <i class="fas fa-diagram-project"></i>
+                        <span data-i18n="categoryRouting">Category routing</span>
+                    </h4>
+                    <p class="input-hint" style="margin: 0 0 10px 0;" data-i18n="categoryRoutingHint">
+                        A new item with no chosen station follows its category. An item that already has a station keeps it.
+                    </p>
+                    <div id="category-routing-rows"></div>
+                    <button class="btn btn-primary" id="save-category-routing-btn" onclick="saveCategoryRouting()" style="margin-top: 10px;">
+                        <i class="fas fa-save"></i> <span data-i18n="saveRouting">Save routing</span>
+                    </button>
+                </div>
             </div>
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closeKitchenStationsModal()">Close</button>

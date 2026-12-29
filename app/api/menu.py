@@ -1,11 +1,16 @@
 """Menu items and recipe ingredients."""
 from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
+from app.kitchen_routing import load_category_rules, station_for_item
 
 bp = Blueprint('menu', __name__)
 
 # The join table allows many stations per item, but the first version routes each
 # item to one station. Both the POST and the PUT endpoint enforce that limit.
 V1_SINGLE_STATION_ERROR = 'The first version routes each menu item to one station'
+
+# The categories the menu actually uses. A category rule must name one of these,
+# so a typo cannot create a rule that never matches.
+MENU_CATEGORIES = ['Mains', 'Sides', 'Drinks', 'Appetizers', 'Desserts']
 
 
 def _stations_by_item(cur, item_ids):
@@ -450,11 +455,13 @@ def _item_price(cur, item_id, branch_id):
     return float(row['price']) if row and row['price'] is not None else None
 
 
-def _resolve_station_ids(raw_station_ids, branch_id, cur):
+def _resolve_station_ids(raw_station_ids, branch_id, cur, category=None):
     """Validate station routing for one menu item.
 
-    Empty or missing input falls back to the branch default station. Returns
-    (station_ids, error) where error is (message, status) or None.
+    A chosen station wins. Empty or missing input follows the routing order:
+    the category rule for this item's category, then the branch default
+    station. Returns (station_ids, error) where error is (message, status) or
+    None.
     """
     if raw_station_ids is None:
         raw_station_ids = []
@@ -487,6 +494,13 @@ def _resolve_station_ids(raw_station_ids, branch_id, cur):
         (branch_id,),
     )
     default_station = cur.fetchone()
+    # No explicit row: the category rule is the next choice, then the default.
+    if category:
+        rule_station = load_category_rules(cur, branch_id).get(
+            (category or '').strip().lower()
+        )
+        if rule_station:
+            return [rule_station['id']], None
     return ([default_station['id']] if default_station else []), None
 
 @bp.route('/api/menu-items', methods=['GET'])
@@ -539,6 +553,9 @@ def get_menu_items():
         stations_by_item = _stations_by_item(cur, item_ids)
         variants_by_item = _variants_by_item(cur, item_ids)
         components_by_item = _components_by_item(cur, item_ids)
+        # Category rules let the item form say "Station: from category (Bar)"
+        # instead of pretending every mapping is an explicit choice.
+        category_rules = load_category_rules(cur, branch_id) if branch_id else {}
         cur.close()
         
         # Convert Decimal to float for JSON serialization
@@ -551,10 +568,24 @@ def get_menu_items():
             item_dict['variants'] = variants_by_item.get(item['id'], [])
             item_dict['components'] = components_by_item.get(item['id'], [])
             item_dict['has_components'] = bool(item_dict['components'])
+            rule = category_rules.get((item['category'] or '').strip().lower())
+            item_dict['station_category_rule'] = rule
+            current = (item_dict['stations'] or [None])[0]
+            if rule and current and int(current['id']) == int(rule['id']):
+                item_dict['station_source'] = 'category'
+            elif current:
+                item_dict['station_source'] = 'explicit'
+            else:
+                item_dict['station_source'] = 'default'
             items_list.append(item_dict)
         
         logger.info(f"Found {len(items_list)} menu items for branch {branch_id}")
-        return jsonify({'success': True, 'items': items_list})
+        return jsonify({
+            'success': True,
+            'items': items_list,
+            'category_rules': category_rules,
+            'categories': MENU_CATEGORIES,
+        })
         
     except Exception as e:
         logger.error(f"Error getting menu items: {e}")
@@ -591,7 +622,7 @@ def add_menu_item():
         
         # Validate category
         category = data.get('category')
-        valid_categories = ['Mains', 'Sides', 'Drinks', 'Appetizers', 'Desserts']
+        valid_categories = MENU_CATEGORIES
         if not category or category not in valid_categories:
             return jsonify({'success': False, 'error': f'Category must be one of: {", ".join(valid_categories)}'}), 400
         
@@ -627,7 +658,7 @@ def add_menu_item():
             return jsonify({'success': False, 'error': component_error[0]}), component_error[1]
 
         station_ids, station_error = _resolve_station_ids(
-            data.get('station_ids'), branch_id, cur
+            data.get('station_ids'), branch_id, cur, category
         )
         if station_error:
             conn.rollback()
@@ -862,7 +893,7 @@ def replace_menu_item_stations(item_id):
             return jsonify({'success': False, 'error': 'No branch selected'}), 400
 
         cur.execute(
-            "SELECT id, name FROM menu_items WHERE id = %s AND branch_id = %s",
+            "SELECT id, name, category FROM menu_items WHERE id = %s AND branch_id = %s",
             (item_id, branch_id),
         )
         item = cur.fetchone()
@@ -872,7 +903,7 @@ def replace_menu_item_stations(item_id):
             return jsonify({'success': False, 'error': 'Menu item not found'}), 404
 
         station_ids, station_error = _resolve_station_ids(
-            data.get('station_ids'), branch_id, cur
+            data.get('station_ids'), branch_id, cur, item['category']
         )
         if station_error:
             conn.rollback()

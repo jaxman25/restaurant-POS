@@ -9,6 +9,7 @@ Permissions:
   - managing stations needs settings.kitchen_stations (admin and manager)
 """
 from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
+from app.api.menu import MENU_CATEGORIES
 
 bp = Blueprint('kitchen_stations', __name__)
 
@@ -213,6 +214,159 @@ def create_kitchen_station():
         if conn:
             conn.rollback()
         logger.error(f"Error creating kitchen station: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            conn.autocommit = True
+            release_db_connection(conn)
+
+
+def _category_rules_payload(cur, branch_id):
+    """The branch's category rules, one row per routed category."""
+    cur.execute("""
+        SELECT r.id, r.category, r.station_id, s.name AS station_name,
+               s.code AS station_code, s.is_active AS station_is_active
+        FROM kitchen_station_category_rules r
+        JOIN kitchen_stations s ON s.id = r.station_id
+        WHERE r.branch_id = %s AND s.branch_id = %s
+        ORDER BY LOWER(r.category)
+    """, (branch_id, branch_id))
+    return [dict(row) for row in cur.fetchall()]
+
+
+@bp.route('/api/kitchen-stations/category-rules', methods=['GET'])
+@login_required
+@any_granular_permission_required(
+    'kitchen.view_orders', 'menu.view', 'settings.restaurant', 'settings.kitchen_stations',
+)
+def get_category_rules():
+    """List the category rules and the categories a rule may name."""
+    conn = None
+    try:
+        branch_id = _branch_id()
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected', 'rules': []}), 400
+
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed', 'rules': []}), 500
+
+        cur = conn.cursor()
+        rules = _category_rules_payload(cur, branch_id)
+        cur.close()
+        return jsonify({
+            'success': True,
+            'rules': rules,
+            'categories': MENU_CATEGORIES,
+        })
+
+    except Exception as e:
+        logger.error(f"Error listing category rules: {e}")
+        return jsonify({'success': False, 'error': str(e), 'rules': []}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/kitchen-stations/category-rules', methods=['PUT'])
+@login_required
+@granular_permission_required('settings.kitchen_stations')
+def replace_category_rules():
+    """Replace the whole list of category rules for the branch.
+
+    One round trip per save, like the other replace routes. A category with no
+    station (or station_id null) is unrouted and stores no row. The category
+    must be one the menu uses, so a typo cannot create a rule that never
+    matches.
+    """
+    validation_error = validate_json_request()
+    if validation_error:
+        return validation_error
+
+    conn = None
+    try:
+        branch_id = _branch_id()
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
+        data = request.get_json(silent=True) or {}
+        raw_rules = data.get('rules')
+        if not isinstance(raw_rules, list):
+            return jsonify({'success': False, 'error': 'rules must be a list'}), 400
+
+        by_lower = {name.lower(): name for name in MENU_CATEGORIES}
+        seen = set()
+        cleaned = []
+        for raw in raw_rules:
+            if not isinstance(raw, dict):
+                return jsonify({'success': False, 'error': 'Each rule must be an object'}), 400
+            category = by_lower.get(str(raw.get('category') or '').strip().lower())
+            if not category:
+                return jsonify({
+                    'success': False,
+                    'error': (
+                        f'Unknown category "{raw.get("category")}". '
+                        f'Use one of: {", ".join(MENU_CATEGORIES)}'
+                    ),
+                }), 400
+            if category in seen:
+                return jsonify({
+                    'success': False,
+                    'error': f'Category "{category}" appears more than once',
+                }), 400
+            seen.add(category)
+
+            station_id = raw.get('station_id')
+            if station_id in (None, ''):
+                continue
+            try:
+                station_id = int(station_id)
+            except (TypeError, ValueError):
+                return jsonify({'success': False, 'error': 'station_id must be a station id'}), 400
+            cleaned.append((category, station_id))
+
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+
+        conn.autocommit = False
+        cur = conn.cursor()
+
+        # Every station must belong to this branch and be active, or the rule
+        # would send lines to a station that cannot cook them.
+        for category, station_id in cleaned:
+            cur.execute(
+                "SELECT id FROM kitchen_stations WHERE id = %s AND branch_id = %s AND is_active",
+                (station_id, branch_id),
+            )
+            if not cur.fetchone():
+                conn.rollback()
+                return jsonify({
+                    'success': False,
+                    'error': f'Station not found in this branch for category "{category}"',
+                }), 400
+
+        cur.execute(
+            "DELETE FROM kitchen_station_category_rules WHERE branch_id = %s",
+            (branch_id,),
+        )
+        for category, station_id in cleaned:
+            cur.execute("""
+                INSERT INTO kitchen_station_category_rules (branch_id, category, station_id)
+                VALUES (%s, %s, %s)
+            """, (branch_id, category, station_id))
+
+        rules = _category_rules_payload(cur, branch_id)
+        conn.commit()
+        cur.close()
+
+        logger.info(f"Category routing saved for branch {branch_id}: {len(rules)} rules")
+        return jsonify({'success': True, 'rules': rules})
+
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        logger.error(f"Error saving category rules: {e}")
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:

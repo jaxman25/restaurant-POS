@@ -809,6 +809,44 @@
   flex: 0 1 90px;
 }
 
+/* Auto-routing by category: one row per menu category. */
+.category-routing-section {
+  border-top: 1px solid var(--color-border);
+  margin-top: var(--spacing-md);
+  padding-top: var(--spacing-lg);
+}
+
+.category-routing-section h4 {
+  margin: 0 0 var(--spacing-xs) 0;
+  font-size: var(--font-size-md);
+  color: var(--color-text-strong);
+}
+
+.category-routing-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  flex-wrap: wrap;
+  padding: var(--spacing-xs) 0;
+}
+
+.category-routing-row label {
+  flex: 0 1 150px;
+  margin: 0;
+  color: var(--color-text-strong);
+  font-weight: 500;
+}
+
+.category-routing-row select {
+  flex: 1 1 220px;
+  max-width: 320px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
 /* ===== Menu Management: one scroll container ===== */
 /* The modal sizes to its content up to 90vh. Only the body scrolls; the list
    inside it must not have a second scrollbar. */

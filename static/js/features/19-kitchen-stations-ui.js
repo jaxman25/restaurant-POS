@@ -30,6 +30,7 @@ async function openKitchenStationsModal() {
   }
   ModalManager.open("kitchen-stations-modal");
   await loadKitchenStations();
+  await loadCategoryRouting();
 }
 
 function closeKitchenStationsModal() {
@@ -333,6 +334,7 @@ function fillStationSelect(select, stations, selectedId) {
 
 async function loadStationsForMenuManagement() {
   const stations = await fetchMenuStations(true);
+  await fetchCategoryRules(true);
   populateNewMenuItemStationSelect(stations);
 }
 
@@ -340,10 +342,182 @@ function populateNewMenuItemStationSelect(stations) {
   const select = document.getElementById("new-menu-station");
   if (!select) return;
   const list = stations || menuStationsCache || [];
-  // New items default to the branch default station.
+  // A new item follows its category rule; with no rule it takes the branch
+  // default station, exactly as before.
+  const rule = currentCategoryRule();
   const defaultStation = list.find((s) => s.is_default) || list[0];
-  fillStationSelect(select, list, defaultStation ? defaultStation.id : null);
+  fillStationSelect(
+    select,
+    list,
+    rule ? rule.station_id : defaultStation ? defaultStation.id : null,
+  );
+  updateNewItemStationHint();
 }
+
+// =============================================
+// CATEGORY ROUTING (auto-routing rules by category)
+// =============================================
+//
+// A rule says "every Drinks item goes to the Bar". It is a default for items
+// with no explicit station, never a lock: an explicit row still wins, and a
+// change to a rule never moves an item that already has its own station.
+
+let menuCategoryRulesCache = null;
+
+function categoryRuleMap(rules) {
+  const map = {};
+  for (const rule of rules || []) {
+    map[String(rule.category || "").trim().toLowerCase()] = rule;
+  }
+  return map;
+}
+
+async function fetchCategoryRules(force = false) {
+  if (menuCategoryRulesCache && !force) return menuCategoryRulesCache;
+  try {
+    const response = await fetch("/api/kitchen-stations/category-rules", {
+      credentials: "include",
+    });
+    const data = await response.json();
+    menuCategoryRulesCache = data.success ? categoryRuleMap(data.rules) : {};
+  } catch (error) {
+    menuCategoryRulesCache = {};
+  }
+  return menuCategoryRulesCache;
+}
+
+function currentCategoryRule() {
+  const category = document.getElementById("new-menu-category")?.value || "";
+  return (menuCategoryRulesCache || {})[category.trim().toLowerCase()] || null;
+}
+
+/** "Station: from category (Bar)" or "Station: Bar (chosen for this item)". */
+function updateNewItemStationHint() {
+  const hint = document.getElementById("new-menu-station-hint");
+  const select = document.getElementById("new-menu-station");
+  if (!hint || !select) return;
+  const stations = menuStationsCache || [];
+  const chosen = stations.find((s) => Number(s.id) === Number(select.value));
+  const rule = currentCategoryRule();
+  if (!chosen) {
+    hint.textContent = "";
+  } else if (rule && Number(rule.station_id) === Number(chosen.id)) {
+    hint.textContent = __("stationFromCategory").replace("{station}", chosen.name);
+  } else {
+    hint.textContent = __("stationExplicit").replace("{station}", chosen.name);
+  }
+}
+
+async function loadCategoryRouting() {
+  const section = document.getElementById("category-routing-section");
+  const rows = document.getElementById("category-routing-rows");
+  if (!section || !rows) return;
+
+  const stations = (await fetchMenuStations(true)) || [];
+  // With one station there is nothing to route between: keep v1 exactly.
+  if (stations.length <= 1) {
+    section.style.display = "none";
+    return;
+  }
+
+  let categories = [];
+  try {
+    const response = await fetch("/api/kitchen-stations/category-rules", {
+      credentials: "include",
+    });
+    const data = await response.json();
+    categories = data.categories || [];
+    menuCategoryRulesCache = categoryRuleMap(data.rules);
+  } catch (error) {
+    rows.innerHTML =
+      '<div class="empty-state empty-state--compact">Could not load category routing</div>';
+    section.style.display = "";
+    return;
+  }
+
+  rows.innerHTML = categories
+    .map((category, index) => {
+      const rule = (menuCategoryRulesCache || {})[category.toLowerCase()];
+      const options = ['<option value="">' + __("unrouted") + "</option>"]
+        .concat(
+          stations.map((station) => {
+            const selected =
+              rule && Number(rule.station_id) === Number(station.id) ? " selected" : "";
+            return `<option value="${station.id}"${selected}>${escapeHtml(
+              station.name,
+            )} (${escapeHtml(station.code)})</option>`;
+          }),
+        )
+        .join("");
+      return (
+        '<div class="category-routing-row">' +
+        `<label for="category-rule-${index}">${escapeHtml(category)}</label>` +
+        `<select id="category-rule-${index}" class="category-rule-select" data-category="${escapeHtml(
+          category,
+        )}" title="${escapeHtml(__("categoryRouting"))}">` +
+        options +
+        "</select>" +
+        "</div>"
+      );
+    })
+    .join("");
+  section.style.display = "";
+}
+
+async function saveCategoryRouting() {
+  const button = document.getElementById("save-category-routing-btn");
+  const original = button ? button.innerHTML : "";
+  const selects = document.querySelectorAll(".category-rule-select");
+  const rules = Array.from(selects).map((select) => ({
+    category: select.getAttribute("data-category"),
+    station_id: select.value ? Number(select.value) : null,
+  }));
+
+  if (button) {
+    button.disabled = true;
+    button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  }
+  try {
+    const response = await fetch("/api/kitchen-stations/category-rules", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ rules }),
+    });
+    const data = await response.json();
+    if (!data.success) {
+      throw new Error(data.error || "Could not save category routing");
+    }
+    menuCategoryRulesCache = categoryRuleMap(data.rules);
+    await loadCategoryRouting();
+    if (typeof addAuditLog === "function") {
+      addAuditLog(currentUser?.name, "UPDATE", "Saved category routing rules");
+    }
+    showNotification(__("routingSaved"), "success");
+  } catch (error) {
+    showNotification(error.message, "error");
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.innerHTML = original;
+    }
+  }
+}
+
+document.addEventListener("DOMContentLoaded", function () {
+  const categorySelect = document.getElementById("new-menu-category");
+  const stationSelect = document.getElementById("new-menu-station");
+  if (categorySelect) {
+    categorySelect.addEventListener("change", function () {
+      const rule = currentCategoryRule();
+      if (rule && stationSelect) stationSelect.value = String(rule.station_id);
+      updateNewItemStationHint();
+    });
+  }
+  if (stationSelect) {
+    stationSelect.addEventListener("change", updateNewItemStationHint);
+  }
+});
 
 async function openMenuItemStations(itemId, itemName) {
   const stations = await fetchMenuStations();

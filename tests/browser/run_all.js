@@ -32,6 +32,7 @@ const CHECKS = [
   'dashboard_metrics.js',
   'kitchen_print.js',
   'kitchen_stations.js',
+  'category_routing.js',
   'menu_station_mapping.js',
   'kds_station_tabs.js',
   'kds_timer.js',

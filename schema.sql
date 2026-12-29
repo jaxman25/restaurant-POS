@@ -176,6 +176,28 @@ CREATE TABLE menu_item_stations (
 );
 
 -- =============================================
+-- CATEGORY -> STATION ROUTING RULES (migration 015)
+-- =============================================
+-- A default station per menu category. An explicit menu_item_stations row still
+-- wins; a missing rule falls back to the branch default station.
+CREATE TABLE IF NOT EXISTS kitchen_station_category_rules (
+    id SERIAL PRIMARY KEY,
+    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+    category VARCHAR(60) NOT NULL,
+    station_id INTEGER NOT NULL REFERENCES kitchen_stations(id) ON DELETE CASCADE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- One station per category, ignoring case.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_kitchen_station_category_rules
+    ON kitchen_station_category_rules (branch_id, LOWER(category));
+
+CREATE INDEX IF NOT EXISTS idx_kitchen_station_category_rules_branch
+    ON kitchen_station_category_rules (branch_id);
+CREATE INDEX IF NOT EXISTS idx_kitchen_station_category_rules_station
+    ON kitchen_station_category_rules (station_id);
+
+-- =============================================
 -- MENU ITEM VARIANTS TABLE (sizes and portions)
 -- =============================================
 CREATE TABLE menu_item_variants (

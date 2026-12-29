@@ -97,11 +97,11 @@ class OrderStationRoutingTest(unittest.TestCase):
         self.created_stations.append(station_id)
         return {'id': station_id, 'name': name, 'code': code}
 
-    def create_item(self, station_id=None):
+    def create_item(self, station_id=None, category='Mains'):
         payload = {
             'name': f'Route Item {uuid.uuid4().hex[:8]}',
             'price': 150,
-            'category': 'Mains',
+            'category': category,
         }
         if station_id is not None:
             payload['station_ids'] = [station_id]
@@ -163,7 +163,34 @@ class OrderStationRoutingTest(unittest.TestCase):
             url += f'?station_id={station_id}'
         return self.client.put(url, json={'status': status})
 
+    def set_category_rule(self, category, station_id):
+        """Replace the branch's rules, keeping the others."""
+        current = self.client.get('/api/kitchen-stations/category-rules').get_json().get('rules') or []
+        kept = [
+            {'category': row['category'], 'station_id': row['station_id']}
+            for row in current
+            if row['category'].lower() != category.lower()
+        ]
+        if station_id is not None:
+            kept.append({'category': category, 'station_id': station_id})
+        response = self.client.put('/api/kitchen-stations/category-rules', json={'rules': kept})
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+
     # ---- order creation ------------------------------------------------
+
+    def test_category_rule_supplies_the_station_for_an_unmapped_item(self):
+        """No explicit row: the category rule picks the station at sale time."""
+        sides = self.create_station()
+        self.set_category_rule('Sides', sides['id'])
+        self.addCleanup(self.set_category_rule, 'Sides', None)
+
+        item_id = self.create_item(category='Sides')
+        order_number = self.place_order([item_id])
+        ticket = self.kitchen_ticket(order_number)
+
+        codes = {line.get('station_code') for line in ticket['items']}
+        self.assertEqual(codes, {sides['code']})
+        self.assertEqual(ticket['station_status'], {sides['code']: 'new'})
 
     def test_order_lines_and_status_are_keyed_by_station_code(self):
         grill = self.create_station()

@@ -369,6 +369,15 @@ const languageData = {
     showStationOnReceipt: "Show kitchen station on receipt",
     showStationOnReceiptHint:
       "Adds the station under the item name, for example Grill.",
+    // Category routing in the Kitchen Stations modal and the item form.
+    categoryRouting: "Category routing",
+    categoryRoutingHint:
+      "A new item with no chosen station follows its category. An item that already has a station keeps it.",
+    saveRouting: "Save routing",
+    unrouted: "Unrouted",
+    routingSaved: "Category routing saved",
+    stationFromCategory: "Station: from category ({station})",
+    stationExplicit: "Station: {station} (chosen for this item)",
   },
   sw: {
     // Swahili translations
@@ -734,6 +743,14 @@ const languageData = {
     showStationOnReceipt: "Onyesha kituo cha jikoni kwenye risiti",
     showStationOnReceiptHint:
       "Huongeza jina la kituo chini ya jina la bidhaa, kwa mfano Grill.",
+    categoryRouting: "Uelekezaji kwa kundi",
+    categoryRoutingHint:
+      "Bidhaa mpya isiyo na kituo iliyochaguliwa hufuata kundi lake. Bidhaa yenye kituo chake haiathiriwi.",
+    saveRouting: "Hifadhi uelekezaji",
+    unrouted: "Bila kituo",
+    routingSaved: "Uelekezaji kwa kundi umehifadhiwa",
+    stationFromCategory: "Kituo: kutoka kundi ({station})",
+    stationExplicit: "Kituo: {station} (imechaguliwa kwa bidhaa hii)",
   },
   fr: {
     // French translations
@@ -1101,6 +1118,14 @@ const languageData = {
     showStationOnReceipt: "Afficher la station de cuisine sur le reçu",
     showStationOnReceiptHint:
       "Ajoute la station sous le nom de l'article, par exemple Grill.",
+    categoryRouting: "Routage par catégorie",
+    categoryRoutingHint:
+      "Un nouvel article sans station choisie suit sa catégorie. Un article qui a déjà une station la garde.",
+    saveRouting: "Enregistrer le routage",
+    unrouted: "Sans station",
+    routingSaved: "Routage par catégorie enregistré",
+    stationFromCategory: "Station : selon la catégorie ({station})",
+    stationExplicit: "Station : {station} (choisie pour cet article)",
   },
 };
 
