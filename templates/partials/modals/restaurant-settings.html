@@ -76,6 +76,14 @@
                     </label>
                     <small class="input-hint">If checked, this footer will only apply to the current branch</small>
                 </div>
+                <!-- Shown only when the branch has more than one active station. -->
+                <div class="form-group" id="settings-station-receipt-group" style="display: none;">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="settings-show-station-on-receipt">
+                        <span data-i18n="showStationOnReceipt">Show kitchen station on receipt</span>
+                    </label>
+                    <small class="input-hint" data-i18n="showStationOnReceiptHint">Adds the station under the item name, for example Grill.</small>
+                </div>
             </div>
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closeRestaurantSettingsModal()"><span data-i18n="cancel">Cancel</span></button>

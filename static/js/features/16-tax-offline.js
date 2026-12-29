@@ -518,6 +518,11 @@ window.completePayment = async function () {
         line.variant_id = item.variant_id;
         line.variant_name = item.variant_name;
       }
+      // Stored with the sale, so the receipt can name the station.
+      if (item.station_name) {
+        line.station_code = item.station_code;
+        line.station_name = item.station_name;
+      }
       return line;
     }),
     subtotal: subtotalKES,

@@ -8,6 +8,8 @@
  *   - the receipt shows the real order number returned by the server
  *   - the printed receipt total, the amount sent to the order API, the toast
  *     amount and tendered - change all agree (KSh 50.00 here)
+ *   - the station label under an item name: shown when the branch setting is
+ *     on and the line has a station, absent when it is off or has no station
  *
  * Needs the app running; it launches its own headless Chrome:
  *
@@ -205,6 +207,8 @@ const numberFrom = text => {
         opened.push(doc);
         return { document: doc };
       };
+      // The receipt station case flips this branch setting on and off.
+      let stationSettingOn = false;
       window.fetch = (url, options) => {
         if (String(url).endsWith('/api/orders') && options && options.method === 'POST') {
           requestBodies.push(JSON.parse(options.body));
@@ -212,6 +216,15 @@ const numberFrom = text => {
             JSON.stringify({ success: true, order_id: ${ORDER_NUMBER} }),
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           ));
+        }
+        if (String(url).includes('/api/restaurant/info') &&
+            (!options || !options.method || options.method === 'GET')) {
+          return Promise.resolve(new Response(JSON.stringify({
+            name: 'Sunset Eats',
+            receipt_footer: 'Thank you for dining with us!',
+            tax_rate: 16,
+            show_station_on_receipt: stationSettingOn,
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
         }
         return origFetch(url, options);
       };
@@ -266,6 +279,44 @@ const numberFrom = text => {
           await new Promise(r => setTimeout(r, 100));
         }
         await new Promise(r => setTimeout(r, 100));
+
+        // Three more sales for the station label: setting on with a station,
+        // setting off with a station, and an old-style line with no station.
+        const saleWithStation = async (settingOn, stationName) => {
+          stationSettingOn = settingOn;
+          const before = opened.length;
+          const line = { id: 64, name: 'Chicken', price: 100, category: 'Mains' };
+          if (stationName) {
+            line.station_code = 'GRILL';
+            line.station_name = stationName;
+          }
+          cart = [line];
+          tendered.value = '200';
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = 'Complete Payment';
+          }
+          await completePayment();
+          const deadline = Date.now() + 3000;
+          while (opened.length === before && Date.now() < deadline) {
+            await new Promise(r => setTimeout(r, 100));
+          }
+          await new Promise(r => setTimeout(r, 100));
+          return opened[before] ? opened[before].html : '';
+        };
+
+        const stationOnHtml = await saleWithStation(true, 'Grill');
+        const stationOffHtml = await saleWithStation(false, 'Grill');
+        const oldLineHtml = await saleWithStation(true, '');
+        return {
+          notifications,
+          requestBodies,
+          receiptHtml: opened[0] ? opened[0].html : '',
+          variantReceiptHtml: opened[1] ? opened[1].html : '',
+          stationOnHtml,
+          stationOffHtml,
+          oldLineHtml,
+        };
       } finally {
         window.fetch = origFetch;
         window.open = origOpen;
@@ -273,13 +324,6 @@ const numberFrom = text => {
         if (origAddKitchen) window.addOrderToKitchen = origAddKitchen;
         if (origRefresh) window.refreshData = origRefresh;
       }
-
-      return {
-        notifications,
-        requestBodies,
-        receiptHtml: opened[0] ? opened[0].html : '',
-        variantReceiptHtml: opened[1] ? opened[1].html : '',
-      };
     })()`);
 
     const html = result.receiptHtml;
@@ -359,6 +403,27 @@ const numberFrom = text => {
       if (!variantBody || variantBody.change !== VARIANT_TENDERED - VARIANT_TOTAL) {
         failures.push(`the two-size order sent change ${variantBody && variantBody.change}, expected ${VARIANT_TENDERED - VARIANT_TOTAL}`);
       }
+    }
+
+    // Station on the receipt: the branch setting controls one muted label under
+    // the item name. Off, or a line with no station, prints exactly as before.
+    const stationOn = result.stationOnHtml || '';
+    const stationOff = result.stationOffHtml || '';
+    const oldLine = result.oldLineHtml || '';
+    if (!stationOn) {
+      failures.push('the station-on sale printed no receipt');
+    } else if (!/Station: Grill/.test(stationOn)) {
+      failures.push('the station-on receipt is missing the Grill label');
+    }
+    if (!stationOff) {
+      failures.push('the station-off sale printed no receipt');
+    } else if (/Station:/.test(stationOff)) {
+      failures.push('the station-off receipt still shows a station label');
+    }
+    if (!oldLine) {
+      failures.push('the no-station sale printed no receipt');
+    } else if (/Station:/.test(oldLine)) {
+      failures.push('a line with no station gained a station label');
     }
 
     if (failures.length) {

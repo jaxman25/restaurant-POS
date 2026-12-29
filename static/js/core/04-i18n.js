@@ -364,6 +364,11 @@ const languageData = {
     variant: "Variant",
     units: "Units",
     shareOfSales: "Share of sales",
+    // Recipe station names on the customer receipt and the setting for them.
+    station: "Station",
+    showStationOnReceipt: "Show kitchen station on receipt",
+    showStationOnReceiptHint:
+      "Adds the station under the item name, for example Grill.",
   },
   sw: {
     // Swahili translations
@@ -725,6 +730,10 @@ const languageData = {
     variant: "Saizi",
     units: "Idadi",
     shareOfSales: "Sehemu ya mauzo",
+    station: "Kituo",
+    showStationOnReceipt: "Onyesha kituo cha jikoni kwenye risiti",
+    showStationOnReceiptHint:
+      "Huongeza jina la kituo chini ya jina la bidhaa, kwa mfano Grill.",
   },
   fr: {
     // French translations
@@ -1088,6 +1097,10 @@ const languageData = {
     variant: "Taille",
     units: "Unités",
     shareOfSales: "Part des ventes",
+    station: "Station",
+    showStationOnReceipt: "Afficher la station de cuisine sur le reçu",
+    showStationOnReceiptHint:
+      "Ajoute la station sous le nom de l'article, par exemple Grill.",
   },
 };
 

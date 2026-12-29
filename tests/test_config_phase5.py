@@ -85,6 +85,45 @@ class ConfigurationTest(unittest.TestCase):
         self.assertEqual(after['name'], self.info['name'])
         self.assertAlmostEqual(float(after['tax_rate']), float(self.info['tax_rate']), places=2)
 
+    def test_receipt_station_setting_round_trip(self):
+        """show_station_on_receipt is a branch setting, off by default."""
+        before = self.client.get('/api/restaurant/info').get_json()
+        original = before.get('show_station_on_receipt')
+        self.assertIn(original, (True, False), before)
+        try:
+            on = self.save_info(show_station_on_receipt=True)
+            self.assertEqual(on.status_code, 200, on.get_data(as_text=True))
+            self.assertIs(
+                self.client.get('/api/restaurant/info').get_json()['show_station_on_receipt'],
+                True,
+            )
+
+            off = self.save_info(show_station_on_receipt=False)
+            self.assertEqual(off.status_code, 200, off.get_data(as_text=True))
+            self.assertIs(
+                self.client.get('/api/restaurant/info').get_json()['show_station_on_receipt'],
+                False,
+            )
+
+            bad = self.save_info(show_station_on_receipt='maybe')
+            self.assertEqual(bad.status_code, 400, bad.get_data(as_text=True))
+            self.assertIs(
+                self.client.get('/api/restaurant/info').get_json()['show_station_on_receipt'],
+                False,
+                'a rejected value still changed the setting',
+            )
+
+            # A save that omits the key leaves it alone (older clients).
+            self.save_info(show_station_on_receipt=True)
+            self.save_info()
+            self.assertIs(
+                self.client.get('/api/restaurant/info').get_json()['show_station_on_receipt'],
+                True,
+                'a save without the key reset the setting',
+            )
+        finally:
+            self.save_info(show_station_on_receipt=bool(original))
+
     def test_tax_rate_is_validated(self):
         original = self.stored_tax_rate()
         for bad in (-1, 101, 'abc'):

@@ -27,6 +27,7 @@ const CHECKS = [
   'reports_export.js',
   'reports_pagination.js',
   'receipt_totals.js',
+  'receipt_station_setting.js',
   'dining_options.js',
   'dashboard_metrics.js',
   'kitchen_print.js',

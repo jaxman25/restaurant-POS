@@ -8,11 +8,15 @@ async function openRestaurantSettings() {
     return;
   }
 
+  // Kept outside the try: the checkbox at the end needs it in both paths.
+  let stationSetting = false;
+
   try {
     const response = await fetch(`${API_BASE}/api/restaurant/info`, {
       credentials: "include",
     });
     const info = await response.json();
+    stationSetting = info.show_station_on_receipt === true;
 
     document.getElementById("settings-restaurant-name").value = info.name || "";
     document.getElementById("settings-restaurant-address").value =
@@ -40,6 +44,7 @@ async function openRestaurantSettings() {
     console.error("Failed to load restaurant info:", error);
 
     const info = JSON.parse(localStorage.getItem("restaurantInfo") || "{}");
+    stationSetting = info.show_station_on_receipt === true;
 
     document.getElementById("settings-restaurant-name").value = info.name || "";
     document.getElementById("settings-restaurant-address").value =
@@ -65,7 +70,33 @@ async function openRestaurantSettings() {
     }
   }
 
+  // A single-station branch never sees the receipt station setting: with one
+  // station the label adds nothing, so v1 behaviour stays as it is.
+  const stationBox = document.getElementById("settings-show-station-on-receipt");
+  if (stationBox) stationBox.checked = stationSetting;
+  refreshStationReceiptSetting();
+
   document.getElementById("restaurant-settings-modal").style.display = "flex";
+}
+
+/**
+ * Show the receipt station checkbox only when the branch has more than one
+ * active station. Network trouble keeps it hidden (the safe v1 behaviour).
+ */
+async function refreshStationReceiptSetting() {
+  const group = document.getElementById("settings-station-receipt-group");
+  if (!group) return;
+  let activeCount = 0;
+  try {
+    const response = await fetch("/api/kitchen-stations", {
+      credentials: "include",
+    });
+    const data = await response.json();
+    activeCount = (data.stations || []).filter((s) => s.is_active).length;
+  } catch (error) {
+    activeCount = 0;
+  }
+  group.style.display = activeCount > 1 ? "" : "none";
 }
 
 function closeRestaurantSettingsModal() {
@@ -80,6 +111,9 @@ window.saveRestaurantSettings = async function () {
     "Thank you for dining with us! Please come again.";
   const useBranchFooter =
     document.getElementById("settings-use-branch-footer")?.checked || false;
+
+  const stationGroup = document.getElementById("settings-station-receipt-group");
+  const stationBox = document.getElementById("settings-show-station-on-receipt");
 
   const info = {
     name: document.getElementById("settings-restaurant-name").value.trim(),
@@ -99,6 +133,12 @@ window.saveRestaurantSettings = async function () {
     use_branch_specific_footer: useBranchFooter,
     logo: window.tempLogoData || null,
   };
+
+  // Only send the key when the checkbox is on screen, so a single-station
+  // branch keeps whatever it had and the old payload stays valid.
+  if (stationGroup && stationGroup.style.display !== "none" && stationBox) {
+    info.show_station_on_receipt = stationBox.checked === true;
+  }
 
   const saveBtn = document.querySelector(
     "#restaurant-settings-modal .btn-primary",

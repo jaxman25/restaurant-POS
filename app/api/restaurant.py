@@ -19,7 +19,8 @@ def get_restaurant_info():
                 'phone': '',
                 'tax_rate': 16.0,
                 'logo': None,
-                'receipt_footer': 'Thank you for dining with us! Please come again.'
+                'receipt_footer': 'Thank you for dining with us! Please come again.',
+                'show_station_on_receipt': False
             })
         
         cur = conn.cursor()
@@ -28,7 +29,8 @@ def get_restaurant_info():
         branch_id = session.get('branch_id')
         if branch_id:
             cur.execute("""
-                SELECT ri.*, b.receipt_footer as branch_receipt_footer 
+                SELECT ri.*, b.receipt_footer as branch_receipt_footer,
+                       b.settings->>'show_station_on_receipt' AS station_on_receipt_setting
                 FROM restaurant_info ri
                 LEFT JOIN branches b ON b.id = ri.branch_id
                 WHERE ri.branch_id = %s
@@ -38,6 +40,10 @@ def get_restaurant_info():
                 # Use branch-specific footer if available, otherwise use restaurant_info footer
                 if info.get('branch_receipt_footer'):
                     info['receipt_footer'] = info['branch_receipt_footer']
+                # A branch setting, stored in the branch settings JSON: no new
+                # column and no migration. Missing means off, as before.
+                raw = info.pop('station_on_receipt_setting', None)
+                info['show_station_on_receipt'] = str(raw).lower() in ('true', '1', 't')
                 cur.close()
                 return jsonify(info)
         
@@ -47,6 +53,7 @@ def get_restaurant_info():
         cur.close()
         
         if info:
+            info['show_station_on_receipt'] = False
             return jsonify(info)
         else:
             return jsonify({
@@ -58,7 +65,8 @@ def get_restaurant_info():
                 'phone': '',
                 'tax_rate': 16.0,
                 'logo': None,
-                'receipt_footer': 'Thank you for dining with us! Please come again.'
+                'receipt_footer': 'Thank you for dining with us! Please come again.',
+                'show_station_on_receipt': False
             })
             
     except Exception as e:
@@ -115,6 +123,15 @@ def update_restaurant_info():
         zip_code = sanitize_string(data.get('zip', ''))
         phone = sanitize_string(data.get('phone', ''))
         receipt_footer = sanitize_string(data.get('receipt_footer', 'Thank you for dining with us! Please come again.'))
+
+        # A branch setting, stored in branches.settings (JSON): the value is
+        # only written when the form sends it, so an older client cannot reset it.
+        show_station_on_receipt = data.get('show_station_on_receipt')
+        if show_station_on_receipt is not None and not isinstance(show_station_on_receipt, bool):
+            return jsonify({
+                'success': False,
+                'error': 'show_station_on_receipt must be true or false'
+            }), 400
         
         # Validate logo data (base64 images)
         logo = data.get('logo')
@@ -174,6 +191,14 @@ def update_restaurant_info():
                 branch_id, name, address, city, state, zip_code, phone,
                 tax_rate, logo, receipt_footer
             ))
+
+        if show_station_on_receipt is not None:
+            cur.execute("""
+                UPDATE branches
+                SET settings = COALESCE(settings, '{}'::jsonb)
+                               || jsonb_build_object('show_station_on_receipt', %s::boolean)
+                WHERE id = %s
+            """, (show_station_on_receipt, branch_id))
         
         conn.commit()
         cur.close()

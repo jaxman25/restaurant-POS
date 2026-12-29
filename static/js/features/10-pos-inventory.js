@@ -309,6 +309,20 @@ function closeVariantChooser() {
 }
 
 /**
+ * Carry the item's kitchen station on the cart line.
+ * The receipt prints it when the branch setting is on. A combo is one line but
+ * several stations (one per part), so it carries none.
+ * @param {object} line
+ * @param {object} item
+ */
+function addLineStation(line, item) {
+  const station = (item.stations || [])[0];
+  if (!station || item.has_components) return;
+  line.station_code = station.code;
+  line.station_name = station.name || station.code;
+}
+
+/**
  * Add one size to the cart and close the chooser.
  * @param {number} itemId
  * @param {number} variantId
@@ -331,14 +345,16 @@ function addVariantToCart(itemId, variantId) {
     return;
   }
 
-  cart.push({
+  const line = {
     id: item.id,
     name: item.name,
     price: price,
     category: item.category,
     variant_id: variant.id,
     variant_name: variant.name,
-  });
+  };
+  addLineStation(line, item);
+  cart.push(line);
 
   closeVariantChooser();
   renderCart();
@@ -376,6 +392,7 @@ window.addToCart = function (itemId) {
       price: price,
       category: item.category,
     };
+    addLineStation(itemToAdd, item);
     cart.push(itemToAdd);
     renderCart();
     document.getElementById("checkout-btn").disabled = false;

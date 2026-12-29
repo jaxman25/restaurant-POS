@@ -1588,6 +1588,11 @@ async function completePayment() {
         line.variant_id = item.variant_id;
         line.variant_name = item.variant_name;
       }
+      // Stored with the sale, so the receipt can name the station.
+      if (item.station_name) {
+        line.station_code = item.station_code;
+        line.station_name = item.station_name;
+      }
       return line;
     }),
     subtotal: subtotalKES,
@@ -2135,9 +2140,14 @@ async function printReceipt(order) {
     tableDisplay = __("table") + " " + order.table;
   }
 
+  // The station comes from the sale line (stored when the sale was made). An
+  // old order has none, so a reprint gains no label. The branch setting must
+  // be on, and a line without a station prints as today.
+  const showStation = restaurant.show_station_on_receipt === true;
   const itemMap = new Map();
   order.items.forEach((item) => {
-    const key = `${item.name}|${item.variant_name || ""}`;
+    const stationName = showStation ? item.station_name || "" : "";
+    const key = `${item.name}|${item.variant_name || ""}|${stationName}`;
     if (itemMap.has(key)) {
       const existing = itemMap.get(key);
       existing.quantity += 1;
@@ -2147,16 +2157,24 @@ async function printReceipt(order) {
         variant_name: item.variant_name || null,
         price: item.price,
         quantity: 1,
+        station_name: stationName,
       });
     }
   });
+
+  const stationLabel = (name) =>
+    name
+      ? `<br><span style="font-size: 10px; color: var(--color-muted);">${escapeHtml(
+          __("station"),
+        )}: ${escapeHtml(String(name).slice(0, 12))}</span>`
+      : "";
 
   let itemsHtml = "";
   itemMap.forEach((item) => {
     const itemVat = roundToPrecision(item.price * vatFraction, 2);
     const itemTaxable = roundToPrecision(item.price - itemVat, 2);
     itemsHtml += `<tr>
-            <td style="text-align: left;">${escapeHtml(orderLineLabel(item))}</td>
+            <td style="text-align: left;">${escapeHtml(orderLineLabel(item))}${stationLabel(item.station_name)}</td>
             <td style="text-align: center;">${item.quantity}</td>
             <td style="text-align: right;">${formatPrice(item.price * item.quantity)}</td>
         </tr>`;

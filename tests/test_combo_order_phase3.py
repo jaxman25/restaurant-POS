@@ -448,7 +448,13 @@ class ComboOrderTest(unittest.TestCase):
         order_number = self.order([{'id': item['id']}])
 
         items, _ = self.sale_line_items(order_number)
-        self.assertEqual({'id', 'name', 'price', 'quantity', 'category'}, set(items[0]))
+        # A1 adds the station to the sale line so the receipt can name it. It is
+        # the only new key; an older stored sale keeps its own shape (see
+        # test_a_sale_without_parts_reads_back_unchanged).
+        self.assertEqual(
+            {'id', 'name', 'price', 'quantity', 'category', 'station_code', 'station_name'},
+            set(items[0]),
+        )
 
         ticket = self.ticket(order_number)
         self.assertEqual(1, len(ticket['items']))

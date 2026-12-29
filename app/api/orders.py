@@ -362,6 +362,14 @@ def _process_order_transaction(data, idempotency_key, conn=None):
             }
 
             parts = components_by_item.get(menu_item_id) or []
+            if not parts:
+                # The station is recorded on the sale line at sale time. The
+                # receipt reads it from here, so a later routing change never
+                # relabels an old sale, and a plain line keeps one station.
+                line_station = station_of(menu_item_id)
+                if line_station:
+                    line['station_code'] = line_station['code']
+                    line['station_name'] = line_station.get('name') or line_station['code']
             if parts:
                 # A combo is one sale line at one price. It has no station, no
                 # recipe and no stock of its own: the parts carry all three.
