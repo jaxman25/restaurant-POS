@@ -807,6 +807,9 @@ let reportData = {
   // The Item Sales block (item + size rows). Excel, CSV and PDF append it to
   // the detailed rows, so the export matches both tables on the screen.
   itemSales: null,
+  // The Combo Components block (one row per combo part), appended after the
+  // Item Sales block in every export.
+  comboComponents: null,
 };
 
 // Store exactly the rows and columns the Detailed Data table shows, so every
@@ -839,8 +842,36 @@ function setReportItemSalesData(itemSales) {
       : null;
 }
 
+// The Combo Components table writes its rows here, next to the Item Sales
+// block, so every export appends it after Item Sales without extra code.
+function setReportComboComponentsData(comboComponents) {
+  reportData.comboComponents =
+    comboComponents &&
+    Array.isArray(comboComponents.columns) &&
+    comboComponents.columns.length
+      ? {
+          title: comboComponents.title || __("comboComponents"),
+          columns: comboComponents.columns,
+          rows: Array.isArray(comboComponents.rows)
+            ? comboComponents.rows
+            : [],
+        }
+      : null;
+}
+
+// The extra tables every export appends, in screen order: Item Sales first,
+// then Combo Components. Excel, CSV and PDF all read this one list.
+function reportExportBlocks() {
+  return [reportData.itemSales, reportData.comboComponents].filter(
+    (block) => block && Array.isArray(block.rows) && block.rows.length,
+  );
+}
+
 // One row per item and size. totals and the charts stay per parent item.
 const REPORT_ITEM_SALES_LIMIT = 20;
+// One row per combo part. The list is short by nature, but the limit keeps a
+// very busy menu honest.
+const REPORT_COMBO_COMPONENTS_LIMIT = 20;
 
 // A sale may carry items as an array or as a JSON string (older rows).
 function reportSaleItems(sale) {
@@ -906,6 +937,99 @@ function buildItemSalesRows(salesRows, limit = REPORT_ITEM_SALES_LIMIT) {
   ];
 
   return { title: __("itemSales"), columns, rows };
+}
+
+// A part quantity can be a fraction (1.5 portions), so a whole number prints
+// without decimals and anything else keeps up to three.
+function formatReportUnits(value) {
+  const number = Number(value) || 0;
+  return Number.isInteger(number) ? String(number) : number.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+}
+
+// One row per combo part, built from sale.items[].combo_components.
+// Units = how many combos x the part quantity; combos sold = how many combos
+// sold with that part. No revenue: a combo is one sale at one price, so
+// splitting that price across the parts would invent numbers.
+function buildComboComponentRows(
+  salesRows,
+  limit = REPORT_COMBO_COMPONENTS_LIMIT,
+) {
+  const map = new Map();
+
+  (salesRows || []).forEach((sale) => {
+    reportSaleItems(sale).forEach((line) => {
+      const combo = (line && line.name ? String(line.name) : "").trim();
+      const parts =
+        line && Array.isArray(line.combo_components) ? line.combo_components : [];
+      // A plain line has no parts, so it never reaches this table.
+      if (!combo || !parts.length) return;
+      const combos = Number(line.quantity) || 1;
+
+      parts.forEach((part) => {
+        const name = (part && part.name ? String(part.name) : "").trim();
+        if (!name) return;
+        const partUnits = Number(part.quantity) || 0;
+        const key = combo + "\u0000" + name;
+        const entry = map.get(key) || {
+          combo,
+          component: name,
+          units: 0,
+          combos: 0,
+        };
+        entry.units += combos * partUnits;
+        entry.combos += combos;
+        map.set(key, entry);
+      });
+    });
+  });
+
+  const rows = [...map.values()]
+    .sort(
+      (a, b) =>
+        b.combos - a.combos ||
+        b.units - a.units ||
+        a.combo.localeCompare(b.combo) ||
+        a.component.localeCompare(b.component),
+    )
+    .slice(0, limit);
+
+  const columns = [
+    { key: "combo", label: __("combo") },
+    { key: "component", label: __("component") },
+    { key: "units", label: __("units"), align: "center" },
+    { key: "combos", label: __("combosSold"), align: "center" },
+  ];
+
+  return { title: __("comboComponents"), columns, rows };
+}
+
+// Draw the Combo Components table and hand the same rows to the export store.
+// The card stays hidden when no sale carries a combo.
+function renderComboComponentsTable(salesRows) {
+  const card = document.getElementById("combo-components-card");
+  const body = document.getElementById("combo-components-body");
+  if (!card || !body) return;
+
+  const built = buildComboComponentRows(salesRows || []);
+  setReportComboComponentsData(built.rows.length ? built : null);
+
+  if (!built.rows.length) {
+    card.style.display = "none";
+    body.innerHTML = "";
+    return;
+  }
+
+  card.style.display = "";
+  body.innerHTML = built.rows
+    .map(
+      (row) => `<tr>
+        <td>${escapeHtml(row.combo)}</td>
+        <td>${escapeHtml(row.component)}</td>
+        <td class="text-center">${escapeHtml(formatReportUnits(row.units))}</td>
+        <td class="text-center">${row.combos}</td>
+      </tr>`,
+    )
+    .join("");
 }
 
 // Draw the Item Sales table and hand the same rows to the export store.
@@ -1862,9 +1986,9 @@ function exportData(format) {
         csvRows.push(values.join(","));
       });
 
-      // The Item Sales block goes below, with the same rows as the screen.
-      if (reportData.itemSales && reportData.itemSales.rows.length) {
-        const block = reportData.itemSales;
+      // The extra tables go below, with the same rows as the screen: Item
+      // Sales first, then Combo Components.
+      reportExportBlocks().forEach((block) => {
         csvRows.push("");
         csvRows.push(csvEscape(block.title || __("itemSales")));
         csvRows.push(block.columns.map((col) => csvEscape(col.label)).join(","));
@@ -1876,7 +2000,7 @@ function exportData(format) {
           );
           csvRows.push(values.join(","));
         });
-      }
+      });
 
       const csvString = csvRows.join("\n");
       const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
@@ -1951,12 +2075,12 @@ function exportData(format) {
       html += "</table>";
       html += `<p><em>${data.length} rows total</em></p>`;
 
-      // Second block: the Item Sales table, one row per item and size.
-      const itemBlock = reportData.itemSales;
-      if (itemBlock && itemBlock.rows.length) {
-        html += `<h2>${escapeHtml(itemBlock.title || __("itemSales"))}</h2>`;
+      // Extra tables: Item Sales (one row per item and size), then Combo
+      // Components (one row per combo part).
+      reportExportBlocks().forEach((block) => {
+        html += `<h2>${escapeHtml(block.title || __("itemSales"))}</h2>`;
         html += '<table border="1" cellspacing="0" cellpadding="5"><thead><tr>';
-        itemBlock.columns.forEach((col) => {
+        block.columns.forEach((col) => {
           const align =
             col.align === "right"
               ? ' align="right"'
@@ -1966,9 +2090,9 @@ function exportData(format) {
           html += `<th${align}>${escapeHtml(col.label)}</th>`;
         });
         html += "</tr></thead><tbody>";
-        itemBlock.rows.forEach((row) => {
+        block.rows.forEach((row) => {
           html += "<tr>";
-          itemBlock.columns.forEach((col) => {
+          block.columns.forEach((col) => {
             const align =
               col.align === "right"
                 ? ' align="right"'
@@ -1980,8 +2104,8 @@ function exportData(format) {
           html += "</tr>";
         });
         html += "</tbody></table>";
-        html += `<p><em>${itemBlock.rows.length} item rows</em></p>`;
-      }
+        html += `<p><em>${block.rows.length} rows</em></p>`;
+      });
 
       html += "</body></html>";
 
@@ -2052,11 +2176,11 @@ function exportData(format) {
             "</tr>";
         }
 
-        // Item Sales block for the printed report: item, size, units, revenue.
+        // Extra tables for the printed report: Item Sales, then Combo
+        // Components, with the same rows as the screen.
         let itemSalesHtml = "";
-        const printItemBlock = reportData.itemSales;
-        if (printItemBlock && printItemBlock.rows.length) {
-          const head = printItemBlock.columns
+        reportExportBlocks().forEach((block) => {
+          const head = block.columns
             .map((col) => {
               const cls =
                 col.align === "center"
@@ -2067,9 +2191,9 @@ function exportData(format) {
               return `<th${cls}>${escapeHtml(col.label)}</th>`;
             })
             .join("");
-          const body = printItemBlock.rows
+          const body = block.rows
             .map((row) => {
-              const cells = printItemBlock.columns
+              const cells = block.columns
                 .map((col) => {
                   const cls =
                     col.align === "center"
@@ -2083,13 +2207,13 @@ function exportData(format) {
               return `<tr>${cells}</tr>`;
             })
             .join("");
-          itemSalesHtml = `
-                        <h3>${escapeHtml(printItemBlock.title || __("itemSales"))}</h3>
+          itemSalesHtml += `
+                        <h3>${escapeHtml(block.title || __("itemSales"))}</h3>
                         <table>
                             <thead><tr>${head}</tr></thead>
                             <tbody>${body}</tbody>
                         </table>`;
-        }
+        });
 
         // Get report type for title
         const reportType =

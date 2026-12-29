@@ -548,6 +548,30 @@
                             </div>
                         </div>
 
+                        <!-- Combo Components: one row per combo part, built on the client -->
+                        <div class="report-card-large" id="combo-components-card" style="display: none;">
+                            <h3>
+                                <span data-i18n="comboComponents">Combo Components</span>
+                                <small class="report-card-hint" data-i18n="comboComponentsHint">One row per combo part. Units count the parts sold.</small>
+                            </h3>
+                            <div style="overflow-x: auto;">
+                                <table class="data-table" id="combo-components-table">
+                                    <thead>
+                                        <tr>
+                                            <th data-i18n="combo">Combo</th>
+                                            <th data-i18n="component">Component</th>
+                                            <th class="text-center" data-i18n="units">Units</th>
+                                            <th class="text-center" data-i18n="combosSold">Combos sold</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="combo-components-body">
+                                        <!-- Will be populated by JS -->
+                                    </tbody>
+                                </table>
+                            </div>
+                            <p class="report-card-hint" data-i18n="comboComponentsNote">No revenue per part: a combo is one sale at one price, so splitting it across the parts would invent numbers.</p>
+                        </div>
+
                         <!-- Data Table -->
                         <div class="report-card-large">
                             <h3>

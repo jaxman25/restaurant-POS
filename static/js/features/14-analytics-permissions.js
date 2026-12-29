@@ -1169,6 +1169,12 @@ function renderReport(type, reportData) {
   if (typeof renderItemSalesTable === "function") {
     renderItemSalesTable(type === "sales" ? reportData.raw_data || [] : []);
   }
+
+  // Combo Components (sales only): one row per combo part, under Item Sales.
+  // A report with no combo sale keeps the card hidden.
+  if (typeof renderComboComponentsTable === "function") {
+    renderComboComponentsTable(type === "sales" ? reportData.raw_data || [] : []);
+  }
 }
 
 // Render stats based on report type
