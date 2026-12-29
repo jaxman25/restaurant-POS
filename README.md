@@ -1,5 +1,11 @@
 # Restaurant POS System
 
+<p align="center">
+  <img src="docs/assets/images/restaurant-pos-readme-intro.png"
+       alt="Restaurant POS: the letter R as a cloche, with the word mark Restaurant POS"
+       width="520">
+</p>
+
 A modern, feature-rich Point of Sale system designed specifically for restaurants, cafes, and food businesses. Built with Flask and PostgreSQL, this system offers a complete solution for managing orders, inventory, customers, sales, and multi-branch operations.
 
 ## Table of Contents
@@ -152,7 +158,8 @@ restaurant-pos/
 │       ├── dashboard-main.html
 │       └── modals/         # users, settings, customers, tables, mpesa, ...
 ├── static/
-│   ├── logo.png            # App icon used by browser notifications
+│   ├── restaurant-pos-square-symbol.png  # System icon: rail brand, favicon, notifications
+│   ├── logo.png            # Older square icon, kept for existing links
 │   ├── css/                # 8 ordered stylesheets (01-base-pos … 08-polish-responsive)
 │   │                       #   kebab names are load order; do not reorder
 │   └── js/
@@ -166,7 +173,7 @@ restaurant-pos/
 │   ├── TESTING_STRATEGY.md # Phased plan per feature area
 │   ├── TEST_PROGRESS.md    # Test results by phase
 │   ├── FUNCTION_REFERENCE.md # Function reference
-│   └── assets/             # Logo and printable documentation
+│   └── assets/images/      # Brand artwork: README intro and the square symbol
 ├── logs/                   # Application logs
 └── venv/                   # Python virtual environment
 ```

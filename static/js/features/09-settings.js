@@ -197,6 +197,15 @@ function removeLogo() {
   document.getElementById("logo-upload").value = "";
 }
 
+// The system square symbol stands in for the fork/spoon icon when no logo is
+// uploaded. It is a default, not an override: an uploaded logo replaces it, and
+// removing the logo brings it back.
+const SYSTEM_LOGO_SRC = "/static/restaurant-pos-square-symbol.png";
+
+function systemLogoHtml() {
+  return `<img src="${SYSTEM_LOGO_SRC}" alt="" class="sidebar-logo-img">`;
+}
+
 function updateLogoDisplay(logoData) {
   // Update sidebar logo
   const sidebarLogo = document.getElementById("sidebar-logo");
@@ -204,7 +213,7 @@ function updateLogoDisplay(logoData) {
     if (logoData) {
       sidebarLogo.innerHTML = `<img src="${logoData}" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">`;
     } else {
-      sidebarLogo.innerHTML = '<i class="fas fa-utensils"></i>';
+      sidebarLogo.innerHTML = systemLogoHtml();
     }
   }
 

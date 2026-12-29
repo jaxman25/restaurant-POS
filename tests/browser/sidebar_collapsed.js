@@ -261,7 +261,7 @@ const alphaOf = color => {
           visibleLogoImages: [...s.querySelectorAll('.logo-image img')].filter(img => {
             const r = img.getBoundingClientRect();
             return r.width > 0 && r.height > 0 && getComputedStyle(img).display !== 'none';
-          }).length,
+          }).map(img => img.getAttribute('src') || ''),
           divider: rectOf(s.querySelector('.nav-divider')),
           items,
           toggle: rectOf(toggle),
@@ -318,8 +318,12 @@ const alphaOf = color => {
           failures.push(`${width}px: rail brand tile radius is ${probe.logo.radius}, expected a rounded square`);
         }
       }
-      if (probe.visibleLogoImages > 0) {
-        failures.push(`${width}px: the orange logo image is still visible in the collapsed rail`);
+      // The rail shows one brand image: the system square symbol until Settings
+      // holds an uploaded logo, then the uploaded logo itself.
+      if (probe.visibleLogoImages.length !== 1) {
+        failures.push(`${width}px: the collapsed rail shows ${probe.visibleLogoImages.length} logo image(s), expected 1`);
+      } else if (probe.visibleLogoImages[0].indexOf('restaurant-pos-square-symbol.png') === -1) {
+        failures.push(`${width}px: the rail logo image is ${probe.visibleLogoImages[0]}, expected the system square symbol`);
       }
       if (probe.divider && probe.divider.display !== 'none') {
         if (probe.divider.width > probe.sidebarWidth - 8 || Math.abs(probe.divider.centerX - railCenter) > 1.5) {

@@ -622,7 +622,7 @@ function requestNotificationPermission() {
           // Test notification
           new Notification("POS System Ready", {
             body: "You will receive notifications for new orders",
-            icon: "/static/logo.png",
+            icon: "/static/restaurant-pos-square-symbol.png",
           });
         } else {
           console.log("Notification permission denied");
@@ -725,15 +725,19 @@ function updateLoginScreenLogo(info) {
   }
 }
 
-// Add this helper function to update sidebar logo
+// Add this helper function to update sidebar logo. With no uploaded logo the
+// rail shows the system square symbol, which a later upload replaces.
 function updateSidebarLogo(info) {
   const sidebarLogo = document.getElementById("sidebar-logo");
   if (!sidebarLogo) return;
 
   if (info.logo) {
     sidebarLogo.innerHTML = `<img src="${info.logo}" alt="Restaurant Logo" style="width: 100%; height: 100%; object-fit: cover;">`;
+  } else if (typeof systemLogoHtml === "function") {
+    sidebarLogo.innerHTML = systemLogoHtml();
   } else {
-    sidebarLogo.innerHTML = '<i class="fas fa-utensils"></i>';
+    sidebarLogo.innerHTML =
+      '<img src="/static/restaurant-pos-square-symbol.png" alt="" class="sidebar-logo-img">';
   }
 }
 
@@ -815,11 +819,14 @@ async function login() {
       // Apply permissions based on user role
       applyPermissions();
 
+      // In normal use every script has loaded before the login screen shows.
+      // A slow page can call login() sooner, so a helper from a later script is
+      // used only when it is there.
       console.log("Loading restaurant info...");
-      await loadRestaurantInfo();
+      if (typeof loadRestaurantInfo === "function") await loadRestaurantInfo();
 
       console.log("Initializing branches...");
-      await initBranches();
+      if (typeof initBranches === "function") await initBranches();
 
       console.log("Showing dashboard...");
       document.getElementById("login-screen").style.display = "none";
@@ -829,7 +836,7 @@ async function login() {
       initSessionManagement();
 
       console.log("Loading all data...");
-      await loadAllData();
+      if (typeof loadAllData === "function") await loadAllData();
 
       clearPin();
       addAuditLog(currentUser.name, "LOGIN", "Successful login");
@@ -1227,7 +1234,7 @@ function initWebSocket() {
         if (Notification.permission === "granted") {
           new Notification("New Order!", {
             body: `Order #${order.order_id} from ${order.table}`,
-            icon: "/static/logo.png",
+            icon: "/static/restaurant-pos-square-symbol.png",
           });
         }
         showNotification(
