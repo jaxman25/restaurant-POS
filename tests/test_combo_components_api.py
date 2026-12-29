@@ -281,18 +281,27 @@ class ComboComponentsApiTest(unittest.TestCase):
 
     def test_put_accepts_a_row_id_from_the_read(self):
         coke, _ = self.create_item()
-        combo, _ = self.create_item(components=[{'component_item_id': coke}])
+        fries, _ = self.create_item()
+        combo, _ = self.create_item(components=[
+            {'component_item_id': coke},
+            {'component_item_id': fries},
+        ])
         saved = self.menu_item(combo)['components'][0]
 
         response = self.put_components(combo, [
             {'id': saved['id'], 'component_item_id': coke, 'quantity': 5},
+            {'component_item_id': fries, 'quantity': 1},
         ])
         self.assertEqual(200, response.status_code, response.get_data(as_text=True))
-        self.assertEqual([5.0], [r['quantity'] for r in self.menu_item(combo)['components']])
+        self.assertEqual([5.0, 1.0], [r['quantity'] for r in self.menu_item(combo)['components']])
 
     def test_put_with_an_empty_list_makes_a_plain_item(self):
         coke, _ = self.create_item()
-        combo, _ = self.create_item(components=[{'component_item_id': coke}])
+        fries, _ = self.create_item()
+        combo, _ = self.create_item(components=[
+            {'component_item_id': coke},
+            {'component_item_id': fries},
+        ])
         response = self.put_components(combo, [])
         self.assertEqual(200, response.status_code, response.get_data(as_text=True))
         self.assertFalse(response.get_json()['has_components'])
@@ -336,6 +345,8 @@ class ComboComponentsApiTest(unittest.TestCase):
              'Component item 99999999 not found in this branch'),
             ('nested combo', [{'component_item_id': other_combo}],
              ' is a combo. A combo cannot contain another combo.'),
+            ('one part', [{'component_item_id': part}],
+             'A combo needs at least 2 parts.'),
         ]
         for label, payload, message in cases:
             with self.subTest(label):
@@ -355,7 +366,11 @@ class ComboComponentsApiTest(unittest.TestCase):
 
     def test_a_refused_request_writes_nothing(self):
         coke, _ = self.create_item()
-        combo, _ = self.create_item(components=[{'component_item_id': coke, 'quantity': 2}])
+        fries, _ = self.create_item()
+        combo, _ = self.create_item(components=[
+            {'component_item_id': coke, 'quantity': 2},
+            {'component_item_id': fries, 'quantity': 1},
+        ])
         before = self.menu_item(combo)['components']
 
         response = self.put_components(combo, [
@@ -404,7 +419,11 @@ class ComboComponentsApiTest(unittest.TestCase):
 
     def test_a_combo_recipe_is_refused(self):
         part, _ = self.create_item()
-        combo, _ = self.create_item(components=[{'component_item_id': part}])
+        second, _ = self.create_item()
+        combo, _ = self.create_item(components=[
+            {'component_item_id': part},
+            {'component_item_id': second},
+        ])
         stock = self.db_one('SELECT id FROM inventory_items LIMIT 1')
         if not stock:
             self.skipTest('no inventory item to add')
@@ -431,9 +450,14 @@ class ComboComponentsApiTest(unittest.TestCase):
 
     def test_deleting_a_part_used_by_a_combo_is_refused(self):
         coke, _ = self.create_item()
+        fries, _ = self.create_item()
         combo_name = f'Lunch Combo {uuid.uuid4().hex[:6]}'
         combo, _ = self.create_item(
-            name=combo_name, components=[{'component_item_id': coke}]
+            name=combo_name,
+            components=[
+                {'component_item_id': coke},
+                {'component_item_id': fries},
+            ],
         )
 
         response = self.client.delete(f'/api/menu-items/{coke}')
@@ -452,10 +476,15 @@ class ComboComponentsApiTest(unittest.TestCase):
 
     def test_deleting_a_part_used_by_two_combos_names_both(self):
         coke, _ = self.create_item()
+        fries, _ = self.create_item()
         first = f'Combo One {uuid.uuid4().hex[:6]}'
         second = f'Combo Two {uuid.uuid4().hex[:6]}'
-        combo_a, _ = self.create_item(name=first, components=[{'component_item_id': coke}])
-        combo_b, _ = self.create_item(name=second, components=[{'component_item_id': coke}])
+        parts = [
+            {'component_item_id': coke},
+            {'component_item_id': fries},
+        ]
+        combo_a, _ = self.create_item(name=first, components=parts)
+        combo_b, _ = self.create_item(name=second, components=parts)
 
         response = self.client.delete(f'/api/menu-items/{coke}')
         self.assertEqual(400, response.status_code)
@@ -467,7 +496,11 @@ class ComboComponentsApiTest(unittest.TestCase):
 
     def test_a_combo_size_multiplier_must_be_one(self):
         coke, _ = self.create_item()
-        combo, _ = self.create_item(components=[{'component_item_id': coke}])
+        fries, _ = self.create_item()
+        combo, _ = self.create_item(components=[
+            {'component_item_id': coke},
+            {'component_item_id': fries},
+        ])
 
         response = self.client.put(
             f'/api/menu-items/{combo}/variants',
@@ -504,7 +537,11 @@ class ComboComponentsApiTest(unittest.TestCase):
 
     def test_put_requires_menu_edit(self):
         coke, _ = self.create_item()
-        combo, _ = self.create_item(components=[{'component_item_id': coke}])
+        fries, _ = self.create_item()
+        combo, _ = self.create_item(components=[
+            {'component_item_id': coke},
+            {'component_item_id': fries},
+        ])
 
         with self.app.test_client() as cashier:
             with cashier.session_transaction() as session:
@@ -515,12 +552,18 @@ class ComboComponentsApiTest(unittest.TestCase):
                 session['permissions_granular'] = {'menu.view': True}
             response = cashier.put(
                 f'/api/menu-items/{combo}/components',
-                json={'components': [{'component_item_id': coke, 'quantity': 5}]},
+                json={'components': [
+                    {'component_item_id': coke, 'quantity': 5},
+                    {'component_item_id': fries, 'quantity': 1},
+                ]},
             )
             self.assertEqual(403, response.status_code)
             self.assertIn('menu.edit', response.get_json()['error'])
 
-        self.assertEqual([1.0], [r['quantity'] for r in self.menu_item(combo)['components']])
+        self.assertEqual(
+            [1.0, 1.0],
+            [r['quantity'] for r in self.menu_item(combo)['components']],
+        )
 
 
 if __name__ == '__main__':

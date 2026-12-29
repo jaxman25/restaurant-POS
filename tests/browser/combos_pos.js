@@ -111,7 +111,10 @@ const PROBE = `(async () => {
       name: sizedCombo,
       price: 300,
       category: 'Mains',
-      components: [{ component_item_id: coke.id, quantity: 1 }],
+      components: [
+        { component_item_id: coke.id, quantity: 1 },
+        { component_item_id: fries.id, quantity: 1 },
+      ],
       variants: [
         { name: 'Small', price: 300, recipe_multiplier: 1 },
         { name: 'Large', price: 400, recipe_multiplier: 1 },
@@ -143,6 +146,41 @@ const PROBE = `(async () => {
       issues.push('a combo with no sizes does not add straight to the cart: ' + plainTile.getAttribute('onclick'));
     }
 
+    // ---- the Combos filter chip ------------------------------------------
+    const combosBtn = document.querySelector('.category-btn[data-category="combos"]');
+    if (!combosBtn) {
+      issues.push('the POS filter row has no Combos chip');
+    } else {
+      if (text(combosBtn).indexOf('Combos') === -1) {
+        issues.push('the Combos chip reads "' + text(combosBtn) + '"');
+      }
+      // A live menu reload (the socket echo of the new items) resets the chip
+      // to All, so the click is repeated until the grid settles.
+      let shown = null;
+      for (let attempt = 0; attempt < 20 && shown === null; attempt += 1) {
+        combosBtn.click();
+        await sleep(200);
+        const tiles = [...document.querySelectorAll('#menu-grid .menu-item')].map(el => text(el));
+        const good = currentFilter === 'combos'
+          && combosBtn.classList.contains('active')
+          && tiles.some(t => t.indexOf(plainCombo) !== -1)
+          && tiles.some(t => t.indexOf(sizedCombo) !== -1);
+        if (good) shown = tiles;
+      }
+      if (shown === null) {
+        issues.push('the Combos chip does not show every combo (filter ' + currentFilter + ')');
+      } else {
+        if (shown.some(t => t.indexOf(cokeName) !== -1) || shown.some(t => t.indexOf(friesName) !== -1)) {
+          issues.push('the Combos chip shows a plain item: ' + shown.join(' | '));
+        }
+      }
+      const allBtn = document.querySelector('.category-btn[data-category="all"]');
+      if (allBtn) allBtn.click(); else filterMenu('all');
+      if (!(await waitFor(() => currentFilter === 'all' && tileFor(plainCombo) && tileFor(cokeName), 8000))) {
+        issues.push('All does not show the combos and the plain items after the Combos chip');
+      }
+    }
+
     const sizedTile = tileFor(sizedCombo);
     const sizedText = text(sizedTile);
     if (!sizedTile.querySelector('.menu-item-combo')) issues.push('the sized combo tile has no Combo chip');
@@ -155,7 +193,13 @@ const PROBE = `(async () => {
     // ---- one tap, one line -----------------------------------------------
     cart = [];
     renderCart();
-    plainTile.click();
+    // The filter clicks rebuilt the grid, so the tile is read again.
+    const tappedTile = tileFor(plainCombo);
+    if (!tappedTile) {
+      issues.push('the plain combo tile is gone before the tap');
+      return { issues };
+    }
+    tappedTile.click();
     await sleep(300);
     let lines = cartLines();
     if (lines.length !== 1) {
@@ -445,9 +489,12 @@ const PROBE = `(async () => {
       }
       if (tile) tile.click();
       await sleep(400);
+      // Show the Combos chip active, so the shot has the chip and the combo
+      // tile together.
       const search = document.getElementById('menu-search');
-      if (search) { search.value = 'Shot Pos Combo'; }
-      filterMenu('all');
+      if (search) { search.value = ''; }
+      const combosBtn = document.querySelector('.category-btn[data-category="combos"]');
+      if (combosBtn) combosBtn.click(); else filterMenu('combos');
       await sleep(300);
       return !!tile;
     })()`;
@@ -465,8 +512,6 @@ const PROBE = `(async () => {
       for (const id of ids) {
         try { await fetch('/api/menu-items/' + id, { method: 'DELETE', credentials: 'include' }); } catch (e) {}
       }
-      const search = document.getElementById('menu-search');
-      if (search) search.value = '';
       cart = [];
       renderCart();
       await loadMenuItems();

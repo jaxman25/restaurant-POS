@@ -72,6 +72,12 @@ COMBO_RECIPE_ERROR = "A combo uses its components' recipes."
 COMBO_MULTIPLIER_ERROR = (
     'A combo size changes the price only. Set the recipe multiplier to 1.'
 )
+# A bundle of one item at one price is not a combo: it hides the bundle on the
+# till and makes the parts list pointless. The manager must name two parts.
+COMBO_MIN_PARTS_ERROR = 'A combo needs at least 2 parts.'
+# A priced item with active sizes takes its price from the lowest size, so the
+# parent price is not editable on its own.
+SIZE_PRICE_ERROR = 'This item has sizes. Edit the price in the Sizes dialog.'
 
 
 def _components_by_item(cur, item_ids):
@@ -194,6 +200,11 @@ def _clean_components(raw_components, branch_id, cur, combo_item_id=None):
                     f'{item["name"]} is a combo. A combo cannot contain another combo.',
                     400,
                 )
+
+    # Checked last, so a bad part still gets its own message. An empty list is
+    # allowed: it turns the item back into a plain item.
+    if len(rows) == 1:
+        return None, (COMBO_MIN_PARTS_ERROR, 400)
     return rows, None
 
 
@@ -393,6 +404,50 @@ def _sync_parent_price(cur, item_id, branch_id):
     )
     current = cur.fetchone()
     return float(current['price']) if current and current['price'] is not None else None
+
+
+def _check_item_price(cur, item_id, branch_id, raw_price):
+    """Validate one item price and read whether it may be written.
+
+    Returns (price, error) where error is (message, status) or None. Nothing is
+    written here, because the pool hands out autocommit connections: every
+    check must pass before the first row changes. An item with an active paid
+    size takes its price from the lowest size, so the write is refused and the
+    manager is sent to the Sizes dialog.
+    """
+    is_valid, price_error = Validator.validate_price(raw_price)
+    if not is_valid:
+        return None, (price_error, 400)
+    price = float(raw_price)
+    if price <= 0:
+        return None, ('Price must be greater than zero', 400)
+
+    cur.execute("""
+        SELECT 1 FROM menu_item_variants
+        WHERE menu_item_id = %s AND branch_id = %s AND is_active AND price > 0
+        LIMIT 1
+    """, (item_id, branch_id))
+    if cur.fetchone() is not None:
+        return None, (SIZE_PRICE_ERROR, 400)
+    return price, None
+
+
+def _write_item_price(cur, item_id, branch_id, price):
+    """Write a price that _check_item_price already accepted."""
+    cur.execute(
+        'UPDATE menu_items SET price = %s WHERE id = %s AND branch_id = %s',
+        (price, item_id, branch_id),
+    )
+
+
+def _item_price(cur, item_id, branch_id):
+    """The price now stored on one item, or None."""
+    cur.execute(
+        'SELECT price FROM menu_items WHERE id = %s AND branch_id = %s',
+        (item_id, branch_id),
+    )
+    row = cur.fetchone()
+    return float(row['price']) if row and row['price'] is not None else None
 
 
 def _resolve_station_ids(raw_station_ids, branch_id, cur):
@@ -715,6 +770,71 @@ def delete_menu_item(item_id):
             release_db_connection(conn)
 
 
+@bp.route('/api/menu-items/<int:item_id>', methods=['PUT'])
+@login_required
+@granular_permission_required('menu.edit')
+def update_menu_item(item_id):
+    """Change one menu item's price.
+
+    This route only writes the price. The name, the category and the size list
+    keep their own routes. An item with an active paid size is refused, because
+    its price follows the lowest size (see _check_item_price).
+    """
+    validation_error = validate_json_request()
+    if validation_error:
+        return validation_error
+
+    conn = None
+    try:
+        data = request.json or {}
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+
+        cur = conn.cursor()
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            conn.rollback()
+            cur.close()
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
+        cur.execute(
+            'SELECT id, name FROM menu_items WHERE id = %s AND branch_id = %s',
+            (item_id, branch_id),
+        )
+        item = cur.fetchone()
+        if not item:
+            conn.rollback()
+            cur.close()
+            return jsonify({'success': False, 'error': 'Menu item not found'}), 404
+
+        price, error = _check_item_price(cur, item_id, branch_id, data.get('price'))
+        if error:
+            conn.rollback()
+            cur.close()
+            return jsonify({'success': False, 'error': error[0]}), error[1]
+        _write_item_price(cur, item_id, branch_id, price)
+
+        conn.commit()
+        cur.close()
+
+        emit_menu_update(branch_id)
+        logger.info(f"Menu item {item_id} ({item['name']}) price set to {price}")
+        return jsonify({'success': True, 'price': price})
+
+    except Exception as e:
+        logger.error(f"Error updating menu item price: {e}")
+        if conn:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
 @bp.route('/api/menu-items/<int:item_id>/stations', methods=['PUT'])
 @login_required
 @granular_permission_required('menu.edit')
@@ -908,12 +1028,25 @@ def replace_menu_item_components(item_id):
         rows, error = _clean_components(
             data.get('components'), branch_id, cur, combo_item_id=item_id
         )
+        # The dialog saves the price with the parts in one request. The price is
+        # checked before the first write, so a refused price leaves the saved
+        # parts untouched (the pool is autocommit, there is no rollback).
+        price = None
+        if not error and 'price' in data:
+            price, error = _check_item_price(
+                cur, item_id, branch_id, data.get('price')
+            )
         if not error:
             error = _replace_components(cur, item_id, branch_id, rows)
+        if not error and price is not None:
+            _write_item_price(cur, item_id, branch_id, price)
         if error:
             conn.rollback()
             cur.close()
             return jsonify({'success': False, 'error': error[0]}), error[1]
+
+        if price is None:
+            price = _item_price(cur, item_id, branch_id)
 
         conn.commit()
         components = _components_by_item(cur, [item_id]).get(item_id, [])
@@ -925,6 +1058,7 @@ def replace_menu_item_components(item_id):
             'success': True,
             'components': components,
             'has_components': bool(components),
+            'price': price,
         })
 
     except Exception as e:

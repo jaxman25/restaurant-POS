@@ -91,7 +91,10 @@ const PROBE = `(async () => {
       name: comboName,
       price: 200,
       category: 'Mains',
-      components: [{ component_item_id: coke.id, quantity: 1 }],
+      components: [
+        { component_item_id: coke.id, quantity: 1 },
+        { component_item_id: fries.id, quantity: 1 },
+      ],
     });
     if (!combo.success) { issues.push('could not create the combo: ' + combo.error); return { issues }; }
     created.push(combo.id);
@@ -163,21 +166,31 @@ const PROBE = `(async () => {
     nameInput.value = formComboName;
     priceInput.value = '300';
     categoryInput.value = 'Mains';
-    const formRow = partsSection.querySelector('[data-component-row]');
-    if (formRow) {
-      const select = formRow.querySelector('[data-component-field="item"]');
-      const quantity = formRow.querySelector('[data-component-field="quantity"]');
-      const fryOption = [...select.options].find(option => option.textContent.indexOf(friesName) !== -1);
-      if (fryOption) select.value = fryOption.value;
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+    // A combo needs two parts, so the form gets a second row.
+    document.getElementById('add-new-item-part-btn').click();
+    await sleep(150);
+    const formRows = [].slice.call(partsSection.querySelectorAll('[data-component-row]'));
+    if (formRows.length !== 2) {
+      issues.push('the add form shows ' + formRows.length + ' part row(s), expected 2');
+      return { issues };
+    }
+    const fillPart = (row, partName, partQuantity) => {
+      const select = row.querySelector('[data-component-field="item"]');
+      const quantity = row.querySelector('[data-component-field="quantity"]');
+      const option = select && [].slice.call(select.options)
+        .find(entry => entry.textContent.indexOf(partName) !== -1);
+      if (option) select.value = option.value;
+      if (select) select.dispatchEvent(new Event('change', { bubbles: true }));
       if (quantity) {
-        quantity.value = '2';
+        quantity.value = partQuantity;
         quantity.dispatchEvent(new Event('input', { bubbles: true }));
       }
-      const summary = document.getElementById('new-item-components-summary');
-      if (!summary || summary.textContent.indexOf('Parts cost') === -1) {
-        issues.push('the add form shows no a-la-carte hint: ' + text(summary));
-      }
+    };
+    fillPart(formRows[0], cokeName, '1');
+    fillPart(formRows[1], friesName, '2');
+    const formSummary = document.getElementById('new-item-components-summary');
+    if (!formSummary || formSummary.textContent.indexOf('Parts cost') === -1) {
+      issues.push('the add form shows no a-la-carte hint: ' + text(formSummary));
     }
     const addToMenu = [...menuModal.querySelectorAll('.menu-management-section .btn-primary')]
       .find(button => /Add to Menu/i.test(button.textContent));
@@ -199,10 +212,10 @@ const PROBE = `(async () => {
       created.push(formCombo.id);
       if (!formCombo.has_components) issues.push('the form did not send the parts with the new item');
       const parts = formCombo.components || [];
-      if (parts.length !== 1) {
-        issues.push('the new combo has ' + parts.length + ' part(s), expected 1');
-      } else if (Number(parts[0].quantity) !== 2) {
-        issues.push('the part quantity was saved as ' + parts[0].quantity + ', expected 2');
+      if (parts.length !== 2) {
+        issues.push('the new combo has ' + parts.length + ' part(s), expected 2');
+      } else if (Number(parts[1].quantity) !== 2) {
+        issues.push('the second part quantity was saved as ' + parts[1].quantity + ', expected 2');
       }
     }
 
@@ -214,7 +227,7 @@ const PROBE = `(async () => {
       const badge = formRowEl.querySelector('.menu-combo-badge');
       if (!badge) {
         issues.push('the combo row has no combo badge');
-      } else if (!/Combo/.test(text(badge)) || !/1 part/.test(text(badge))) {
+      } else if (!/Combo/.test(text(badge)) || !/2 parts/.test(text(badge))) {
         issues.push('the combo badge reads "' + text(badge) + '"');
       }
       if (!formRowEl.querySelector('.menu-components-btn')) issues.push('the combo row has no Parts button');
@@ -246,33 +259,16 @@ const PROBE = `(async () => {
     const priceField = document.getElementById('menu-item-combo-price');
     if (!priceField || Number(priceField.value) !== 200) {
       issues.push('the Parts dialog shows the price as ' + (priceField ? priceField.value : 'missing'));
+    } else if (priceField.readOnly) {
+      issues.push('the combo price field is still read-only');
     }
 
-    // A part row already exists from the API; add the second part.
-    const firstSelect = dialog.querySelector('[data-component-field="item"]');
-    if (firstSelect && !firstSelect.value) {
-      const option = [...firstSelect.options].find(o => o.textContent.indexOf(cokeName) !== -1);
-      if (option) {
-        firstSelect.value = option.value;
-        firstSelect.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    }
-    document.getElementById('add-menu-item-part-btn').click();
-    await sleep(150);
-    const rows = [...dialog.querySelectorAll('[data-component-row]')];
+    // The two parts come from the API. The a-la-carte hint counts them.
+    const rows = [].slice.call(dialog.querySelectorAll('[data-component-row]'));
     if (rows.length !== 2) {
-      issues.push('the Parts dialog shows ' + rows.length + ' row(s) after Add part, expected 2');
+      issues.push('the Parts dialog shows ' + rows.length + ' row(s), expected 2');
     }
-    const secondSelect = rows[1] ? rows[1].querySelector('[data-component-field="item"]') : null;
-    if (secondSelect) {
-      const option = [...secondSelect.options].find(o => o.textContent.indexOf(friesName) !== -1);
-      if (option) {
-        secondSelect.value = option.value;
-        secondSelect.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    }
-    const summary = document.getElementById('menu-item-components-summary');
-    const summaryText = text(summary);
+    const summaryText = text(document.getElementById('menu-item-components-summary'));
     if (summaryText.indexOf('Parts cost') === -1 || summaryText.indexOf('200') === -1) {
       issues.push('the Parts dialog shows no a-la-carte hint: ' + summaryText);
     }
@@ -280,12 +276,40 @@ const PROBE = `(async () => {
       issues.push('the hint does not show the saving: ' + summaryText);
     }
 
+    // The price is edited here and saved together with the parts.
+    priceField.value = '350';
+    priceField.dispatchEvent(new Event('input', { bubbles: true }));
+    const repricedHint = text(document.getElementById('menu-item-components-summary'));
+    if (repricedHint.indexOf('350') === -1) {
+      issues.push('typing a price does not move the a-la-carte hint: ' + repricedHint);
+    }
+
     document.getElementById('save-menu-item-components-btn').click();
     if (!(await waitFor(() => getComputedStyle(dialog).display === 'none', 15000))) {
       issues.push('the Parts dialog stayed open after Save');
     }
+    const afterSave = await json(await fetch('/api/menu-items', { credentials: 'include' }));
+    const pricedCombo = (afterSave.items || []).find(item => item.id === combo.id);
+    if (!pricedCombo || Number(pricedCombo.price) !== 350) {
+      issues.push('the price after Save is ' + (pricedCombo ? pricedCombo.price : 'missing') + ', expected 350');
+    }
 
-    // ---- reopen: the two parts persisted ---------------------------------
+    // The till grid was redrawn by the save: the combo chip and the new price
+    // must be there without a reload.
+    const posTile = [].slice.call(document.querySelectorAll('#menu-grid .menu-item'))
+      .find(el => el.textContent.indexOf(comboName) !== -1);
+    if (!posTile) {
+      issues.push('the POS grid has no tile for the saved combo');
+    } else {
+      if (!posTile.querySelector('.menu-item-combo')) {
+        issues.push('the POS tile for the saved combo has no Combo chip');
+      }
+      if (posTile.textContent.indexOf('350') === -1) {
+        issues.push('the POS tile does not show the saved price: ' + text(posTile));
+      }
+    }
+
+    // ---- reopen: the parts and the price persisted -----------------------
     const refreshedRow = rowFor(comboName);
     if (!refreshedRow) {
       issues.push('the combo row disappeared after the save');
@@ -299,6 +323,10 @@ const PROBE = `(async () => {
     if (!(await waitFor(() => getComputedStyle(dialog).display !== 'none', 10000))) {
       issues.push('the Parts dialog did not reopen');
     } else {
+      const reopenedPrice = document.getElementById('menu-item-combo-price');
+      if (!reopenedPrice || Number(reopenedPrice.value) !== 350) {
+        issues.push('the reopened dialog shows the price as ' + (reopenedPrice ? reopenedPrice.value : 'missing'));
+      }
       const reopened = [...dialog.querySelectorAll('[data-component-row]')];
       if (reopened.length !== 2) {
         issues.push('reopening shows ' + reopened.length + ' part row(s), expected 2');

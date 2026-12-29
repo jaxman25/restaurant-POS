@@ -85,6 +85,13 @@ const OPEN_DIALOG = `(async () => {
     await sleep(150);
   }
   await sleep(400);
+  // Type a price, so the shot shows the field is editable and the hint moves.
+  const price = document.getElementById('menu-item-combo-price');
+  if (price) {
+    price.value = '350';
+    price.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(200);
+  }
   return dialog ? dialog.querySelector('#menu-item-components-summary').textContent : 'no dialog';
 })()`;
 

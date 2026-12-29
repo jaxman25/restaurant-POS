@@ -363,20 +363,30 @@ class ComboOrderTest(unittest.TestCase):
     def test_a_part_quantity_above_one_is_cooked_and_deducted_that_many_times(self):
         bar = self.create_station('Bar')
         coke = self.create_item('Coke', 100, bar['id'])
+        # A combo needs at least 2 parts, so the second part is a free extra
+        # with no recipe. The Coke part is still asked for twice.
+        napkin = self.create_item('Napkin', 0, bar['id'])
         coke_stock = self.create_inventory('Coke syrup', 20)
         self.add_recipe(coke, coke_stock, self.COKE_RECIPE)
-        combo = self.create_combo('Double Coke', 250, [(coke, 2)])
+        combo = self.create_combo('Double Coke', 250, [(coke, 2), (napkin, 1)])
 
         order_number = self.order([{'id': combo['id']}])
 
         items, _ = self.sale_line_items(order_number)
-        self.assertEqual(2.0, items[0]['combo_components'][0]['quantity'])
+        coke_part = next(
+            part for part in items[0]['combo_components']
+            if part['id'] == coke['id']
+        )
+        self.assertEqual(2.0, coke_part['quantity'])
 
         ticket = self.ticket(order_number)
-        self.assertEqual(1, len(ticket['items']))
-        self.assertEqual(2, ticket['items'][0]['quantity'],
+        self.assertEqual(2, len(ticket['items']))
+        coke_line = next(
+            line for line in ticket['items'] if line['name'] == coke['name']
+        )
+        self.assertEqual(2, coke_line['quantity'],
                          '2 x Coke in one combo is two Coke lines of work')
-        self.assertEqual(1, ticket['items'][0]['combo_quantity'])
+        self.assertEqual(1, coke_line['combo_quantity'])
         self.assertEqual(20 - 2 * self.COKE_RECIPE, self.stock_of(coke_stock))
 
     # ---- a combo with sizes ---------------------------------------------

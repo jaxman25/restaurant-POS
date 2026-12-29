@@ -260,12 +260,13 @@
                             <input type="text" id="menu-search" class="search-box" placeholder="Search menu..." onkeyup="searchMenu()" title="Search menu items">
                             
                             <div class="category-tabs" role="tablist" aria-label="Menu categories">
-                                <button class="category-btn active" onclick="filterMenu('all', event)" role="tab" aria-selected="true"><i class="fas fa-rectangle-list" aria-hidden="true"></i> <span data-i18n="all">All</span></button>
-                                <button class="category-btn" onclick="filterMenu('Mains', event)" role="tab" aria-selected="false"><i class="fas fa-hotdog" aria-hidden="true"></i> <span data-i18n="mains">Mains</span></button>
-                                <button class="category-btn" onclick="filterMenu('Sides', event)" role="tab" aria-selected="false"><i class="fas fa-leaf" aria-hidden="true"></i> <span data-i18n="sides">Sides</span></button>
-                                <button class="category-btn" onclick="filterMenu('Drinks', event)" role="tab" aria-selected="false"><i class="fas fa-mug-hot" aria-hidden="true"></i> <span data-i18n="drinks">Drinks</span></button>
-                                <button class="category-btn" onclick="filterMenu('Appetizers', event)" role="tab" aria-selected="false"><i class="fas fa-pepper-hot" aria-hidden="true"></i> <span data-i18n="appetizers">Appetizers</span></button>
-                                <button class="category-btn" onclick="filterMenu('Desserts', event)" role="tab" aria-selected="false"><i class="fas fa-ice-cream" aria-hidden="true"></i> <span data-i18n="desserts">Desserts</span></button>
+                                <button class="category-btn active" data-category="all" onclick="filterMenu('all', event)" role="tab" aria-selected="true"><i class="fas fa-rectangle-list" aria-hidden="true"></i> <span data-i18n="all">All</span></button>
+                                <button class="category-btn" data-category="combos" onclick="filterMenu('combos', event)" role="tab" aria-selected="false"><i class="fas fa-box" aria-hidden="true"></i> <span data-i18n="combos">Combos</span></button>
+                                <button class="category-btn" data-category="Mains" onclick="filterMenu('Mains', event)" role="tab" aria-selected="false"><i class="fas fa-hotdog" aria-hidden="true"></i> <span data-i18n="mains">Mains</span></button>
+                                <button class="category-btn" data-category="Sides" onclick="filterMenu('Sides', event)" role="tab" aria-selected="false"><i class="fas fa-leaf" aria-hidden="true"></i> <span data-i18n="sides">Sides</span></button>
+                                <button class="category-btn" data-category="Drinks" onclick="filterMenu('Drinks', event)" role="tab" aria-selected="false"><i class="fas fa-mug-hot" aria-hidden="true"></i> <span data-i18n="drinks">Drinks</span></button>
+                                <button class="category-btn" data-category="Appetizers" onclick="filterMenu('Appetizers', event)" role="tab" aria-selected="false"><i class="fas fa-pepper-hot" aria-hidden="true"></i> <span data-i18n="appetizers">Appetizers</span></button>
+                                <button class="category-btn" data-category="Desserts" onclick="filterMenu('Desserts', event)" role="tab" aria-selected="false"><i class="fas fa-ice-cream" aria-hidden="true"></i> <span data-i18n="desserts">Desserts</span></button>
                             </div>
                             
                             <div class="menu-grid" id="menu-grid" aria-label="Menu items grid"></div>

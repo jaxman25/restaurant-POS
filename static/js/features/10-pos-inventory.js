@@ -85,7 +85,11 @@ function renderMenu() {
 
   let filtered = [...menuItems];
 
-  if (currentFilter !== "all") {
+  if (currentFilter === "combos") {
+    // A virtual filter: a combo keeps its normal category, so this chip is the
+    // only way to see every combo at once. "All" still shows them too.
+    filtered = filtered.filter((item) => !!item.has_components);
+  } else if (currentFilter !== "all") {
     filtered = filtered.filter((item) => item.category === currentFilter);
   }
 

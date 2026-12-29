@@ -702,6 +702,11 @@ function validateComponentRows(rows) {
   if (rows.length > MAX_MENU_COMPONENTS) {
     return `Too many components (maximum ${MAX_MENU_COMPONENTS})`;
   }
+  // A bundle of one item is not a combo. An empty list is allowed: it turns
+  // the item back into a plain item.
+  if (rows.length === 1) {
+    return __("comboMinParts");
+  }
   const seen = new Set();
   for (const row of rows) {
     if (!row.component_item_id) return "Choose a part item for every row";
@@ -801,14 +806,14 @@ function renderComponentRows(scope, rows) {
       const field = event.target && event.target.getAttribute("data-component-field");
       if (field === "quantity") updateComponentSummary(scope);
     });
-    // The add form prices the combo in its own price field; typing there moves
+    // Each editor prices the combo in its own price field; typing there moves
     // the a-la-carte hint with it.
-    if (scope === "new") {
-      const priceField = document.getElementById("new-menu-price");
-      if (priceField && !priceField.dataset.componentWired) {
-        priceField.dataset.componentWired = "1";
-        priceField.addEventListener("input", () => updateComponentSummary("new"));
-      }
+    const priceField = document.getElementById(
+      scope === "new" ? "new-menu-price" : "menu-item-combo-price",
+    );
+    if (priceField && !priceField.dataset.componentWired) {
+      priceField.dataset.componentWired = "1";
+      priceField.addEventListener("input", () => updateComponentSummary(scope));
     }
   }
 }
@@ -876,6 +881,11 @@ async function openMenuItemComponents(itemId, itemName) {
   const priceField = document.getElementById("menu-item-combo-price");
   if (priceField) priceField.value = item ? Number(item.price) || 0 : 0;
 
+  // An item with active sizes takes its price from the lowest size, so the
+  // field is locked and points at the Sizes dialog instead of failing on save.
+  const lockedBySizes = !!(item && activeMenuItemVariants(item).length);
+  setComboPriceLocked(lockedBySizes);
+
   // The API spells the fields differently from the editor rows.
   const savedRows = ((item && item.components) || []).map((row) => ({
     component_item_id: row.component_item_id,
@@ -883,6 +893,20 @@ async function openMenuItemComponents(itemId, itemName) {
   }));
   renderComponentRows("dialog", savedRows);
   ModalManager.open("menu-item-components-modal");
+}
+
+function setComboPriceLocked(locked) {
+  const priceField = document.getElementById("menu-item-combo-price");
+  if (!priceField) return;
+  priceField.readOnly = !!locked;
+  priceField.setAttribute("aria-readonly", locked ? "true" : "false");
+  const hint = document.getElementById("menu-item-combo-price-hint");
+  if (hint) {
+    hint.textContent = locked
+      ? __("comboPriceSizesHint")
+      : __("comboPriceHint");
+  }
+  updateComponentSummary("dialog");
 }
 
 function closeMenuItemComponentsModal() {
@@ -904,6 +928,19 @@ async function saveMenuItemComponents() {
     quantity: Number(row.quantity),
   }));
 
+  // The price goes in the same request as the parts, so one Save writes both.
+  const priceField = document.getElementById("menu-item-combo-price");
+  const priceLocked = !!(priceField && priceField.readOnly);
+  let price = null;
+  if (priceField && !priceLocked) {
+    price = Number(priceField.value);
+    if (!isFinite(price) || price <= 0) {
+      showNotification("Enter a combo price above zero", "error");
+      priceField.focus();
+      return;
+    }
+  }
+
   const button = document.getElementById("save-menu-item-components-btn");
   const original = button ? button.innerHTML : "";
   if (button) {
@@ -915,20 +952,25 @@ async function saveMenuItemComponents() {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ components: payload }),
+      body: JSON.stringify(
+        price === null ? { components: payload } : { components: payload, price },
+      ),
     });
     const data = await response.json();
     if (!data.success) {
       throw new Error(data.error || "Could not save the parts");
     }
 
-    // Update the cached row so the badge and the Parts button agree without a
-    // reload, then refresh the list and the localStorage copy.
+    // Update the cached row so the badge, the price and the Parts button agree
+    // without a reload, then refresh the list, the POS grid and localStorage.
     if (Array.isArray(menuItems)) {
       const item = menuItems.find((entry) => Number(entry.id) === Number(itemId));
       if (item) {
         item.components = data.components || [];
         item.has_components = !!data.has_components;
+        if (data.price !== undefined && data.price !== null) {
+          item.price = data.price;
+        }
         if (typeof displayMenuItems === "function") displayMenuItems(menuItems);
         try {
           localStorage.setItem("menuItems", JSON.stringify(menuItems));
@@ -937,6 +979,10 @@ async function saveMenuItemComponents() {
         }
       }
     }
+
+    // The till reads the same cached list, so redraw its grid now: the Combo
+    // chip and the new price appear without a reload.
+    if (typeof renderMenu === "function") renderMenu();
 
     closeMenuItemComponentsModal();
     showNotification("Combo parts saved", "success");
@@ -1329,6 +1375,9 @@ async function saveMenuItemVariants() {
         }
       }
     }
+
+    // Redraw the till grid too, so a new "From" price shows without a reload.
+    if (typeof renderMenu === "function") renderMenu();
 
     closeMenuItemVariantsModal();
     showNotification("Sizes saved", "success");

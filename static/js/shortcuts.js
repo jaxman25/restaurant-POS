@@ -300,12 +300,14 @@
       }
 
       if (typeof filterMenu === "function") {
-        // Simulate click on the matching category button
-        const catBtns = document.querySelectorAll(".category-btn");
+        // Click the button that owns this category, whatever its position.
         const labels = ["all", "Mains", "Sides", "Drinks", "Appetizers", "Desserts"];
         const targetIdx = parseInt(key) - 1;
-        if (catBtns[targetIdx]) {
-          catBtns[targetIdx].click();
+        const target = document.querySelector(
+          '.category-btn[data-category="' + category + '"]',
+        );
+        if (target) {
+          target.click();
           showShortcutToast("Ctrl+" + key + " → " + labels[targetIdx]);
         }
       }

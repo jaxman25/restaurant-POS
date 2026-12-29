@@ -196,23 +196,29 @@ class OrderStationRoutingTest(unittest.TestCase):
     def test_a_dish_sold_plain_and_in_a_combo_stays_two_lines(self):
         grill = self.create_station()
         dish = self.create_item(grill['id'])
-        combo = self.create_combo([dish])
+        side = self.create_item(grill['id'])
+        combo = self.create_combo([dish, side])
 
         order_number = self.place_order([dish, combo['id']])
         ticket = self.kitchen_ticket(order_number)
 
         lines = ticket['items']
+        plain = [line for line in lines if 'combo_name' not in line]
         self.assertEqual(
-            2, len(lines),
+            1, len(plain),
+            'the plain dish keeps its own line',
+        )
+        dish_name = plain[0]['name']
+        inside = [
+            line for line in lines
+            if line.get('combo_name') == combo['name'] and line['name'] == dish_name
+        ]
+        self.assertEqual(
+            1, len(inside),
             'the same dish plain and inside a combo must not merge into one line',
         )
-        plain = [line for line in lines if 'combo_name' not in line]
-        inside = [line for line in lines if 'combo_name' in line]
-        self.assertEqual(1, len(plain), lines)
-        self.assertEqual(1, len(inside), lines)
         self.assertEqual(1, plain[0]['quantity'])
         self.assertEqual(1, inside[0]['quantity'])
-        self.assertEqual(combo['name'], inside[0]['combo_name'])
         self.assertEqual(1, inside[0]['combo_quantity'])
         for line in lines:
             self.assertEqual(grill['code'], line['station_code'])
