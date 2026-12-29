@@ -159,7 +159,6 @@ restaurant-pos/
 │       └── modals/         # users, settings, customers, tables, mpesa, ...
 ├── static/
 │   ├── restaurant-pos-square-symbol.png  # System icon: rail brand, favicon, notifications
-│   ├── logo.png            # Older square icon, kept for existing links
 │   ├── css/                # 8 ordered stylesheets (01-base-pos … 08-polish-responsive)
 │   │                       #   kebab names are load order; do not reorder
 │   └── js/

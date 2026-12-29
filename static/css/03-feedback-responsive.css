@@ -186,9 +186,12 @@
   order: 2;
 }
 
-.startup-logo i {
-  font-size: 32px;
-  color: var(--color-text-strong);
+.startup-logo img {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  object-fit: cover;
+  display: block;
 }
 
 .startup-container h1,
@@ -1303,9 +1306,12 @@
   border: 2px dashed var(--color-primary);
 }
 
-.logo-placeholder i {
-  font-size: 48px;
-  color: var(--color-primary);
+.logo-placeholder img {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  object-fit: cover;
+  display: block;
 }
 
 .logo-upload-controls {

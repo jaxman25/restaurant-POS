@@ -714,8 +714,11 @@ function updateLoginScreenLogo(info) {
 
   if (info.logo) {
     loginLogo.innerHTML = `<img src="${info.logo}" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">`;
+  } else if (typeof systemLoginLogoHtml === "function") {
+    loginLogo.innerHTML = systemLoginLogoHtml();
   } else {
-    loginLogo.innerHTML = '<i class="fas fa-utensils"></i>';
+    loginLogo.innerHTML =
+      '<img src="/static/restaurant-pos-square-symbol.png" alt="Restaurant POS" class="login-logo-img">';
   }
 
   // Also update restaurant name if available

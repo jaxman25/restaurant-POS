@@ -247,6 +247,14 @@ body {
   margin: 0 auto 20px;
 }
 
+/* System square symbol in the login box, same 100x100 slot as the icon. */
+.login-logo-img {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--spacing-md);
+  object-fit: cover;
+}
+
 .pin-display {
   font-size: 32px;
   text-align: center;

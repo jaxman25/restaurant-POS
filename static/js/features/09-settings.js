@@ -206,6 +206,10 @@ function systemLogoHtml() {
   return `<img src="${SYSTEM_LOGO_SRC}" alt="" class="sidebar-logo-img">`;
 }
 
+function systemLoginLogoHtml() {
+  return `<img src="${SYSTEM_LOGO_SRC}" alt="Restaurant POS" class="login-logo-img">`;
+}
+
 function updateLogoDisplay(logoData) {
   // Update sidebar logo
   const sidebarLogo = document.getElementById("sidebar-logo");
@@ -223,7 +227,7 @@ function updateLogoDisplay(logoData) {
     if (logoData) {
       loginLogo.innerHTML = `<img src="${logoData}" alt="Restaurant Logo" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">`;
     } else {
-      loginLogo.innerHTML = '<i class="fas fa-utensils"></i>';
+      loginLogo.innerHTML = systemLoginLogoHtml();
     }
   }
 
