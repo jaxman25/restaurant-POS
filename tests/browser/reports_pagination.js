@@ -121,7 +121,7 @@ async function waitForCdp() {
         try {
           // The keypad is server-rendered; its inline onclick needs the login
           // script to be loaded before a click does anything.
-          if (await evaluate("(() => { const keys = document.querySelectorAll('.pin-btn'); return keys.length >= 10 && !!document.querySelector('.login-btn') && typeof addPin === 'function' && typeof login === 'function'; })()")) return true;
+          if (await evaluate("(() => { const keys = document.querySelectorAll('.pin-btn'); const screen = document.getElementById('login-screen'); return document.readyState === 'complete' && keys.length >= 10 && !!document.querySelector('.login-btn') && typeof addPin === 'function' && typeof login === 'function' && !!screen && getComputedStyle(screen).display !== 'none'; })()")) return true;
         } catch { /* the page is still loading */ }
         await sleep(250);
       }
