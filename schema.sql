@@ -63,6 +63,7 @@ CREATE TABLE users (
     permission_version INTEGER DEFAULT 1,
     branch_id INTEGER,
     last_branch_id INTEGER,
+    default_station_id INTEGER NULL,
     branch_permissions JSONB DEFAULT '{
         "viewAllBranches": false, 
         "canSwitchBranch": false, 
@@ -139,6 +140,11 @@ CREATE UNIQUE INDEX idx_kitchen_stations_branch_code
 CREATE UNIQUE INDEX idx_kitchen_stations_one_default
     ON kitchen_stations (branch_id)
     WHERE is_default;
+
+-- A user's default KDS station. A deleted station falls back to All.
+ALTER TABLE users
+    ADD CONSTRAINT users_default_station_fk
+    FOREIGN KEY (default_station_id) REFERENCES kitchen_stations(id) ON DELETE SET NULL;
 
 -- =============================================
 -- MENU ITEM COMPONENTS (combo parts)

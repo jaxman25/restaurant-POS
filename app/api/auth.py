@@ -43,6 +43,7 @@ def login():
                 u.role_template, 
                 COALESCE(u.branch_id, 1) as branch_id, 
                 u.last_branch_id,
+                u.default_station_id,
                 COALESCE(u.branch_permissions, '{"viewAllBranches": false, "canSwitchBranch": false, "canManageBranches": false, "assignedBranches": []}'::jsonb) as branch_permissions,
                 u.created_at,
                 b.name as branch_name, 
@@ -89,6 +90,7 @@ def login():
             session['branch_id'] = branch_id
             session['branch_name'] = user.get('branch_name', 'Main Branch')
             session['permission_version'] = user.get('permission_version', 2)
+            session['default_station_id'] = user.get('default_station_id')
             
             session.permanent = True
             
@@ -105,7 +107,8 @@ def login():
                     'permissions': legacy_permissions,
                     'permissions_granular': granular_permissions,
                     'role_template': user.get('role_template'),
-                    'branch_permissions': branch_permissions
+                    'branch_permissions': branch_permissions,
+                    'default_station_id': user.get('default_station_id')
                 },
                 'branch': {
                     'id': branch_id,
@@ -211,7 +214,8 @@ def get_current_user():
                 'name': session['user_name'],
                 'role': session['user_role'],
                 'permissions': session.get('permissions', {}),
-                'permissions_granular': session.get('permissions_granular', {})
+                'permissions_granular': session.get('permissions_granular', {}),
+                'default_station_id': session.get('default_station_id')
             }
         })
     else:

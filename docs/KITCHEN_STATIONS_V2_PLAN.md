@@ -259,7 +259,20 @@ station view), `tests/browser/kitchen_stations.js` (new fields and validation),
 station, so I do not tap the tab each shift." The default is a convenience; the
 cook can still switch.
 
-**Data model.** **Migration 015**. `users.default_station_id INTEGER NULL
+**Status: built.** Shipped as migration **017** (the numbers below shifted
+because 013-016 were used by menu variants, combos, category routing and the
+B1 printer columns). `PUT /api/users/<id>` validates `default_station_id`
+against the session branch's active stations: a station from another branch or
+an inactive station is rejected with a clear message. `GET /api/users`, the
+login response and `GET /api/auth/me` return it. The KDS tab precedence is
+device choice (sessionStorage `kdsStation:<branchId>`) → user default → first
+active station → All; with fewer than two active stations the old screen stays
+(no tabs, All lines). A user default only seeds the device key when the device
+has no choice; switching tabs is still allowed. Deleting a station clears any
+user binding through `ON DELETE SET NULL`, so the display falls back to the
+first station or All, never a dangling id.
+
+**Data model.** **Migration 017**. `users.default_station_id INTEGER NULL
 REFERENCES kitchen_stations(id) ON DELETE SET NULL`, plus a client-side device
 override in `sessionStorage` (already used for the tab choice). No separate
 device table in v2.
@@ -476,7 +489,7 @@ Each step is shippable and testable on its own.
 6. B1a — Migration 014 printer columns and PUT validation. Unit test only.
 7. B1b — Split print preview per station and fallback printer. Extend
    `kitchen_print.js`. State "physical printing untested" in the doc. Commit.
-8. B2a — Migration 015 `users.default_station_id` and PUT validation. Unit test.
+8. B2a — Migration 017 `users.default_station_id` and PUT validation. Unit test.
 9. B2b — KDS precedence (device → user → station → All) and Users select. Extend
    `kds_station_tabs.js`. Commit.
 

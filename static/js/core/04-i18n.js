@@ -390,6 +390,8 @@ const languageData = {
     savePrinter: "Save printer",
     printerPreviewOnly: "Print preview only — physical printer output is not verified.",
     printToPrinter: "Print to {printer}",
+    defaultStation: "Default station",
+    noneAllStations: "None (All stations)",
   },
   sw: {
     // Swahili translations
@@ -774,6 +776,8 @@ const languageData = {
     savePrinter: "Hifadhi kichapishi",
     printerPreviewOnly: "Onyesho la kuchapisha tu — matokeo ya kichapishi halisi hayajathibitishwa.",
     printToPrinter: "Chapisha kwa {printer}",
+    defaultStation: "Kituo chaguo-msingi",
+    noneAllStations: "Hakuna (Vituo vyote)",
   },
   fr: {
     // French translations
@@ -1160,6 +1164,8 @@ const languageData = {
     savePrinter: "Enregistrer l'imprimante",
     printerPreviewOnly: "Aperçu d'impression uniquement — la sortie imprimante physique n'est pas vérifiée.",
     printToPrinter: "Imprimer sur {printer}",
+    defaultStation: "Station par défaut",
+    noneAllStations: "Aucune (Toutes les stations)",
   },
 };
 

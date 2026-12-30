@@ -3,6 +3,33 @@ from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
 
 bp = Blueprint('users', __name__)
 
+
+def _clean_default_station(cur, raw, branch_id):
+    """Validate a default KDS station id against the branch's active stations.
+
+    Returns (station_id or None, error or None). An empty value or null means
+    "All stations". A station from another branch or an inactive station is
+    rejected with a clear message.
+    """
+    if raw is None or raw == '':
+        return None, None
+    if isinstance(raw, bool):
+        return None, 'default_station_id must be a station id or null'
+    try:
+        station_id = int(raw)
+    except (TypeError, ValueError):
+        return None, 'default_station_id must be a station id or null'
+    cur.execute(
+        "SELECT id, branch_id, is_active FROM kitchen_stations WHERE id = %s",
+        (station_id,),
+    )
+    station = cur.fetchone()
+    if not station or station.get('branch_id') != branch_id:
+        return None, 'Station not found in this branch'
+    if not station.get('is_active'):
+        return None, 'Station is not active'
+    return station_id, None
+
 @bp.route('/api/users', methods=['GET'])
 @login_required
 @granular_permission_required('users.view')
@@ -22,7 +49,7 @@ def get_users_granular():
         # Simple query to get all users
         cur.execute("""
             SELECT id, name, email, role, permissions, permissions_granular, 
-                   role_template, branch_id, is_active, created_at, updated_at 
+                   role_template, branch_id, default_station_id, is_active, created_at, updated_at 
             FROM users 
             ORDER BY id
         """)
@@ -247,18 +274,27 @@ def create_user_granular():
             default_branch = cur.fetchone()
             default_branch_id = default_branch['id'] if default_branch else 1
         
+        # Default KDS station for this user (empty/null means All stations).
+        default_station_id, station_error = _clean_default_station(
+            cur, data.get('default_station_id'), default_branch_id
+        )
+        if station_error:
+            cur.close()
+            return jsonify({'success': False, 'error': station_error}), 400
+
         # Insert user - let database generate ID
         cur.execute("""
             INSERT INTO users (
                 name, pin_hash, email, role, permissions_granular, role_template, 
-                branch_id, branch_permissions, permission_version, is_active
+                branch_id, branch_permissions, permission_version, is_active,
+                default_station_id
             )
-            VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s, %s::jsonb, 2, TRUE)
+            VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s, %s::jsonb, 2, TRUE, %s)
             RETURNING id
         """, (
             name, pin_hash, email or None, role, 
             json.dumps(permissions), role_template, 
-            default_branch_id, json.dumps(branch_permissions)
+            default_branch_id, json.dumps(branch_permissions), default_station_id
         ))
         
         user_id = cur.fetchone()['id']
@@ -422,6 +458,19 @@ def update_user(user_id):
             update_fields.append("branch_permissions = %s::jsonb")
             params.append(json.dumps(branch_perms))
         
+        # Update default KDS station (empty or null clears the binding).
+        default_station_touched = False
+        default_station_id = None
+        if 'default_station_id' in data:
+            default_station_id, station_error = _clean_default_station(
+                cur, data.get('default_station_id'), session.get('branch_id')
+            )
+            if station_error:
+                return jsonify({'success': False, 'error': station_error}), 400
+            update_fields.append("default_station_id = %s")
+            params.append(default_station_id)
+            default_station_touched = True
+
         if not update_fields:
             return jsonify({'success': False, 'error': 'No fields to update'}), 400
         
@@ -437,6 +486,8 @@ def update_user(user_id):
         # mark session as needing refresh (next request will reload)
         if user_id == session.get('user_id'):
             session['permissions_need_refresh'] = True
+            if default_station_touched:
+                session['default_station_id'] = default_station_id
             logger.info(f"User {user['name']} updated their own permissions - session will refresh on next request")
         
         logger.info(f"User {user_id} updated successfully")

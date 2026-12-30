@@ -33,6 +33,40 @@ function kdsStationCodeById(id) {
   );
 }
 
+// The user's bound KDS station id (users.default_station_id), or null.
+function kdsUserDefaultStationId() {
+  if (typeof currentUser === "undefined" || !currentUser) return null;
+  const id = Number(currentUser.default_station_id);
+  return id > 0 ? id : null;
+}
+
+// Pick the station tab on load. Precedence:
+//   device choice -> user default -> first active station -> All
+// The user default only seeds the device key when the device has no choice
+// yet. With fewer than two active stations the old screen stays: no tabs, All
+// lines. A binding to a deleted or inactive station falls through to the next
+// step, never to a dangling code.
+function kdsPickStationCode(stations) {
+  const active = (stations || []).filter((station) => station.is_active);
+  let saved = null;
+  try {
+    saved = sessionStorage.getItem(kdsStorageKey());
+  } catch (error) {
+    saved = null;
+  }
+  if (saved === KDS_ALL_STATIONS) return { code: KDS_ALL_STATIONS, seed: false };
+  if (saved && active.some((station) => station.code === saved)) {
+    return { code: saved, seed: false };
+  }
+  if (active.length < 2) return { code: KDS_ALL_STATIONS, seed: false };
+  const defaultId = kdsUserDefaultStationId();
+  if (defaultId) {
+    const match = active.find((station) => Number(station.id) === defaultId);
+    if (match) return { code: match.code, seed: true };
+  }
+  return { code: active[0].code, seed: true };
+}
+
 async function loadKdsStations() {
   try {
     const response = await fetch("/api/kitchen-stations", {
@@ -48,16 +82,15 @@ async function loadKdsStations() {
     kdsFallbackPrinter = "";
   }
 
-  let saved = null;
-  try {
-    saved = sessionStorage.getItem(kdsStorageKey());
-  } catch (error) {
-    saved = null;
+  const pick = kdsPickStationCode(kdsStationsCache);
+  kdsActiveStationCode = pick.code;
+  if (pick.seed) {
+    try {
+      sessionStorage.setItem(kdsStorageKey(), kdsActiveStationCode);
+    } catch (error) {
+      /* storage can be blocked; the choice still applies to this page */
+    }
   }
-  kdsActiveStationCode =
-    saved && activeKdsStations().some((station) => station.code === saved)
-      ? saved
-      : KDS_ALL_STATIONS;
   return kdsStationsCache;
 }
 

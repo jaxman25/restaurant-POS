@@ -58,6 +58,9 @@ const PROBE = `(async () => {
   const defaultStation = (initial.stations || []).find(s => s.is_default) || (initial.stations || [])[0];
   const defaultStationId = defaultStation ? defaultStation.id : null;
   const originalFallback = initial.fallback_printer || null;
+  const adminId = currentUser ? currentUser.id : null;
+  const originalUserDefault = currentUser ? (currentUser.default_station_id || null) : null;
+  let boundStationId = null;
 
   try {
     if (typeof openKitchenStationsModal !== 'function') {
@@ -216,6 +219,25 @@ const PROBE = `(async () => {
         }
       }
 
+      // B2: bind the temp station as the admin's default, then delete it.
+      // ON DELETE SET NULL must clear the binding (All stations), not dangle.
+      const listedNow = await (await fetch('/api/kitchen-stations', { credentials: 'include' })).json();
+      const tempStation = (listedNow.stations || []).find(s => s.code === code);
+      if (tempStation && adminId) {
+        boundStationId = tempStation.id;
+        const bind = await fetch('/api/users/' + adminId, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ default_station_id: boundStationId }),
+        });
+        const bindData = await bind.json();
+        if (!bindData.success) {
+          issues.push('could not bind the default station before delete: ' + bindData.error);
+          boundStationId = null;
+        }
+      }
+
       const currentRow = findRow() || newRow;
       const del = [...currentRow.querySelectorAll('button')].find(b => /Delete/.test(b.textContent));
       if (!del) {
@@ -238,6 +260,34 @@ const PROBE = `(async () => {
           if (!stillThere) break;
         }
         if (stillThere) issues.push('the deleted station is still listed');
+        if (boundStationId) {
+          // The user default is back to All (null), not a dangling station id.
+          let meDefault = 'missing';
+          for (let i = 0; i < 20; i++) {
+            await sleep(150);
+            const listedUsers = await (await fetch('/api/users', { credentials: 'include' })).json();
+            const adminRow = (listedUsers.users || []).find(u => u.id === adminId);
+            meDefault = adminRow ? adminRow.default_station_id : 'missing';
+            if (meDefault === null) break;
+          }
+          if (meDefault !== null) {
+            issues.push('deleting a bound station did not clear the user default (got ' + meDefault + ')');
+          }
+          // The KDS still loads and is never stuck on the deleted station code.
+          await loadKdsStations();
+          renderKitchenOrders();
+          await sleep(200);
+          const tabsEl = document.getElementById('kds-station-tabs');
+          const activeEl = tabsEl ? tabsEl.querySelector('.kds-station-tab.active') : null;
+          if (tabsEl && !tabsEl.hidden) {
+            const activeCode = activeEl ? activeEl.dataset.kdsStation : null;
+            const stationsAfter = (await (await fetch('/api/kitchen-stations', { credentials: 'include' })).json()).stations || [];
+            if (activeCode !== 'all' && !stationsAfter.some(s => s.code === activeCode)) {
+              issues.push('the KDS is on the deleted station after the delete');
+            }
+          }
+          setKdsStation('all');
+        }
       }
     }
 
@@ -256,6 +306,17 @@ const PROBE = `(async () => {
       contentWidth: content ? Math.round(content.getBoundingClientRect().width) : 0,
     };
   } finally {
+    // Put the admin's default station back exactly as it was.
+    if (adminId && boundStationId) {
+      try {
+        await fetch('/api/users/' + adminId, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ default_station_id: originalUserDefault }),
+        });
+      } catch (e) { /* best effort */ }
+    }
     // Put the branch fallback printer back exactly as it was.
     if (defaultStationId) {
       try {

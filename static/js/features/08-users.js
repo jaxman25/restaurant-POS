@@ -263,6 +263,46 @@ function hasPermission(permission) {
 
 let users = [];
 let currentEditUserId = null;
+let userFormStations = [];
+
+// Branch active stations for the Default station selects in the user forms.
+function populateDefaultStationSelects() {
+  const options =
+    '<option value="" data-i18n="noneAllStations">' +
+    __("None (All stations)") +
+    "</option>" +
+    userFormStations
+      .filter((station) => station.is_active)
+      .map(
+        (station) =>
+          '<option value="' +
+          escapeHtml(String(station.id)) +
+          '">' +
+          escapeHtml(station.name || station.code) +
+          "</option>",
+      )
+      .join("");
+  ["new-user-default-station", "edit-user-default-station"].forEach((id) => {
+    const select = document.getElementById(id);
+    if (!select) return;
+    const previous = select.value;
+    select.innerHTML = options;
+    if (previous) select.value = previous;
+  });
+}
+
+async function loadUserFormStations() {
+  try {
+    const response = await fetch("/api/kitchen-stations", {
+      credentials: "include",
+    });
+    const data = await response.json();
+    userFormStations = data.success ? data.stations || [] : [];
+  } catch (error) {
+    userFormStations = [];
+  }
+  populateDefaultStationSelects();
+}
 
 // Load users from API/localStorage
 async function loadUsers() {
@@ -333,8 +373,9 @@ async function openUserManagement() {
     }
   }
 
-  // Populate branch selects
+  // Populate branch selects and the Default station select
   populateBranchSelects();
+  await loadUserFormStations();
 
   // Render users list (now users array has data!)
   renderUsersList(users);
@@ -602,6 +643,10 @@ function clearUserForm() {
   document.getElementById("new-user-name").value = "";
   document.getElementById("new-user-pin").value = "";
   document.getElementById("new-user-role").value = "staff";
+  const newDefaultStation = document.getElementById(
+    "new-user-default-station",
+  );
+  if (newDefaultStation) newDefaultStation.value = "";
 
   // Reset checkboxes
   document.getElementById("new-user-view-all-branches").checked = false;
@@ -664,6 +709,12 @@ async function addNewUser() {
 
   const permissions = getPermissionsForRole(role);
 
+  const defaultStationValue = (selectId) => {
+    const select = document.getElementById(selectId);
+    const value = select ? select.value : "";
+    return value ? parseInt(value, 10) : null;
+  };
+
   // CRITICAL: Create user object WITHOUT an 'id' field
   // Let the database generate the ID
   const newUser = {
@@ -674,6 +725,7 @@ async function addNewUser() {
     permissions: permissions,
     // 'staff' is a UI-only label; the API only accepts role templates.
     role_template: getTemplateNameFromRole(role),
+    default_station_id: defaultStationValue("new-user-default-station"),
     branchPermissions: {
       viewAllBranches: viewAllBranches,
       canSwitchBranch: canSwitchBranch,
@@ -977,6 +1029,15 @@ async function editUser(userId) {
   const roleTemplate = user.role_template || getTemplateNameFromRole(user.role);
   document.getElementById("edit-user-role").value = roleTemplate;
 
+  // Default KDS station: empty means All stations.
+  const defaultStationSelect = document.getElementById(
+    "edit-user-default-station",
+  );
+  if (defaultStationSelect) {
+    const stationId = user.default_station_id;
+    defaultStationSelect.value = stationId ? String(stationId) : "";
+  }
+
   // Set branch permissions with proper fallback
   const branchPerms = user.branch_permissions ||
     user.branchPermissions || {
@@ -1065,10 +1126,18 @@ async function saveUserChanges() {
     return;
   }
 
+  const defaultStationSelect = document.getElementById(
+    "edit-user-default-station",
+  );
+  const defaultStationId = defaultStationSelect && defaultStationSelect.value
+    ? parseInt(defaultStationSelect.value, 10)
+    : null;
+
   // Build update data
   const updateData = {
     name: name,
     role_template: roleTemplate,
+    default_station_id: defaultStationId,
     branchPermissions: {
       viewAllBranches: viewAllBranches,
       canSwitchBranch: canSwitchBranch,

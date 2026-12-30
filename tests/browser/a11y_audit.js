@@ -418,6 +418,23 @@ const COMBO_FORM_PROBE = `(async () => {
   }
 })()`;
 
+// The Default station selects in the user forms must have a label.
+const USER_FORM_PROBE = `(() => {
+  const issues = [];
+  for (const id of ['new-user-default-station', 'edit-user-default-station']) {
+    const el = document.getElementById(id);
+    if (!el) { issues.push(id + ' is missing'); continue; }
+    const hasLabel = !!(
+      el.getAttribute('aria-label') ||
+      el.getAttribute('aria-labelledby') ||
+      el.getAttribute('title') ||
+      (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]'))
+    );
+    if (!hasLabel) issues.push(id + ' has no label');
+  }
+  return issues;
+})()`;
+
 const I18N_PROBE = `(() => {
   const langs = Object.keys(languageData);
   const en = Object.keys(languageData.en);
@@ -645,6 +662,10 @@ const I18N_PROBE = `(() => {
     // ---- combo parts labels --------------------------------------------
     const comboIssues = await evaluate(COMBO_FORM_PROBE);
     for (const issue of comboIssues || []) failures.push(issue);
+
+    // ---- user form labels ----------------------------------------------
+    const userFormIssues = await evaluate(USER_FORM_PROBE);
+    for (const issue of userFormIssues || []) failures.push(issue);
 
     // ---- modals per width --------------------------------------------
     const modalRows = [];

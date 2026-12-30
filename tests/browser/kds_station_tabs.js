@@ -54,7 +54,12 @@ const PROBE = `(async () => {
   const stationCode = ('TB' + suffix).slice(0, 12);
   const json = async (response) => response.json();
 
-  window.__kdsCheck = { origKitchen: kitchenOrders, origCache: kdsStationsCache.slice(), stationId: null };
+  window.__kdsCheck = {
+    origKitchen: kitchenOrders,
+    origCache: kdsStationsCache.slice(),
+    stationId: null,
+    origDefaultStationId: currentUser ? currentUser.default_station_id : null,
+  };
 
   try {
     const created = await json(await fetch('/api/kitchen-stations', {
@@ -246,6 +251,46 @@ const PROBE = `(async () => {
     setKdsStation('all');
     await sleep(150);
 
+    // B2: default station precedence (device choice -> user default -> first -> All).
+    const activeTabCode = () => {
+      const el = tabsEl.querySelector('.kds-station-tab.active');
+      return el ? el.dataset.kdsStation : null;
+    };
+    try {
+      // No device choice + user default: the default station tab is active.
+      sessionStorage.removeItem(kdsStorageKey());
+      currentUser.default_station_id = def.id;
+      await loadKdsStations();
+      renderKitchenOrders();
+      await sleep(250);
+      if (activeTabCode() !== def.code) {
+        issues.push('the user default station tab is not active with no device choice (got ' + activeTabCode() + ')');
+      }
+      // Switching is still allowed; the binding is a default, not a restriction.
+      const otherTab = tabsEl.querySelector('[data-kds-station="' + temp.code + '"]');
+      if (otherTab) otherTab.click();
+      await sleep(250);
+      if (activeTabCode() !== temp.code) {
+        issues.push('a user with a default station cannot switch to another tab');
+      }
+      if (sessionStorage.getItem(kdsStorageKey()) !== temp.code) {
+        issues.push('the switch away from the default was not stored as a device choice');
+      }
+      // The device choice survives a reload and overrides the user default.
+      currentUser.default_station_id = def.id;
+      await loadKdsStations();
+      renderKitchenOrders();
+      await sleep(250);
+      if (activeTabCode() !== temp.code) {
+        issues.push('the device choice did not override the user default after reload (got ' + activeTabCode() + ')');
+      }
+    } finally {
+      currentUser.default_station_id = window.__kdsCheck.origDefaultStationId;
+      sessionStorage.setItem(kdsStorageKey(), 'all');
+      setKdsStation('all');
+      await sleep(150);
+    }
+
     return { issues, stationCode };
   } catch (error) {
     return { issues: [...issues, 'probe error: ' + error.message] };
@@ -278,6 +323,9 @@ const CLEANUP_PROBE = `(async () => {
   const saved = window.__kdsCheck || {};
   kitchenOrders = saved.origKitchen || [];
   kdsStationsCache = saved.origCache || [];
+  if (currentUser && 'origDefaultStationId' in saved) {
+    currentUser.default_station_id = saved.origDefaultStationId;
+  }
   setKdsStation('all');
   renderKitchenOrders();
   if (saved.stationId) {

@@ -39,6 +39,15 @@
                         </div>
                     </div>
 
+                    <div class="form-row">
+                        <div class="form-group half">
+                            <label for="new-user-default-station" data-i18n="defaultStation">Default station</label>
+                            <select id="new-user-default-station" class="form-control" title="Default kitchen station for this user">
+                                <option value="" data-i18n="noneAllStations">None (All stations)</option>
+                            </select>
+                        </div>
+                    </div>
+
                     <!-- Role Preset Badges -->
                     <div style="margin-bottom: 15px;">
                         <span class="role-preset-badge admin" onclick="setRolePreset('admin')">Admin</span>
@@ -140,6 +149,13 @@
                         <option value="cook" data-i18n="cook">Cook - Kitchen Only</option>
                         <option value="manager" data-i18n="manager">Manager - Inventory & Reports</option>
                         <option value="admin" data-i18n="admin">Admin - Full Access</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="edit-user-default-station" data-i18n="defaultStation">Default station</label>
+                    <select id="edit-user-default-station" class="form-control" title="Default kitchen station for this user">
+                        <option value="" data-i18n="noneAllStations">None (All stations)</option>
                     </select>
                 </div>
 
