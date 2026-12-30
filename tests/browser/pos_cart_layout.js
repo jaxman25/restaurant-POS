@@ -135,9 +135,12 @@ const PROBE = `(() => {
 })()`;
 
 // The panel must be laid out before it is measured. Under load the browser
-// can report zero sizes for a moment after a render or a viewport change.
+// can report zero sizes for a moment after a render or a viewport change, and
+// the boot code can switch tabs back after the check shows the POS tab.
 const LAYOUT_READY = `(() => {
-  const panel = document.querySelector('#pos-tab .pos-cart');
+  const tab = document.getElementById('pos-tab');
+  if (!tab || !tab.classList.contains('active')) return false;
+  const panel = tab.querySelector('.pos-cart');
   if (!panel) return false;
   const tools = panel.querySelector('.customer-section');
   const add = tools && tools.querySelector('.customer-search-toggle');
@@ -149,11 +152,12 @@ const LAYOUT_READY = `(() => {
   if (!tools || !add || !occupied || !items || !summary || !actions || !header) return false;
   const size = el => el.getBoundingClientRect();
   const p = size(panel);
+  const sized = el => { const r = size(el); return r.width > 0 && r.height > 0; };
   return p.width > 0 && p.height > 0
-    && size(header).height > 0 && size(tools).height > 0
-    && size(add).height > 0 && size(occupied).height > 0
-    && size(items).height > 0 && size(summary).height > 0
-    && size(actions).height > 0;
+    && sized(header) && sized(tools)
+    && sized(add) && sized(occupied)
+    && sized(items) && sized(summary)
+    && sized(actions);
 })()`;
 
 function validate(probe, width, state, failures) {
@@ -351,12 +355,40 @@ function validate(probe, width, state, failures) {
 
     const failures = [];
     const measure = async (width, state) => {
-      const ready = await waitFor(LAYOUT_READY, 15000);
-      if (!ready) {
-        failures.push(`${width}px ${state}: the POS panel never laid out (a control stayed at zero size)`);
+      const deadline = Date.now() + 30000;
+      let laidOut = null;
+      while (Date.now() < deadline) {
+        await reveal();
+        let ready = false;
+        try {
+          ready = await evaluate(LAYOUT_READY);
+        } catch { /* the page is still settling */ }
+        if (ready) {
+          if (state === 'many') {
+            // Scroll only after the panel is sized: a scrollTop set before that
+            // has no effect, so set it again on every poll until it holds.
+            await evaluate("(() => { const items = document.getElementById('cart-items'); if (items) items.scrollTop = items.scrollHeight; return true; })()");
+          }
+          const probe = await evaluate(PROBE);
+          const sized = probe && !probe.missing
+            && probe.tools.width > 0 && probe.tools.height > 0
+            && probe.add.width > 0 && probe.add.height > 0
+            && probe.occupied.width > 0 && probe.occupied.height > 0
+            && probe.items.width > 0 && probe.items.height > 0
+            && probe.summary.width > 0 && probe.summary.height > 0
+            && probe.actions.width > 0 && probe.actions.height > 0;
+          if (sized) {
+            laidOut = probe;
+            if (state !== 'many' || probe.itemsScrollTop > 0) break;
+          }
+        }
+        await sleep(150);
+      }
+      if (!laidOut) {
+        failures.push(`${width}px ${state}: the POS panel never laid out (controls and order items stayed at zero size)`);
         return;
       }
-      validate(await evaluate(PROBE), width, state, failures);
+      validate(laidOut, width, state, failures);
     };
     for (const width of SIZES) {
       await send('Emulation.setDeviceMetricsOverride', {
@@ -365,8 +397,14 @@ function validate(probe, width, state, failures) {
         deviceScaleFactor: 1,
         mobile: false,
       });
-      await reveal();
-      await waitFor(LAYOUT_READY, 15000);
+      const sizeDeadline = Date.now() + 30000;
+      while (Date.now() < sizeDeadline) {
+        await reveal();
+        try {
+          if (await evaluate(LAYOUT_READY)) break;
+        } catch { /* the page is still settling */ }
+        await sleep(150);
+      }
 
       // Empty cart: big drop-zone, pinned totals and actions.
       await evaluate("(() => { cart = []; selectedCustomer = null; renderCart(); document.getElementById('checkout-btn').disabled = true; return true; })()");
@@ -397,17 +435,7 @@ function validate(probe, width, state, failures) {
         return true;
       })()`);
       await reveal();
-      if (await waitFor(LAYOUT_READY, 15000)) {
-        // Scroll only after the panel is sized: a scrollTop set before that has
-        // no effect, so wait until the items area really moved.
-        const scrollDeadline = Date.now() + 5000;
-        while (Date.now() < scrollDeadline) {
-          const moved = await evaluate("(() => { const items = document.getElementById('cart-items'); if (!items) return false; items.scrollTop = items.scrollHeight; return items.scrollTop > 0; })()");
-          if (moved) break;
-          await sleep(100);
-        }
-      }
-      validate(await evaluate(PROBE), width, 'many', failures);
+      await measure(width, 'many');
     }
 
     if (failures.length) {
