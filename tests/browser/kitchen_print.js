@@ -201,25 +201,66 @@ async function waitForCdp() {
       const defaultStation = stations.find(s => s.is_default) || stations[0];
       const stationA = stations.find(s => s.id !== defaultStation.id) || stations[0];
       const stationB = stations.find(s => s.id !== stationA.id) || defaultStation;
-      const putStation = async (station, body) => json(await fetch(
-        '/api/kitchen-stations/' + station.id,
-        {
+      const putStation = async (station, body) => {
+        const res = await fetch('/api/kitchen-stations/' + station.id, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify(body),
-        },
-      ));
-      let printersRestored = false;
-      const restorePrinters = async () => {
-        if (printersRestored) return;
-        printersRestored = true;
-        for (const s of listed.stations || []) {
-          await putStation(s, originalPrinters[s.id]);
+        });
+        const payload = await json(res);
+        if (!res.ok || payload.success === false) {
+          throw new Error('PUT station ' + station.id + ' failed: ' + (payload.error || res.status));
         }
-        await putStation(defaultStation, { fallback_printer: originalFallback });
+        return payload;
+      };
+      // Put every station's printer fields and the branch fallback printer
+      // back exactly as captured, then read them back to prove it. A failed
+      // restore is reported as a check failure, never silently ignored.
+      let restoreDone = false;
+      let restoreErrors = [];
+      const restorePrinters = async () => {
+        if (restoreDone) return [];
+        const errors = [];
+        for (const s of listed.stations || []) {
+          try {
+            await putStation(s, originalPrinters[s.id]);
+          } catch (e) {
+            errors.push('station ' + s.id + ' printer: ' + e.message);
+          }
+        }
+        try {
+          const current = await json(await fetch('/api/kitchen-stations', { credentials: 'include' }));
+          const live = current.stations || [];
+          const anchor = live.find(s => s.is_default) || live[0] || defaultStation;
+          if (anchor) await putStation(anchor, { fallback_printer: originalFallback });
+        } catch (e) {
+          errors.push('fallback printer: ' + e.message);
+        }
+        try {
+          const after = await json(await fetch('/api/kitchen-stations', { credentials: 'include' }));
+          const afterFallback = after.fallback_printer || null;
+          if (afterFallback !== originalFallback) {
+            errors.push('fallback printer is still ' + JSON.stringify(afterFallback));
+          }
+          for (const s of listed.stations || []) {
+            const now = (after.stations || []).find(x => x.id === s.id);
+            if (!now) continue;
+            const want = originalPrinters[s.id];
+            if ((now.printer_name || null) !== want.printer_name
+              || (now.printer_type || 'default') !== want.printer_type) {
+              errors.push('station ' + s.id + ' printer was not restored');
+            }
+          }
+        } catch (e) {
+          errors.push('could not verify the printer restore: ' + e.message);
+        }
+        restoreErrors = errors;
+        if (!errors.length) restoreDone = true;
+        return errors;
       };
 
+      let outcome = null;
       try {
         setKdsStation('all');
         kitchenOrders = [{
@@ -328,7 +369,7 @@ async function waitForCdp() {
         const allBtn = allCard ? allCard.querySelector('.kitchen-order-actions .btn-info') : null;
         const allTitle = allBtn ? (allBtn.getAttribute('title') || '') : '';
 
-        return {
+        outcome = {
           notifications,
           cardTicket,
           directTicket,
@@ -341,9 +382,13 @@ async function waitForCdp() {
           openedTotal: opened.length,
           stationNameA: stationA.name,
           stationNameB: stationB.name,
+          restoreErrors: [],
         };
+        await restorePrinters();
+        return outcome;
       } finally {
-        try { await restorePrinters(); } catch (e) { /* best effort */ }
+        try { await restorePrinters(); } catch (e) { restoreErrors = restoreErrors.concat('restore threw: ' + e.message); }
+        if (outcome) outcome.restoreErrors = restoreErrors;
         setKdsStation('all');
         await sleep(100);
         kitchenOrders = origKitchen;
@@ -357,7 +402,9 @@ async function waitForCdp() {
     const {
       cardTicket, directTicket, variantTicket, splitA, splitB, singleTicket,
       stationTitle, allTitle, openedTotal, stationNameA, stationNameB, notifications,
+      restoreErrors,
     } = result;
+    (restoreErrors || []).forEach(e => failures.push('printer cleanup: ' + e));
     const errorToasts = notifications.filter(n => n.type === 'error');
     if (errorToasts.length) {
       failures.push('error toast shown: ' + errorToasts.map(n => n.msg).join(' | '));

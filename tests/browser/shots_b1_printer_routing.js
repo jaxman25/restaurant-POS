@@ -79,21 +79,51 @@ const PREPARE = `(async () => {
 })()`;
 
 const RESTORE = prepared => `(async () => {
-  const put = async (id, body) => fetch('/api/kitchen-stations/' + id, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify(body),
-  });
+  const errors = [];
+  const put = async (id, body) => {
+    const res = await fetch('/api/kitchen-stations/' + id, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(body),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || payload.success === false) {
+      throw new Error('PUT station ' + id + ' failed: ' + (payload.error || res.status));
+    }
+  };
   const printers = ${JSON.stringify(prepared.originalPrinters)};
   for (const id of Object.keys(printers)) {
-    await put(id, printers[id]);
+    try { await put(Number(id), printers[id]); } catch (e) { errors.push(e.message); }
   }
   // The fallback printer lives on the branch; put it back through the default station.
-  const current = await (await fetch('/api/kitchen-stations', { credentials: 'include' })).json();
-  const anchor = (current.stations || []).find(s => s.is_default) || (current.stations || [])[0];
-  if (anchor) await put(anchor.id, { fallback_printer: ${JSON.stringify(prepared.originalFallback)} });
-  return true;
+  try {
+    const current = await (await fetch('/api/kitchen-stations', { credentials: 'include' })).json();
+    const anchor = (current.stations || []).find(s => s.is_default) || (current.stations || [])[0];
+    if (anchor) await put(anchor.id, { fallback_printer: ${JSON.stringify(prepared.originalFallback)} });
+  } catch (e) {
+    errors.push('fallback printer: ' + e.message);
+  }
+  // Read the printer setup back and report anything that did not return.
+  try {
+    const after = await (await fetch('/api/kitchen-stations', { credentials: 'include' })).json();
+    const afterFallback = after.fallback_printer || null;
+    if (afterFallback !== ${JSON.stringify(prepared.originalFallback)}) {
+      errors.push('fallback printer is still ' + JSON.stringify(afterFallback));
+    }
+    for (const id of Object.keys(printers)) {
+      const now = (after.stations || []).find(s => s.id === Number(id));
+      if (!now) continue;
+      const want = printers[id];
+      if ((now.printer_name || null) !== want.printer_name
+        || (now.printer_type || 'default') !== want.printer_type) {
+        errors.push('station ' + id + ' printer was not restored');
+      }
+    }
+  } catch (e) {
+    errors.push('could not verify the printer restore: ' + e.message);
+  }
+  return errors;
 })()`;
 
 (async () => {
@@ -251,20 +281,32 @@ const RESTORE = prepared => `(async () => {
     })()`);
 
     // Put the branch's own printer setup back while the page still has the session.
-    await evaluate(RESTORE(prepared));
-    console.log('printers restored');
+    const restoreErrors = await evaluate(RESTORE(prepared));
+    if (restoreErrors.length) {
+      console.error('could not restore the printers:', restoreErrors.join(' | '));
+      process.exitCode = 1;
+    } else {
+      console.log('printers restored');
+    }
   } catch (err) {
     console.error('screenshots failed:', err.message);
     process.exitCode = 1;
+  } finally {
+    // Always put the branch's printer setup back, even after a failure.
     if (evaluateRef && prepared) {
       try {
-        await evaluateRef(RESTORE(prepared));
-        console.log('printers restored after the failure');
+        const restoreErrors = await evaluateRef(RESTORE(prepared));
+        if (restoreErrors.length) {
+          console.error('could not restore the printers:', restoreErrors.join(' | '));
+          process.exitCode = 1;
+        } else {
+          console.log('printers restored in cleanup');
+        }
       } catch (e) {
         console.error('could not restore the printers:', e.message);
+        process.exitCode = 1;
       }
     }
-  } finally {
     if (ws) ws.close();
     chrome.kill();
     try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* ignore */ }
