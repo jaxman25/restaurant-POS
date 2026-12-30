@@ -1,9 +1,11 @@
 # Menu item variants (sizes and portions) — design and implementation plan
 
-Status: **approved**. Step 1 (schema and read path) is the only step in build.
-The rest of this document is the agreed reference for the later steps.
+Status: **shipped** (migration **013**). The `menu_item_variants` table, the
+variant chooser in the till, the variant editor in Menu Management, the recipe
+multiplier and the grouped Item Sales report are built and tested. The text
+below is the agreed reference and design record.
 
-- Current schema is at **migration 012**. The next free number is **013**.
+- Migration **013** (`013_add_menu_item_variants`). Deferred: per-variant recipes.
 - The Kitchen Stations v2 plan (`docs/KITCHEN_STATIONS_V2_PLAN.md`) is paused.
   None of its six features starts here.
 - Variants are the first change to the shape of an order line since kitchen

@@ -1,7 +1,10 @@
 # Combo dishes (bundles) — design and implementation plan
 
-Status: **plan only. No code, no schema, no tests.** For review before any work
-starts.
+Status: **shipped** (migration **014**). The combo parts table, manager API,
+combo builder in Menu Management, combo tile and cart line in the till, kitchen
+ticket parts, price edit and the Combo Components report are built and tested.
+The text below is the original design record. Deferred: build-your-own combos,
+combo discounts, per-size components, nested combos.
 
 Goal: sell "Coke + French Fries" as one menu tile at one price. The till shows
 one item. The kitchen makes the parts at their own stations. Stock comes off the
@@ -16,7 +19,8 @@ Read first:
 - `migrations/013_add_menu_item_variants.sql` — the pattern the new table copies.
 - `app/api/orders.py` — the order transaction and the station routing.
 
-Current schema: **migration 013** is the latest. **The next free number is 014.**
+Current schema at plan time: migration 013. This plan shipped as migration **014**
+(`014_add_menu_item_components`).
 
 ---
 

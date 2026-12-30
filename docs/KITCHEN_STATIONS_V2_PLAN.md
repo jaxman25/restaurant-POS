@@ -1,10 +1,15 @@
 # Kitchen Stations v2 — deferred features plan
 
-Status: **reference only**. Nothing in this document is built. It records the
-six kitchen-stations features that were deferred from the v1 plan, so a later
-session can pick one up without re-deciding the design.
+Status: **shipped, except Phase D.** Phases A, B1, B2, C1 and C2 are built and
+committed (migrations **015**, **016**, **017**, **018**). Phase D (quantity
+split across stations) is **parked** and not built. The rest of this document
+records the original design for reference.
 
-- Current schema is at **migration 012**. The next free number is **013**.
+- Shipped migrations: A2 category routing (**015**), B1 station printer fields
+  (**016**), B2 user default station (**017**), C1 station timer events
+  (**018**). C2 added no migration (no 019).
+- B1 note: **print preview only** — physical printer output is not verified.
+- Current schema is at **migration 018**. Phase D would use **019** if built.
 - These features are **optional**. A restaurant with one station never sees any
   of them. v1 stays the default and the only behaviour a fresh install needs.
 - Each feature gets its own cycle: **plan first, build, verify, commit**. Do not
@@ -27,7 +32,7 @@ session can pick one up without re-deciding the design.
 | KDS | Station tabs above the grid (`static/js/features/20-kds-station-tabs.js`). Neutral pills, blue active pill, hidden with one active station. Per-branch `sessionStorage` key. "All" view shows station chips and "Ready 1/2 stations"; a station view shows only that station's lines and scopes the buttons. |
 | Timer guard | The 5-minute auto-complete PUT completes only when every station group is ready. Dev override: `KDS_AUTO_COMPLETE_MS` (default 300000) and `?kds_auto_complete_ms=`, localhost only. |
 | Legacy fallback | Old tickets have no station on their lines and an empty map. At read time they get the branch default station and their own status, so they are never hidden. |
-| Tests | Unit: `tests/test_kitchen_stations_phase12.py`, `tests/test_menu_item_stations_phase4.py`, `tests/test_order_station_routing_phase5.py`, plus `tests/test_permissions.py` and `tests/test_url_map.py` (route count pinned at **98**). Browser: `kitchen_stations.js`, `menu_station_mapping.js`, `kds_station_tabs.js`, `kds_timer.js`, `kitchen_print.js`, `receipt_totals.js`. |
+| Tests | Unit: `tests/test_kitchen_stations_phase12.py`, `tests/test_menu_item_stations_phase4.py`, `tests/test_order_station_routing_phase5.py`, plus `tests/test_permissions.py` and `tests/test_url_map.py` (route count pinned at **104** after v2). Browser: `kitchen_stations.js`, `menu_station_mapping.js`, `kds_station_tabs.js`, `kds_timer.js`, `kitchen_print.js`, `receipt_totals.js`. |
 
 Known v1 limitations (already in `README.md`): one station per menu item, no
 per-station printer routing, no per-station logins, test runs leave orders in the
@@ -123,7 +128,8 @@ the setting on shows the station name; setting off shows none.
 drink item is routed to the Bar without editing each item." Saves setup time as
 the menu grows.
 
-**Data model.** One table, **migration 013**:
+**Data model.** One table, shipped as **migration 015** (013 and 014 were used by
+menu variants and combo components):
 
 ```
 kitchen_station_category_rules
@@ -204,7 +210,7 @@ grill printer and the Bar ticket on the bar printer, so each station gets only
 its own paper." Until hardware is wired, the print preview splits the ticket per
 station; a station with no printer uses the fallback printer.
 
-**Data model.** **Migration 014**. Two columns on `kitchen_stations`:
+**Data model.** Shipped as **migration 016**. Two columns on `kitchen_stations`:
 
 ```
 printer_name    VARCHAR(120)          -- null = use fallback
@@ -342,7 +348,8 @@ waiting and how long it took to become ready, so slow tickets are visible."
 Managers later use the same data for analytics.
 
 **Data model.** Do **not** stuff timestamps into `station_status`; the map holds
-status strings and would become unreadable. Add **migration 016**:
+status strings and would become unreadable. Add **migration 018** (016 and 017
+were used by B1 and B2):
 
 ```
 kitchen_station_events
@@ -418,9 +425,10 @@ Data table (20 rows per page) and two bar charts in the existing palette
 **Goal / user story.** "As a manager, I see average prep time and ticket count
 per station, so I can staff the grill on Friday night." Built on the C1 events.
 
-**Data model.** No new table if C1 ships. **Migration 017** only adds indexes
-(`branch_id, created_at, station_code`) if the first report is slow. This is
-otherwise a read-only step.
+**Data model.** No new table if C1 ships. Built with **no new migration** and no
+extra index: the C1 indexes on `(branch_id, created_at)` and
+`(order_id, station_code)` cover the query (`migration 019` was not needed).
+This is otherwise a read-only step.
 
 **API.**
 - `GET /api/reports/kitchen-stations?start_date=&end_date=` (or extend the
@@ -517,7 +525,7 @@ Each step is shippable and testable on its own.
    `show_station_on_receipt` setting (default off). Unit test only.
 2. A1b — Receipt template prints the station label; settings checkbox; browser
    case in `receipt_totals.js`. Commit.
-3. A2a — Migration 013 `kitchen_station_category_rules` and the routing helper in
+3. A2a — Migration 015 `kitchen_station_category_rules` and the routing helper in
    `app/kitchen_routing.py`. Unit tests for rule and precedence.
 4. A2b — Category rules API plus `tests/url_map_snapshot.txt` update. Unit test
    for permissions.
@@ -526,7 +534,7 @@ Each step is shippable and testable on its own.
 
 **Phase B**
 
-6. B1a — Migration 014 printer columns and PUT validation. Unit test only.
+6. B1a — Migration 016 printer columns and PUT validation. Unit test only.
 7. B1b — Split print preview per station and fallback printer. Extend
    `kitchen_print.js`. State "physical printing untested" in the doc. Commit.
 8. B2a — Migration 017 `users.default_station_id` and PUT validation. Unit test.
@@ -535,18 +543,20 @@ Each step is shippable and testable on its own.
 
 **Phase C**
 
-10. C1a — Migration 016 `kitchen_station_events` written by the status PUT, only
+10. C1a — Migration 018 `kitchen_station_events` written by the status PUT, only
     on a real change. Unit tests.
 11. C1b — KDS timers and the 30 s tick, paused when hidden. Extend
     `kds_timer.js`, `kds_station_tabs.js`. Commit.
-12. C2a — Station report endpoint and unit tests; update the route snapshot.
+12. C2a — Station report endpoint and unit tests (no migration); update the
+    route snapshot.
 13. C2b — Report type in the Reports tab using the paginated table. Extend
     `reports_pagination.js`. Commit.
 
-**Phase D**
+**Phase D** (parked, not built)
 
 14. D1 — Only on a confirmed customer request: write a separate plan first, then
-    redesign `derive_order_status` and the ready-count before any UI.
+    redesign `derive_order_status` and the ready-count before any UI. If built,
+    it would use migration 019.
 
 ---
 

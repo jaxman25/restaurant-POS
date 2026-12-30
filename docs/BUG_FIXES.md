@@ -464,5 +464,144 @@ ticket's own status. Old tickets are never hidden.
 
 ---
 
-**Document Version:** 1.4
-**Last Updated:** December 22, 2026
+### 16. Combo dishes (bundles) shipped in steps
+
+**Files:** `migrations/014_add_menu_item_components.sql`, `schema.sql`,
+`app/api/menu.py`, `app/api/orders.py`, `static/js/features/09-settings.js`,
+`static/js/features/10-pos-inventory.js`,
+`static/js/features/12-sales.js`,
+`static/js/features/14-analytics-permissions.js`,
+`static/js/features/19-kitchen-stations-ui.js`,
+`templates/partials/modals/menu-catalog.html`,
+`templates/partials/dashboard-main.html`
+
+**Risk:** combos needed one menu tile and one sale at one price, but the kitchen
+needs the parts cooked at their own stations, stock must come off the component
+recipes, and reports need a breakdown without inventing per-part revenue.
+
+**Fix:** shipped the `menu_item_components` table (migration 014), the manager
+API for a combo's parts, the combo builder in Menu Management, the combo tile
+and one cart line in the till, kitchen line expansion with station grouping,
+an editable combo price and a Combos filter, and the Combo Components table in
+Reports and every export. Deferred: build-your-own combos, combo discounts,
+per-size components, nested combos.
+
+**Verified:** `tests/test_combo_components_phase14.py`,
+`tests/test_combo_components_api.py`, `tests/test_combo_order_phase3.py`, and
+browser checks `combos_kitchen.js`, `combos_manager.js`, `combos_pos.js`,
+`reports_combo_components.js`.
+
+---
+
+### 17. Brand logo wiring and stale logo files
+
+**Files:** `README.md`, `docs/assets/images/`,
+`static/restaurant-pos-square-symbol.png`, `static/css/01-base-pos.css`,
+`static/css/03-feedback-responsive.css`, `static/css/05-breakpoints.css`,
+`static/js/features/07-setup-auth.js`, `static/js/features/09-settings.js`,
+`templates/dashboard.html`, `templates/partials/login.html`,
+`templates/partials/startup.html`,
+`templates/partials/modals/restaurant-settings.html`
+
+**Symptom:** different surfaces showed different logos (old `logo.png` versus
+the square symbol), and the README intro image was out of date.
+
+**Fix:** one square symbol now drives the rail brand, favicon, notifications,
+login, startup and restaurant-settings surfaces, and the README intro artwork.
+The old `logo.png` files were removed.
+
+**Verified:** `tests/browser/shots_brand_surfaces.js`,
+`tests/browser/sidebar_collapsed.js`, and the README image path resolves.
+
+---
+
+### 18. New menu items were not routed by category
+
+**Files:** `migrations/015_add_kitchen_station_category_rules.sql`,
+`app/kitchen_routing.py`, `app/api/menu.py`, `app/api/orders.py`,
+`app/api/kitchen_stations.py`,
+`static/js/features/19-kitchen-stations-ui.js`,
+`templates/partials/modals/kitchen-stations.html`,
+`templates/partials/modals/menu-catalog.html`
+
+**Symptom:** a manager had to route every new menu item to a station by hand,
+so drinks and other category-wide routes were easy to miss.
+
+**Fix:** added the `kitchen_station_category_rules` table (migration 015), the
+list-and-replace rules API, and the routing helper. Precedence is explicit item
+mapping → category rule → branch default. The Kitchen Stations modal has a
+category routing section; Menu Management shows where an item's station comes
+from. The URL map snapshot gained the new routes.
+
+**Verified:** `tests/test_category_routing_phase15.py`,
+`tests/browser/category_routing.js`, `tests/browser/menu_station_mapping.js`.
+
+---
+
+### 19. Print checks left the fallback and station printers changed
+
+**Files:** `tests/browser/kitchen_print.js`,
+`tests/browser/shots_b1_printer_routing.js`
+
+**Symptom:** after the print browser checks ran, the branch `fallback_printer`
+and station printer fields could stay changed in the dev database, which
+affected later checks and screenshots.
+
+**Fix:** both scripts now check every PUT response, restore all station printer
+fields and the fallback printer in a `finally` block, read the values back to
+verify the restore, retry once, and report any failure.
+
+**Verified:** both scripts pass and the dev branch settings and station printer
+fields are back to their original values after a run.
+
+---
+
+### 20. Browser checks failed under load because of fixed sleeps
+
+**Files:** `tests/browser/dashboard_metrics.js`, `dining_options.js`,
+`kitchen_print.js`, `menu_manager_empty.js`, `modal_stack.js`,
+`pos_cart_layout.js`, `receipt_totals.js`, `reports_empty_row.js`,
+`reports_export.js`, `reports_pagination.js`, `run_all.js`,
+`sidebar_empty_state.js`
+
+**Symptom:** checks passed alone but timed out during a full
+`run_all.js` pass. The app runs one worker, so a slow request delayed the next
+step past a fixed sleep.
+
+**Root cause:** fixed `sleep()` calls assumed the page or request finished
+within a set time.
+
+**Fix:** replaced fixed delays with condition polling up to a timeout in the
+affected checks. No assertion was weakened.
+
+**Verified:** the full browser run passes all checks. The single-worker ceiling
+still causes an occasional load-timing flake.
+
+---
+
+### 21. Customer receipt can show the kitchen station
+
+**Files:** `app/api/orders.py`, `app/api/restaurant.py`,
+`static/js/core/04-i18n.js`, `static/js/features/09-settings.js`,
+`static/js/features/10-pos-inventory.js`,
+`static/js/features/11-customers-payments.js`,
+`static/js/features/16-tax-offline.js`,
+`templates/partials/modals/restaurant-settings.html`
+
+**Requirement:** a manager with several stations wants the customer receipt to
+name the station that prepared each item, so a wrong item can be traced. A
+single-station branch must keep the same receipt as before.
+
+**Fix:** added the per-branch setting `show_station_on_receipt` (default off),
+with a checkbox in Restaurant Settings. When it is on and a line has a
+`station_name`, `printReceipt` adds a muted station label under the item name;
+when it is off (or the order predates stations) the receipt is unchanged.
+
+**Verified:** `tests/test_config_phase5.py`,
+`tests/browser/receipt_station_setting.js`, and
+`tests/browser/receipt_totals.js`.
+
+---
+
+**Document Version:** 1.5
+**Last Updated:** December 30, 2026
