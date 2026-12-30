@@ -1103,11 +1103,15 @@ function updateReportFilters() {
             <option value="supplier" data-i18n="supplier">Supplier</option>
             <option value="location" data-i18n="location">Location</option>
         `;
-  } else if (type === "customers") {
+      } else if (type === "customers") {
     groupBy.innerHTML = `
             <option value="tier" data-i18n="tier">Tier</option>
             <option value="location" data-i18n="location">Location</option>
             <option value="acquisition" data-i18n="acquisition">Acquisition Date</option>
+        `;
+  } else if (type === "kitchen_stations") {
+    groupBy.innerHTML = `
+            <option value="station" data-i18n="station">Station</option>
         `;
   } else {
     groupBy.innerHTML = `

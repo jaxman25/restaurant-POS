@@ -46,6 +46,7 @@ GET /api/permissions/categories
 GET /api/reports/customers
 GET /api/reports/financial
 GET /api/reports/inventory
+GET /api/reports/kitchen-stations
 GET /api/reports/staff
 GET /api/restaurant-tables
 GET /api/restaurant/info

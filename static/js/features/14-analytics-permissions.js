@@ -905,6 +905,9 @@ async function generateReport() {
       case "financial":
         reportData = await generateFinancialReport(startDate, endDate);
         break;
+      case "kitchen_stations":
+        reportData = await generateKitchenStationsReport(startDate, endDate);
+        break;
       default:
         reportData = await generateSalesReport(startDate, endDate, groupBy);
     }
@@ -1085,6 +1088,35 @@ async function generateFinancialReport(startDate, endDate) {
   }
 }
 
+// Generate Kitchen Stations report (C2: per-station prep analytics)
+async function generateKitchenStationsReport(startDate, endDate) {
+  const response = await fetch(
+    `/api/reports/kitchen-stations?start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`,
+    { credentials: "include" },
+  );
+  const data = await response.json();
+  if (!data.success) throw new Error(data.error || "Kitchen stations report failed");
+  return {
+    type: "kitchen_stations",
+    summary: data.report.summary,
+    stations: data.report.stations || [],
+    history_since: data.report.history_since,
+    start_date: data.report.start_date,
+    end_date: data.report.end_date,
+  };
+}
+
+// Seconds as mm:ss, for the kitchen stations table.
+function formatReportDuration(seconds) {
+  if (seconds === null || seconds === undefined) return "\u2014";
+  const value = Number(seconds);
+  if (!Number.isFinite(value)) return "\u2014";
+  const total = Math.max(0, Math.round(value));
+  const minutes = Math.floor(total / 60);
+  const secs = total % 60;
+  return String(minutes).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
+}
+
 // Fallback local inventory report
 function generateInventoryReportLocal(startDate, endDate) {
   const lowStock = inventoryItems.filter(
@@ -1159,6 +1191,23 @@ function renderReport(type, reportData) {
     renderStaffReportCharts(reportData);
   } else if (type === "financial") {
     renderFinancialReportCharts(reportData);
+  } else if (type === "kitchen_stations") {
+    renderKitchenStationsReportCharts(reportData);
+  }
+
+  // Old tickets without station events are excluded; say where history starts.
+  const historyNote = document.getElementById("report-station-history-note");
+  if (historyNote) {
+    if (type === "kitchen_stations" && reportData.history_since) {
+      historyNote.textContent = __("noStationHistoryBefore").replace(
+        "{date}",
+        reportData.history_since,
+      );
+      historyNote.style.display = "";
+    } else {
+      historyNote.textContent = "";
+      historyNote.style.display = "none";
+    }
   }
 
   // Render data table
@@ -1284,6 +1333,30 @@ function renderReportStatsByType(type, summary) {
         <div class="stat-label">Active Staff</div>
         <div class="stat-value">${summary.total_staff}</div>
         <div class="stat-trend">team members</div>
+      </div>
+    `;
+  } else if (type === "kitchen_stations") {
+    const under = summary.percent_under_5_min;
+    html = `
+      <div class="stat-card-detailed primary">
+        <div class="stat-label">Tickets</div>
+        <div class="stat-value">${summary.total_tickets || 0}</div>
+        <div class="stat-trend">${summary.total_items || 0} items</div>
+      </div>
+      <div class="stat-card-detailed info">
+        <div class="stat-label">Avg Wait</div>
+        <div class="stat-value">${formatReportDuration(summary.avg_wait_seconds)}</div>
+        <div class="stat-trend">order created to started</div>
+      </div>
+      <div class="stat-card-detailed warning">
+        <div class="stat-label">Avg Prep</div>
+        <div class="stat-value">${formatReportDuration(summary.avg_prep_seconds)}</div>
+        <div class="stat-trend">started to ready</div>
+      </div>
+      <div class="stat-card-detailed success">
+        <div class="stat-label">Ready Under 5 Min</div>
+        <div class="stat-value">${under === null || under === undefined ? "\u2014" : under + "%"}</div>
+        <div class="stat-trend">of finished preps</div>
       </div>
     `;
   } else if (type === "financial") {
@@ -1716,6 +1789,80 @@ function renderFinancialReportCharts(reportData) {
   }
 }
 
+// Render Kitchen Stations charts: average prep time and tickets per station.
+// Uses the existing palette colours only.
+function renderKitchenStationsReportCharts(reportData) {
+  const stations = reportData.stations || [];
+  const prepCtx = document.getElementById("revenueChart")?.getContext("2d");
+  const ticketsCtx = document.getElementById("productsChart")?.getContext("2d");
+
+  if (prepCtx) {
+    if (reportCharts?.revenue) reportCharts.revenue.destroy();
+    reportCharts.revenue = new Chart(prepCtx, {
+      type: "bar",
+      data: {
+        labels: stations.map((s) => s.station_name || s.station_code),
+        datasets: [
+          {
+            label: "Avg Prep (seconds)",
+            data: stations.map((s) => s.avg_prep_seconds || 0),
+            backgroundColor: "#2563eb",
+            borderRadius: 6,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          title: {
+            display: true,
+            text: "Average Prep Time per Station",
+            font: { size: 14, weight: "bold" },
+          },
+          tooltip: {
+            callbacks: {
+              label: (context) =>
+                "Avg prep: " + formatReportDuration(context.raw),
+            },
+          },
+        },
+        scales: { y: { beginAtZero: true } },
+      },
+    });
+  }
+
+  if (ticketsCtx) {
+    if (reportCharts?.products) reportCharts.products.destroy();
+    reportCharts.products = new Chart(ticketsCtx, {
+      type: "bar",
+      data: {
+        labels: stations.map((s) => s.station_name || s.station_code),
+        datasets: [
+          {
+            label: "Tickets",
+            data: stations.map((s) => s.tickets || 0),
+            backgroundColor: "#16a34a",
+            borderRadius: 6,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          title: {
+            display: true,
+            text: "Tickets per Station",
+            font: { size: 14, weight: "bold" },
+          },
+        },
+        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+      },
+    });
+  }
+}
+
 // Render table based on report type
 function renderReportTableByType(type, report) {
   const tableBody = document.getElementById("report-table-body");
@@ -1918,6 +2065,32 @@ function renderReportTableByType(type, report) {
       food_revenue: day.food_revenue || 0,
     }));
     renderRows(columns, rows, "No financial data");
+  } else if (type === "kitchen_stations") {
+    const columns = [
+      {
+        key: "station",
+        label: "Station",
+        render: (value) => `<strong>${escapeHtml(value || "")}</strong>`,
+      },
+      { key: "tickets", label: "Tickets", align: "center" },
+      { key: "items", label: "Items", align: "center" },
+      { key: "avg_wait", label: "Avg wait", align: "right" },
+      { key: "avg_prep", label: "Avg prep", align: "right" },
+      { key: "ready_under_5", label: "Ready under 5 min", align: "right" },
+    ];
+    const rows = (report.stations || []).map((station) => ({
+      station: station.station_name || station.station_code,
+      tickets: station.tickets || 0,
+      items: station.items || 0,
+      avg_wait: formatReportDuration(station.avg_wait_seconds),
+      avg_prep: formatReportDuration(station.avg_prep_seconds),
+      ready_under_5:
+        station.percent_under_5_min === null ||
+        station.percent_under_5_min === undefined
+          ? "\u2014"
+          : station.percent_under_5_min + "%",
+    }));
+    renderRows(columns, rows, "No station history in this range");
   }
 }
 

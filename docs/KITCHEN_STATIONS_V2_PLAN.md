@@ -395,6 +395,26 @@ New unit test: started → ready writes two events, a repeated ready writes none
 
 ### C2. Per-station analytics
 
+**Status: built.** No new table and **no migration 019**: the report reads the
+C1 `kitchen_station_events` table, whose `(branch_id, created_at)` index and
+`(order_id, station_code)` index cover the query, so no extra index was added.
+`GET /api/reports/kitchen-stations?start_date=&end_date=` returns, per station:
+`tickets` (distinct orders with an event for that station in the range),
+`items` (line quantities routed to that station in those orders), `avg wait`
+(order created to the first `started`/`reopened` event), `avg prep` (latest
+`started`/`reopened` to latest `ready`, when ready is after start; a reopen
+restarts prep), and `percent ready under 5 minutes` (finished preps under
+300 s). Orders are filtered by `created_at` date inside the range. Old tickets
+without events are excluded, not an error. The response carries
+`history_since`: the earliest station event date for the branch, or today when
+the branch has no events yet; the Reports tab shows "No station history before
+<date>" with that date. The report reuses `reports.view_sales` (no new
+permission; admins and managers keep the same access as the other sales
+reports). Route count is 104. Reports tab: new "Kitchen Stations" report type
+with the existing filter bar, stats cards, the existing paginated Detailed
+Data table (20 rows per page) and two bar charts in the existing palette
+(prep time and tickets).
+
 **Goal / user story.** "As a manager, I see average prep time and ticket count
 per station, so I can staff the grill on Friday night." Built on the C1 events.
 

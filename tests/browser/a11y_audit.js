@@ -435,6 +435,42 @@ const USER_FORM_PROBE = `(() => {
   return issues;
 })()`;
 
+// The Reports tab controls (including the new Kitchen Stations type) must have labels.
+const KITCHEN_REPORT_PROBE = `(() => {
+  const issues = [];
+  const tab = document.getElementById('reports-tab');
+  if (!tab) return ['reports-tab is missing'];
+  const activeBefore = [...document.querySelectorAll('.tab-content.active')];
+  tab.classList.add('active');
+  tab.setAttribute('aria-hidden', 'false');
+  for (const id of ['report-type', 'start-date', 'end-date', 'group-by']) {
+    const el = document.getElementById(id);
+    if (!el) { issues.push('reports control #' + id + ' is missing'); continue; }
+    const hasLabel = !!(
+      el.getAttribute('aria-label') ||
+      el.getAttribute('aria-labelledby') ||
+      el.getAttribute('title') ||
+      (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) ||
+      el.closest('label')
+    );
+    if (!hasLabel) issues.push('reports control #' + id + ' has no label');
+  }
+  const type = document.getElementById('report-type');
+  if (!type || ![...type.options].some(o => o.value === 'kitchen_stations')) {
+    issues.push('reports control #report-type has no Kitchen Stations option');
+  }
+  if (!document.getElementById('report-station-history-note')) {
+    issues.push('the station history note element is missing');
+  }
+  tab.classList.remove('active');
+  tab.setAttribute('aria-hidden', 'true');
+  for (const el of activeBefore) {
+    el.classList.add('active');
+    el.setAttribute('aria-hidden', 'false');
+  }
+  return issues;
+})()`;
+
 const I18N_PROBE = `(() => {
   const langs = Object.keys(languageData);
   const en = Object.keys(languageData.en);
@@ -666,6 +702,10 @@ const I18N_PROBE = `(() => {
     // ---- user form labels ----------------------------------------------
     const userFormIssues = await evaluate(USER_FORM_PROBE);
     for (const issue of userFormIssues || []) failures.push(issue);
+
+    // ---- reports controls labels ---------------------------------------
+    const reportControlIssues = await evaluate(KITCHEN_REPORT_PROBE);
+    for (const issue of reportControlIssues || []) failures.push(issue);
 
     // ---- modals per width --------------------------------------------
     const modalRows = [];

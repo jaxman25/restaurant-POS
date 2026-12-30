@@ -443,3 +443,207 @@ def get_financial_report():
     finally:
         if conn:
             release_db_connection(conn)
+
+
+@bp.route('/api/reports/kitchen-stations', methods=['GET'])
+@login_required
+@granular_permission_required('reports.view_sales')
+def get_kitchen_stations_report():
+    """Per-station prep analytics from the C1 station events.
+
+    Read-only. Built on kitchen_station_events: old tickets without events are
+    excluded. Per station: tickets, items, average wait (order created -> first
+    started/reopened event), average prep (latest started/reopened -> latest
+    ready when ready is after start), and the share of finished preps under
+    five minutes. A group is one (order, station code); a reopen restarts prep.
+    """
+    conn = None
+    try:
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
+        start_date = (request.args.get('start_date') or '').strip()
+        end_date = (request.args.get('end_date') or '').strip()
+        try:
+            start = datetime.strptime(start_date, '%Y-%m-%d').date()
+            end = datetime.strptime(end_date, '%Y-%m-%d').date()
+        except ValueError:
+            return jsonify({
+                'success': False,
+                'error': 'start_date and end_date must be YYYY-MM-DD',
+            }), 400
+        if start > end:
+            return jsonify({
+                'success': False,
+                'error': 'start_date must be on or before end_date',
+            }), 400
+
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        cur = conn.cursor()
+
+        # Both the event and its order must belong to the session branch, and
+        # only orders created inside the date range are counted.
+        cur.execute("""
+            SELECT e.order_id, e.station_code, e.event, e.created_at,
+                   o.created_at AS order_created_at, o.items
+            FROM kitchen_station_events e
+            JOIN kitchen_orders o ON o.id = e.order_id
+            WHERE e.branch_id = %s AND o.branch_id = %s
+              AND o.created_at::date BETWEEN %s AND %s
+            ORDER BY e.order_id, e.station_code, e.created_at, e.id
+        """, (branch_id, branch_id, start, end))
+        rows = cur.fetchall()
+
+        # The date station history begins for this branch: the first event, or
+        # today when the branch has no station events yet.
+        cur.execute("""
+            SELECT MIN(created_at)::date AS first_event
+            FROM kitchen_station_events WHERE branch_id = %s
+        """, (branch_id,))
+        since_row = cur.fetchone()
+        first_event = since_row['first_event'] if since_row else None
+        history_since = first_event or datetime.now().date()
+
+        cur.execute(
+            "SELECT code, name FROM kitchen_stations WHERE branch_id = %s",
+            (branch_id,),
+        )
+        station_names = {row['code']: row['name'] for row in cur.fetchall()}
+        cur.close()
+
+        # Group events per (order, station code) and parse each order's lines
+        # once. Later events are history; the map is not read here.
+        groups = {}
+        order_items = {}
+        for row in rows:
+            key = (row['order_id'], row['station_code'])
+            group = groups.setdefault(key, {
+                'station_code': row['station_code'],
+                'order_created_at': row['order_created_at'],
+                'events': [],
+            })
+            group['events'].append({
+                'event': row['event'],
+                'created_at': row['created_at'],
+            })
+            if row['order_id'] not in order_items:
+                lines = row['items']
+                if isinstance(lines, str):
+                    try:
+                        lines = json.loads(lines)
+                    except ValueError:
+                        lines = []
+                order_items[row['order_id']] = lines if isinstance(lines, list) else []
+
+        per_station = {}
+        ticket_ids = set()
+        all_waits = []
+        all_preps = []
+
+        for (order_id, code), group in groups.items():
+            ticket_ids.add(order_id)
+            starts = [
+                e['created_at'] for e in group['events']
+                if e['event'] in ('started', 'reopened')
+            ]
+            readies = [
+                e['created_at'] for e in group['events']
+                if e['event'] == 'ready'
+            ]
+
+            wait_seconds = None
+            first_start = min(starts) if starts else None
+            if first_start and group['order_created_at']:
+                wait_seconds = max(
+                    0.0, (first_start - group['order_created_at']).total_seconds()
+                )
+
+            prep_seconds = None
+            if starts and readies:
+                last_start = max(starts)
+                last_ready = max(readies)
+                # A reopen restarts prep; an earlier ready does not finish it.
+                if last_ready >= last_start:
+                    prep_seconds = (last_ready - last_start).total_seconds()
+
+            items_count = 0
+            for line in order_items.get(order_id, []):
+                if isinstance(line, dict) and line.get('station_code') == code:
+                    try:
+                        items_count += float(line.get('quantity') or 0)
+                    except (TypeError, ValueError):
+                        pass
+
+            stat = per_station.setdefault(code, {
+                'station_code': code,
+                'station_name': station_names.get(code) or code,
+                'tickets': 0,
+                'items': 0,
+                'waits': [],
+                'preps': [],
+            })
+            stat['tickets'] += 1
+            stat['items'] += items_count
+            if wait_seconds is not None:
+                stat['waits'].append(wait_seconds)
+                all_waits.append(wait_seconds)
+            if prep_seconds is not None:
+                stat['preps'].append(prep_seconds)
+                all_preps.append(prep_seconds)
+
+        def round_items(value):
+            return int(value) if float(value).is_integer() else round(value, 3)
+
+        def avg(values):
+            return round(sum(values) / len(values), 1) if values else None
+
+        stations_out = []
+        for code, stat in per_station.items():
+            preps = stat['preps']
+            stations_out.append({
+                'station_code': code,
+                'station_name': stat['station_name'],
+                'tickets': stat['tickets'],
+                'items': round_items(stat['items']),
+                'avg_wait_seconds': avg(stat['waits']),
+                'avg_prep_seconds': avg(preps),
+                'percent_under_5_min': (
+                    round(len([p for p in preps if p < 300]) / len(preps) * 100, 1)
+                    if preps else None
+                ),
+            })
+        stations_out.sort(
+            key=lambda s: (-s['tickets'], s['station_name'].lower(), s['station_code'])
+        )
+
+        summary = {
+            'total_tickets': len(ticket_ids),
+            'total_items': round_items(sum(s['items'] for s in per_station.values())),
+            'avg_wait_seconds': avg(all_waits),
+            'avg_prep_seconds': avg(all_preps),
+            'percent_under_5_min': (
+                round(len([p for p in all_preps if p < 300]) / len(all_preps) * 100, 1)
+                if all_preps else None
+            ),
+        }
+
+        return jsonify({
+            'success': True,
+            'report': {
+                'summary': summary,
+                'stations': stations_out,
+                'history_since': history_since.isoformat(),
+                'start_date': start_date,
+                'end_date': end_date,
+            },
+        })
+
+    except Exception as e:
+        logger.error(f"Error generating kitchen stations report: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)

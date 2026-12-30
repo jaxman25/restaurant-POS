@@ -444,27 +444,28 @@
                         <!-- Report Filters -->
                         <div class="report-filters">
                             <div class="filter-group">
-                                <label data-i18n="reportType">Report Type</label>
+                                <label for="report-type" data-i18n="reportType">Report Type</label>
                                 <select id="report-type" onchange="updateReportFilters()">
                                     <option value="sales" data-i18n="salesReport">Sales Report</option>
                                     <option value="inventory" data-i18n="inventoryReport">Inventory Report</option>
                                     <option value="customers" data-i18n="customerReport">Customer Report</option>
                                     <option value="staff" data-i18n="staffReport">Staff Performance</option>
                                     <option value="financial" data-i18n="financialReport">Financial Summary</option>
+                                    <option value="kitchen_stations" data-i18n="kitchenStationsReport">Kitchen Stations</option>
                                 </select>
                             </div>
                             
                             <div class="filter-group">
                                 <label data-i18n="dateRange">Date Range</label>
                                 <div class="date-range">
-                                    <input type="date" id="start-date">
+                                    <input type="date" id="start-date" aria-label="Start date">
                                     <span>—</span>
-                                    <input type="date" id="end-date">
+                                    <input type="date" id="end-date" aria-label="End date">
                                 </div>
                             </div>
                             
                             <div class="filter-group">
-                                <label data-i18n="groupBy">Group By</label>
+                                <label for="group-by" data-i18n="groupBy">Group By</label>
                                 <select id="group-by">
                                     <option value="day" data-i18n="day">Day</option>
                                     <option value="week" data-i18n="week">Week</option>
@@ -482,6 +483,9 @@
                                 </button>
                             </div>
                         </div>
+
+                        <!-- Kitchen Stations: old tickets have no events -->
+                        <p class="report-card-hint" id="report-station-history-note" style="display: none;"></p>
                         
                         <!-- Stats Cards -->
                         <div class="stats-cards" id="report-stats">
