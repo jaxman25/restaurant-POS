@@ -317,6 +317,26 @@ because it reads the timestamps C1 writes.
 
 ### C1. Prep timers per station
 
+**Status: built.** Shipped as migration **018** (016 and 017 were used by B1
+and B2). `kitchen_station_events` stores `order_id`, `branch_id`,
+`station_code`, `event` (`started | ready | completed | reopened`) and
+`created_at`, with indexes on `(order_id, station_code)` and
+`(branch_id, created_at)`. The status PUT writes one event row in the same
+transaction as the `station_status` map update, only when a status really
+changes: `new` writes none, `preparing` writes `started` (or `reopened` from a
+ready/done group), `ready` writes `ready`, and `completed`/`done` write
+`completed`. A repeated ready writes nothing. `GET /api/kitchen-orders`
+returns `station_events` per station code only with `?with_timers=1`, plus
+`server_time`; old tickets get an empty map, not an error. The KDS shows a
+timer line per station group: "waiting mm:ss" while new (from
+`kitchen_orders.created_at`), "prep mm:ss" while preparing (from the latest
+started/reopened event), and a frozen "prep mm:ss" once ready (ready event
+minus start). The 30 s tick pauses when the tab is hidden. Timers are display
+only: the 5-minute auto-complete guard still reads the map and is unchanged.
+`station_status` keeps only status strings. Single-station restaurants keep the
+timer off by default as well: with fewer than two active stations the KDS
+shows no timer line, so the old screen is unchanged.
+
 **Goal / user story.** "As a cook, each station group shows how long it has been
 waiting and how long it took to become ready, so slow tickets are visible."
 Managers later use the same data for analytics.

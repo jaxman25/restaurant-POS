@@ -204,6 +204,31 @@
   color: var(--color-muted);
 }
 
+/* KDS prep timers per station group */
+.kds-station-timers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 8px 0 2px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border);
+  color: var(--color-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.kds-station-timer {
+  white-space: nowrap;
+}
+
+.kds-station-timer[data-timer-kind="waiting"] {
+  color: var(--color-warning);
+}
+
+.kds-station-timer[data-timer-frozen="1"] {
+  color: var(--color-success);
+}
+
 @media (max-width: 480px) {
   .kds-station-tabs {
     gap: 6px;

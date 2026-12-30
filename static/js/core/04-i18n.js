@@ -392,6 +392,9 @@ const languageData = {
     printToPrinter: "Print to {printer}",
     defaultStation: "Default station",
     noneAllStations: "None (All stations)",
+    // KDS prep timers per station.
+    kdsWaiting: "waiting",
+    kdsPrep: "prep",
   },
   sw: {
     // Swahili translations
@@ -778,6 +781,8 @@ const languageData = {
     printToPrinter: "Chapisha kwa {printer}",
     defaultStation: "Kituo chaguo-msingi",
     noneAllStations: "Hakuna (Vituo vyote)",
+    kdsWaiting: "inasubiri",
+    kdsPrep: "maandalizi",
   },
   fr: {
     // French translations
@@ -1166,6 +1171,8 @@ const languageData = {
     printToPrinter: "Imprimer sur {printer}",
     defaultStation: "Station par défaut",
     noneAllStations: "Aucune (Toutes les stations)",
+    kdsWaiting: "en attente",
+    kdsPrep: "préparation",
   },
 };
 

@@ -156,6 +156,27 @@ const PROBE = `(async () => {
       issues.push('the chosen station is not stored in sessionStorage');
     }
 
+    // C1: the station view shows one timer line, for its own group only.
+    ticket.created_at = new Date().toISOString();
+    ticket.station_events = { [temp.code]: [{ event: 'started', created_at: new Date(Date.now() - 61000).toISOString() }] };
+    renderKitchenOrders();
+    await sleep(120);
+    card = allCard();
+    const stationTimers = [...document.querySelectorAll('.kds-station-timer')];
+    if (stationTimers.length !== 1) {
+      issues.push('the station view shows ' + stationTimers.length + ' timer lines instead of 1');
+    } else {
+      if (stationTimers[0].dataset.kdsTimer !== temp.code) {
+        issues.push('the station view timer line is not for the chosen station');
+      }
+      if (!/prep 01:0\\d/.test(stationTimers[0].textContent)) {
+        issues.push('the station view timer is not near prep 01:00 (got "' + stationTimers[0].textContent + '")');
+      }
+      if (stationTimers[0].textContent.indexOf('\u00b7') !== -1) {
+        issues.push('the station view timer repeats the station name');
+      }
+    }
+
     const markReady = card.querySelector('.kitchen-order-actions .btn-primary');
     if (!markReady || !/Mark Ready/.test(markReady.textContent)) {
       issues.push('the station view does not offer Mark Ready for a preparing group');

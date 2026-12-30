@@ -2140,11 +2140,15 @@ receiveStock = async function () {
 
 async function loadSavedKitchenOrders() {
   try {
-    const response = await fetch(`${API_BASE}/api/kitchen-orders`, {
+    const response = await fetch(`${API_BASE}/api/kitchen-orders?with_timers=1`, {
       credentials: "include",
     });
     const data = await response.json();
 
+    if (data.server_time) {
+      const serverMs = Date.parse(data.server_time);
+      kdsServerTimeOffsetMs = Number.isFinite(serverMs) ? serverMs - Date.now() : 0;
+    }
     if (data.success && data.orders) {
       kitchenOrders = data.orders;
     } else if (!data.success) {
@@ -2168,12 +2172,161 @@ function saveKitchenOrders() {
   localStorage.setItem("kitchenOrders", JSON.stringify(kitchenOrders));
 }
 
+// =============================================
+// PREP TIMERS PER STATION (from station events)
+// =============================================
+// The timer only reads history; it never completes a ticket. The 5-minute
+// auto-complete guard stays authoritative.
+const KDS_TIMER_TICK_MS = 30000;
+let kdsTimerInterval = null;
+let kdsServerTimeOffsetMs = 0;
+
+function kdsNowMs() {
+  return Date.now() + kdsServerTimeOffsetMs;
+}
+
+function kdsParseTime(value) {
+  if (!value) return null;
+  const ms = Date.parse(String(value));
+  return Number.isFinite(ms) ? ms : null;
+}
+
+// Latest time of one of the named events for a station group, or null.
+function kdsLatestEventTime(order, code, names) {
+  const events = ((order && order.station_events) || {})[code];
+  if (!Array.isArray(events)) return null;
+  let latest = null;
+  for (const entry of events) {
+    if (!entry || !names.includes(entry.event)) continue;
+    const at = kdsParseTime(entry.created_at);
+    if (at === null) continue;
+    if (latest === null || at > latest) latest = at;
+  }
+  return latest;
+}
+
+function kdsOrderStationCodes(order) {
+  const codes = [];
+  const map = (order && order.station_status) || {};
+  Object.keys(map).forEach((code) => {
+    if (!codes.includes(code)) codes.push(code);
+  });
+  for (const line of kdsOrderLines(order)) {
+    if (line && line.station_code && !codes.includes(line.station_code)) {
+      codes.push(line.station_code);
+    }
+  }
+  return codes;
+}
+
+// waiting: from kitchen_orders.created_at while new.
+// prep: from the started/reopened event while preparing.
+// ready: frozen prep time from the ready event (ready time minus start).
+// Old tickets without events: null, so no timer is shown, not an error.
+function kdsStationTimerInfo(order, code, status) {
+  if (!order || !code) return null;
+  const groupStatus = status || kdsStationGroupStatus(order, code);
+  if (groupStatus === "new") {
+    const created = kdsParseTime(order.created_at);
+    if (created === null) return null;
+    return { kind: "waiting", frozen: false, baseMs: created, endMs: null, elapsedMs: kdsNowMs() - created };
+  }
+  const started = kdsLatestEventTime(order, code, ["started", "reopened"]);
+  if (groupStatus === "preparing") {
+    if (started === null) return null;
+    return { kind: "prep", frozen: false, baseMs: started, endMs: null, elapsedMs: kdsNowMs() - started };
+  }
+  if (groupStatus === "ready") {
+    const readyAt = kdsLatestEventTime(order, code, ["ready"]);
+    if (readyAt === null) return null;
+    const created = kdsParseTime(order.created_at);
+    const base = started !== null ? started : (created !== null ? created : readyAt);
+    return { kind: "prep", frozen: true, baseMs: base, endMs: readyAt, elapsedMs: Math.max(0, readyAt - base) };
+  }
+  return null;
+}
+
+function kdsFormatTimer(ms) {
+  const total = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0");
+}
+
+function kdsTimerLabel(kind, elapsedMs) {
+  const word = kind === "waiting" ? __("kdsWaiting") : __("kdsPrep");
+  return word + " " + kdsFormatTimer(elapsedMs);
+}
+
+function kdsTimersHtml(order, codes, activeStation) {
+  // Single-station restaurants keep the old screen: no timer line by default.
+  if (activeKdsStations().length < 2) return "";
+  const parts = [];
+  for (const code of codes || []) {
+    const status = kdsStationGroupStatus(order, code) || (activeStation ? kdsOrderViewStatus(order) : order.status);
+    const info = kdsStationTimerInfo(order, code, status);
+    if (!info) continue;
+    let prefix = "";
+    if (!activeStation) {
+      const station = kdsStationsCache.find((entry) => entry.code === code);
+      const name = station ? station.name || station.code : code;
+      prefix = name + " \u00b7 ";
+    }
+    parts.push(
+      '<span class="kds-station-timer" data-kds-timer="' + escapeHtml(code) +
+      '" data-timer-kind="' + info.kind +
+      '" data-timer-frozen="' + (info.frozen ? "1" : "0") +
+      '" data-timer-prefix="' + escapeHtml(prefix) +
+      '" data-base-ms="' + info.baseMs + '"' +
+      (info.frozen ? ' data-end-ms="' + info.endMs + '"' : "") +
+      ">" + escapeHtml(prefix + kdsTimerLabel(info.kind, info.elapsedMs)) + "</span>"
+    );
+  }
+  if (!parts.length) return "";
+  return '<div class="kds-station-timers">' + parts.join("") + "</div>";
+}
+
+// Update the timer text in place; the 30 s tick and the timer tick share this.
+function updateKdsTimers() {
+  const now = kdsNowMs();
+  document.querySelectorAll(".kds-station-timer").forEach((el) => {
+    const kind = el.dataset.timerKind === "waiting" ? "waiting" : "prep";
+    const baseMs = Number(el.dataset.baseMs);
+    if (!Number.isFinite(baseMs)) return;
+    const frozen = el.dataset.timerFrozen === "1";
+    const endMs = Number(el.dataset.endMs);
+    const elapsed = frozen && Number.isFinite(endMs) ? endMs - baseMs : now - baseMs;
+    el.textContent = (el.dataset.timerPrefix || "") + kdsTimerLabel(kind, elapsed);
+  });
+}
+
+function kdsStartTimerTick() {
+  if (kdsTimerInterval !== null || document.hidden) return;
+  kdsTimerInterval = setInterval(updateKdsTimers, KDS_TIMER_TICK_MS);
+}
+
+function kdsStopTimerTick() {
+  if (kdsTimerInterval === null) return;
+  clearInterval(kdsTimerInterval);
+  kdsTimerInterval = null;
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    kdsStopTimerTick();
+  } else {
+    updateKdsTimers();
+    kdsStartTimerTick();
+  }
+});
+
 // Render kitchen orders - UPDATED
 function renderKitchenOrders() {
   const container = document.getElementById("kitchen-orders");
   if (!container) return;
 
   renderKdsStationTabs();
+  kdsStartTimerTick();
 
   const activeStation = kdsActiveStation();
   const visibleOrders = kdsOrdersForView(kitchenOrders);
@@ -2291,6 +2444,14 @@ function renderKitchenOrders() {
     }
 
     html += "</div>";
+
+    if (viewStatus !== "completed" && viewStatus !== "done") {
+      const timerCodes = activeStation
+        ? [activeStation.code]
+        : kdsOrderStationCodes(order);
+      html += kdsTimersHtml(order, timerCodes, activeStation);
+    }
+
     html += '<div class="kitchen-order-footer">';
     html +=
       '<i class="fas fa-user"></i> ' +
@@ -2530,6 +2691,7 @@ async function updateOrderStatus(orderId, newStatus, stationId = null) {
     const current = kitchenOrders.find((o) => o.id === orderId);
     if (current) {
       if (data.station_status) current.station_status = data.station_status;
+      if (data.station_events) current.station_events = data.station_events;
       if (data.status && data.status !== current.status) {
         current.status = data.status;
       }

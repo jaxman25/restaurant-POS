@@ -136,6 +136,144 @@ const PROBE = `(async () => {
       return { issues };
     }
 
+    // ---- C1 prep timers -------------------------------------------------
+    await loadKdsStations();
+    const isoAgo = sec => new Date(Date.now() - sec * 1000).toISOString();
+    const timerTicket = {
+      id: 900777,
+      order_number: 900777,
+      table_number: 'Table 7',
+      status: 'new',
+      created_at: isoAgo(75),
+      station_status: {},
+      station_events: {},
+      items: [{ name: 'Timer Line', quantity: 1, station_code: stationCode, station_name: stationName }],
+      created_by: 'Timer Check',
+      time: '10:00 AM',
+    };
+    timerTicket.station_status[stationCode] = 'new';
+    timerTicket.station_events[stationCode] = [];
+    kitchenOrders = [timerTicket];
+    setKdsStation('all');
+    renderKitchenOrders();
+    await sleep(120);
+    let timerEl = document.querySelector('.kds-station-timer');
+    if (!timerEl) {
+      issues.push('a new ticket has no timer line');
+    } else {
+      if (!/waiting 01:1\\d/.test(timerEl.textContent)) {
+        issues.push('the new ticket timer is not a waiting label near 01:15 (got "' + timerEl.textContent + '")');
+      }
+      if (timerEl.dataset.timerKind !== 'waiting') {
+        issues.push('the new ticket timer is not marked waiting');
+      }
+    }
+
+    // Once started, the timer shows prep time from the started event.
+    timerTicket.status = 'preparing';
+    timerTicket.station_status[stationCode] = 'preparing';
+    timerTicket.station_events[stationCode] = [{ event: 'started', created_at: isoAgo(192) }];
+    renderKitchenOrders();
+    await sleep(120);
+    timerEl = document.querySelector('.kds-station-timer');
+    if (!timerEl) {
+      issues.push('a started ticket has no timer line');
+    } else {
+      if (!/prep 03:1\\d/.test(timerEl.textContent)) {
+        issues.push('the started ticket timer is not a prep label near 03:12 (got "' + timerEl.textContent + '")');
+      }
+      if (/waiting/.test(timerEl.textContent)) {
+        issues.push('the started ticket timer still says waiting');
+      }
+    }
+
+    // Ready: the prep timer is frozen at ready time minus start time.
+    timerTicket.status = 'ready';
+    timerTicket.station_status[stationCode] = 'ready';
+    timerTicket.station_events[stationCode].push({ event: 'ready', created_at: isoAgo(72) });
+    renderKitchenOrders();
+    await sleep(120);
+    timerEl = document.querySelector('.kds-station-timer');
+    const frozenBefore = timerEl ? timerEl.textContent : '';
+    await sleep(1200);
+    updateKdsTimers();
+    timerEl = document.querySelector('.kds-station-timer');
+    const frozenAfter = timerEl ? timerEl.textContent : '';
+    if (!timerEl) {
+      issues.push('a ready ticket has no frozen timer line');
+    } else {
+      if (!/prep 02:00/.test(frozenBefore)) {
+        issues.push('the ready timer is not frozen at prep 02:00 (got "' + frozenBefore + '")');
+      }
+      if (frozenAfter !== frozenBefore) {
+        issues.push('the ready timer kept running after ready: "' + frozenBefore + '" -> "' + frozenAfter + '"');
+      }
+      if (timerEl.dataset.timerFrozen !== '1') {
+        issues.push('the ready timer is not marked frozen');
+      }
+    }
+
+    // An old ticket with no events shows no timer and is not an error.
+    const legacyTicket = {
+      id: 900778,
+      order_number: 900778,
+      table_number: 'Table 8',
+      status: 'ready',
+      created_at: isoAgo(300),
+      station_status: {},
+      station_events: {},
+      items: [{ name: 'Legacy Line', quantity: 1, station_code: stationCode, station_name: stationName }],
+      created_by: 'Timer Check',
+      time: '10:05 AM',
+    };
+    legacyTicket.station_status[stationCode] = 'ready';
+    legacyTicket.station_events[stationCode] = [];
+    kitchenOrders = [legacyTicket];
+    renderKitchenOrders();
+    await sleep(80);
+    if (document.querySelector('.kds-station-timer')) {
+      issues.push('an old ticket with no events shows a timer');
+    }
+
+    // 30 s tick, paused when the tab is hidden and resumed when visible.
+    if (KDS_TIMER_TICK_MS !== 30000) {
+      issues.push('the timer tick is not 30 seconds (got ' + KDS_TIMER_TICK_MS + 'ms)');
+    }
+    kitchenOrders = [timerTicket];
+    renderKitchenOrders();
+    await sleep(80);
+    if (kdsTimerInterval === null) {
+      issues.push('the 30 s timer tick is not running');
+    }
+    const hiddenDesc = Object.getOwnPropertyDescriptor(document, 'hidden');
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    if (kdsTimerInterval !== null) {
+      issues.push('the timer tick is not paused while the tab is hidden');
+    }
+    if (hiddenDesc) {
+      Object.defineProperty(document, 'hidden', hiddenDesc);
+    } else {
+      delete document.hidden;
+    }
+    document.dispatchEvent(new Event('visibilitychange'));
+    if (kdsTimerInterval === null) {
+      issues.push('the timer tick did not resume when the tab became visible');
+    }
+
+    // The feed is fetched with timers only when the KDS asks for them.
+    const seenUrls = [];
+    const realFetch = window.fetch;
+    window.fetch = async (url, options) => {
+      seenUrls.push(String(url));
+      return realFetch(url, options);
+    };
+    await loadSavedKitchenOrders();
+    window.fetch = realFetch;
+    if (!seenUrls.some(u => u.indexOf('/api/kitchen-orders?with_timers=1') !== -1)) {
+      issues.push('the KDS feed fetch does not ask for with_timers=1: ' + seenUrls.join(', '));
+    }
+
     // Stub only the first status call: the browser copy says ready while the
     // grill group is still preparing, which is the stale case the guard covers.
     mixedMap = {};

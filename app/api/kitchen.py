@@ -8,6 +8,61 @@ from app.kitchen_routing import (
 
 bp = Blueprint('kitchen', __name__)
 
+# Status -> event name. 'new' writes no event; a move back to preparing from a
+# ready/done group is a reopen, so prep times stay honest.
+STATION_EVENT_FOR_STATUS = {
+    'preparing': 'started',
+    'ready': 'ready',
+    'completed': 'completed',
+    'done': 'completed',
+}
+REOPEN_FROM_STATUSES = ('ready', 'completed', 'done')
+
+
+def station_event_name(new_status, previous_status):
+    """Event written when a station group moves to new_status, or None."""
+    if new_status == 'new':
+        return None
+    if new_status == 'preparing' and previous_status in REOPEN_FROM_STATUSES:
+        return 'reopened'
+    return STATION_EVENT_FOR_STATUS.get(new_status)
+
+
+def iso_utc(value):
+    """DB timestamps are UTC; send them with a Z so browsers parse them right."""
+    if value is None or not hasattr(value, 'isoformat'):
+        return value
+    return value.isoformat(timespec='milliseconds') + 'Z'
+
+
+def load_station_events(cur, order_ids, branch_id):
+    """order_id -> station_code -> [{event, created_at}], ordered by time."""
+    result = {}
+    if not order_ids:
+        return result
+    if branch_id:
+        cur.execute("""
+            SELECT order_id, station_code, event, created_at
+            FROM kitchen_station_events
+            WHERE order_id = ANY(%s) AND branch_id = %s
+            ORDER BY created_at, id
+        """, (order_ids, branch_id))
+    else:
+        cur.execute("""
+            SELECT order_id, station_code, event, created_at
+            FROM kitchen_station_events
+            WHERE order_id = ANY(%s)
+            ORDER BY created_at, id
+        """, (order_ids,))
+    for row in cur.fetchall():
+        per_order = result.setdefault(row['order_id'], {})
+        per_order.setdefault(row['station_code'], []).append({
+            'event': row['event'],
+            'created_at': iso_utc(row['created_at']),
+        })
+    return result
+
+
 @bp.route('/api/kitchen-orders', methods=['GET'])
 @login_required
 @granular_permission_required('kitchen.view_orders')
@@ -62,6 +117,17 @@ def get_kitchen_orders():
                 ORDER BY id LIMIT 1
             """, (branch_id,))
             default_station = cur.fetchone()
+
+        # Event history is only sent when asked, to keep the poll payload small.
+        with_timers = str(request.args.get('with_timers', '')).lower() in ('1', 'true', 'yes')
+        events_by_order = {}
+        server_time = None
+        if with_timers:
+            events_by_order = load_station_events(
+                cur, [order['id'] for order in orders], branch_id,
+            )
+            cur.execute("SELECT CURRENT_TIMESTAMP AS now")
+            server_time = iso_utc(cur.fetchone()['now'])
         cur.close()
 
         orders_out = []
@@ -79,9 +145,15 @@ def get_kitchen_orders():
                 row.get('status'),
                 default_station['code'] if default_station else None,
             )
+            if with_timers:
+                # Old tickets have no events: an empty map, not an error.
+                row['station_events'] = events_by_order.get(order['id'], {})
             orders_out.append(row)
 
-        return jsonify({'success': True, 'orders': orders_out})
+        payload = {'success': True, 'orders': orders_out}
+        if with_timers:
+            payload['server_time'] = server_time
+        return jsonify(payload)
         
     except Exception as e:
         logger.error(f"Error getting kitchen orders: {e}")
@@ -109,18 +181,20 @@ def update_order_status(order_id):
         if not conn:
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
+        # The map update and the event rows commit together, or not at all.
+        conn.autocommit = False
         cur = conn.cursor()
         branch_id = session.get('branch_id')
 
         # Verify order exists
         if branch_id:
             cur.execute(
-                "SELECT id, status, station_status FROM kitchen_orders WHERE id = %s AND branch_id = %s",
+                "SELECT id, status, station_status, branch_id FROM kitchen_orders WHERE id = %s AND branch_id = %s",
                 (order_id, branch_id),
             )
         else:
             cur.execute(
-                "SELECT id, status, station_status FROM kitchen_orders WHERE id = %s",
+                "SELECT id, status, station_status, branch_id FROM kitchen_orders WHERE id = %s",
                 (order_id,),
             )
         order = cur.fetchone()
@@ -168,13 +242,21 @@ def update_order_status(order_id):
             order.get('status'),
             default_station['code'] if default_station else None,
         )
+        previous_status = dict(station_status)
 
+        # Only groups whose status really changes get an event: a repeated ready
+        # (or a late double tap) writes nothing.
+        changed_codes = []
         if station_code:
+            if station_status.get(station_code) != new_status:
+                changed_codes.append(station_code)
             station_status[station_code] = new_status
             derived_status = derive_order_status(station_status) or new_status
         else:
             derived_status = new_status
             for code in list(station_status.keys()):
+                if station_status[code] != new_status:
+                    changed_codes.append(code)
                 station_status[code] = new_status
 
         cur.execute("""
@@ -182,6 +264,20 @@ def update_order_status(order_id):
             SET status = %s, station_status = %s::jsonb, updated_at = CURRENT_TIMESTAMP
             WHERE id = %s
         """, (derived_status, json.dumps(station_status), order_id))
+
+        event_branch_id = branch_id or order.get('branch_id')
+        if event_branch_id:
+            for code in changed_codes:
+                event_name = station_event_name(new_status, previous_status.get(code))
+                if not event_name:
+                    continue
+                cur.execute("""
+                    INSERT INTO kitchen_station_events
+                        (order_id, branch_id, station_code, event)
+                    VALUES (%s, %s, %s, %s)
+                """, (order_id, event_branch_id, code, event_name))
+
+        station_events = load_station_events(cur, [order_id], event_branch_id)
         conn.commit()
         cur.close()
 
@@ -197,10 +293,13 @@ def update_order_status(order_id):
             'success': True,
             'status': derived_status,
             'station_status': station_status,
+            'station_events': station_events.get(order_id, {}),
         })
         
     except Exception as e:
         logger.error(f"Error updating order status: {e}")
+        if conn:
+            conn.rollback()
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
