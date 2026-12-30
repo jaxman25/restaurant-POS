@@ -38,6 +38,30 @@
                     </button>
                 </div>
 
+                <!-- Per-station printers: one printer name per station, plus the branch fallback. -->
+                <div class="printer-routing-section" id="printer-routing-section">
+                    <h4>
+                        <i class="fas fa-print"></i>
+                        <span data-i18n="fallbackPrinter">Fallback printer</span>
+                    </h4>
+                    <p class="input-hint" style="margin: 0 0 10px 0;" data-i18n="printerPreviewOnly">
+                        Print preview only — physical printer output is not verified.
+                    </p>
+                    <div class="fallback-printer-row">
+                        <div class="form-group">
+                            <label for="fallback-printer-input" data-i18n="fallbackPrinter">Fallback printer</label>
+                            <input type="text" id="fallback-printer-input" class="form-control"
+                                   maxlength="120" placeholder="e.g., Front Printer" autocomplete="off">
+                            <small class="input-hint" data-i18n="fallbackPrinterHint">
+                                Stations with no printer name print here. Leave blank for one plain ticket.
+                            </small>
+                        </div>
+                        <button class="btn btn-primary" id="save-fallback-printer-btn" onclick="saveFallbackPrinter()">
+                            <i class="fas fa-save"></i> <span data-i18n="savePrinter">Save printer</span>
+                        </button>
+                    </div>
+                </div>
+
                 <!-- Auto-routing by category. Hidden with one active station. -->
                 <div class="category-routing-section" id="category-routing-section" style="display: none;">
                     <h4>
@@ -82,6 +106,23 @@
                     <div class="form-group half">
                         <label for="edit-kitchen-station-order">Order</label>
                         <input type="number" id="edit-kitchen-station-order" class="form-control" min="0" step="1">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group half">
+                        <label for="edit-kitchen-station-printer" data-i18n="stationPrinter">Printer name</label>
+                        <input type="text" id="edit-kitchen-station-printer" class="form-control"
+                               maxlength="120" placeholder="e.g., Grill Printer" autocomplete="off">
+                        <small class="input-hint" data-i18n="stationPrinterHint">Leave blank to use the fallback printer.</small>
+                    </div>
+                    <div class="form-group half">
+                        <label for="edit-kitchen-station-printer-type" data-i18n="stationPrinterType">Printer type</label>
+                        <select id="edit-kitchen-station-printer-type" class="form-control">
+                            <option value="default" data-i18n="printerTypeDefault">Default</option>
+                            <option value="browser" data-i18n="printerTypeBrowser">Browser print</option>
+                            <option value="network" data-i18n="printerTypeNetwork">Network</option>
+                        </select>
                     </div>
                 </div>
 

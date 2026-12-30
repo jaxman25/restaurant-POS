@@ -7,6 +7,14 @@
  * number, items and quantity, Takeout label, server and time. No error toast
  * should appear. Also checks the direct call with stringified items.
  *
+ * Per-station printer routing: a two-station order opens two previews, each
+ * with its station header and only its lines; a station with no printer uses
+ * the branch fallback printer; a single-station order prints one ticket as
+ * today; the print button tooltip names the printer. The branch's printer
+ * setup is saved and put back at the end.
+ *
+ * Printing is a browser preview only; physical printer output is not verified.
+ *
  * Needs the app running:
  *     node tests/browser/kitchen_print.js
  *
@@ -166,8 +174,54 @@ async function waitForCdp() {
         opened.push(doc);
         return { document: doc };
       };
+      // Wait for the finished document, not a fixed delay: a slow run draws
+      // the ticket after the sleep.
+      const waitOpened = async (count) => {
+        const deadline = Date.now() + 8000;
+        while (Date.now() < deadline) {
+          const doc = opened[count - 1];
+          if (opened.length >= count && doc && doc.html && /<\\/html>/i.test(doc.html)) return;
+          await sleep(50);
+        }
+      };
+      const json = async (response) => response.json();
+
+      // Save the branch's printer setup and put it back in finally, so this
+      // check never leaves printers behind for the other checks.
+      const listed = await json(await fetch('/api/kitchen-stations', { credentials: 'include' }));
+      const stations = (listed.stations || []).filter(s => s.is_active);
+      const originalFallback = listed.fallback_printer || null;
+      const originalPrinters = {};
+      for (const s of listed.stations || []) {
+        originalPrinters[s.id] = {
+          printer_name: s.printer_name || null,
+          printer_type: s.printer_type || 'default',
+        };
+      }
+      const defaultStation = stations.find(s => s.is_default) || stations[0];
+      const stationA = stations.find(s => s.id !== defaultStation.id) || stations[0];
+      const stationB = stations.find(s => s.id !== stationA.id) || defaultStation;
+      const putStation = async (station, body) => json(await fetch(
+        '/api/kitchen-stations/' + station.id,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify(body),
+        },
+      ));
+      let printersRestored = false;
+      const restorePrinters = async () => {
+        if (printersRestored) return;
+        printersRestored = true;
+        for (const s of listed.stations || []) {
+          await putStation(s, originalPrinters[s.id]);
+        }
+        await putStation(defaultStation, { fallback_printer: originalFallback });
+      };
 
       try {
+        setKdsStation('all');
         kitchenOrders = [{
           id: 1138,
           order_number: 2137,
@@ -181,16 +235,6 @@ async function waitForCdp() {
         const card = document.querySelector('.kitchen-order-card');
         const printBtn = card ? card.querySelector('.kitchen-order-actions .btn-info') : null;
         if (!printBtn) throw new Error('kitchen print button not found');
-        // Wait for the finished document, not a fixed delay: a slow run draws
-        // the ticket after the sleep.
-        const waitOpened = async (count) => {
-          const deadline = Date.now() + 8000;
-          while (Date.now() < deadline) {
-            const doc = opened[count - 1];
-            if (opened.length >= count && doc && doc.html && /<\\/html>/i.test(doc.html)) return;
-            await sleep(50);
-          }
-        };
         printBtn.click();
         await waitOpened(1);
         const cardTicket = opened[0] ? opened[0].html : '';
@@ -218,16 +262,102 @@ async function waitForCdp() {
         });
         await waitOpened(3);
         const variantTicket = opened[2] ? opened[2].html : '';
-        return { notifications, cardTicket, directTicket, variantTicket };
+
+        // Per-station printers: station A has its own printer, station B has
+        // none and must use the branch fallback printer.
+        await putStation(stationA, { printer_name: 'Grill Printer', printer_type: 'default' });
+        await putStation(stationB, { printer_name: null });
+        await putStation(defaultStation, { fallback_printer: 'Fallback Printer' });
+
+        // A two-station order opens two previews, each with its station header
+        // and only its own lines.
+        const beforeSplit = opened.length;
+        await printKitchenTicket({
+          id: 997,
+          table: 'Table 2',
+          items: JSON.stringify([
+            { name: 'Nyama Choma', quantity: 1, station_code: stationA.code, station_name: stationA.name },
+            { name: 'Coke', quantity: 2, station_code: stationB.code, station_name: stationB.name },
+          ]),
+          staff: 'Test Server',
+          time: '10:10 AM',
+        });
+        await waitOpened(beforeSplit + 2);
+        const splitA = opened[beforeSplit] ? opened[beforeSplit].html : '';
+        const splitB = opened[beforeSplit + 1] ? opened[beforeSplit + 1].html : '';
+
+        // A single-station order prints one ticket as today.
+        const beforeSingle = opened.length;
+        await printKitchenTicket({
+          id: 996,
+          table: 'Table 3',
+          items: JSON.stringify([
+            { name: 'Ugali', quantity: 1, station_code: stationA.code, station_name: stationA.name },
+            { name: 'Sukuma', quantity: 1, station_code: stationA.code, station_name: stationA.name },
+          ]),
+          staff: 'Test Server',
+          time: '10:20 AM',
+        });
+        await waitOpened(beforeSingle + 1);
+        const singleTicket = opened[beforeSingle] ? opened[beforeSingle].html : '';
+
+        // The print button tooltip names the printer the paper goes to.
+        await loadKdsStations();
+        const mixedOrder = {
+          id: 995,
+          order_number: 995,
+          table_number: 'Table 9',
+          status: 'new',
+          station_status: {},
+          items: [
+            { name: 'Nyama Choma', quantity: 1, station_code: stationA.code, station_name: stationA.name },
+            { name: 'Coke', quantity: 1, station_code: stationB.code, station_name: stationB.name },
+          ],
+          time: '10:30 AM',
+          created_by: 'Tooltip Check',
+        };
+        kitchenOrders = [mixedOrder];
+        setKdsStation(stationA.code);
+        await sleep(150);
+        const stationCard = document.querySelector('.kitchen-order-card');
+        const stationBtn = stationCard ? stationCard.querySelector('.kitchen-order-actions .btn-info') : null;
+        const stationTitle = stationBtn ? (stationBtn.getAttribute('title') || '') : '';
+        setKdsStation('all');
+        await sleep(150);
+        const allCard = document.querySelector('.kitchen-order-card');
+        const allBtn = allCard ? allCard.querySelector('.kitchen-order-actions .btn-info') : null;
+        const allTitle = allBtn ? (allBtn.getAttribute('title') || '') : '';
+
+        return {
+          notifications,
+          cardTicket,
+          directTicket,
+          variantTicket,
+          splitA,
+          splitB,
+          singleTicket,
+          stationTitle,
+          allTitle,
+          openedTotal: opened.length,
+          stationNameA: stationA.name,
+          stationNameB: stationB.name,
+        };
       } finally {
+        try { await restorePrinters(); } catch (e) { /* best effort */ }
+        setKdsStation('all');
+        await sleep(100);
         kitchenOrders = origKitchen;
+        renderKitchenOrders();
         window.open = origOpen;
         window.showNotification = origNotify;
       }
     })()`);
 
     const failures = [];
-    const { cardTicket, directTicket, variantTicket, notifications } = result;
+    const {
+      cardTicket, directTicket, variantTicket, splitA, splitB, singleTicket,
+      stationTitle, allTitle, openedTotal, stationNameA, stationNameB, notifications,
+    } = result;
     const errorToasts = notifications.filter(n => n.type === 'error');
     if (errorToasts.length) {
       failures.push('error toast shown: ' + errorToasts.map(n => n.msg).join(' | '));
@@ -259,6 +389,47 @@ async function waitForCdp() {
         failures.push('the two-size ticket did not print two separate lines');
       }
     }
+
+    // Split print: one preview per station, station header and only its lines.
+    if (!splitA || !splitB) {
+      failures.push('a two-station order did not open two print previews');
+    } else {
+      if (!new RegExp('Station:<\\/strong>\\s*' + stationNameA).test(splitA)) {
+        failures.push('the first split preview is missing its station header (' + stationNameA + ')');
+      }
+      if (!/1x Nyama Choma/.test(splitA)) failures.push('the first split preview is missing its station line');
+      if (/Coke/.test(splitA)) failures.push('the first split preview includes a line from the other station');
+      if (!/Printer:<\/strong>\s*Grill Printer/.test(splitA)) {
+        failures.push('the first split preview does not name the station printer (Grill Printer)');
+      }
+      if (!new RegExp('Station:<\\/strong>\\s*' + stationNameB).test(splitB)) {
+        failures.push('the second split preview is missing its station header (' + stationNameB + ')');
+      }
+      if (!/2x Coke/.test(splitB)) failures.push('the second split preview is missing its station line');
+      if (/Nyama Choma/.test(splitB)) failures.push('the second split preview includes a line from the other station');
+      if (!/Printer:<\/strong>\s*Fallback Printer/.test(splitB)) {
+        failures.push('a station with no printer did not use the fallback printer');
+      }
+    }
+    if (openedTotal !== 6) {
+      failures.push('expected 6 print previews (3 plain, 2 split, 1 single-station), got ' + openedTotal);
+    }
+    if (!singleTicket) {
+      failures.push('a single-station order did not open a preview');
+    } else {
+      if (!/1x Ugali/.test(singleTicket) || !/1x Sukuma/.test(singleTicket)) {
+        failures.push('the single-station ticket is missing one of its lines');
+      }
+      if (/Station:/.test(singleTicket)) failures.push('the single-station ticket gained a station header');
+      if (/Printer:/.test(singleTicket)) failures.push('the single-station ticket gained a printer line');
+    }
+    // Tooltip names the printer on the print button.
+    if (!/Grill Printer/.test(stationTitle)) {
+      failures.push('the station view print tooltip does not name the station printer (got "' + stationTitle + '")');
+    }
+    if (!/Grill Printer/.test(allTitle) || !/Fallback Printer/.test(allTitle)) {
+      failures.push('the All view print tooltip does not name both printers (got "' + allTitle + '")');
+    }
     if (exceptions.length) {
       failures.push('page exceptions: ' + exceptions.join(' | '));
     }
@@ -268,7 +439,7 @@ async function waitForCdp() {
       failures.forEach(f => console.error(`- ${f}`));
       process.exitCode = 1;
     } else {
-      console.log('OK: kitchen card Print opens the ticket preview with order number, items, quantity, Takeout, server and time.');
+      console.log('OK: kitchen print opens the ticket preview, splits a two-station order per station with the station header, uses the fallback printer and names the printer in the tooltip.');
     }
   } catch (err) {
     console.error('Kitchen print check failed to run:', err.message);

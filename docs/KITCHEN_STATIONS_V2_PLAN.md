@@ -188,6 +188,17 @@ binding**.
 
 ### B1. Per-station printer routing
 
+**Status: built.** Print preview only — physical printer output not verified.
+Shipped as migration **016** (the numbers below shifted because 013-015 were used
+by menu variants, combos and category routing). `settings.fallback_printer` in
+`branches.settings` did not collide with anything: hardware settings live in the
+browser's localStorage and `settings.hardware` is only a permission name. The
+fallback printer is saved on the existing `PUT /api/kitchen-stations/<id>` route
+as `fallback_printer`, so the route count stays 103. Printing splits the preview
+per station when a ticket has two or more stations and at least one printer
+(station printer or fallback) is set; a station with no printer name uses the
+fallback; with no printer at all the ticket prints once as before.
+
 **Goal / user story.** "As a kitchen manager, the Grill ticket prints on the
 grill printer and the Bar ticket on the bar printer, so each station gets only
 its own paper." Until hardware is wired, the print preview splits the ticket per

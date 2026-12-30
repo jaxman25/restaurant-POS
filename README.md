@@ -461,10 +461,16 @@ The URL must use the public domain, not `localhost` or an ngrok tunnel.
   several rows, but v1 of kitchen stations allows one station per item. The
   API rejects more than one `station_id`, and the add form and Stations
   dialog use a single-choice select. Multi-station items are deferred.
-- **No per-station printer routing.** A printed kitchen ticket goes to the
-  printer chosen in Hardware Settings. Printing from a station view adds a
-  station header to the ticket, but it does not pick a different printer
-  for each station yet.
+- **Kitchen printer routing is print preview only — physical printer output
+  not verified.** Each kitchen station can have a printer name and type, with
+  one branch fallback printer (Kitchen Stations modal). When printing, a ticket
+  with two or more stations opens one preview per station, each with its
+  station header and only its lines; a station with no printer name uses the
+  fallback printer; with no printer set at all the ticket prints once as
+  before. The preview names the printer and the print button tooltip shows it,
+  but the browser cannot pick a physical printer from page code: the print
+  dialog still chooses the device. Real per-printer output needs a local print
+  agent (for example QZ Tray) and has not been verified.
 - **No per-station KDS logins.** Any user with kitchen permission can open
   any station tab. The chosen station is remembered in the browser per
   branch, not tied to a user account.

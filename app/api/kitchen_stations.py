@@ -14,10 +14,37 @@ from app.api.menu import MENU_CATEGORIES
 bp = Blueprint('kitchen_stations', __name__)
 
 CODE_PATTERN = re.compile(r'^[A-Z0-9-]{2,20}$')
+PRINTER_TYPE_PATTERN = re.compile(r'^[a-z0-9_-]{1,20}$')
+PRINTER_NAME_MAX = 120
 
 
 def _branch_id():
     return session.get('branch_id')
+
+
+def _branch_fallback_printer(cur, branch_id):
+    """The branch fallback printer from branches.settings, or None."""
+    cur.execute(
+        "SELECT settings->>'fallback_printer' AS fallback_printer FROM branches WHERE id = %s",
+        (branch_id,),
+    )
+    row = cur.fetchone()
+    value = (row or {}).get('fallback_printer') or ''
+    return value.strip() or None
+
+
+def _clean_printer_name(raw):
+    """Trim and check a printer name. Empty means no printer (use fallback)."""
+    if raw is None:
+        return None, None
+    if not isinstance(raw, str):
+        return None, 'printer_name must be text'
+    name = sanitize_string(raw).strip()
+    if not name:
+        return None, None
+    if len(name) > PRINTER_NAME_MAX:
+        return None, f'Printer name must be {PRINTER_NAME_MAX} characters or fewer'
+    return name, None
 
 
 def _station_json(row):
@@ -57,6 +84,24 @@ def _clean_station_fields(data, partial=False):
             if not isinstance(data[flag], bool):
                 return None, f'{flag} must be true or false'
             fields[flag] = data[flag]
+
+    if 'printer_name' in data:
+        printer_name, error = _clean_printer_name(data.get('printer_name'))
+        if error:
+            return None, error
+        fields['printer_name'] = printer_name
+
+    if 'printer_type' in data:
+        raw_type = data.get('printer_type')
+        if raw_type is None:
+            fields['printer_type'] = 'default'
+        elif not isinstance(raw_type, str):
+            return None, 'printer_type must be text'
+        else:
+            printer_type = raw_type.strip().lower() or 'default'
+            if not PRINTER_TYPE_PATTERN.match(printer_type):
+                return None, 'printer_type must be 1-20 letters, digits, dashes or underscores'
+            fields['printer_type'] = printer_type
 
     return fields, None
 
@@ -126,9 +171,14 @@ def get_kitchen_stations():
             ORDER BY s.is_default DESC, s.sort_order, LOWER(s.name)
         """, (branch_id,))
         stations = [_station_json(row) for row in cur.fetchall()]
+        fallback_printer = _branch_fallback_printer(cur, branch_id)
         cur.close()
 
-        return jsonify({'success': True, 'stations': stations})
+        return jsonify({
+            'success': True,
+            'stations': stations,
+            'fallback_printer': fallback_printer,
+        })
 
     except Exception as e:
         logger.error(f"Error listing kitchen stations: {e}")
@@ -191,8 +241,9 @@ def create_kitchen_station():
 
         cur.execute("""
             INSERT INTO kitchen_stations
-                (branch_id, name, code, sort_order, is_default, is_active)
-            VALUES (%s, %s, %s, %s, %s, %s)
+                (branch_id, name, code, sort_order, is_default, is_active,
+                 printer_name, printer_type)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id
         """, (
             branch_id,
@@ -201,6 +252,8 @@ def create_kitchen_station():
             fields.get('sort_order', 0),
             make_default,
             fields.get('is_active', True),
+            fields.get('printer_name'),
+            fields.get('printer_type', 'default'),
         ))
         station_id = cur.fetchone()['id']
 
@@ -378,7 +431,13 @@ def replace_category_rules():
 @login_required
 @granular_permission_required('settings.kitchen_stations')
 def update_kitchen_station(station_id):
-    """Rename, reorder, activate or deactivate a station, and set the default."""
+    """Rename, reorder, activate or deactivate a station, and set the default.
+
+    Also accepts the station's printer_name and printer_type. The branch
+    fallback printer (settings.fallback_printer) travels on this same PUT as
+    `fallback_printer`, so the fallback field needs no new route; it is stored
+    on the branch, not on the station.
+    """
     validation_error = validate_json_request()
     if validation_error:
         return validation_error
@@ -393,6 +452,16 @@ def update_kitchen_station(station_id):
         fields, error = _clean_station_fields(data, partial=True)
         if error:
             return jsonify({'success': False, 'error': error}), 400
+
+        has_fallback = 'fallback_printer' in data
+        fallback_printer = None
+        if has_fallback:
+            fallback_printer, error = _clean_printer_name(data.get('fallback_printer'))
+            if error:
+                return jsonify({
+                    'success': False,
+                    'error': error.replace('printer_name', 'fallback_printer'),
+                }), 400
 
         conn = get_db_connection()
         if not conn:
@@ -442,6 +511,21 @@ def update_kitchen_station(station_id):
                 "WHERE id = %s AND branch_id = %s",
                 (*fields.values(), station_id, branch_id),
             )
+
+        if has_fallback:
+            if fallback_printer:
+                cur.execute("""
+                    UPDATE branches
+                    SET settings = COALESCE(settings, '{}'::jsonb)
+                                   || jsonb_build_object('fallback_printer', %s::text)
+                    WHERE id = %s
+                """, (fallback_printer, branch_id))
+            else:
+                cur.execute("""
+                    UPDATE branches
+                    SET settings = COALESCE(settings, '{}'::jsonb) - 'fallback_printer'
+                    WHERE id = %s
+                """, (branch_id,))
 
         conn.commit()
         cur.close()

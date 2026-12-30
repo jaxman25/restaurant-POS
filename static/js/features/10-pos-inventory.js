@@ -2345,10 +2345,16 @@ function renderKitchenOrders() {
             "</button>";
         }
       }
+      const printerTitle =
+        typeof kdsPrintButtonTitle === "function"
+          ? kdsPrintButtonTitle(activeStation, lines)
+          : "";
       html +=
         "<button class=\"btn-info\" onclick='printKitchenTicket(" +
         printOrderJson +
-        ")' style=\"margin-left: 5px;\">";
+        ")'" +
+        (printerTitle ? ' title="' + escapeHtml(printerTitle) + '"' : "") +
+        ' style="margin-left: 5px;">';
       html += '<i class="fas fa-print"></i> ' + escapeHtml(__("print"));
       html += "</button>";
       html += "</div>";

@@ -2419,6 +2419,14 @@ document.addEventListener("DOMContentLoaded", function () {
 });
 
 // Print kitchen ticket (called by the Kitchen Display card button and auto-print)
+//
+// Printing is a browser preview only: physical printer output is not verified.
+// A station with its own printer_name prints there; a station with none uses
+// the branch fallback printer. When the ticket has two or more stations and at
+// least one printer is set, one preview opens per station, each with its
+// station header and only its lines. With no printer at all, or with one
+// station, the ticket prints once, exactly as before. This is a view of the
+// same ticket: station_status and the derived status never change.
 async function printKitchenTicket(order, customerNotes) {
   try {
     let normalized = order;
@@ -2457,6 +2465,52 @@ async function printKitchenTicket(order, customerNotes) {
 
 window.printKitchenTicket = printKitchenTicket;
 
+// Split the lines by station code. Returns null when a line has no station (an
+// old ticket) or when every line belongs to the same station: those keep the
+// old single-ticket behaviour.
+function kitchenLinesByStation(items) {
+  const map = new Map();
+  for (const item of items || []) {
+    if (!item) continue;
+    const code = item.station_code || "";
+    if (!code) return null;
+    if (!map.has(code)) {
+      map.set(code, {
+        code,
+        name: item.station_name || code,
+        lines: [],
+      });
+    }
+    map.get(code).lines.push(item);
+  }
+  if (map.size < 2) return null;
+  return Array.from(map.values());
+}
+
+// The branch's stations and fallback printer, for the print routing only.
+async function fetchKitchenPrinterConfig() {
+  try {
+    const response = await fetch("/api/kitchen-stations", {
+      credentials: "include",
+    });
+    const data = await response.json();
+    if (!data || !data.success) return null;
+    return {
+      stations: data.stations || [],
+      fallback: String(data.fallback_printer || "").trim(),
+    };
+  } catch (error) {
+    return null;
+  }
+}
+
+// A station with no printer name uses the branch fallback printer.
+function kitchenPrinterFor(station, fallback) {
+  const name =
+    station && station.printer_name ? String(station.printer_name).trim() : "";
+  return name || String(fallback || "").trim();
+}
+
 // Print kitchen ticket
 async function printKitchenTicketWithNotes(order, customerNotes) {
   const restaurant = await getRestaurantInfo();
@@ -2486,40 +2540,41 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
   }
   if (!Array.isArray(orderItems)) orderItems = [];
 
-  // Group items and keep their quantity. A size is its own line, and a station
-  // keeps its own line too, so the cook never sees two portions as one.
-  const itemMap = new Map();
-  orderItems.forEach((item) => {
-    if (!item) return;
-    const name = item.name || "Item";
-    const variant_name = item.variant_name || null;
-    const station_code = item.station_code || "";
-    // A combo part keeps its own line, so the same dish sold plainly and
-    // inside a combo never merges on paper.
-    const combo_name = item.combo_name || null;
-    const quantity = parseInt(item.quantity, 10) || 1;
-    const key = `${name}|${variant_name || ""}|${station_code}|${combo_name || ""}`;
-    if (itemMap.has(key)) {
-      itemMap.get(key).quantity += quantity;
-    } else {
-      itemMap.set(key, { name, variant_name, quantity, combo_name });
+  // The parts to print. A station view passes order.station and keeps its
+  // single station ticket; otherwise a multi-station ticket splits when at
+  // least one printer (station printer or fallback) is configured.
+  let parts = null;
+  if (!order.station) {
+    const groups = kitchenLinesByStation(orderItems);
+    if (groups) {
+      const config = await fetchKitchenPrinterConfig();
+      if (config) {
+        const resolved = groups.map((group) => {
+          const station = config.stations.find((s) => s.code === group.code);
+          return {
+            stationName: (station && station.name) || group.name || group.code,
+            printer: kitchenPrinterFor(station, config.fallback),
+            lines: group.lines,
+          };
+        });
+        if (resolved.some((part) => part.printer)) parts = resolved;
+      }
     }
-  });
+  }
+  if (!parts) {
+    parts = [
+      {
+        stationName: order.station || "",
+        printer: order.printer || "",
+        lines: orderItems,
+      },
+    ];
+  }
 
-  const stationName = order.station || "";
   const orderLabel = order.order_number || order.orderNumber || order.id || "N/A";
   const staffName = order.staff || order.created_by || "unknown";
   const orderTime = order.time || new Date().toLocaleTimeString();
-
-  let itemsHtml = "";
-  itemMap.forEach((item) => {
-    itemsHtml += `<div style="font-size: 16px; margin-bottom: 8px;">
-                        <strong>${item.quantity}x ${escapeHtml(orderLineLabel(item))}</strong>
-                      </div>`;
-  });
-
   const now = new Date();
-  const timeStr = orderTime;
   const dateStr = now.toLocaleDateString();
 
   // Add customer warnings to ticket
@@ -2531,7 +2586,40 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
     `
     : "";
 
-  const ticketContent = `
+  for (const part of parts) {
+    // Group items and keep their quantity. A size is its own line, and a
+    // station keeps its own line too, so the cook never sees two portions as
+    // one.
+    const itemMap = new Map();
+    part.lines.forEach((item) => {
+      if (!item) return;
+      const name = item.name || "Item";
+      const variant_name = item.variant_name || null;
+      const station_code = item.station_code || "";
+      // A combo part keeps its own line, so the same dish sold plainly and
+      // inside a combo never merges on paper.
+      const combo_name = item.combo_name || null;
+      const quantity = parseInt(item.quantity, 10) || 1;
+      const key = `${name}|${variant_name || ""}|${station_code}|${combo_name || ""}`;
+      if (itemMap.has(key)) {
+        itemMap.get(key).quantity += quantity;
+      } else {
+        itemMap.set(key, { name, variant_name, quantity, combo_name });
+      }
+    });
+
+    let itemsHtml = "";
+    itemMap.forEach((item) => {
+      itemsHtml += `<div style="font-size: 16px; margin-bottom: 8px;">
+                        <strong>${item.quantity}x ${escapeHtml(orderLineLabel(item))}</strong>
+                      </div>`;
+    });
+
+    const stationName = part.stationName || "";
+    const printerName = part.printer || "";
+    const timeStr = orderTime;
+
+    const ticketContent = `
         <div style="font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px;">
             <div style="text-align: center; margin-bottom: 20px;">
                 <h2 style="margin: 0; font-size: 20px;"><i class="fas fa-fire"></i> KITCHEN TICKET</h2>
@@ -2546,6 +2634,7 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
                 <p><strong>Time:</strong> ${escapeHtml(timeStr)}</p>
                 <p><strong>Server:</strong> ${escapeHtml(staffName)}</p>
                 ${stationName ? `<p><strong>Station:</strong> ${escapeHtml(stationName)}</p>` : ""}
+                ${printerName ? `<p><strong>Printer:</strong> ${escapeHtml(printerName)}</p>` : ""}
             </div>
             
             ${warningsHtml}
@@ -2566,16 +2655,16 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
         </div>
     `;
 
-  const printWindow = window.open("", "_blank", "width=400,height=500");
-  if (!printWindow) {
-    showNotification(
-      "Could not open the print window. Please allow pop-ups for this site.",
-      "warning",
-    );
-    return;
-  }
-  {
-    printWindow.document.write(`
+    const printWindow = window.open("", "_blank", "width=400,height=500");
+    if (!printWindow) {
+      showNotification(
+        "Could not open the print window. Please allow pop-ups for this site.",
+        "warning",
+      );
+      return;
+    }
+    {
+      printWindow.document.write(`
             <html>
                 <head>
                     <title>Kitchen Ticket - Order #${escapeHtml(String(orderLabel))}</title>
@@ -2601,7 +2690,7 @@ async function printKitchenTicketWithNotes(order, customerNotes) {
                 </body>
             </html>
         `);
-    printWindow.document.close();
+      printWindow.document.close();
+    }
   }
 }
-

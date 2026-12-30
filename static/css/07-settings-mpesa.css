@@ -847,6 +847,34 @@
   color: var(--color-text);
 }
 
+.printer-routing-section {
+  border-top: 1px solid var(--color-border);
+  margin-top: var(--spacing-md);
+  padding-top: var(--spacing-lg);
+}
+
+.printer-routing-section h4 {
+  margin: 0 0 var(--spacing-xs) 0;
+  font-size: var(--font-size-md);
+  color: var(--color-text-strong);
+}
+
+.fallback-printer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--spacing-md);
+  flex-wrap: wrap;
+}
+
+.fallback-printer-row .form-group {
+  flex: 1 1 240px;
+  margin: 0;
+}
+
+.fallback-printer-row .btn {
+  flex: 0 0 auto;
+}
+
 /* ===== Menu Management: one scroll container ===== */
 /* The modal sizes to its content up to 90vh. Only the body scrolls; the list
    inside it must not have a second scrollbar. */

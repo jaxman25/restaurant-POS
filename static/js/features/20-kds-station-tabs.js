@@ -13,6 +13,8 @@ const KDS_ALL_STATIONS = "all";
 
 let kdsStationsCache = [];
 let kdsActiveStationCode = KDS_ALL_STATIONS;
+// The branch fallback printer (branches.settings.fallback_printer).
+let kdsFallbackPrinter = "";
 
 function kdsStorageKey() {
   const branchId =
@@ -38,8 +40,12 @@ async function loadKdsStations() {
     });
     const data = await response.json();
     kdsStationsCache = data.success ? data.stations || [] : [];
+    kdsFallbackPrinter = data.success
+      ? String(data.fallback_printer || "").trim()
+      : "";
   } catch (error) {
     kdsStationsCache = [];
+    kdsFallbackPrinter = "";
   }
 
   let saved = null;
@@ -149,6 +155,44 @@ function renderKdsStationTabs() {
       );
     })
     .join("");
+}
+
+// Printer name for a station: its own printer, or the branch fallback.
+function kdsPrinterNameForStation(station) {
+  if (!station) return "";
+  const fresh =
+    kdsStationsCache.find((entry) => entry.code === station.code) || station;
+  return String(fresh.printer_name || "").trim() || kdsFallbackPrinter;
+}
+
+// Tooltip for the print button so the cook knows where the paper goes.
+// Mirrors the split rule in printKitchenTicketWithNotes: a station view prints
+// on that station's printer (or fallback); the All view splits only when the
+// ticket has two or more stations and a printer is set.
+function kdsPrintButtonTitle(activeStation, lines) {
+  const names = [];
+  const add = (name) => {
+    if (name && !names.includes(name)) names.push(name);
+  };
+  if (activeStation) {
+    add(kdsPrinterNameForStation(activeStation));
+  } else {
+    const codes = [];
+    for (const line of lines || []) {
+      const code = line && line.station_code;
+      if (code && !codes.includes(code)) codes.push(code);
+    }
+    if (codes.length >= 2) {
+      const printers = codes.map((code) =>
+        kdsPrinterNameForStation(
+          kdsStationsCache.find((entry) => entry.code === code),
+        ),
+      );
+      if (printers.some((name) => name)) printers.forEach(add);
+    }
+  }
+  if (!names.length) return "";
+  return __("printToPrinter").replace("{printer}", names.join(", "));
 }
 
 function setKdsStation(code) {

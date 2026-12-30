@@ -123,6 +123,8 @@ CREATE TABLE kitchen_stations (
     sort_order INTEGER DEFAULT 0,
     is_default BOOLEAN DEFAULT FALSE,
     is_active BOOLEAN DEFAULT TRUE,
+    printer_name VARCHAR(120) NULL,
+    printer_type VARCHAR(20) DEFAULT 'default',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

@@ -11,6 +11,8 @@
 //     the API message carries the counts
 
 let kitchenStationsCache = [];
+// The branch fallback printer (branches.settings.fallback_printer).
+let kitchenFallbackPrinterCache = "";
 
 function canManageKitchenStations() {
   return Boolean(
@@ -33,6 +35,63 @@ async function openKitchenStationsModal() {
   await loadCategoryRouting();
 }
 
+function fillFallbackPrinterInput() {
+  const input = document.getElementById("fallback-printer-input");
+  if (input) input.value = kitchenFallbackPrinterCache || "";
+}
+
+async function saveFallbackPrinter() {
+  const input = document.getElementById("fallback-printer-input");
+  const value = (input?.value || "").trim();
+  if (value.length > 120) {
+    showNotification("Printer name must be 120 characters or fewer", "error");
+    return;
+  }
+  const anchor =
+    kitchenStationsCache.find((s) => s.is_default) || kitchenStationsCache[0];
+  if (!anchor) {
+    showNotification("Add a station first", "error");
+    return;
+  }
+
+  const button = document.getElementById("save-fallback-printer-btn");
+  const original = button ? button.innerHTML : "";
+  if (button) {
+    button.disabled = true;
+    button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+  }
+  try {
+    // The fallback printer is a branch setting saved on the existing station
+    // PUT route, so no new route is added.
+    const response = await fetch(`/api/kitchen-stations/${anchor.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ fallback_printer: value || null }),
+    });
+    const data = await response.json();
+    if (!data.success) {
+      throw new Error(data.error || "Could not save the fallback printer");
+    }
+    kitchenFallbackPrinterCache = value;
+    if (typeof addAuditLog === "function") {
+      addAuditLog(
+        currentUser?.name,
+        "UPDATE",
+        `Set fallback printer: ${value || "none"}`,
+      );
+    }
+    showNotification("Fallback printer saved", "success");
+  } catch (error) {
+    showNotification(error.message, "error");
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.innerHTML = original;
+    }
+  }
+}
+
 function closeKitchenStationsModal() {
   ModalManager.close("kitchen-stations-modal");
 }
@@ -52,7 +111,9 @@ async function loadKitchenStations() {
       throw new Error(data.error || "Could not load stations");
     }
     kitchenStationsCache = data.stations || [];
+    kitchenFallbackPrinterCache = data.fallback_printer || "";
     renderKitchenStationsList();
+    fillFallbackPrinterInput();
   } catch (error) {
     if (container) {
       container.innerHTML =
@@ -118,6 +179,10 @@ function renderKitchenStationsList() {
       "</div>" +
       '<div class="kitchen-station-meta">' +
       itemLabel +
+      " · " +
+      escapeHtml(__("stationPrinter")) +
+      ": " +
+      escapeHtml(station.printer_name || __("fallbackPrinter")) +
       "</div>" +
       "</div>" +
       '<div class="kitchen-station-actions">' +
@@ -198,6 +263,15 @@ function openEditKitchenStation(id) {
   const activeBox = document.getElementById("edit-kitchen-station-active");
   activeBox.checked = Boolean(station.is_active);
   activeBox.disabled = Boolean(station.is_default);
+  const printerInput = document.getElementById("edit-kitchen-station-printer");
+  if (printerInput) printerInput.value = station.printer_name || "";
+  const printerTypeSelect = document.getElementById(
+    "edit-kitchen-station-printer-type",
+  );
+  if (printerTypeSelect) {
+    printerTypeSelect.value = station.printer_type || "default";
+    if (!printerTypeSelect.value) printerTypeSelect.value = "default";
+  }
   ModalManager.open("edit-kitchen-station-modal");
 }
 
@@ -225,7 +299,24 @@ async function saveKitchenStation() {
     return;
   }
 
-  const payload = { name, code, sort_order: sortOrder };
+  const printerName = (
+    document.getElementById("edit-kitchen-station-printer")?.value || ""
+  ).trim();
+  if (printerName.length > 120) {
+    showNotification("Printer name must be 120 characters or fewer", "error");
+    return;
+  }
+  const printerType =
+    document.getElementById("edit-kitchen-station-printer-type")?.value ||
+    "default";
+
+  const payload = {
+    name,
+    code,
+    sort_order: sortOrder,
+    printer_name: printerName || null,
+    printer_type: printerType,
+  };
   if (!activeBox.disabled) payload.is_active = activeBox.checked;
 
   const button = document.getElementById("save-kitchen-station-btn");
