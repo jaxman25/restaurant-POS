@@ -1,5 +1,6 @@
 """Validation, sanitisation, rate limiting and PIN hashing."""
 import hashlib
+import hmac
 import os
 import re
 import secrets
@@ -8,6 +9,7 @@ from collections import OrderedDict
 from functools import wraps
 from threading import Lock
 
+import bcrypt
 from flask import jsonify, request
 
 from app.logging_config import logger
@@ -380,9 +382,89 @@ def rate_limit(limit=5, window=60, count_failures_only=False):
     return decorator
 
 
-def hash_pin(pin):
-    """Hash PIN using SHA-256 with salt"""
+# bcrypt cost. A 6-8 digit PIN has little entropy, so the work factor is what
+# makes a stolen hash expensive to attack, not the PIN length. The stored hash
+# carries its own algorithm marker ($2b$) and cost, so a future change can
+# detect and upgrade old rows.
+BCRYPT_ROUNDS = 12
+
+
+def _legacy_sha256_pin(pin):
+    """The old fixed-salt SHA-256 scheme, kept only for verification."""
     return hashlib.sha256(f"{pin}POS-System-v1".encode()).hexdigest()
+
+
+def _is_bcrypt_hash(value):
+    return (
+        isinstance(value, str)
+        and value.startswith(('$2a$', '$2b$', '$2y$'))
+        and len(value) == 60
+    )
+
+
+def _is_legacy_sha256_hash(value):
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(c in '0123456789abcdef' for c in value.lower())
+    )
+
+
+def hash_pin(pin):
+    """Hash a PIN with bcrypt (cost 12, per-hash salt)."""
+    return bcrypt.hashpw(
+        pin.encode('utf-8'), bcrypt.gensalt(rounds=BCRYPT_ROUNDS)
+    ).decode('utf-8')
+
+
+def verify_pin(pin, stored_hash):
+    """Check a PIN against a stored hash in any supported format.
+
+    Accepts the current bcrypt format and the legacy SHA-256 hex format, so
+    existing users keep their PIN. Never raises on malformed stored values.
+    """
+    try:
+        if not isinstance(pin, str) or not isinstance(stored_hash, str):
+            return False
+        if _is_bcrypt_hash(stored_hash):
+            return bcrypt.checkpw(
+                pin.encode('utf-8'), stored_hash.encode('utf-8')
+            )
+        if _is_legacy_sha256_hash(stored_hash):
+            return hmac.compare_digest(
+                _legacy_sha256_pin(pin), stored_hash.lower()
+            )
+        return False
+    except (ValueError, TypeError):
+        return False
+
+
+def pin_needs_rehash(stored_hash):
+    """True when a stored hash is not the current format or cost."""
+    if not _is_bcrypt_hash(stored_hash):
+        return True
+    try:
+        return int(stored_hash.split('$')[2]) < BCRYPT_ROUNDS
+    except (IndexError, ValueError):
+        return True
+
+
+def pin_hash_in_use(cur, pin, exclude_user_id=None):
+    """True when another user already has this PIN.
+
+    Salted hashes cannot be compared with SQL equality, so every stored hash is
+    verified with the same helper. The user table is small.
+    """
+    if exclude_user_id is None:
+        cur.execute("SELECT id, pin_hash FROM users")
+    else:
+        cur.execute(
+            "SELECT id, pin_hash FROM users WHERE id != %s", (exclude_user_id,)
+        )
+    for row in cur.fetchall():
+        if verify_pin(pin, row['pin_hash']):
+            return True
+    return False
 
 
 def validate_positive_number(value, name, allow_zero=False):

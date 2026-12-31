@@ -64,7 +64,7 @@ A modern, feature-rich Point of Sale system designed specifically for restaurant
 | Database | PostgreSQL 14+ |
 | Frontend | HTML5, CSS3, JavaScript (Vanilla) |
 | Charts | Chart.js |
-| Authentication | PIN-based with SHA-256 hashing |
+| Authentication | PIN-based with bcrypt hashing (cost 12) |
 | Realtime | WebSocket (Flask-SocketIO + eventlet) |
 | Payments | Safaricom M-Pesa STK Push (encrypted) |
 | Rate Limiting | In-memory rate limiter (per process) |
@@ -112,10 +112,10 @@ restaurant-pos/
 ├── schema.sql              # Full database schema (bootstrap only)
 ├── requirements.txt        # Python dependencies
 ├── .env.example            # Environment variable template
-├── migrations/             # SQL migration scripts (001–018; latest:
-│                           #   014_add_menu_item_components, 015_add_kitchen_station_category_rules,
+├── migrations/             # SQL migration scripts (001–019; latest:
+│                           #   015_add_kitchen_station_category_rules,
 │                           #   016_add_kitchen_station_printers, 017_add_user_default_station,
-│                           #   018_add_kitchen_station_events)
+│                           #   018_add_kitchen_station_events, 019_widen_pin_hash)
 ├── migrations.py           # Migration runner (version-tracked)
 ├── tools/                  # One-off admin scripts (run from repo root)
 │   ├── check_pins.py       # PIN management utility
@@ -371,7 +371,7 @@ docker compose up -d                 # db and app
 # ON_ERROR_STOP=0 skips that one message; the rest of the file loads cleanly.
 docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=0 < schema.sql
 docker compose run --rm app python tools/manage_db.py init   # tracking table
-docker compose run --rm migrate      # applies migrations 001–018
+docker compose run --rm migrate      # applies migrations 001–019
 ```
 
 The app answers on `http://127.0.0.1:5000`. It uses Gunicorn with the eventlet
@@ -442,7 +442,7 @@ Edit `.env`:
 docker compose up -d                 # db and app
 docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=0 < schema.sql
 docker compose run --rm app python tools/manage_db.py init
-docker compose run --rm migrate      # applies migrations 001–018
+docker compose run --rm migrate      # applies migrations 001–019
 ```
 
 `schema.sql` creates the database itself, so its `CREATE DATABASE` line reports
@@ -568,11 +568,11 @@ python tools/manage_db.py create --name add_x  # scaffold the next migration
 python tools/manage_db.py migrate --version 5  # migrate up to a version
 ```
 
-Migrations are in the `migrations/` directory (001–018), covering user preferences, barcodes, suppliers, email notifications, multi-branch fixes, granular permissions, the per-branch restaurant info fix, kitchen stations (011), the per-ticket station status map (012), menu variants (013), combo components (014), category routing (015), station printer fields (016), the user default station (017), and the station timer events table (018).
+Migrations are in the `migrations/` directory (001–019), covering user preferences, barcodes, suppliers, email notifications, multi-branch fixes, granular permissions, the per-branch restaurant info fix, kitchen stations (011), the per-ticket station status map (012), menu variants (013), combo components (014), category routing (015), station printer fields (016), the user default station (017), the station timer events table (018), and the widened `users.pin_hash` column for bcrypt (019).
 
 ## Testing
 
-There are 302 unit/DB tests and 29 browser checks (plus the shared
+There are 321 unit/DB tests and 29 browser checks (plus the shared
 `tests/browser/run_all.js` runner). The structural guardrails use the
 standard-library runner, so nothing is added to `requirements.txt`:
 
@@ -592,7 +592,7 @@ $env:POS_SMOKE_PIN = "<admin pin>"
 python -m unittest discover -v
 ```
 
-The pinned URL map holds **104 routes and methods** across migrations 001–018.
+The pinned URL map holds **104 routes and methods** across migrations 001–019.
 Five contracts are pinned:
 
 - **`test_url_map.py`** — every route and method, compared against
@@ -637,7 +637,7 @@ Two tiers need a database:
   and no sales leaking across branches.
 - Every suite that writes cleans up after itself through `tests/support.py`, and
 a full run leaves every table unchanged (checked by comparing row counts before
-and after). The full run is 302 tests. Without `POS_SMOKE_PIN` the database-gated
+and after). The full run is 321 tests. Without `POS_SMOKE_PIN` the database-gated
 tests are skipped, so a green build without the PIN means only the read-only
 checks passed, not that the sale path ran.
 - `test_prep_timers_phase18.py` and `test_kitchen_stations_report_phase18.py` —
@@ -1043,6 +1043,14 @@ psql -U postgres -d restaurant_pos -c "SELECT 1"
 - Clear localStorage: `localStorage.removeItem('menuItems')`
 
 ## Security Best Practices
+
+**PIN storage:** PINs are stored as salted bcrypt hashes (cost 12), not SHA-256.
+Each hash has its own random salt, and the stored value carries the algorithm
+and cost (`$2b$12$...`), so a future change can detect old rows. Existing rows
+that still hold the legacy SHA-256 hex are verified with SHA-256 on login and
+then re-hashed with bcrypt on success (transparent upgrade) — users keep their
+PIN and no reset is needed. Migration 019 widens `users.pin_hash` to
+`VARCHAR(255)`. The PIN and its hash are never written to logs.
 
 1. **Change Default Passwords** - Always change the default database password
 2. **Use HTTPS** - Set `PRODUCTION=true` and configure SSL in production

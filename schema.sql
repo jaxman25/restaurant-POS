@@ -48,7 +48,7 @@ CREATE TABLE branches (
 CREATE TABLE users (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
-    pin_hash VARCHAR(64) UNIQUE NOT NULL,
+    pin_hash VARCHAR(255) UNIQUE NOT NULL,
     email VARCHAR(255),
     role VARCHAR(50) NOT NULL DEFAULT 'staff',
     permissions JSONB NOT NULL DEFAULT '{

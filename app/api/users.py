@@ -215,12 +215,12 @@ def create_user_granular():
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
         
         cur = conn.cursor()
-        pin_hash = hash_pin(pin)
         
         # Check if PIN already exists
-        cur.execute("SELECT id FROM users WHERE pin_hash = %s", (pin_hash,))
-        if cur.fetchone():
+        if pin_hash_in_use(cur, pin):
             return jsonify({'success': False, 'error': 'PIN already in use'}), 400
+        
+        pin_hash = hash_pin(pin)
         
         # Check if email already exists (if provided)
         if email:
@@ -381,13 +381,11 @@ def update_user(user_id):
             if len(new_pin) < 6 or len(new_pin) > 8 or not new_pin.isdigit():
                 return jsonify({'success': False, 'error': 'PIN must be 6-8 digits'}), 400
             
-            new_hash = hash_pin(new_pin)
-            
             # Check if PIN already exists
-            cur.execute("SELECT id FROM users WHERE pin_hash = %s AND id != %s", (new_hash, user_id))
-            if cur.fetchone():
+            if pin_hash_in_use(cur, new_pin, exclude_user_id=user_id):
                 return jsonify({'success': False, 'error': 'PIN already in use'}), 400
             
+            new_hash = hash_pin(new_pin)
             update_fields.append("pin_hash = %s")
             params.append(new_hash)
         
@@ -590,12 +588,10 @@ def reset_user_pin(user_id):
         if not user:
             return jsonify({'success': False, 'error': 'User not found'}), 404
         
-        new_hash = hash_pin(new_pin)
-        
-        cur.execute("SELECT id FROM users WHERE pin_hash = %s AND id != %s", (new_hash, user_id))
-        if cur.fetchone():
+        if pin_hash_in_use(cur, new_pin, exclude_user_id=user_id):
             return jsonify({'success': False, 'error': 'PIN already in use by another user'}), 400
         
+        new_hash = hash_pin(new_pin)
         cur.execute("UPDATE users SET pin_hash = %s WHERE id = %s", (new_hash, user_id))
         conn.commit()
         cur.close()

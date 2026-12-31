@@ -603,5 +603,36 @@ when it is off (or the order predates stations) the receipt is unchanged.
 
 ---
 
-**Document Version:** 1.5
-**Last Updated:** December 30, 2026
+### 22. PINs stored with fast SHA-256 instead of a slow salted hash
+
+**Files:** `app/security.py`, `app/api/auth.py`, `app/api/users.py`,
+`migrations/019_widen_pin_hash.sql`, `schema.sql`, `tools/check_pins.py`,
+`tests/test_pin_hashing_phase19.py`, `tests/test_config_phase5.py`
+
+**Symptom:** PINs were stored as a fixed-salt SHA-256 hex digest. SHA-256 is a
+fast hash and the salt was the same for every user, so a stolen database made
+6–8 digit PINs cheap to test offline.
+
+**Fix:** `hash_pin()` now returns a per-hash salted bcrypt hash at cost 12
+(`bcrypt==4.1.2` was already pinned). New helpers `verify_pin()`,
+`pin_needs_rehash()` and `pin_hash_in_use()` live in `app/security.py` and are
+the only PIN check/write path. Login verifies against every active user's
+stored hash; a legacy SHA-256 hash still verifies and is replaced with bcrypt
+on the next successful login (no forced reset). Change-pin, reset-pin, admin
+user create/update and the setup wizard all write the bcrypt format. Duplicate
+PIN checks now verify candidates through the helper because salted hashes
+cannot be compared in SQL. The failed-login warning no longer logs the first
+two PIN digits. Migration 019 widens `users.pin_hash` to `VARCHAR(255)` and
+leaves existing rows unchanged. The rate limiter, lockout and login response
+shape are unchanged; route count stays 104.
+
+**Verified:** `tests/test_pin_hashing_phase19.py` (helpers, migration, login
+upgrade, change-pin, reset-pin, admin create/update, setup wizard),
+`tests/test_auth_phase1.py`, and the browser suite (29/29). After migration
+019 the admin row changed from a 64-char SHA-256 hex to a 60-char `$2b$12$`
+hash on the first real-PIN login.
+
+---
+
+**Document Version:** 1.6
+**Last Updated:** December 31, 2026

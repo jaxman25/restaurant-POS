@@ -27,8 +27,6 @@ def login():
         if not is_valid:
             return jsonify({'success': False, 'error': error}), 400
         
-        pin_hash = hash_pin(pin)
-        
         conn = get_db_connection()
         if not conn:
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
@@ -48,13 +46,37 @@ def login():
                 u.created_at,
                 b.name as branch_name, 
                 b.code as branch_code,
-                u.permission_version
+                u.permission_version,
+                u.pin_hash
             FROM users u
             LEFT JOIN branches b ON COALESCE(u.last_branch_id, u.branch_id, 1) = b.id
-            WHERE u.pin_hash = %s AND u.is_active = TRUE
-        """, (pin_hash,))
+            WHERE u.is_active = TRUE
+            ORDER BY u.id
+        """)
         
-        user = cur.fetchone()
+        # Hashes are salted, so the PIN is checked against each active user
+        # with the shared verifier instead of matching a hash in SQL.
+        user = None
+        for candidate in cur.fetchall():
+            if verify_pin(pin, candidate['pin_hash']):
+                user = candidate
+                break
+        
+        if user:
+            # Transparent upgrade: a legacy SHA-256 hash (or a lower cost) is
+            # replaced with the current bcrypt hash after a successful login.
+            # The old PIN keeps working; the user sees nothing.
+            if pin_needs_rehash(user['pin_hash']):
+                try:
+                    cur.execute(
+                        "UPDATE users SET pin_hash = %s WHERE id = %s",
+                        (hash_pin(pin), user['id']),
+                    )
+                    conn.commit()
+                except Exception as upgrade_error:
+                    logger.warning(
+                        f"PIN hash upgrade failed for user id {user['id']}: {upgrade_error}"
+                    )
         cur.close()
         
         if user:
@@ -117,7 +139,7 @@ def login():
                 }
             })
         else:
-            logger.warning(f"Failed login attempt for PIN: {pin[:2]}***")
+            logger.warning("Failed login attempt")
             return jsonify({'success': False, 'error': 'Invalid PIN'}), 401
             
     except Exception as e:
@@ -256,19 +278,16 @@ def change_pin():
         if not user:
             return jsonify({'success': False, 'error': 'User not found'}), 404
         
-        # Verify current PIN
-        current_hash = hash_pin(current_pin)
-        
-        if current_hash != user['pin_hash']:
+        # Verify current PIN (accepts a legacy hash, then it is replaced below)
+        if not verify_pin(current_pin, user['pin_hash']):
             return jsonify({'success': False, 'error': 'Current PIN is incorrect'}), 401
         
         # Check if new PIN already exists
-        new_hash = hash_pin(new_pin)
-        cur.execute("SELECT id FROM users WHERE pin_hash = %s AND id != %s", (new_hash, user_id))
-        if cur.fetchone():
+        if pin_hash_in_use(cur, new_pin, exclude_user_id=user_id):
             return jsonify({'success': False, 'error': 'PIN already in use by another user'}), 400
         
         # Update to new PIN
+        new_hash = hash_pin(new_pin)
         cur.execute("UPDATE users SET pin_hash = %s WHERE id = %s", (new_hash, user_id))
         conn.commit()
         cur.close()

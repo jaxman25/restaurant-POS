@@ -33,7 +33,7 @@
 | 5 | `addPin(digit)` | `addPin(digit: number)` | 6890 | `.pin-btn` buttons (0-9) | Appends digit to `currentPin` string (max 8 chars), calls `updatePinDisplay()` |
 | 6 | `clearPin()` | `clearPin()` | 6897 | `C` button | Resets `currentPin = ""`, clears error message in `#login-error` |
 | 7 | `deletePin()` | `deletePin()` | 6907 | `⌫` button | Removes last character: `currentPin = currentPin.slice(0, -1)` |
-| 8 | `login()` | `login()` (async) | 6982 | Login button / Enter key | Validates PIN length (6-8), SHA-256 hashes PIN, POSTs to `/api/login`, loads user + permissions + menu on success |
+| 8 | `login()` | `login()` (async) | 6982 | Login button / Enter key | Validates PIN length (6-8), POSTs `{pin}` to `/api/auth/login` (the server verifies the PIN hash), loads user + permissions + menu on success |
 | 9 | `logout()` | `logout()` (async) | 7243 | `.logout-btn` | POSTs to `/api/logout`, clears WebSocket, resets `currentUser`, shows login screen |
 
 ---

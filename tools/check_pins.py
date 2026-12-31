@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 from db import get_db_connection, release_db_connection
-from app.security import hash_pin
+from app.security import hash_pin, verify_pin, pin_needs_rehash
 
 def check_pin_strength(pin):
     """Check PIN strength and provide feedback"""
@@ -123,10 +123,11 @@ def verify_pin_for_user():
             print(f"❌ User with ID {user_id} not found")
             return
         
-        # Use the same hashing method as the app
-        computed_hash = hash_pin(pin)
-        if computed_hash == user['pin_hash']:
+        # Use the same verification as the app (bcrypt or legacy SHA-256)
+        if verify_pin(pin, user['pin_hash']):
             print(f"✅ PIN is CORRECT for user: {user['name']}")
+            if pin_needs_rehash(user['pin_hash']):
+                print("   Legacy hash: it upgrades on the next successful login")
         else:
             print(f"❌ PIN is INCORRECT for user: {user['name']}")
             
@@ -137,7 +138,7 @@ def verify_pin_for_user():
             release_db_connection(conn)
 
 def test_pin_hashing():
-    """Test PIN hashing with SHA-256 (app's hashing method)"""
+    """Test PIN hashing with bcrypt (app's hashing method)"""
     print("\n" + "=" * 60)
     print("PIN Hashing Test")
     print("=" * 60)
@@ -151,17 +152,17 @@ def test_pin_hashing():
     # Test hash generation using app's hash_pin
     try:
         hash_result = hash_pin(test_pin)
-        print(f"✅ Generated hash: {hash_result[:60]}...")
+        print(f"✅ Generated hash: {hash_result}")
         
-        # Test verification
-        if hash_pin(test_pin) == hash_result:
+        # Test verification (bcrypt hashes are salted, so verify, not compare)
+        if verify_pin(test_pin, hash_result):
             print("✅ Verification passed!")
         else:
             print("❌ Verification failed!")
             
         # Test wrong PIN
         wrong_pin = "999999"
-        if hash_pin(wrong_pin) != hash_result:
+        if not verify_pin(wrong_pin, hash_result):
             print(f"✅ Wrong PIN '{wrong_pin}' correctly rejected")
         else:
             print("❌ Wrong PIN was accepted!")
@@ -215,20 +216,20 @@ def check_hash_format():
         print("PIN Hash Format Check")
         print("=" * 80)
         
-        sha256_count = 0
+        bcrypt_count = 0
+        legacy_count = 0
         other_count = 0
         
         for user in users:
             hash_val = user['pin_hash']
             hash_len = len(hash_val) if hash_val else 0
             
-            # SHA-256 hashes are 64 hex characters
-            if hash_val and hash_len == 64 and all(c in '0123456789abcdef' for c in hash_val.lower()):
-                sha256_count += 1
-                print(f"✅ User {user['id']}: {user['name']} - SHA-256 hash (app format)")
-            elif hash_val and hash_val.startswith('$2b$'):
-                other_count += 1
-                print(f"⚠️  User {user['id']}: {user['name']} - bcrypt hash (needs migration)")
+            if hash_val and hash_val.startswith(('$2a$', '$2b$', '$2y$')):
+                bcrypt_count += 1
+                print(f"✅ User {user['id']}: {user['name']} - bcrypt hash (current format)")
+            elif hash_val and hash_len == 64 and all(c in '0123456789abcdef' for c in hash_val.lower()):
+                legacy_count += 1
+                print(f"⚠️  User {user['id']}: {user['name']} - legacy SHA-256 hash (upgrades on next login)")
             elif hash_val:
                 other_count += 1
                 print(f"❓ User {user['id']}: {user['name']} - Unknown hash format")
@@ -238,8 +239,9 @@ def check_hash_format():
         
         print("=" * 80)
         print(f"Summary:")
-        print(f"  ✅ SHA-256 (app format): {sha256_count}")
-        print(f"  ⚠️  Other formats: {other_count}")
+        print(f"  ✅ bcrypt (current format): {bcrypt_count}")
+        print(f"  ⚠️  Legacy SHA-256 (auto-upgrades on login): {legacy_count}")
+        print(f"  ❓ Other or missing: {other_count}")
         
         if other_count > 0:
             print("\n⚠️  Some users have hashes in non-standard format!")
@@ -259,7 +261,7 @@ def main_menu():
         print("=" * 60)
         print("1. List all users and PIN status")
         print("2. Verify a user's PIN")
-        print("3. Test PIN hashing (SHA-256)")
+        print("3. Test PIN hashing (bcrypt)")
         print("4. Check PIN strength")
         print("5. Check hash format")
         print("6. Exit")

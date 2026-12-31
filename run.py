@@ -29,7 +29,7 @@ if __name__ == '__main__':
     print("=" * 60)
     print("Server: http://127.0.0.1:5001")
     print("Database: PostgreSQL")
-    print("PIN Hashing: SHA-256 with salt")
+    print("PIN Hashing: bcrypt (cost 12)")
     print("Session Timeout: 8 hours")
     print("=" * 60)
     print("✅ API routes are before catch-all")

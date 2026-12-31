@@ -16,7 +16,7 @@ import unittest
 import uuid
 
 from app import create_app
-from app.security import hash_pin
+from app.security import pin_hash_in_use
 from db import get_db_connection, release_db_connection
 
 PIN = os.environ.get('POS_SMOKE_PIN')
@@ -219,8 +219,7 @@ class ConfigurationTest(unittest.TestCase):
             conn = get_db_connection()
             try:
                 cur = conn.cursor()
-                cur.execute("SELECT id FROM users WHERE pin_hash = %s", (hash_pin(candidate),))
-                taken = cur.fetchone()
+                taken = pin_hash_in_use(cur, candidate)
                 cur.close()
             finally:
                 release_db_connection(conn)
