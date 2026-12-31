@@ -27,6 +27,7 @@ async function refreshCustomers() {
         email: customer.email,
         birthday: customer.birthday,
         loyaltyPoints: customer.loyalty_points || 0, // Map snake_case to camelCase
+        lifetimePoints: customer.lifetime_points || 0, // Tier is from lifetime points
         totalSpent: customer.total_spent || 0, // Map snake_case to camelCase
         visitCount: customer.visit_count || 0, // Map snake_case to camelCase
         createdAt: customer.created_at,
@@ -1136,8 +1137,11 @@ function updatePaymentModal() {
     2,
   );
 
-  // Calculate points to earn (based on taxable amount)
-  const pointsToEarn = Math.floor(taxableAmount / 100);
+  // Preview only: earn on the food amount actually paid after the tier
+  // discount and the points discount.
+  const pointsToEarn = Math.floor(
+    Math.max(0, roundToPrecision(taxableAmount - loyaltyDiscountAmount - pointsRedeemed, 2)) / 100,
+  );
 
   // Update summary displays
   document.getElementById("payment-subtotal").textContent =
@@ -1234,7 +1238,9 @@ function updatePaymentModal() {
       document.getElementById("payment-customer-points").textContent =
         (selectedCustomer.loyaltyPoints || 0) + " pts";
 
-      const tier = getCustomerTier(selectedCustomer.loyaltyPoints || 0);
+      const tierPoints =
+        selectedCustomer.lifetimePoints ?? selectedCustomer.loyaltyPoints ?? 0;
+      const tier = getCustomerTier(tierPoints);
       const discountPercent = discountRate * 100;
       document.getElementById("payment-customer-tier").innerHTML =
         `${tier} tier • ${discountPercent}% off <span style="font-size: 10px;">(taxable amount)</span>`;

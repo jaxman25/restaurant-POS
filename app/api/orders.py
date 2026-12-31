@@ -1,6 +1,16 @@
 """POS orders, discounts and the order transaction."""
 from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
 from app.kitchen_routing import attach_stations, load_category_rules, station_for_item
+from app.loyalty import (
+    REASON_EARNED,
+    REASON_REDEEMED,
+    REDEEM_STEP,
+    apply_points,
+    points_for_amount,
+    redemption_value,
+    tier_discount_rate,
+    tier_for,
+)
 
 bp = Blueprint('orders', __name__)
 
@@ -129,7 +139,9 @@ def create_order():
                 conn.commit()
             else:
                 conn.rollback()
-            return jsonify(result)
+            # A refused loyalty request answers 400; other failures keep 200.
+            status_code = result.pop('status_code', 200)
+            return jsonify(result), status_code
             
         except Exception as e:
             conn.rollback()
@@ -446,20 +458,23 @@ def _process_order_transaction(data, idempotency_key, conn=None):
         vat_amount = round(subtotal_calc * vat_fraction, 2)
         taxable_amount = round(subtotal_calc - vat_amount, 2)
         
-        # Calculate loyalty discount
+        # Calculate loyalty discount. Tier comes from lifetime earned points,
+        # so redeeming points never lowers the tier.
         loyalty_discount = 0
         discount_rate = 0
         customer_id = None
         customer_name = None
+        customer_lifetime = 0
         points_earned = 0
         points_used = 0
         points_discount = 0
+        points_balance = 0
         tip_amount = 0
         
         if data.get('customer') and data['customer'].get('id'):
             customer_id = data['customer']['id']
             cur.execute("""
-                SELECT id, name, loyalty_points, total_spent, visit_count 
+                SELECT id, name, loyalty_points, lifetime_points, total_spent, visit_count 
                 FROM customers 
                 WHERE id = %s AND branch_id = %s 
                 FOR UPDATE
@@ -467,20 +482,62 @@ def _process_order_transaction(data, idempotency_key, conn=None):
             
             customer = cur.fetchone()
             if customer:
+                customer_id = customer['id']
                 customer_name = customer['name']
-                points = customer['loyalty_points'] or 0
-                discount_rate = 0.1 if points >= 1000 else (0.05 if points >= 500 else 0)
+                points_balance = int(customer['loyalty_points'] or 0)
+                customer_lifetime = int(customer['lifetime_points'] or 0)
+                discount_rate = float(tier_discount_rate(customer_lifetime))
                 loyalty_discount = round(taxable_amount * discount_rate, 2)
+                after_loyalty = round(taxable_amount - loyalty_discount, 2)
                 
-                # Calculate points earned
-                points_earned = max(0, int(taxable_amount // 100))
+                # Validate points redemption. The server refuses a bad value; it
+                # never clamps it and burns the customer's points for nothing.
+                raw_points_used = data.get('customer', {}).get('pointsUsed', 0)
+                if raw_points_used is None:
+                    raw_points_used = 0
+                if isinstance(raw_points_used, bool) or not isinstance(raw_points_used, int):
+                    return {
+                        'success': False,
+                        'error': 'Points to redeem must be a whole number',
+                        'status_code': 400,
+                    }
+                points_used = raw_points_used
+                if points_used < 0:
+                    return {
+                        'success': False,
+                        'error': 'Points to redeem cannot be negative',
+                        'status_code': 400,
+                    }
+                if points_used > 0:
+                    if points_used < REDEEM_STEP or points_used % REDEEM_STEP != 0:
+                        return {
+                            'success': False,
+                            'error': f'Points to redeem must be a multiple of {REDEEM_STEP}, minimum {REDEEM_STEP}',
+                            'status_code': 400,
+                        }
+                    if points_used > points_balance:
+                        return {
+                            'success': False,
+                            'error': f'Insufficient points. You have {points_balance} points',
+                            'status_code': 400,
+                        }
+                    points_discount = float(redemption_value(points_used))
+                    if points_discount > after_loyalty + 0.001:
+                        return {
+                            'success': False,
+                            'error': (
+                                f'Points to redeem ({points_discount:.2f}) exceed the food '
+                                f'amount after discount ({after_loyalty:.2f})'
+                            ),
+                            'status_code': 400,
+                        }
+                else:
+                    points_discount = 0
                 
-                # Validate points redemption
-                points_used = data.get('customer', {}).get('pointsUsed', 0)
-                points_discount = points_used * 0.5
-                
-                if points_used > points:
-                    return {'success': False, 'error': f'Insufficient points. You have {points} points'}
+                # Points are earned on what the customer actually pays for food:
+                # the taxable amount after the tier discount and the points
+                # discount (approved policy change).
+                points_earned = points_for_amount(round(after_loyalty - points_discount, 2))
                 
                 # Validate tip amount
                 tip_amount = float(data.get('tip', 0))
@@ -498,9 +555,9 @@ def _process_order_transaction(data, idempotency_key, conn=None):
             points_earned = 0
             tip_amount = float(data.get('tip', 0))
         
-        # Calculate final total
+        # Calculate final total. Validation above guarantees after_points >= 0.
         after_loyalty = round(taxable_amount - loyalty_discount, 2)
-        after_points = round(max(0, after_loyalty - points_discount), 2)
+        after_points = round(after_loyalty - points_discount, 2)
         total_calc = round(after_points + vat_amount + tip_amount, 2)
         
         # Validate client total (allow 1 cent rounding difference). The client
@@ -700,28 +757,30 @@ def _process_order_transaction(data, idempotency_key, conn=None):
                 # roll the whole sale back.
         
         # =============================================
-        # 4. UPDATE CUSTOMER POINTS
+        # 4. UPDATE CUSTOMER POINTS (through the ledger)
         # =============================================
         
+        final_points_balance = None
         if customer_id:
+            # Both the redemption and the earned points apply in the same sale:
+            # the old redeem branch dropped the earned points.
             if points_used > 0:
-                cur.execute("""
-                    UPDATE customers 
-                    SET loyalty_points = loyalty_points - %s,
-                        total_spent = total_spent + %s,
-                        visit_count = visit_count + 1,
-                        updated_at = CURRENT_TIMESTAMP
-                    WHERE id = %s
-                """, (points_used, total_calc, customer_id))
-            else:
-                cur.execute("""
-                    UPDATE customers 
-                    SET loyalty_points = loyalty_points + %s,
-                        total_spent = total_spent + %s,
-                        visit_count = visit_count + 1,
-                        updated_at = CURRENT_TIMESTAMP
-                    WHERE id = %s
-                """, (points_earned, total_calc, customer_id))
+                final_points_balance = apply_points(
+                    cur, customer_id, branch_id, -points_used, REASON_REDEEMED,
+                    order_id=daily_sales_id, staff=staff_name,
+                )
+            if points_earned > 0:
+                final_points_balance = apply_points(
+                    cur, customer_id, branch_id, points_earned, REASON_EARNED,
+                    order_id=daily_sales_id, staff=staff_name,
+                )
+            cur.execute("""
+                UPDATE customers 
+                SET total_spent = total_spent + %s,
+                    visit_count = visit_count + 1,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s AND branch_id = %s
+            """, (total_calc, customer_id, branch_id))
         
         # =============================================
         # 5. MARK TABLE AS OCCUPIED (if dine-in and reserved)
@@ -899,6 +958,16 @@ def _process_order_transaction(data, idempotency_key, conn=None):
             'order_id': order_display_id,
             'order_internal_id': order_internal_id
         }
+        
+        # Additive: the server loyalty numbers for the receipt and the cashier.
+        # Existing response keys are unchanged, and a replay keeps its own shape.
+        if customer_id:
+            result['loyalty'] = {
+                'earned': points_earned,
+                'redeemed': points_used,
+                'balance': final_points_balance if final_points_balance is not None else points_balance,
+                'tier': tier_for(customer_lifetime + points_earned),
+            }
         
         if low_stock_warnings:
             result['warnings'] = {'low_stock': low_stock_warnings}

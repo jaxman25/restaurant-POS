@@ -881,6 +881,14 @@ group is ready.
 3. Add notes, feedback, and track churn risk
 4. Redeem loyalty points for discounts
 
+### Loyalty points rules
+
+- **Earn:** 1 point per KSh 100 of food actually paid, after the tier discount and the points discount (before VAT and tip). This is a policy change: points used to be earned on the food amount before discounts.
+- **Value:** 100 points = KSh 50.
+- **Tier:** Bronze 0–499 (no discount), Silver 500–999 (5% off food), Gold 1000+ (10% off food). Tier is based on lifetime earned points, so redeeming points does not lower it.
+- **Lifetime points:** they start at the balance at migration time plus points earned afterwards. Points earned before the loyalty ledger existed are not counted toward lifetime.
+- **Redeem:** in steps of 100 points, not more than the balance and not worth more than the food amount after the tier discount. A sale that redeems points also earns points on the same sale. The server refuses a bad value and the sale does not happen.
+
 ## API Endpoints
 
 | Endpoint | Method | Description |

@@ -1,8 +1,12 @@
-"""Phase 20, loyalty step 1: points ledger and lifetime points.
+"""Phase 20, loyalty steps 1 and 2.
 
 Step 1 adds no behaviour change: migration 020 (customers.lifetime_points,
 loyalty_transactions ledger, backfill opening balances), the schema.sql twin
-and the shared helper in app/loyalty.py. No route calls the helper yet.
+and the shared helper in app/loyalty.py.
+
+Step 2 fixes the sale path: the order transaction uses the helper, validates
+redemption (400, never clamps), earns on the food amount after both discounts,
+and applies both the redemption and the earned points in the same sale.
 
 What is checked:
 
@@ -15,6 +19,10 @@ What is checked:
   a redemption lowers only the balance, adjustments behave, the balance equals
   the sum of the ledger, the helper refuses bad input and never commits, and
   the customer must belong to the branch.
+- The sale path (needs POS_SMOKE_PIN): a redeem sale applies both the
+  redemption and the earned points, a bad redemption is refused with 400 and
+  no sale, tier is from lifetime points and survives a redemption, no customer
+  writes no ledger row, and a replay books the points once.
 
     POS_SMOKE_PIN=123456 python -m unittest tests.test_loyalty_phase20 -v
 """
@@ -23,6 +31,7 @@ import unittest
 import uuid
 from decimal import Decimal
 
+from app import create_app
 from app.loyalty import (
     KSH_PER_POINT,
     LOYALTY_REASONS,
@@ -38,6 +47,9 @@ from app.loyalty import (
     tier_for,
 )
 from db import get_db_connection, release_db_connection
+from tests.support import purge_test_sales
+
+PIN = os.environ.get('POS_SMOKE_PIN')
 
 MIGRATION_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -625,6 +637,379 @@ class ApplyPointsTest(LoyaltyDatabaseBase):
         self.assertEqual(row['loyalty_points'], 100)
         self.assertEqual(row['lifetime_points'], 100)
         self.assertEqual(self.ledger(customer_id), [])
+
+
+@unittest.skipUnless(PIN, 'set POS_SMOKE_PIN to run the loyalty sale-path tests')
+class LoyaltyOrderSaleTest(unittest.TestCase):
+    """Step 2: the order transaction validates, redeems and earns."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not database_available():
+            raise unittest.SkipTest('database unavailable')
+        cls.app = create_app()
+        cls.client = cls.app.test_client()
+        response = cls.client.post('/api/auth/login', json={'pin': PIN})
+        if response.status_code != 200:
+            raise unittest.SkipTest(f'login failed: {response.status_code}')
+        with cls.client.session_transaction() as session:
+            cls.branch_id = session.get('branch_id')
+            cls.staff_name = session.get('user_name')
+
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT tax_rate FROM restaurant_info WHERE branch_id = %s",
+                (cls.branch_id,),
+            )
+            row = cur.fetchone()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+        cls.tax_rate = float(row['tax_rate']) if row else 16.0
+
+        # Two items: one with a taxable amount of KSh 1000, one of KSh 100.
+        cls.items = {}
+        cls.created_items = []
+        for label, taxable in (('big', 1000.0), ('small', 100.0)):
+            price = round(taxable * (100 + cls.tax_rate) / 100, 2)
+            payload = {
+                'name': f'L20 Test Item {label} {uuid.uuid4().hex[:6]}',
+                'price': price,
+                'category': 'Mains',
+            }
+            created = cls.client.post('/api/menu-items', json=payload)
+            body = created.get_json() or {}
+            if not body.get('success'):
+                raise unittest.SkipTest(f'cannot create a test menu item: {body}')
+            cls.created_items.append(body['id'])
+            cls.items[label] = {'id': body['id'], 'name': payload['name'], 'price': price}
+
+    @classmethod
+    def tearDownClass(cls):
+        for item_id in getattr(cls, 'created_items', []):
+            cls.client.delete(f'/api/menu-items/{item_id}')
+        purge_test_sales(['L20 Test Item'])
+
+    def setUp(self):
+        self.created_customers = []
+        self.order_numbers = []
+
+    def tearDown(self):
+        self.db_execute(
+            "DELETE FROM daily_sales WHERE items::text LIKE %s",
+            ('%L20 Test Item%',),
+        )
+        self.db_execute(
+            "DELETE FROM kitchen_orders WHERE items::text LIKE %s",
+            ('%L20 Test Item%',),
+        )
+        for customer_id in self.created_customers:
+            self.db_execute("DELETE FROM customers WHERE id = %s", (customer_id,))
+
+    # ---- helpers -------------------------------------------------------
+
+    def db_execute(self, sql, params=()):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(sql, params)
+            conn.commit()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+
+    def one(self, sql, params=()):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(sql, params)
+            row = cur.fetchone()
+            cur.close()
+            return row
+        finally:
+            release_db_connection(conn)
+
+    def create_customer(self, balance, lifetime=None):
+        if lifetime is None:
+            lifetime = balance
+        row = self.one(
+            """
+            INSERT INTO customers
+                (id, name, phone, loyalty_points, lifetime_points, branch_id)
+            VALUES (
+                GREATEST(%s, COALESCE((SELECT MAX(id) FROM customers), 0) + 1),
+                %s, NULL, %s, %s, %s
+            )
+            RETURNING id
+            """,
+            (
+                int(uuid.uuid4().int % 900000000000) + 100000000000,
+                f'L20 Sale Customer {uuid.uuid4().hex[:6]}',
+                balance, lifetime, self.branch_id,
+            ),
+        )
+        self.created_customers.append(row['id'])
+        return row['id']
+
+    def expected_numbers(self, price, lifetime, points_used):
+        """The server money formula for an order of one item at ``price``."""
+        vat_fraction = self.tax_rate / (100 + self.tax_rate)
+        vat_amount = round(price * vat_fraction, 2)
+        taxable = round(price - vat_amount, 2)
+        rate = float(tier_discount_rate(lifetime))
+        loyalty_discount = round(taxable * rate, 2)
+        after_loyalty = round(taxable - loyalty_discount, 2)
+        points_discount = (
+            float(redemption_value(points_used)) if points_used else 0
+        )
+        payable_food = round(after_loyalty - points_discount, 2)
+        earned = points_for_amount(payable_food)
+        total = round(payable_food + vat_amount, 2)
+        return {
+            'taxable': taxable,
+            'loyalty_discount': loyalty_discount,
+            'after_loyalty': after_loyalty,
+            'points_discount': points_discount,
+            'payable_food': payable_food,
+            'earned': earned,
+            'total': total,
+        }
+
+    def place(self, item, customer_id=None, points_used=0, key=None):
+        payload = {
+            'items': [{
+                'id': item['id'],
+                'name': item['name'],
+                'price': item['price'],
+                'quantity': 1,
+            }],
+            'total': 0,
+            'paymentMethod': 'Cash',
+            'table': 'takeout',
+            'tip': 0,
+        }
+        if customer_id is not None:
+            payload['customer'] = {
+                'id': customer_id,
+                'name': 'L20 Sale Customer',
+                'pointsUsed': points_used,
+            }
+        response = self.client.post(
+            '/api/orders',
+            json=payload,
+            headers={'X-Idempotency-Key': key or f'l20-{uuid.uuid4()}'},
+        )
+        body = response.get_json()
+        if body.get('success'):
+            self.order_numbers.append(body['order_id'])
+        return response, body
+
+    def sale(self, order_number):
+        return self.one(
+            "SELECT * FROM daily_sales WHERE order_number = %s", (order_number,)
+        )
+
+    def customer_row(self, customer_id):
+        return self.one(
+            "SELECT loyalty_points, lifetime_points FROM customers WHERE id = %s",
+            (customer_id,),
+        )
+
+    def ledger(self, customer_id):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT points_delta, reason, order_id, staff, branch_id
+                FROM loyalty_transactions
+                WHERE customer_id = %s
+                ORDER BY id
+                """,
+                (customer_id,),
+            )
+            rows = cur.fetchall()
+            cur.close()
+            return rows
+        finally:
+            release_db_connection(conn)
+
+    # ---- cases ---------------------------------------------------------
+
+    def test_redeem_and_earn_both_apply_in_one_sale(self):
+        item = self.items['big']
+        customer_id = self.create_customer(balance=1000, lifetime=1000)
+        expected = self.expected_numbers(item['price'], 1000, 100)
+
+        response, body = self.place(item, customer_id, points_used=100)
+        self.assertEqual(response.status_code, 200, body)
+        self.assertTrue(body.get('success'), body)
+
+        sale = self.sale(body['order_id'])
+        self.assertIsNotNone(sale)
+        # Tier is Gold (lifetime 1000): 10% off the food amount.
+        self.assertAlmostEqual(float(sale['loyalty_discount']), expected['loyalty_discount'], places=2)
+        self.assertEqual(int(sale['points_redeemed']), 100)
+        self.assertEqual(int(sale['points_earned']), expected['earned'])
+        self.assertAlmostEqual(float(sale['total']), expected['total'], places=2, delta=0.01)
+
+        # Both ledger rows were written with the sale id and the staff name.
+        rows = self.ledger(customer_id)
+        self.assertEqual([row['reason'] for row in rows], ['redeemed', 'earned'])
+        self.assertEqual([row['points_delta'] for row in rows],
+                         [-100, expected['earned']])
+        for row in rows:
+            self.assertEqual(row['order_id'], sale['id'])
+            self.assertEqual(row['staff'], self.staff_name)
+            self.assertEqual(row['branch_id'], self.branch_id)
+
+        row = self.customer_row(customer_id)
+        self.assertEqual(row['loyalty_points'], 1000 - 100 + expected['earned'])
+        self.assertEqual(row['lifetime_points'], 1000 + expected['earned'])
+
+        self.assertEqual(body.get('loyalty'), {
+            'earned': expected['earned'],
+            'redeemed': 100,
+            'balance': 1000 - 100 + expected['earned'],
+            'tier': 'gold',
+        })
+
+    def test_bad_redemption_is_refused_with_400_and_no_sale(self):
+        item = self.items['big']
+        customer_id = self.create_customer(balance=1000, lifetime=1000)
+        before_sales = self.one(
+            "SELECT COUNT(*) AS n FROM daily_sales WHERE customer_id = %s",
+            (customer_id,),
+        )['n']
+
+        cases = [
+            (150, 'multiple of 100'),
+            (50, 'multiple of 100'),
+            (-100, 'cannot be negative'),
+            (12.5, 'whole number'),
+            ('100', 'whole number'),
+        ]
+        for points_used, message in cases:
+            with self.subTest(points_used=points_used):
+                response, body = self.place(item, customer_id, points_used=points_used)
+                self.assertEqual(response.status_code, 400, body)
+                self.assertFalse(body.get('success'), body)
+                self.assertIn(message, body.get('error', ''))
+
+        after_sales = self.one(
+            "SELECT COUNT(*) AS n FROM daily_sales WHERE customer_id = %s",
+            (customer_id,),
+        )['n']
+        self.assertEqual(after_sales, before_sales, 'a refused redemption still made a sale')
+        row = self.customer_row(customer_id)
+        self.assertEqual(row['loyalty_points'], 1000)
+        self.assertEqual(row['lifetime_points'], 1000)
+        self.assertEqual(self.ledger(customer_id), [])
+
+    def test_redemption_over_balance_is_refused_with_400(self):
+        item = self.items['big']
+        customer_id = self.create_customer(balance=200, lifetime=200)
+
+        response, body = self.place(item, customer_id, points_used=300)
+        self.assertEqual(response.status_code, 400, body)
+        self.assertIn('Insufficient points. You have 200 points', body.get('error', ''))
+
+        self.assertEqual(
+            self.one(
+                "SELECT COUNT(*) AS n FROM daily_sales WHERE customer_id = %s",
+                (customer_id,),
+            )['n'],
+            0,
+        )
+        self.assertEqual(self.ledger(customer_id), [])
+
+    def test_redemption_over_food_amount_is_refused_with_400(self):
+        # Gold tier on a KSh 100 food item: 10% off leaves KSh 90; 200 points
+        # are worth KSh 100, more than the food amount. It must be refused, not
+        # clamped.
+        item = self.items['small']
+        customer_id = self.create_customer(balance=1000, lifetime=1000)
+
+        response, body = self.place(item, customer_id, points_used=200)
+        self.assertEqual(response.status_code, 400, body)
+        self.assertIn('exceed the food amount', body.get('error', ''))
+
+        self.assertEqual(
+            self.one(
+                "SELECT COUNT(*) AS n FROM daily_sales WHERE customer_id = %s",
+                (customer_id,),
+            )['n'],
+            0,
+        )
+        row = self.customer_row(customer_id)
+        self.assertEqual(row['loyalty_points'], 1000)
+        self.assertEqual(self.ledger(customer_id), [])
+
+    def test_tier_from_lifetime_points_survives_redemption(self):
+        item = self.items['big']
+        customer_id = self.create_customer(balance=1000, lifetime=1000)
+        first = self.expected_numbers(item['price'], 1000, 500)
+
+        response, body = self.place(item, customer_id, points_used=500)
+        self.assertEqual(response.status_code, 200, body)
+        self.assertTrue(body.get('success'), body)
+        sale = self.sale(body['order_id'])
+        self.assertAlmostEqual(float(sale['loyalty_discount']), first['loyalty_discount'], places=2)
+
+        row = self.customer_row(customer_id)
+        self.assertEqual(row['loyalty_points'], 1000 - 500 + first['earned'])
+        self.assertEqual(row['lifetime_points'], 1000 + first['earned'])
+
+        # The balance dropped, the tier did not: the next sale still gets Gold.
+        second = self.expected_numbers(item['price'], row['lifetime_points'], 0)
+        response, body = self.place(item, customer_id)
+        self.assertEqual(response.status_code, 200, body)
+        self.assertTrue(body.get('success'), body)
+        second_sale = self.sale(body['order_id'])
+        self.assertAlmostEqual(
+            float(second_sale['loyalty_discount']), second['loyalty_discount'], places=2
+        )
+        self.assertEqual(body['loyalty']['tier'], 'gold')
+
+    def test_order_without_customer_writes_no_ledger_row(self):
+        item = self.items['big']
+        before = self.one("SELECT COUNT(*) AS n FROM loyalty_transactions")['n']
+
+        response, body = self.place(item)
+        self.assertEqual(response.status_code, 200, body)
+        self.assertTrue(body.get('success'), body)
+        self.assertNotIn('loyalty', body)
+
+        sale = self.sale(body['order_id'])
+        self.assertEqual(int(sale['points_earned']), 0)
+        self.assertEqual(int(sale['points_redeemed']), 0)
+        after = self.one("SELECT COUNT(*) AS n FROM loyalty_transactions")['n']
+        self.assertEqual(after, before, 'a sale without a customer wrote a ledger row')
+
+    def test_replay_books_the_points_once(self):
+        item = self.items['big']
+        customer_id = self.create_customer(balance=1000, lifetime=1000)
+        expected = self.expected_numbers(item['price'], 1000, 100)
+        key = f'l20-replay-{uuid.uuid4()}'
+
+        first_response, first = self.place(item, customer_id, points_used=100, key=key)
+        self.assertEqual(first_response.status_code, 200, first)
+        self.assertTrue(first.get('success'), first)
+
+        replay_response, replay = self.place(item, customer_id, points_used=100, key=key)
+        self.assertEqual(replay_response.status_code, 200, replay)
+        self.assertTrue(replay.get('success'))
+        self.assertTrue(replay.get('idempotent'))
+        self.assertEqual(replay.get('order_id'), first.get('order_id'))
+        self.assertNotIn('loyalty', replay)
+
+        rows = self.ledger(customer_id)
+        self.assertEqual(len(rows), 2, rows)
+        row = self.customer_row(customer_id)
+        self.assertEqual(row['loyalty_points'], 1000 - 100 + expected['earned'])
+        self.assertEqual(row['lifetime_points'], 1000 + expected['earned'])
 
 
 if __name__ == '__main__':

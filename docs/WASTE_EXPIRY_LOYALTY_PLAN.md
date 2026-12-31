@@ -1,9 +1,11 @@
 # Waste management, expiry management and loyalty completion — design and implementation plan
 
-Status: **approved** — the ten open questions are answered in §9. Step 1 of
-loyalty (migration 020, `app/loyalty.py`, helper and migration tests) shipped.
-The other steps are not built yet. No schema, routes, UI or tests exist for
-waste and expiry.
+Status: **approved** — the ten open questions are answered in §9. Loyalty
+step 1 (migration 020, `app/loyalty.py`, helper and migration tests) and step 2
+(the order transaction uses the helper, validates redemption, earns after
+discounts, fixes the redeem+earn bug; unit tests and the client preview
+mirror) shipped. The other steps are not built yet. No schema, routes, UI or
+tests exist for waste and expiry.
 
 Facts at plan time:
 
@@ -315,6 +317,13 @@ of the price rule (the server owns the total):
 
 Redeem and earn in one sale now both apply. The bug in §2.4 item 2 is fixed by
 construction.
+
+Shipped in step 2: the refusal answers HTTP `400` with `success: false` (the
+order is rolled back and no rows are written); the success response carries an
+additive `loyalty` object (`earned`, `redeemed`, `balance`, `tier`) only when
+the sale has a customer, and an idempotent replay keeps its existing shape.
+The policy change (earn after discounts) and the lifetime backfill limitation
+are documented in the README section "Loyalty points rules".
 
 ### 3.5 Customer routes and permissions
 

@@ -492,11 +492,14 @@ function clearCart() {
   document.getElementById("checkout-btn").disabled = true;
 }
 
-// Calculate loyalty discount based on customer points
+// Calculate loyalty discount based on customer lifetime points
 function calculateLoyaltyDiscount() {
   if (!selectedCustomer) return 0;
 
-  const points = selectedCustomer.loyaltyPoints || 0;
+  // Tier is from lifetime earned points, so redeeming never lowers it.
+  // Fall back to the balance for old cached customer rows.
+  const points =
+    selectedCustomer.lifetimePoints ?? selectedCustomer.loyaltyPoints ?? 0;
 
   // Tier system: Bronze (0-499): 0%, Silver (500-999): 5%, Gold (1000+): 10%
   if (points >= 1000) {
@@ -553,8 +556,15 @@ function updateCartTotals() {
     finalTotal = subtotalKES; // No discount, full price with VAT
   }
 
-  // Calculate points to earn (based on taxable amount, 1 point per KSh 100)
-  const pointsEarned = Math.floor(taxableAmount / 100);
+  // Preview only: the server earns on the food amount actually paid after
+  // the tier discount and the points discount (1 point per KSh 100).
+  const redeemedPreview =
+    selectedCustomer && typeof pointsRedeemed === "number" ? pointsRedeemed : 0;
+  const payableFood = Math.max(
+    0,
+    roundToPrecision(taxableAmount - loyaltyDiscount - redeemedPreview, 2),
+  );
+  const pointsEarned = Math.floor(payableFood / 100);
 
   // Update display
   const cartSubtotal = document.getElementById("cart-subtotal");

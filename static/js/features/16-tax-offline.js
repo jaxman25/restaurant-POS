@@ -473,20 +473,33 @@ window.completePayment = async function () {
     2,
   );
 
-  // Get points redemption info
-  let pointsUsed = 0;
-  let pointsRedeemedValue = 0;
-  const usePointsCheckbox = document.getElementById("use-points-checkbox");
-  if (usePointsCheckbox && usePointsCheckbox.checked && selectedCustomer) {
-    pointsUsed =
-      parseInt(document.getElementById("points-to-redeem-input")?.value) || 0;
-    pointsRedeemedValue = pointsUsed * 0.5;
-  }
-
   const afterLoyaltyDiscount = roundToPrecision(
     taxableAmount - loyaltyDiscountKES,
     2,
   );
+
+  // Send a redemption the server will accept: a step of 100 points, not more
+  // than the balance and not worth more than the food amount after the tier
+  // discount. The server still validates and refuses bad values with a 400.
+  let pointsUsed = 0;
+  let pointsRedeemedValue = 0;
+  const usePointsCheckbox = document.getElementById("use-points-checkbox");
+  if (usePointsCheckbox && usePointsCheckbox.checked && selectedCustomer) {
+    const step = 100;
+    const requestedRaw =
+      parseInt(document.getElementById("points-to-redeem-input")?.value, 10) || 0;
+    const balance = Number(selectedCustomer.loyaltyPoints) || 0;
+    const maxByBalance = Math.floor(balance / step) * step;
+    const maxByFood =
+      Math.floor(Math.floor(afterLoyaltyDiscount / 0.5) / step) * step;
+    pointsUsed = Math.max(
+      0,
+      Math.min(Math.floor(requestedRaw / step) * step, maxByBalance, maxByFood),
+    );
+    if (pointsUsed < step) pointsUsed = 0;
+    pointsRedeemedValue = pointsUsed * 0.5;
+  }
+
   const afterPointsRedemption = Math.max(
     0,
     roundToPrecision(afterLoyaltyDiscount - pointsRedeemedValue, 2),
@@ -542,9 +555,10 @@ window.completePayment = async function () {
     timestamp: new Date().toLocaleString(),
   };
 
-  // Add customer info if selected
+  // Add customer info if selected. pointsEarned is a preview; the server
+  // recomputes it on what the customer pays after both discounts.
   if (selectedCustomer) {
-    const pointsEarned = Math.floor(taxableAmount / 100);
+    const pointsEarned = Math.floor(afterPointsRedemption / 100);
     order.customer = {
       id: selectedCustomer.id,
       name: selectedCustomer.name,

@@ -57,6 +57,26 @@ function calculatePointsDiscount() {
     pointsInput.value = points;
   }
 
+  // Preview only: the redemption cannot be worth more than the food amount
+  // after the tier discount (the server refuses a larger value).
+  if (points > 0 && cart.length > 0) {
+    const subtotalKES = cart.reduce((sum, item) => {
+      const price = parseFloat(item.price) || 0;
+      return roundToPrecision(sum + price, 2);
+    }, 0);
+    const taxableAmount = calculateDynamicTaxableAmount(subtotalKES);
+    const afterTierDiscount = roundToPrecision(
+      taxableAmount - roundToPrecision(taxableAmount * calculateLoyaltyDiscount(), 2),
+      2,
+    );
+    const maxByFood =
+      Math.floor(Math.floor(Math.max(0, afterTierDiscount) / POINTS_TO_KSH_RATIO) / 100) * 100;
+    if (points > maxByFood) {
+      points = maxByFood;
+      pointsInput.value = points;
+    }
+  }
+
   const discountAmount = points * POINTS_TO_KSH_RATIO;
   const previewDiv = document.getElementById("points-discount-preview");
   if (previewDiv) {
