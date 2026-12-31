@@ -1,4 +1,6 @@
 """Customer profiles, loyalty, notes, feedback and CLV."""
+import math
+
 from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
 from app.loyalty import (
     REASON_ADJUSTMENT,
@@ -1082,29 +1084,140 @@ def get_customer_communications(customer_id):
 @login_required
 @granular_permission_required('customers.view')
 def get_customer_churn_risk(customer_id):
-    """Get customer churn risk assessment"""
+    """Compute churn risk on read from daily_sales and store the row.
+
+    Returns null only when the customer has no sales in the session branch.
+    """
     conn = None
     try:
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
         conn = get_db_connection()
         if not conn:
-            return jsonify({'success': True, 'churn_risk': None})
-        
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+
         cur = conn.cursor()
-        cur.execute("""
-            SELECT risk_score, risk_level, days_since_last_visit, 
-                   avg_visit_frequency, predicted_churn_date, recommendations
-            FROM customer_churn_risk
-            WHERE customer_id = %s
-        """, (customer_id,))
-        
-        churn_risk = cur.fetchone()
+        cur.execute(
+            "SELECT id, name FROM customers WHERE id = %s AND branch_id = %s",
+            (customer_id, branch_id),
+        )
+        customer = cur.fetchone()
+        if not customer:
+            cur.close()
+            return jsonify({'success': False, 'error': 'Customer not found'}), 404
+
+        cur.execute(
+            """
+            SELECT created_at
+            FROM daily_sales
+            WHERE branch_id = %s
+              AND (customer_id = %s
+                   OR (customer_id IS NULL AND customer_name = %s))
+              AND created_at IS NOT NULL
+            ORDER BY created_at ASC
+            """,
+            (branch_id, customer_id, customer['name']),
+        )
+        visits = [row['created_at'] for row in cur.fetchall()]
+        if not visits:
+            cur.execute(
+                "DELETE FROM customer_churn_risk WHERE customer_id = %s",
+                (customer_id,),
+            )
+            conn.commit()
+            cur.close()
+            return jsonify({'success': True, 'churn_risk': None})
+
+        today = datetime.now().date()
+        visit_dates = sorted({visit.date() for visit in visits})
+        last_visit = visit_dates[-1]
+        days_since = max(0, (today - last_visit).days)
+        cutoff = today - timedelta(days=90)
+        visits_90 = sum(1 for day in visit_dates if day >= cutoff)
+
+        if len(visit_dates) >= 2:
+            gaps = [
+                (visit_dates[i + 1] - visit_dates[i]).days
+                for i in range(len(visit_dates) - 1)
+            ]
+            avg_gap = round(sum(gaps) / len(gaps), 2)
+        else:
+            avg_gap = 0
+
+        # A customer with one visit has no gap yet: assume a 14-day cycle.
+        expected = avg_gap if avg_gap >= 1 else 14
+        risk_score = min(100.0, round(days_since / expected * 50, 2))
+        if risk_score >= 70:
+            risk_level = 'high'
+            recommendations = 'Send re-engagement offer with discount'
+        elif risk_score >= 40:
+            risk_level = 'medium'
+            recommendations = 'Send personalized email with new menu items'
+        else:
+            risk_level = 'low'
+            recommendations = 'Customer is active - maintain good service'
+        predicted = last_visit + timedelta(days=int(math.ceil(expected * 2)))
+
+        cur.execute(
+            """
+            INSERT INTO customer_churn_risk
+                (customer_id, risk_score, risk_level, days_since_last_visit,
+                 avg_visit_frequency, predicted_churn_date, last_assessment,
+                 recommendations)
+            VALUES (%s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP, %s)
+            ON CONFLICT (customer_id) DO UPDATE SET
+                risk_score = EXCLUDED.risk_score,
+                risk_level = EXCLUDED.risk_level,
+                days_since_last_visit = EXCLUDED.days_since_last_visit,
+                avg_visit_frequency = EXCLUDED.avg_visit_frequency,
+                predicted_churn_date = EXCLUDED.predicted_churn_date,
+                last_assessment = CURRENT_TIMESTAMP,
+                recommendations = EXCLUDED.recommendations
+            RETURNING risk_score, risk_level, days_since_last_visit,
+                      avg_visit_frequency, predicted_churn_date,
+                      last_assessment, recommendations
+            """,
+            (
+                customer_id,
+                risk_score,
+                risk_level,
+                days_since,
+                avg_gap,
+                predicted,
+                recommendations,
+            ),
+        )
+        row = cur.fetchone()
+        conn.commit()
         cur.close()
-        
-        return jsonify({'success': True, 'churn_risk': churn_risk})
-        
+
+        return jsonify({
+            'success': True,
+            'churn_risk': {
+                'risk_score': float(row['risk_score']),
+                'risk_level': row['risk_level'],
+                'days_since_last_visit': row['days_since_last_visit'],
+                'visits_last_90_days': visits_90,
+                'avg_visit_frequency': float(row['avg_visit_frequency'] or 0),
+                'predicted_churn_date': (
+                    row['predicted_churn_date'].isoformat()
+                    if row['predicted_churn_date'] else None
+                ),
+                'last_assessment': (
+                    row['last_assessment'].isoformat()
+                    if row['last_assessment'] else None
+                ),
+                'recommendations': row['recommendations'],
+            },
+        })
+
     except Exception as e:
         logger.error(f"Error getting churn risk: {e}")
-        return jsonify({'success': True, 'churn_risk': None}), 200
+        if conn:
+            conn.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:
             release_db_connection(conn)

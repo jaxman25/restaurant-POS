@@ -57,6 +57,7 @@ async function openCustomer360(customerId) {
       clvHistory,
       purchases,
       segmentInfo,
+      loyalty,
     ] = await Promise.all([
       fetchCustomerPreferences(customerId),
       fetchCustomerCommunications(customerId),
@@ -66,6 +67,7 @@ async function openCustomer360(customerId) {
       fetchCustomerCLVHistory(customerId),
       fetchCustomerPurchaseHistory(customerId),
       fetchCustomerSegmentInfo(customerId),
+      fetchCustomerLoyalty(customerId),
     ]);
 
     currentCustomer360Data = {
@@ -78,6 +80,7 @@ async function openCustomer360(customerId) {
       clvHistory,
       purchases,
       segmentInfo,
+      loyalty,
     };
 
     renderEnhancedCustomer360Profile(currentCustomer360Data);
@@ -127,6 +130,20 @@ async function fetchCustomerPreferences(customerId) {
   } catch (error) {
     console.error("Error fetching preferences:", error);
     return {};
+  }
+}
+
+// Fetch the points statement: balance, lifetime points, tier and ledger rows.
+async function fetchCustomerLoyalty(customerId) {
+  try {
+    const response = await fetch(`/api/customers/${customerId}/loyalty`, {
+      credentials: "include",
+    });
+    const data = await response.json();
+    return data.success ? data : null;
+  } catch (error) {
+    console.error("Error fetching loyalty statement:", error);
+    return null;
   }
 }
 
@@ -599,6 +616,7 @@ function renderEnhancedCustomer360Profile(data) {
     clvHistory,
     purchases,
     segmentInfo,
+    loyalty,
   } = data;
 
   const content = document.getElementById("customer-360-content");
@@ -702,8 +720,8 @@ function renderEnhancedCustomer360Profile(data) {
                         <div class="clv-stat-value">${formatPrice(avgOrderValue)}</div>
                     </div>
                     <div class="clv-stat-card clv-stat-card--warning">
-                        <div class="clv-stat-label"><i class="fas fa-star clv-stat-icon"></i> Loyalty Points</div>
-                        <div class="clv-stat-value">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
+                        <div class="clv-stat-label"><i class="fas fa-star clv-stat-icon"></i> ${__("loyaltyPoints")}</div>
+                        <div class="clv-stat-value" id="overview-loyalty-points">${(customer.loyaltyPoints || 0).toLocaleString()}</div>
                     </div>
                 </div>
                 
@@ -720,19 +738,28 @@ function renderEnhancedCustomer360Profile(data) {
                     </div>
                 </div>
                 
+                <!-- Points Statement -->
+                <div id="customer-loyalty-statement" style="background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; padding: 15px; margin-bottom: 20px;">
+                    ${renderLoyaltyStatement(loyalty)}
+                </div>
+
                 <!-- Churn Risk -->
                 <div style="background: ${riskColor}15; border-radius: 12px; padding: 15px; border-left: 4px solid ${riskColor}; margin-bottom: 20px;">
-                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-chart-line"></i> Churn Risk Analysis</h4>
-                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
+                    <h4 style="margin: 0 0 10px 0;"><i class="fas fa-chart-line"></i> ${__("churnRiskTitle")}</h4>
+                    ${
+                      churnRisk
+                        ? `<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
                         <div>
-                            <strong>Risk Level:</strong> <span style="color: ${riskColor};">${churnRisk?.risk_level || "Low"}</span>
-                            <span style="margin-left: 15px;"><strong>Score:</strong> ${churnRisk?.risk_score || 0}%</span>
-                            ${churnRisk?.days_since_last_visit ? `<span style="margin-left: 15px;"><strong>Last visit:</strong> ${churnRisk.days_since_last_visit} days ago</span>` : ""}
+                            <strong>${__("riskLevelLabel")}:</strong> <span style="color: ${riskColor};">${__(churnRisk.risk_level === "high" ? "riskHigh" : churnRisk.risk_level === "medium" ? "riskMedium" : "riskLow")}</span>
+                            <span style="margin-left: 15px;"><strong>${__("riskScoreLabel")}:</strong> ${churnRisk.risk_score || 0}%</span>
+                            <span style="margin-left: 15px;"><strong>${__("daysSinceLastVisit")}:</strong> ${churnRisk.days_since_last_visit ?? 0}</span>
                         </div>
                         <div class="recommendations" style="margin-top: 10px; font-size: 13px;">
-                            <i class="fas fa-lightbulb"></i> ${churnRisk?.recommendations || "Customer is active - maintain good service"}
+                            <i class="fas fa-lightbulb"></i> <strong>${__("recommendationsLabel")}:</strong> ${escapeHtml(churnRisk.recommendations || "")}
                         </div>
-                    </div>
+                    </div>`
+                        : `<p style="margin: 0; color: var(--color-muted);">${__("noSalesYet")}</p>`
+                    }
                 </div>
             </div>
             
@@ -759,6 +786,15 @@ function renderEnhancedCustomer360Profile(data) {
             <!-- Tab: Preferences -->
             <div id="tab-preferences" class="customer-360-tab" onclick="event.stopPropagation()">
                 <div style="background: var(--color-surface); border-radius: 12px; padding: 20px;">
+                    ${
+                      hasPermission("customers.edit")
+                        ? `<div style="display: flex; justify-content: flex-end; margin-bottom: 15px;">
+                        <button class="btn btn-primary btn-sm" onclick="openCustomerPreferencesModal(${customer.id}); event.stopPropagation();">
+                            <i class="fas fa-edit"></i> ${__("editPreferences")}
+                        </button>
+                    </div>`
+                        : ""
+                    }
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px;">
                         <div>
                             <h4 style="margin: 0 0 10px 0;"><i class="fas fa-heart"></i> Favorite Items</h4>
@@ -868,6 +904,333 @@ function renderEnhancedCustomer360Profile(data) {
     setTimeout(() => {
       renderCustomer360CLVChartEnhanced(clvHistory);
     }, 200);
+  }
+}
+
+// Points statement block: totals plus the last 10 ledger rows.
+function renderLoyaltyStatement(loyalty) {
+  const heading = `<h4 style="margin: 0 0 10px 0;"><i class="fas fa-coins"></i> ${__("pointsStatement")}</h4>`;
+  if (!loyalty) {
+    return (
+      heading +
+      `<p style="margin: 0; color: var(--color-muted);">${__("pointsHistoryEmpty")}</p>`
+    );
+  }
+
+  const tierLabels = {
+    bronze: __("tierBronze"),
+    silver: __("tierSilver"),
+    gold: __("tierGold"),
+  };
+  const tierLabel = tierLabels[loyalty.tier] || loyalty.tier;
+  const nextTierLabel = loyalty.next_tier
+    ? `<div><strong>${__("nextTier")}:</strong> ${__("pointsToNextTier")
+        .replace("{points}", String(loyalty.points_to_next_tier ?? 0))
+        .replace("{tier}", tierLabels[loyalty.next_tier] || loyalty.next_tier)}</div>`
+    : `<div><strong>${__("nextTier")}:</strong> ${__("highestTier")}</div>`;
+
+  const reasonLabels = {
+    earned: __("reasonEarned"),
+    redeemed: __("reasonRedeemed"),
+    adjustment: __("reasonAdjustment"),
+  };
+  const rows = (loyalty.transactions || []).slice(0, 10);
+  const rowsHtml = rows.length
+    ? rows
+        .map((row) => {
+          const delta = Number(row.delta) || 0;
+          const sign = delta > 0 ? "+" : "";
+          return `<tr>
+            <td style="padding: 8px;">${row.date ? new Date(row.date).toLocaleString() : ""}</td>
+            <td style="padding: 8px; text-align: right; font-weight: bold; color: ${delta < 0 ? "var(--color-danger)" : "var(--color-success)"};">${sign}${delta}</td>
+            <td style="padding: 8px;">${escapeHtml(reasonLabels[row.reason] || row.reason || "")}</td>
+            <td style="padding: 8px;">${row.order_id ? "#" + escapeHtml(String(row.order_id)) : "\u2014"}</td>
+            <td style="padding: 8px;">${escapeHtml(row.staff || "")}</td>
+            <td style="padding: 8px;">${escapeHtml(row.notes || "")}</td>
+          </tr>`;
+        })
+        .join("")
+    : `<tr><td colspan="6" style="padding: 10px; color: var(--color-muted);">${__("pointsHistoryEmpty")}</td></tr>`;
+
+  return `
+    ${heading}
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 12px; font-size: 14px;">
+        <div><strong>${__("pointsBalance")}:</strong> ${(loyalty.balance ?? 0).toLocaleString()}</div>
+        <div><strong>${__("lifetimePoints")}:</strong> ${(loyalty.lifetime_points ?? 0).toLocaleString()}</div>
+        <div><strong>${__("loyaltyTierLabel")}:</strong> ${escapeHtml(tierLabel)}</div>
+        ${nextTierLabel}
+    </div>
+    <div style="overflow-x: auto;">
+        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+            <thead>
+                <tr style="background: var(--color-surface-subtle);">
+                    <th style="padding: 8px; text-align: left;">${__("pointsDate")}</th>
+                    <th style="padding: 8px; text-align: right;">${__("pointsChange")}</th>
+                    <th style="padding: 8px; text-align: left;">${__("pointsReason")}</th>
+                    <th style="padding: 8px; text-align: left;">${__("pointsSale")}</th>
+                    <th style="padding: 8px; text-align: left;">${__("pointsStaff")}</th>
+                    <th style="padding: 8px; text-align: left;">${__("pointsNotes")}</th>
+                </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+        </table>
+    </div>
+  `;
+}
+
+// Re-read the loyalty statement and update an open 360 profile.
+async function refreshCustomerLoyalty(customerId) {
+  const loyalty = await fetchCustomerLoyalty(customerId);
+  if (!loyalty) return;
+
+  const customer = customers.find((c) => c.id === customerId);
+  if (customer) {
+    customer.loyaltyPoints = loyalty.balance;
+    customer.lifetimePoints = loyalty.lifetime_points;
+    saveCustomers();
+  }
+
+  if (currentCustomer360Data && currentCustomer360Data.customer.id === customerId) {
+    currentCustomer360Data.loyalty = loyalty;
+    currentCustomer360Data.customer.loyaltyPoints = loyalty.balance;
+    currentCustomer360Data.customer.lifetimePoints = loyalty.lifetime_points;
+    const block = document.getElementById("customer-loyalty-statement");
+    if (block) block.innerHTML = renderLoyaltyStatement(loyalty);
+    const pointsEl = document.getElementById("overview-loyalty-points");
+    if (pointsEl) pointsEl.textContent = (loyalty.balance || 0).toLocaleString();
+  }
+}
+
+// Adjust points dialog (opened from Customer Management).
+function openPointsAdjustModal(customerId) {
+  if (!hasPermission("customers.manage_points")) {
+    showNotification("Access Denied", "error");
+    return;
+  }
+  const customer = customers.find((c) => c.id === customerId);
+  if (!customer) {
+    showNotification("Customer not found", "error");
+    return;
+  }
+  document.getElementById("adjust-customer-id").value = customer.id;
+  document.getElementById("adjust-customer-name").textContent = customer.name || "";
+  document.getElementById("adjust-current-balance").value =
+    (customer.loyaltyPoints || 0).toLocaleString() + " pts";
+  document.getElementById("adjust-points-input").value = "";
+  document.getElementById("adjust-points-note").value = "";
+  clearPointsAdjustError();
+  ModalManager.open("customer-points-adjust-modal");
+}
+
+function closePointsAdjustModal() {
+  ModalManager.close("customer-points-adjust-modal");
+}
+
+function showPointsAdjustError(message) {
+  const el = document.getElementById("adjust-points-error");
+  if (!el) return;
+  el.textContent = message;
+  el.style.display = "block";
+}
+
+function clearPointsAdjustError() {
+  const el = document.getElementById("adjust-points-error");
+  if (!el) return;
+  el.textContent = "";
+  el.style.display = "none";
+}
+
+async function savePointsAdjustment() {
+  const customerId = parseInt(
+    document.getElementById("adjust-customer-id").value,
+    10,
+  );
+  const raw = document.getElementById("adjust-points-input").value.trim();
+  const note = document.getElementById("adjust-points-note").value.trim();
+
+  if (!/^[+-]?\d+$/.test(raw)) {
+    showPointsAdjustError(__("adjustDeltaRequired"));
+    return;
+  }
+  const delta = parseInt(raw, 10);
+  if (delta === 0) {
+    showPointsAdjustError(__("adjustDeltaRequired"));
+    return;
+  }
+  if (!note) {
+    showPointsAdjustError(__("adjustNoteRequired"));
+    return;
+  }
+  const customer = customers.find((c) => c.id === customerId);
+  if (customer && (Number(customer.loyaltyPoints) || 0) + delta < 0) {
+    showPointsAdjustError(__("adjustWouldBeNegative"));
+    return;
+  }
+
+  const saveBtn = document.querySelector(
+    "#customer-points-adjust-modal .btn-primary",
+  );
+  const originalText = saveBtn ? saveBtn.innerHTML : "";
+  if (saveBtn) {
+    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+    saveBtn.disabled = true;
+  }
+
+  try {
+    const response = await fetch(`/api/customers/${customerId}/points-adjust`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ points: delta, notes: note }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+      showPointsAdjustError(data.error || __("adjustFailed"));
+      return;
+    }
+    closePointsAdjustModal();
+    showNotification(__("pointsAdjusted"), "success");
+    await refreshCustomerLoyalty(customerId);
+    if (typeof refreshCustomers === "function") {
+      await refreshCustomers();
+      renderCustomersTable();
+    }
+  } catch (error) {
+    console.error("Error adjusting points:", error);
+    showPointsAdjustError(__("adjustFailed"));
+  } finally {
+    if (saveBtn) {
+      saveBtn.innerHTML = originalText;
+      saveBtn.disabled = false;
+    }
+  }
+}
+
+// Preferences edit dialog (opened from the 360 Preferences tab).
+function openCustomerPreferencesModal(customerId) {
+  const customer = customers.find((c) => c.id === customerId);
+  if (!customer) {
+    showNotification("Customer not found", "error");
+    return;
+  }
+  const preferences =
+    (currentCustomer360Data &&
+      currentCustomer360Data.customer.id === customerId &&
+      currentCustomer360Data.preferences) ||
+    {};
+  const items = Array.isArray(preferences.favorite_items)
+    ? preferences.favorite_items
+    : [];
+
+  document.getElementById("pref-customer-id").value = customerId;
+  document.getElementById("pref-favorite-items").value = items.join(", ");
+  document.getElementById("pref-favorite-category").value =
+    preferences.favorite_category || "";
+  document.getElementById("pref-dietary-restrictions").value =
+    preferences.dietary_restrictions || "";
+  document.getElementById("pref-seating-preference").value =
+    preferences.seating_preference || "";
+  document.getElementById("pref-table-preference").value =
+    preferences.table_preference || "";
+  document.getElementById("pref-newsletter-opt-in").checked = !!preferences.newsletter_opt_in;
+  document.getElementById("pref-sms-opt-in").checked = !!preferences.sms_opt_in;
+  document.getElementById("pref-special-notes").value = preferences.special_notes || "";
+  document.getElementById("pref-preferred-payment").value =
+    preferences.preferred_payment_method || "";
+  document.getElementById("pref-language").value = preferences.language || "en";
+  clearPreferencesError();
+  ModalManager.open("customer-preferences-modal");
+}
+
+function closeCustomerPreferencesModal() {
+  ModalManager.close("customer-preferences-modal");
+}
+
+function showPreferencesError(message) {
+  const el = document.getElementById("pref-error");
+  if (!el) return;
+  el.textContent = message;
+  el.style.display = "block";
+}
+
+function clearPreferencesError() {
+  const el = document.getElementById("pref-error");
+  if (!el) return;
+  el.textContent = "";
+  el.style.display = "none";
+}
+
+async function saveCustomerPreferences() {
+  const customerId = parseInt(
+    document.getElementById("pref-customer-id").value,
+    10,
+  );
+  const payload = {
+    favorite_items: document
+      .getElementById("pref-favorite-items")
+      .value.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+    favorite_category: document
+      .getElementById("pref-favorite-category")
+      .value.trim(),
+    dietary_restrictions: document
+      .getElementById("pref-dietary-restrictions")
+      .value.trim(),
+    seating_preference: document
+      .getElementById("pref-seating-preference")
+      .value.trim(),
+    table_preference: document
+      .getElementById("pref-table-preference")
+      .value.trim(),
+    newsletter_opt_in: document.getElementById("pref-newsletter-opt-in").checked,
+    sms_opt_in: document.getElementById("pref-sms-opt-in").checked,
+    special_notes: document.getElementById("pref-special-notes").value.trim(),
+    preferred_payment_method: document
+      .getElementById("pref-preferred-payment")
+      .value.trim(),
+    language: document.getElementById("pref-language").value || "en",
+  };
+
+  const saveBtn = document.querySelector(
+    "#customer-preferences-modal .btn-primary",
+  );
+  const originalText = saveBtn ? saveBtn.innerHTML : "";
+  if (saveBtn) {
+    saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+    saveBtn.disabled = true;
+  }
+
+  try {
+    const response = await fetch(`/api/customers/${customerId}/preferences`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+      showPreferencesError(data.error || __("preferencesSaveFailed"));
+      return;
+    }
+    closeCustomerPreferencesModal();
+    showNotification(__("preferencesSaved"), "success");
+    if (
+      currentCustomer360Data &&
+      currentCustomer360Data.customer.id === customerId
+    ) {
+      currentCustomer360Data.preferences = data.preferences || payload;
+      renderEnhancedCustomer360Profile(currentCustomer360Data);
+      switch360Tab("preferences");
+    }
+  } catch (error) {
+    console.error("Error saving preferences:", error);
+    showPreferencesError(__("preferencesSaveFailed"));
+  } finally {
+    if (saveBtn) {
+      saveBtn.innerHTML = originalText;
+      saveBtn.disabled = false;
+    }
   }
 }
 

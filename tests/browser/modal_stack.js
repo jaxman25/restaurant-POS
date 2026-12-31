@@ -37,6 +37,8 @@ const PORT = 9336;
 const PAIRS = [
   ['payment-modal', 'customer-management-modal'],
   ['customer-management-modal', 'customer-clv-modal'],
+  ['customer-management-modal', 'customer-points-adjust-modal'],
+  ['customer-360-modal', 'customer-preferences-modal'],
   ['user-management-modal', 'edit-user-modal'],
   ['table-management-modal', 'section-modal'],
   ['table-management-modal', 'table-item-modal'],

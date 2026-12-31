@@ -104,6 +104,7 @@ function renderCustomersTable() {
   let goldCount = 0;
   let silverCount = 0;
   let bronzeCount = 0;
+  const canAdjustPoints = hasPermission("customers.manage_points");
 
   customers.forEach((customer) => {
     const tier = getCustomerTier(customerTierPoints(customer));
@@ -171,6 +172,13 @@ function renderCustomersTable() {
                         <button class="btn-sm btn-primary" onclick="editCustomer(${customer.id})" title="Edit Customer">
                             <i class="fas fa-edit"></i>
                         </button>
+                        ${
+                          canAdjustPoints
+                            ? `<button class="btn-sm btn-warning" onclick="openPointsAdjustModal(${customer.id})" title="Adjust Points">
+                            <i class="fas fa-coins"></i>
+                        </button>`
+                            : ""
+                        }
                         <button class="btn-sm btn-info" onclick="showCustomerCLVDetails(${customer.id})" title="View Analytics">
                             <i class="fas fa-chart-line"></i>
                         </button>
@@ -243,6 +251,7 @@ function searchManagementCustomers() {
   let goldCount = 0;
   let silverCount = 0;
   let bronzeCount = 0;
+  const canAdjustPoints = hasPermission("customers.manage_points");
 
   filtered.forEach((customer) => {
     const tier = getCustomerTier(customerTierPoints(customer));
@@ -309,6 +318,13 @@ function searchManagementCustomers() {
                         <button class="btn-sm btn-primary" onclick="editCustomer(${customer.id})" title="Edit Customer">
                             <i class="fas fa-edit"></i>
                         </button>
+                        ${
+                          canAdjustPoints
+                            ? `<button class="btn-sm btn-warning" onclick="openPointsAdjustModal(${customer.id})" title="Adjust Points">
+                            <i class="fas fa-coins"></i>
+                        </button>`
+                            : ""
+                        }
                         <button class="btn-sm btn-info" onclick="showCustomerCLVDetails(${customer.id})" title="View Analytics">
                             <i class="fas fa-chart-line"></i>
                         </button>

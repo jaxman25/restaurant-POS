@@ -153,6 +153,102 @@
     </div>
 </div>
 
+<!-- Adjust Points Modal -->
+<div id="customer-points-adjust-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-points-adjust-title">
+    <div class="modal-content" style="max-width: 520px;">
+        <div class="modal-header modal-header-gold">
+            <h3 id="customer-points-adjust-title"><i class="fas fa-coins"></i> <span data-i18n="adjustPoints">Adjust Points</span></h3>
+            <button class="close" onclick="closePointsAdjustModal()" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="adjust-customer-id">
+            <div class="form-group">
+                <label><span data-i18n="customerLabel">Customer</span>: <strong id="adjust-customer-name"></strong></label>
+            </div>
+            <div class="form-group">
+                <label for="adjust-current-balance" data-i18n="adjustCurrentBalance">Current balance</label>
+                <input type="text" id="adjust-current-balance" class="form-control" readonly>
+            </div>
+            <div class="form-group">
+                <label for="adjust-points-input" data-i18n="adjustDelta">Points change (+/-)</label>
+                <input type="number" id="adjust-points-input" class="form-control" step="1" inputmode="numeric" placeholder="e.g., 50 or -50" oninput="clearPointsAdjustError()">
+                <small class="input-hint" data-i18n="adjustDeltaHint">Positive adds points. Negative removes them. Zero is not allowed.</small>
+            </div>
+            <div class="form-group">
+                <label for="adjust-points-note" data-i18n="adjustNote">Note (required)</label>
+                <textarea id="adjust-points-note" class="form-control" rows="3" placeholder="Why are the points changed?" oninput="clearPointsAdjustError()"></textarea>
+            </div>
+            <div id="adjust-points-error" class="input-error" role="alert" aria-live="polite" style="display: none; color: var(--color-danger); font-size: 13px;"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closePointsAdjustModal()" data-i18n="cancel">Cancel</button>
+            <button class="btn btn-primary" onclick="savePointsAdjustment()"><i class="fas fa-save"></i> <span data-i18n="adjustSubmit">Apply Adjustment</span></button>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Preferences Modal -->
+<div id="customer-preferences-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customer-preferences-title">
+    <div class="modal-content" style="max-width: 640px;">
+        <div class="modal-header modal-header-purple">
+            <h3 id="customer-preferences-title"><i class="fas fa-heart"></i> <span data-i18n="preferencesModalTitle">Edit Preferences</span></h3>
+            <button class="close" onclick="closeCustomerPreferencesModal()" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="pref-customer-id">
+            <div class="form-group">
+                <label for="pref-favorite-items" data-i18n="favoriteItems">Favorite items (comma separated)</label>
+                <input type="text" id="pref-favorite-items" class="form-control" placeholder="e.g., Pilau, Chapati" oninput="clearPreferencesError()">
+            </div>
+            <div class="form-group">
+                <label for="pref-favorite-category" data-i18n="favoriteCategory">Favorite category</label>
+                <input type="text" id="pref-favorite-category" class="form-control" maxlength="50" oninput="clearPreferencesError()">
+            </div>
+            <div class="form-group">
+                <label for="pref-dietary-restrictions" data-i18n="dietaryRestrictions">Dietary restrictions</label>
+                <input type="text" id="pref-dietary-restrictions" class="form-control" placeholder="e.g., No nuts" oninput="clearPreferencesError()">
+            </div>
+            <div class="form-group">
+                <label for="pref-seating-preference" data-i18n="seatingPreference">Seating preference</label>
+                <input type="text" id="pref-seating-preference" class="form-control" maxlength="100" oninput="clearPreferencesError()">
+            </div>
+            <div class="form-group">
+                <label for="pref-table-preference" data-i18n="tablePreference">Table preference</label>
+                <input type="text" id="pref-table-preference" class="form-control" maxlength="50" oninput="clearPreferencesError()">
+            </div>
+            <div class="form-group" style="display: flex; align-items: center; gap: 10px;">
+                <input type="checkbox" id="pref-newsletter-opt-in" onchange="clearPreferencesError()">
+                <label for="pref-newsletter-opt-in" style="margin: 0;" data-i18n="newsletterOptIn">Newsletter opt-in</label>
+            </div>
+            <div class="form-group" style="display: flex; align-items: center; gap: 10px;">
+                <input type="checkbox" id="pref-sms-opt-in" onchange="clearPreferencesError()">
+                <label for="pref-sms-opt-in" style="margin: 0;" data-i18n="smsOptIn">SMS opt-in</label>
+            </div>
+            <div class="form-group">
+                <label for="pref-special-notes" data-i18n="specialNotes">Special notes</label>
+                <textarea id="pref-special-notes" class="form-control" rows="3" oninput="clearPreferencesError()"></textarea>
+            </div>
+            <div class="form-group">
+                <label for="pref-preferred-payment" data-i18n="preferredPayment">Preferred payment method</label>
+                <input type="text" id="pref-preferred-payment" class="form-control" maxlength="50" placeholder="e.g., M-Pesa" oninput="clearPreferencesError()">
+            </div>
+            <div class="form-group">
+                <label for="pref-language" data-i18n="preferredLanguage">Preferred language</label>
+                <select id="pref-language" class="form-control" onchange="clearPreferencesError()">
+                    <option value="en" data-i18n="languageEn">English</option>
+                    <option value="sw" data-i18n="languageSw">Swahili</option>
+                    <option value="fr" data-i18n="languageFr">French</option>
+                </select>
+            </div>
+            <div id="pref-error" class="input-error" role="alert" aria-live="polite" style="display: none; color: var(--color-danger); font-size: 13px;"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeCustomerPreferencesModal()" data-i18n="cancel">Cancel</button>
+            <button class="btn btn-primary" onclick="saveCustomerPreferences()"><i class="fas fa-save"></i> <span data-i18n="savePreferences">Save Preferences</span></button>
+        </div>
+    </div>
+</div>
+
 <!-- Add Note Modal -->
 <div id="customer-note-modal" class="modal" role="dialog" aria-modal="true">
     <div class="modal-content" style="max-width: 500px;">

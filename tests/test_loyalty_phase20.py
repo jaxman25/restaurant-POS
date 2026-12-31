@@ -1135,6 +1135,9 @@ class LoyaltyRoutesTest(unittest.TestCase):
 
     def tearDown(self):
         for customer_id in self.created:
+            self.db_execute(
+                "DELETE FROM daily_sales WHERE customer_id = %s", (customer_id,)
+            )
             self.db_execute("DELETE FROM customers WHERE id = %s", (customer_id,))
 
     # ---- helpers -------------------------------------------------------
@@ -1549,6 +1552,66 @@ class LoyaltyRoutesTest(unittest.TestCase):
                     response.status_code, 400,
                     response.get_data(as_text=True),
                 )
+
+    # ---- GET .../churn-risk -------------------------------------------
+
+    def add_sale(self, customer_id, days_ago):
+        self.db_execute(
+            """
+            INSERT INTO daily_sales (date, total, branch_id, customer_id, created_at)
+            VALUES ('01/01/2026', 100, %s, %s, NOW() - INTERVAL '%s days')
+            """,
+            (self.branch_id, customer_id, int(days_ago)),
+        )
+
+    def test_churn_risk_is_computed_on_read_and_stored(self):
+        customer_id = self.create_customer(balance=0)
+        url = f'/api/customers/{customer_id}/churn-risk'
+
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        self.assertIsNone(response.get_json()['churn_risk'])
+
+        # Two visits 15 days apart, the last one 30 days ago: high risk.
+        self.add_sale(customer_id, 45)
+        self.add_sale(customer_id, 30)
+        body = self.client.get(url).get_json()
+        risk = body['churn_risk']
+        self.assertIsNotNone(risk)
+        self.assertEqual(risk['days_since_last_visit'], 30)
+        self.assertAlmostEqual(risk['avg_visit_frequency'], 15.0, places=2)
+        self.assertEqual(risk['risk_level'], 'high')
+        self.assertTrue(risk['recommendations'])
+
+        row = self.one(
+            """
+            SELECT risk_level, days_since_last_visit
+            FROM customer_churn_risk WHERE customer_id = %s
+            """,
+            (customer_id,),
+        )
+        self.assertIsNotNone(row)
+        self.assertEqual(row['risk_level'], 'high')
+        self.assertEqual(row['days_since_last_visit'], 30)
+
+        # A visit today lowers the risk and updates the stored row.
+        self.add_sale(customer_id, 0)
+        risk = self.client.get(url).get_json()['churn_risk']
+        self.assertEqual(risk['days_since_last_visit'], 0)
+        self.assertEqual(risk['risk_level'], 'low')
+        row = self.one(
+            "SELECT risk_level FROM customer_churn_risk WHERE customer_id = %s",
+            (customer_id,),
+        )
+        self.assertEqual(row['risk_level'], 'low')
+
+    def test_churn_risk_is_branch_scoped(self):
+        customer_id = self.create_customer(balance=0)
+        other_branch = self.client_with(
+            permissions={'customers.view': True}, branch_id=999999
+        )
+        response = other_branch.get(f'/api/customers/{customer_id}/churn-risk')
+        self.assertEqual(response.status_code, 404, response.get_data(as_text=True))
 
     # ---- customer report ----------------------------------------------
 

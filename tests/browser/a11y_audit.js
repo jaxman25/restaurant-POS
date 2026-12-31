@@ -471,6 +471,47 @@ const KITCHEN_REPORT_PROBE = `(() => {
   return issues;
 })()`;
 
+// The Adjust Points and Edit Preferences dialogs: every field and button needs
+// a name, and every data-i18n key must exist in all three languages.
+const CUSTOMER_DIALOG_PROBE = `(() => {
+  const issues = [];
+  const describe = (el) => el.tagName.toLowerCase() +
+    (el.id ? '#' + el.id : '') +
+    (el.className && typeof el.className === 'string' && el.className.trim()
+      ? '.' + el.className.trim().split(' ')[0] : '');
+  const namedField = (el) => {
+    if (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title')) return true;
+    if (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) return true;
+    return !!el.closest('label');
+  };
+  const namedButton = (el) => !!(el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') ||
+    el.getAttribute('title') || (el.textContent || '').trim());
+  const langs = Object.keys(languageData);
+  for (const id of ['customer-points-adjust-modal', 'customer-preferences-modal']) {
+    const modal = document.getElementById(id);
+    if (!modal) { issues.push(id + ' is missing'); continue; }
+    if (modal.getAttribute('role') !== 'dialog' || modal.getAttribute('aria-modal') !== 'true') {
+      issues.push(id + ': not a modal dialog');
+    }
+    const labelledBy = modal.getAttribute('aria-labelledby');
+    const titleEl = labelledBy ? document.getElementById(labelledBy) : null;
+    if (!titleEl || !titleEl.textContent.trim()) issues.push(id + ': no linked title');
+    modal.querySelectorAll('input:not([type="hidden"]), select, textarea').forEach(el => {
+      if (!namedField(el)) issues.push(id + ': ' + describe(el) + ' has no label');
+    });
+    modal.querySelectorAll('button').forEach(el => {
+      if (!namedButton(el)) issues.push(id + ': ' + describe(el) + ' has no accessible name');
+    });
+    modal.querySelectorAll('[data-i18n]').forEach(el => {
+      const key = el.getAttribute('data-i18n');
+      for (const lang of langs) {
+        if (!languageData[lang][key]) issues.push(id + ': i18n key ' + key + ' missing in ' + lang);
+      }
+    });
+  }
+  return issues;
+})()`;
+
 const I18N_PROBE = `(() => {
   const langs = Object.keys(languageData);
   const en = Object.keys(languageData.en);
@@ -702,6 +743,10 @@ const I18N_PROBE = `(() => {
     // ---- user form labels ----------------------------------------------
     const userFormIssues = await evaluate(USER_FORM_PROBE);
     for (const issue of userFormIssues || []) failures.push(issue);
+
+    // ---- customer 360 dialog labels + i18n -----------------------------
+    const customerDialogIssues = await evaluate(CUSTOMER_DIALOG_PROBE);
+    for (const issue of customerDialogIssues || []) failures.push(issue);
 
     // ---- reports controls labels ---------------------------------------
     const reportControlIssues = await evaluate(KITCHEN_REPORT_PROBE);
