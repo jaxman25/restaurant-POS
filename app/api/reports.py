@@ -1,5 +1,6 @@
 """Sales, inventory, customer, staff and financial reports."""
 from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
+from app.loyalty import KSH_PER_POINT, tier_for
 
 bp = Blueprint('reports', __name__)
 
@@ -645,6 +646,203 @@ def get_kitchen_stations_report():
 
     except Exception as e:
         logger.error(f"Error generating kitchen stations report: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/reports/loyalty', methods=['GET'])
+@login_required
+@granular_permission_required('reports.view_customers')
+def get_loyalty_report():
+    """Loyalty ledger report for a date range, scoped to the session branch."""
+    conn = None
+    try:
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
+        start_date = (request.args.get('start_date') or '').strip()
+        end_date = (request.args.get('end_date') or '').strip()
+        try:
+            start = datetime.strptime(start_date, '%Y-%m-%d').date()
+            end = datetime.strptime(end_date, '%Y-%m-%d').date()
+        except ValueError:
+            return jsonify({
+                'success': False,
+                'error': 'start_date and end_date must be YYYY-MM-DD',
+            }), 400
+        if start > end:
+            return jsonify({
+                'success': False,
+                'error': 'start_date must be on or before end_date',
+            }), 400
+
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        cur = conn.cursor()
+
+        cur.execute(
+            """
+            SELECT lt.created_at, lt.customer_id, c.name AS customer_name,
+                   lt.points_delta, lt.reason, lt.order_id, lt.staff, lt.notes
+            FROM loyalty_transactions lt
+            LEFT JOIN customers c
+              ON c.id = lt.customer_id AND c.branch_id = lt.branch_id
+            WHERE lt.branch_id = %s
+              AND lt.created_at::date BETWEEN %s AND %s
+            ORDER BY lt.created_at DESC, lt.id DESC
+            """,
+            (branch_id, start, end),
+        )
+        rows = cur.fetchall()
+
+        cur.execute(
+            """
+            SELECT TO_CHAR(created_at, 'YYYY-MM') AS month,
+                   COALESCE(SUM(CASE WHEN reason = 'earned'
+                                     THEN points_delta ELSE 0 END), 0) AS issued,
+                   COALESCE(ABS(SUM(CASE WHEN reason = 'redeemed'
+                                         THEN points_delta ELSE 0 END)), 0) AS redeemed,
+                   COALESCE(SUM(CASE WHEN reason = 'adjustment'
+                                     THEN points_delta ELSE 0 END), 0) AS adjusted
+            FROM loyalty_transactions
+            WHERE branch_id = %s AND created_at::date BETWEEN %s AND %s
+            GROUP BY month
+            ORDER BY month ASC
+            """,
+            (branch_id, start, end),
+        )
+        by_month = [
+            {
+                'month': row['month'],
+                'issued': int(row['issued'] or 0),
+                'redeemed': int(row['redeemed'] or 0),
+                'adjusted': int(row['adjusted'] or 0),
+            }
+            for row in cur.fetchall()
+        ]
+
+        cur.execute(
+            "SELECT COALESCE(SUM(loyalty_points), 0) AS outstanding "
+            "FROM customers WHERE branch_id = %s",
+            (branch_id,),
+        )
+        outstanding_points = int(cur.fetchone()['outstanding'] or 0)
+
+        ledger = []
+        earned_by_customer = {}
+        redeemed_by_customer = {}
+        earning_customers = set()
+        points_issued = 0
+        points_redeemed = 0
+        points_adjusted = 0
+        for row in rows:
+            delta = int(row['points_delta'] or 0)
+            reason = row['reason']
+            if reason == 'earned' and delta > 0:
+                points_issued += delta
+                earned_by_customer[row['customer_id']] = (
+                    earned_by_customer.get(row['customer_id'], 0) + delta
+                )
+                earning_customers.add(row['customer_id'])
+            elif reason == 'redeemed' and delta < 0:
+                points_redeemed += -delta
+                redeemed_by_customer[row['customer_id']] = (
+                    redeemed_by_customer.get(row['customer_id'], 0) + (-delta)
+                )
+            elif reason == 'adjustment':
+                points_adjusted += delta
+            ledger.append({
+                'date': row['created_at'].isoformat() if row['created_at'] else None,
+                'customer_id': row['customer_id'],
+                'customer': row['customer_name'] or '',
+                'reason': reason,
+                'points': delta,
+                'sale': row['order_id'],
+                'staff': row['staff'],
+                'notes': row['notes'],
+            })
+
+        top_customers = []
+        if earned_by_customer or redeemed_by_customer:
+            active_ids = sorted(set(earned_by_customer) | set(redeemed_by_customer))
+            cur.execute(
+                """
+                SELECT id, name, lifetime_points FROM customers
+                WHERE branch_id = %s AND id = ANY(%s)
+                """,
+                (branch_id, active_ids),
+            )
+            customer_info = {row['id']: row for row in cur.fetchall()}
+            cur.execute(
+                """
+                SELECT customer_id, COALESCE(SUM(total), 0) AS spend
+                FROM daily_sales
+                WHERE branch_id = %s AND customer_id = ANY(%s)
+                  AND created_at::date BETWEEN %s AND %s
+                GROUP BY customer_id
+                """,
+                (branch_id, active_ids, start, end),
+            )
+            spend_by_customer = {
+                row['customer_id']: float(row['spend'] or 0)
+                for row in cur.fetchall()
+            }
+            for customer_id in active_ids:
+                info = customer_info.get(customer_id)
+                if not info:
+                    continue
+                lifetime = int(info['lifetime_points'] or 0)
+                top_customers.append({
+                    'customer_id': customer_id,
+                    'customer': info['name'] or '',
+                    'tier': tier_for(lifetime),
+                    'lifetime_points': lifetime,
+                    'points_earned': earned_by_customer.get(customer_id, 0),
+                    'points_redeemed': redeemed_by_customer.get(customer_id, 0),
+                    'spend': spend_by_customer.get(customer_id, 0.0),
+                })
+            top_customers.sort(
+                key=lambda c: (
+                    -c['points_earned'],
+                    -c['points_redeemed'],
+                    -c['spend'],
+                    c['customer'].lower(),
+                )
+            )
+            top_customers = top_customers[:10]
+
+        cur.close()
+
+        summary = {
+            'points_issued': points_issued,
+            'points_redeemed': points_redeemed,
+            'points_adjusted': points_adjusted,
+            'net_change': points_issued - points_redeemed + points_adjusted,
+            'outstanding_points': outstanding_points,
+            'outstanding_liability': float(
+                (Decimal(outstanding_points) * KSH_PER_POINT).quantize(Decimal('0.01'))
+            ),
+            'customers_earning': len(earning_customers),
+        }
+
+        return jsonify({
+            'success': True,
+            'report': {
+                'summary': summary,
+                'by_month': by_month,
+                'top_customers': top_customers,
+                'ledger': ledger,
+                'start_date': start_date,
+                'end_date': end_date,
+            },
+        })
+
+    except Exception as e:
+        logger.error(f"Error generating loyalty report: {e}")
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:

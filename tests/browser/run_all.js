@@ -46,6 +46,7 @@ const CHECKS = [
   'reports_item_sales.js',
   'reports_combo_components.js',
   'reports_kitchen_stations.js',
+  'reports_loyalty.js',
 ];
 
 const filter = process.argv[2];

@@ -452,6 +452,7 @@
                                     <option value="staff" data-i18n="staffReport">Staff Performance</option>
                                     <option value="financial" data-i18n="financialReport">Financial Summary</option>
                                     <option value="kitchen_stations" data-i18n="kitchenStationsReport">Kitchen Stations</option>
+                                    <option value="loyalty" data-i18n="loyaltyReport">Loyalty</option>
                                 </select>
                             </div>
                             
@@ -575,6 +576,31 @@
                                 </table>
                             </div>
                             <p class="report-card-hint" data-i18n="comboComponentsNote">No revenue per part: a combo is one sale at one price, so splitting it across the parts would invent numbers.</p>
+                        </div>
+
+                        <!-- Loyalty Top Customers: shown only for the Loyalty report -->
+                        <div class="report-card-large" id="loyalty-top-customers-card" style="display: none;">
+                            <h3>
+                                <span data-i18n="loyaltyTopCustomers">Top Loyalty Customers</span>
+                                <small class="report-card-hint" data-i18n="loyaltyTopCustomersHint">Points earned and redeemed in the selected range.</small>
+                            </h3>
+                            <div style="overflow-x: auto;">
+                                <table class="data-table" id="loyalty-top-customers-table">
+                                    <thead>
+                                        <tr>
+                                            <th data-i18n="customerColumn">Customer</th>
+                                            <th data-i18n="tier">Tier</th>
+                                            <th class="text-right" data-i18n="lifetimePoints">Lifetime points</th>
+                                            <th class="text-right" data-i18n="pointsEarned">Points earned</th>
+                                            <th class="text-right" data-i18n="pointsRedeemed">Points redeemed</th>
+                                            <th class="text-right" data-i18n="spendInRange">Spend in range</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="loyalty-top-customers-body">
+                                        <!-- Will be populated by JS -->
+                                    </tbody>
+                                </table>
+                            </div>
                         </div>
 
                         <!-- Data Table -->

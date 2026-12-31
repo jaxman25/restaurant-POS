@@ -810,6 +810,8 @@ let reportData = {
   // The Combo Components block (one row per combo part), appended after the
   // Item Sales block in every export.
   comboComponents: null,
+  // The Loyalty Top Customers block (loyalty report only), appended last.
+  loyaltyTopCustomers: null,
 };
 
 // Store exactly the rows and columns the Detailed Data table shows, so every
@@ -821,6 +823,7 @@ function setReportExportData(type, columns, rows, emptyText, itemSales) {
   reportData.data = Array.isArray(rows) ? rows : [];
   reportData.emptyText = emptyText || "No data to display";
   setReportItemSalesData(itemSales);
+  setReportLoyaltyTopData(null);
   reportData.totalPages = Math.max(
     1,
     Math.ceil(reportData.data.length / reportData.pageSize),
@@ -859,12 +862,30 @@ function setReportComboComponentsData(comboComponents) {
       : null;
 }
 
+// The Loyalty Top Customers table writes its rows here, next to the other
+// export blocks, so every export appends it without extra code.
+function setReportLoyaltyTopData(topCustomers) {
+  reportData.loyaltyTopCustomers =
+    topCustomers &&
+    Array.isArray(topCustomers.columns) &&
+    topCustomers.columns.length
+      ? {
+          title: topCustomers.title || __("loyaltyTopCustomers"),
+          columns: topCustomers.columns,
+          rows: Array.isArray(topCustomers.rows) ? topCustomers.rows : [],
+        }
+      : null;
+}
+
 // The extra tables every export appends, in screen order: Item Sales first,
-// then Combo Components. Excel, CSV and PDF all read this one list.
+// then Combo Components, then Loyalty Top Customers. Excel, CSV and PDF all
+// read this one list.
 function reportExportBlocks() {
-  return [reportData.itemSales, reportData.comboComponents].filter(
-    (block) => block && Array.isArray(block.rows) && block.rows.length,
-  );
+  return [
+    reportData.itemSales,
+    reportData.comboComponents,
+    reportData.loyaltyTopCustomers,
+  ].filter((block) => block && Array.isArray(block.rows) && block.rows.length);
 }
 
 // One row per item and size. totals and the charts stay per parent item.
@@ -1056,6 +1077,59 @@ function renderItemSalesTable(salesRows) {
         <td class="text-center">${row.units}</td>
         <td class="text-right">${escapeHtml(formatPrice(row.revenue))}</td>
         <td class="text-right">${escapeHtml(row.share)}</td>
+      </tr>`,
+    )
+    .join("");
+}
+
+// Draw the Loyalty Top Customers table and hand the same rows to the export
+// store. The card stays hidden for other report types.
+function renderLoyaltyTopCustomersTable(topCustomers) {
+  const card = document.getElementById("loyalty-top-customers-card");
+  const body = document.getElementById("loyalty-top-customers-body");
+  if (!card || !body) return;
+
+  const tierLabels = {
+    bronze: __("tierBronze"),
+    silver: __("tierSilver"),
+    gold: __("tierGold"),
+  };
+  const rows = (topCustomers || []).map((entry) => ({
+    customer: entry.customer || "",
+    tier: tierLabels[entry.tier] || entry.tier || "",
+    lifetime_points: entry.lifetime_points || 0,
+    points_earned: entry.points_earned || 0,
+    points_redeemed: entry.points_redeemed || 0,
+    spend: entry.spend || 0,
+  }));
+  const columns = [
+    { key: "customer", label: __("customerColumn") },
+    { key: "tier", label: __("tier") },
+    { key: "lifetime_points", label: __("lifetimePoints"), align: "right" },
+    { key: "points_earned", label: __("pointsEarned"), align: "right" },
+    { key: "points_redeemed", label: __("pointsRedeemed"), align: "right" },
+    { key: "spend", label: __("spendInRange"), align: "right", type: "price" },
+  ];
+  setReportLoyaltyTopData(
+    rows.length ? { title: __("loyaltyTopCustomers"), columns, rows } : null,
+  );
+
+  if (!rows.length) {
+    card.style.display = "none";
+    body.innerHTML = "";
+    return;
+  }
+
+  card.style.display = "";
+  body.innerHTML = rows
+    .map(
+      (row) => `<tr>
+        <td><strong>${escapeHtml(row.customer)}</strong></td>
+        <td>${escapeHtml(row.tier)}</td>
+        <td class="text-right">${row.lifetime_points}</td>
+        <td class="text-right">${row.points_earned}</td>
+        <td class="text-right">${row.points_redeemed}</td>
+        <td class="text-right">${escapeHtml(formatPrice(row.spend))}</td>
       </tr>`,
     )
     .join("");

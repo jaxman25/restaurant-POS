@@ -928,6 +928,9 @@ async function generateReport() {
       case "kitchen_stations":
         reportData = await generateKitchenStationsReport(startDate, endDate);
         break;
+      case "loyalty":
+        reportData = await generateLoyaltyReport(startDate, endDate);
+        break;
       default:
         reportData = await generateSalesReport(startDate, endDate, groupBy);
     }
@@ -1126,6 +1129,25 @@ async function generateKitchenStationsReport(startDate, endDate) {
   };
 }
 
+// Generate Loyalty report (ledger, issued vs redeemed by month, top customers)
+async function generateLoyaltyReport(startDate, endDate) {
+  const response = await fetch(
+    `/api/reports/loyalty?start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`,
+    { credentials: "include" },
+  );
+  const data = await response.json();
+  if (!data.success) throw new Error(data.error || "Loyalty report failed");
+  return {
+    type: "loyalty",
+    summary: data.report.summary,
+    by_month: data.report.by_month || [],
+    top_customers: data.report.top_customers || [],
+    ledger: data.report.ledger || [],
+    start_date: data.report.start_date,
+    end_date: data.report.end_date,
+  };
+}
+
 // Seconds as mm:ss, for the kitchen stations table.
 function formatReportDuration(seconds) {
   if (seconds === null || seconds === undefined) return "\u2014";
@@ -1213,6 +1235,8 @@ function renderReport(type, reportData) {
     renderFinancialReportCharts(reportData);
   } else if (type === "kitchen_stations") {
     renderKitchenStationsReportCharts(reportData);
+  } else if (type === "loyalty") {
+    renderLoyaltyReportCharts(reportData);
   }
 
   // Old tickets without station events are excluded; say where history starts.
@@ -1243,6 +1267,13 @@ function renderReport(type, reportData) {
   // A report with no combo sale keeps the card hidden.
   if (typeof renderComboComponentsTable === "function") {
     renderComboComponentsTable(type === "sales" ? reportData.raw_data || [] : []);
+  }
+
+  // Loyalty Top Customers (loyalty only): same rows go into the export store.
+  if (typeof renderLoyaltyTopCustomersTable === "function") {
+    renderLoyaltyTopCustomersTable(
+      type === "loyalty" ? reportData.top_customers || [] : [],
+    );
   }
 }
 
@@ -1377,6 +1408,29 @@ function renderReportStatsByType(type, summary) {
         <div class="stat-label">Ready Under 5 Min</div>
         <div class="stat-value">${under === null || under === undefined ? "\u2014" : under + "%"}</div>
         <div class="stat-trend">of finished preps</div>
+      </div>
+    `;
+  } else if (type === "loyalty") {
+    html = `
+      <div class="stat-card-detailed primary">
+        <div class="stat-label">${__("pointsIssued")}</div>
+        <div class="stat-value">${(summary.points_issued || 0).toLocaleString()}</div>
+        <div class="stat-trend">${summary.customers_earning || 0} customers earning</div>
+      </div>
+      <div class="stat-card-detailed warning">
+        <div class="stat-label">${__("pointsRedeemed")}</div>
+        <div class="stat-value">${(summary.points_redeemed || 0).toLocaleString()}</div>
+        <div class="stat-trend">${summary.points_adjusted || 0} adjusted</div>
+      </div>
+      <div class="stat-card-detailed info">
+        <div class="stat-label">${__("netChange")}</div>
+        <div class="stat-value">${(summary.net_change || 0).toLocaleString()}</div>
+        <div class="stat-trend">in this period</div>
+      </div>
+      <div class="stat-card-detailed success">
+        <div class="stat-label">${__("outstandingPoints")}</div>
+        <div class="stat-value">${(summary.outstanding_points || 0).toLocaleString()}</div>
+        <div class="stat-trend">${formatPrice(summary.outstanding_liability || 0)} ${__("outstandingLiability")}</div>
       </div>
     `;
   } else if (type === "financial") {
@@ -1883,6 +1937,81 @@ function renderKitchenStationsReportCharts(reportData) {
   }
 }
 
+// Render Loyalty charts: points issued vs redeemed per month and the points
+// earned by the top customers. Uses the existing palette colours only.
+function renderLoyaltyReportCharts(reportData) {
+  const months = reportData.by_month || [];
+  const top = reportData.top_customers || [];
+  const issuedCtx = document.getElementById("revenueChart")?.getContext("2d");
+  const topCtx = document.getElementById("productsChart")?.getContext("2d");
+
+  if (issuedCtx) {
+    if (reportCharts?.revenue) reportCharts.revenue.destroy();
+    reportCharts.revenue = new Chart(issuedCtx, {
+      type: "bar",
+      data: {
+        labels: months.map((m) => m.month),
+        datasets: [
+          {
+            label: __("pointsIssued"),
+            data: months.map((m) => m.issued || 0),
+            backgroundColor: "#2563eb",
+            borderRadius: 6,
+          },
+          {
+            label: __("pointsRedeemed"),
+            data: months.map((m) => m.redeemed || 0),
+            backgroundColor: "#16a34a",
+            borderRadius: 6,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          title: {
+            display: true,
+            text: "Points Issued vs Redeemed per Month",
+            font: { size: 14, weight: "bold" },
+          },
+        },
+        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+      },
+    });
+  }
+
+  if (topCtx) {
+    if (reportCharts?.products) reportCharts.products.destroy();
+    reportCharts.products = new Chart(topCtx, {
+      type: "bar",
+      data: {
+        labels: top.map((c) => c.customer || ""),
+        datasets: [
+          {
+            label: __("pointsEarned"),
+            data: top.map((c) => c.points_earned || 0),
+            backgroundColor: "#16a34a",
+            borderRadius: 6,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          title: {
+            display: true,
+            text: "Points Earned by Top Customers",
+            font: { size: 14, weight: "bold" },
+          },
+        },
+        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+      },
+    });
+  }
+}
+
 // Render table based on report type
 function renderReportTableByType(type, report) {
   const tableBody = document.getElementById("report-table-body");
@@ -2111,6 +2240,35 @@ function renderReportTableByType(type, report) {
           : station.percent_under_5_min + "%",
     }));
     renderRows(columns, rows, "No station history in this range");
+  } else if (type === "loyalty") {
+    const reasonLabels = {
+      earned: __("reasonEarned"),
+      redeemed: __("reasonRedeemed"),
+      adjustment: __("reasonAdjustment"),
+    };
+    const columns = [
+      { key: "date", label: __("pointsDate") },
+      {
+        key: "customer",
+        label: __("customerColumn"),
+        render: (value) => `<strong>${escapeHtml(value || "")}</strong>`,
+      },
+      { key: "reason", label: __("pointsReason") },
+      { key: "points", label: __("pointsColumn"), align: "right" },
+      { key: "sale", label: __("pointsSale") },
+      { key: "staff", label: __("pointsStaff") },
+      { key: "notes", label: __("pointsNotes") },
+    ];
+    const rows = (report.ledger || []).map((row) => ({
+      date: row.date ? new Date(row.date).toLocaleString() : "",
+      customer: row.customer || "",
+      reason: reasonLabels[row.reason] || row.reason || "",
+      points: row.points > 0 ? "+" + row.points : String(row.points ?? ""),
+      sale: row.sale ? "#" + row.sale : "\u2014",
+      staff: row.staff || "",
+      notes: row.notes || "",
+    }));
+    renderRows(columns, rows, __("pointsHistoryEmpty"));
   }
 }
 

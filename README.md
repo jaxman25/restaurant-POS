@@ -945,6 +945,7 @@ group is ready.
 | `/api/restaurant-tables/<id>/confirm-occupancy` | POST | Confirm occupancy |
 | `/api/reports/inventory` | GET | Inventory report |
 | `/api/reports/customers` | GET | Customer report |
+| `/api/reports/loyalty` | GET | Loyalty ledger report (issued, redeemed, outstanding, top customers) |
 | `/api/reports/staff` | GET | Staff report |
 | `/api/reports/financial` | GET | Financial report |
 | `/api/permissions/categories` | GET | Permission categories |

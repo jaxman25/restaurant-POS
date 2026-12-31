@@ -457,6 +457,20 @@ const languageData = {
     daysSinceLastVisit: "Days since last visit",
     recommendationsLabel: "Recommendations",
     noSalesYet: "No sales yet",
+    // Loyalty report.
+    loyaltyReport: "Loyalty",
+    loyaltyTopCustomers: "Top Loyalty Customers",
+    loyaltyTopCustomersHint: "Points earned and redeemed in the selected range.",
+    customerColumn: "Customer",
+    pointsEarned: "Points earned",
+    pointsRedeemed: "Points Redeemed",
+    pointsColumn: "Points",
+    spendInRange: "Spend in range",
+    pointsIssued: "Points Issued",
+    pointsAdjusted: "Points Adjusted",
+    netChange: "Net Change",
+    outstandingPoints: "Outstanding Points",
+    outstandingLiability: "value at risk",
   },
   sw: {
     // Swahili translations
@@ -908,6 +922,20 @@ const languageData = {
     daysSinceLastVisit: "Siku tangu ziara ya mwisho",
     recommendationsLabel: "Mapendekezo",
     noSalesYet: "Hakuna mauzo bado",
+    // Loyalty report.
+    loyaltyReport: "Uaminifu",
+    loyaltyTopCustomers: "Wateja Bora wa Uaminifu",
+    loyaltyTopCustomersHint: "Pointi zilizopatikana na kutumika katika kipindi kilichochaguliwa.",
+    customerColumn: "Mteja",
+    pointsEarned: "Pointi zilizopatikana",
+    pointsRedeemed: "Pointi zilizotumika",
+    pointsColumn: "Pointi",
+    spendInRange: "Matumizi katika kipindi",
+    pointsIssued: "Pointi Zilizotolewa",
+    pointsAdjusted: "Pointi Zilizorekebishwa",
+    netChange: "Mabadiliko Halisi",
+    outstandingPoints: "Pointi Zilizobaki",
+    outstandingLiability: "thamani hatarini",
   },
   fr: {
     // French translations
@@ -1360,6 +1388,20 @@ const languageData = {
     daysSinceLastVisit: "Jours depuis la dernière visite",
     recommendationsLabel: "Recommandations",
     noSalesYet: "Aucune vente pour le moment",
+    // Loyalty report.
+    loyaltyReport: "Fidélité",
+    loyaltyTopCustomers: "Meilleurs clients fidèles",
+    loyaltyTopCustomersHint: "Points gagnés et utilisés sur la période choisie.",
+    customerColumn: "Client",
+    pointsEarned: "Points gagnés",
+    pointsRedeemed: "Points Utilisés",
+    pointsColumn: "Points",
+    spendInRange: "Dépenses sur la période",
+    pointsIssued: "Points émis",
+    pointsAdjusted: "Points ajustés",
+    netChange: "Variation nette",
+    outstandingPoints: "Points en circulation",
+    outstandingLiability: "valeur à risque",
   },
 };
 

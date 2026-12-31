@@ -29,6 +29,7 @@ What is checked:
 import os
 import unittest
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
 from app import create_app
@@ -1612,6 +1613,151 @@ class LoyaltyRoutesTest(unittest.TestCase):
         )
         response = other_branch.get(f'/api/customers/{customer_id}/churn-risk')
         self.assertEqual(response.status_code, 404, response.get_data(as_text=True))
+
+    # ---- GET /api/reports/loyalty --------------------------------------
+
+    def test_loyalty_report_totals_match_sql_and_reconcile(self):
+        today = datetime.now().strftime('%Y-%m-%d')
+        customer_id = self.create_customer(balance=100, lifetime=100)
+        adjusted = self.client.post(
+            f'/api/customers/{customer_id}/points-adjust',
+            json={'points': 40, 'notes': 'Goodwill'},
+        )
+        self.assertEqual(adjusted.status_code, 200, adjusted.get_data(as_text=True))
+        adjusted = self.client.post(
+            f'/api/customers/{customer_id}/points-adjust',
+            json={'points': -10, 'notes': 'Correction'},
+        )
+        self.assertEqual(adjusted.status_code, 200, adjusted.get_data(as_text=True))
+
+        # One earned and one redeemed row on the same sale.
+        self.db_execute(
+            """
+            INSERT INTO loyalty_transactions
+                (customer_id, branch_id, points_delta, reason, order_id, staff, notes)
+            VALUES (%s, %s, 75, 'earned', 4242, 'tester', 'Sale earn')
+            """,
+            (customer_id, self.branch_id),
+        )
+        self.db_execute(
+            """
+            INSERT INTO loyalty_transactions
+                (customer_id, branch_id, points_delta, reason, order_id, staff, notes)
+            VALUES (%s, %s, -25, 'redeemed', 4242, 'tester', 'Sale redeem')
+            """,
+            (customer_id, self.branch_id),
+        )
+        self.db_execute(
+            "UPDATE customers SET loyalty_points = 180, lifetime_points = 215 WHERE id = %s",
+            (customer_id,),
+        )
+
+        response = self.client.get(
+            f'/api/reports/loyalty?start_date={today}&end_date={today}'
+        )
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        report = response.get_json()['report']
+        summary = report['summary']
+
+        expected = self.one(
+            """
+            SELECT COALESCE(SUM(CASE WHEN reason = 'earned' AND points_delta > 0
+                                     THEN points_delta ELSE 0 END), 0) AS issued,
+                   COALESCE(ABS(SUM(CASE WHEN reason = 'redeemed' AND points_delta < 0
+                                         THEN points_delta ELSE 0 END)), 0) AS redeemed,
+                   COALESCE(SUM(CASE WHEN reason = 'adjustment'
+                                     THEN points_delta ELSE 0 END), 0) AS adjusted,
+                   COALESCE(SUM(points_delta), 0) AS net,
+                   COUNT(DISTINCT CASE WHEN reason = 'earned'
+                                       THEN customer_id END) AS earning
+            FROM loyalty_transactions
+            WHERE branch_id = %s AND created_at::date BETWEEN %s AND %s
+            """,
+            (self.branch_id, today, today),
+        )
+        self.assertEqual(summary['points_issued'], expected['issued'])
+        self.assertEqual(summary['points_redeemed'], expected['redeemed'])
+        self.assertEqual(summary['points_adjusted'], expected['adjusted'])
+        self.assertEqual(summary['net_change'], expected['net'])
+        self.assertEqual(summary['customers_earning'], expected['earning'])
+
+        outstanding = self.one(
+            "SELECT COALESCE(SUM(loyalty_points), 0) AS s FROM customers WHERE branch_id = %s",
+            (self.branch_id,),
+        )['s']
+        self.assertEqual(summary['outstanding_points'], outstanding)
+        self.assertAlmostEqual(
+            summary['outstanding_liability'], float(outstanding) * 0.5, places=2
+        )
+
+        ledger_rows = self.one(
+            """
+            SELECT COUNT(*) AS n FROM loyalty_transactions
+            WHERE branch_id = %s AND created_at::date BETWEEN %s AND %s
+            """,
+            (self.branch_id, today, today),
+        )['n']
+        self.assertEqual(len(report['ledger']), ledger_rows)
+        mine = [row for row in report['ledger'] if row['customer_id'] == customer_id]
+        self.assertEqual(len(mine), 4)
+        self.assertTrue(any(
+            row['reason'] == 'earned' and row['points'] == 75 and row['sale'] == 4242
+            for row in mine
+        ))
+        self.assertTrue(any(
+            row['reason'] == 'redeemed' and row['points'] == -25 and row['sale'] == 4242
+            for row in mine
+        ))
+
+        month_issued = sum(row['issued'] for row in report['by_month'])
+        month_redeemed = sum(row['redeemed'] for row in report['by_month'])
+        self.assertEqual(month_issued, expected['issued'])
+        self.assertEqual(month_redeemed, expected['redeemed'])
+
+        top = next(
+            c for c in report['top_customers'] if c['customer_id'] == customer_id
+        )
+        self.assertEqual(top['points_earned'], 75)
+        self.assertEqual(top['points_redeemed'], 25)
+        self.assertEqual(top['lifetime_points'], 215)
+        self.assertEqual(top['tier'], 'bronze')
+
+    def test_loyalty_report_validation_permission_and_branch_scope(self):
+        bad = self.client.get(
+            '/api/reports/loyalty?start_date=bad&end_date=2026-12-31'
+        )
+        self.assertEqual(bad.status_code, 400, bad.get_data(as_text=True))
+        backwards = self.client.get(
+            '/api/reports/loyalty?start_date=2026-12-31&end_date=2026-12-30'
+        )
+        self.assertEqual(backwards.status_code, 400, backwards.get_data(as_text=True))
+
+        staff = self.client_with(permissions={})
+        denied = staff.get(
+            '/api/reports/loyalty?start_date=2026-01-01&end_date=2026-12-31'
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        customer_id = self.create_customer(balance=50, lifetime=50)
+        today = datetime.now().strftime('%Y-%m-%d')
+        self.db_execute(
+            """
+            INSERT INTO loyalty_transactions
+                (customer_id, branch_id, points_delta, reason, order_id, staff, notes)
+            VALUES (%s, %s, 50, 'earned', 5151, 'tester', 'Sale earn')
+            """,
+            (customer_id, self.branch_id),
+        )
+        other_branch = self.client_with(
+            permissions={'reports.view_customers': True}, branch_id=999999
+        )
+        response = other_branch.get(
+            f'/api/reports/loyalty?start_date={today}&end_date={today}'
+        )
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        report = response.get_json()['report']
+        self.assertEqual(report['ledger'], [])
+        self.assertEqual(report['top_customers'], [])
 
     # ---- customer report ----------------------------------------------
 
