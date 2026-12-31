@@ -56,6 +56,16 @@ MIGRATION_PATH = os.path.join(
     'migrations', '020_add_loyalty_ledger.sql',
 )
 
+MIGRATION_021_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    'migrations', '021_add_loyalty_sign_check.sql',
+)
+
+SCHEMA_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    'schema.sql',
+)
+
 # The backfill statements from migration 020, run inside a transaction that is
 # rolled back. test_backfill_statements_match_the_migration checks the file
 # still carries the same statements.
@@ -363,6 +373,12 @@ class LoyaltyMigrationTest(LoyaltyDatabaseBase):
         self.assertEqual(columns['points_delta']['data_type'], 'integer')
         self.assertEqual(columns['branch_id']['is_nullable'], 'NO')
 
+    def test_migration_021_is_applied(self):
+        row = self.one(
+            "SELECT MAX(version) AS version FROM schema_migrations WHERE version = 21"
+        )
+        self.assertEqual(row['version'], 21)
+
     def test_check_constraints_exist(self):
         conn = get_db_connection()
         try:
@@ -381,11 +397,96 @@ class LoyaltyMigrationTest(LoyaltyDatabaseBase):
             release_db_connection(conn)
         self.assertIn('loyalty_transactions_delta_nonzero', names)
         self.assertIn('loyalty_transactions_reason_check', names)
+        self.assertIn('loyalty_transactions_sign_check', names)
+
+    def test_sign_check_is_defined_on_the_table(self):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT pg_get_constraintdef(oid) AS definition
+                FROM pg_constraint
+                WHERE conrelid = 'loyalty_transactions'::regclass
+                  AND conname = 'loyalty_transactions_sign_check'
+                """
+            )
+            row = cur.fetchone()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+        self.assertIsNotNone(row, 'loyalty_transactions_sign_check is missing')
+        definition = row['definition']
+        self.assertIn("earned", definition)
+        self.assertIn("redeemed", definition)
+        self.assertIn("adjustment", definition)
+
+    def test_sign_check_rejects_negative_earned_and_positive_redeemed(self):
+        # The table itself, not only apply_points, refuses a wrong sign.
+        customer_id = self.create_customer(balance=0)
+        conn = get_db_connection()
+        try:
+            for delta, reason in ((-10, 'earned'), (10, 'redeemed')):
+                conn.autocommit = False
+                cur = conn.cursor()
+                try:
+                    with self.assertRaises(Exception, msg=f'{delta}/{reason}'):
+                        cur.execute(
+                            """
+                            INSERT INTO loyalty_transactions
+                                (customer_id, branch_id, points_delta, reason)
+                            VALUES (%s, %s, %s, %s)
+                            """,
+                            (customer_id, self.branch_id, delta, reason),
+                        )
+                finally:
+                    conn.rollback()
+                    cur.close()
+
+            # The allowed signs for each reason are accepted (rolled back).
+            conn.autocommit = False
+            cur = conn.cursor()
+            try:
+                for delta, reason in (
+                    (10, 'earned'), (-10, 'redeemed'),
+                    (10, 'adjustment'), (-10, 'adjustment'),
+                ):
+                    cur.execute(
+                        """
+                        INSERT INTO loyalty_transactions
+                            (customer_id, branch_id, points_delta, reason)
+                        VALUES (%s, %s, %s, %s)
+                        """,
+                        (customer_id, self.branch_id, delta, reason),
+                    )
+                conn.rollback()
+                cur.close()
+            except Exception:
+                conn.rollback()
+                cur.close()
+                raise
+        finally:
+            conn.rollback()
+            conn.autocommit = True
+            release_db_connection(conn)
+        self.assertEqual(self.ledger(customer_id), [])
+
+    def test_migration_021_and_schema_twin_carry_the_sign_check(self):
+        with open(MIGRATION_021_PATH, encoding='utf-8') as handle:
+            migration = handle.read()
+        with open(SCHEMA_PATH, encoding='utf-8') as handle:
+            schema = handle.read()
+        for content in (migration, schema):
+            self.assertIn('loyalty_transactions_sign_check', content)
+            self.assertIn("reason = 'earned' AND points_delta > 0", content)
+            self.assertIn("reason = 'redeemed' AND points_delta < 0", content)
+            self.assertIn("reason = 'adjustment' AND points_delta <> 0", content)
+        self.assertIn('DROP CONSTRAINT IF EXISTS loyalty_transactions_sign_check', migration)
 
     def test_zero_delta_and_unknown_reason_are_refused(self):
-        # The table enforces non-zero delta and the reason list. The sign of a
-        # delta (earned positive, redeemed negative) is a helper rule and is
-        # tested in ApplyPointsTest.
+        # The table enforces non-zero delta and the reason list. The sign rule
+        # (earned positive, redeemed negative) also lives on the table now; it
+        # is checked in test_sign_check_rejects_negative_earned_and_positive_redeemed.
         customer_id = self.create_customer(balance=0)
         conn = get_db_connection()
         try:

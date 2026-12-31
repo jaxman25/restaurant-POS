@@ -318,7 +318,12 @@ CREATE TABLE loyalty_transactions (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT loyalty_transactions_delta_nonzero CHECK (points_delta <> 0),
     CONSTRAINT loyalty_transactions_reason_check
-        CHECK (reason IN ('earned', 'redeemed', 'adjustment'))
+        CHECK (reason IN ('earned', 'redeemed', 'adjustment')),
+    CONSTRAINT loyalty_transactions_sign_check CHECK (
+        (reason = 'earned' AND points_delta > 0)
+        OR (reason = 'redeemed' AND points_delta < 0)
+        OR (reason = 'adjustment' AND points_delta <> 0)
+    )
 );
 
 -- =============================================
