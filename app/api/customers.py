@@ -1,7 +1,55 @@
 """Customer profiles, loyalty, notes, feedback and CLV."""
 from app.core import *  # noqa: F401,F403 - shared Flask/db/security helpers
+from app.loyalty import (
+    REASON_ADJUSTMENT,
+    TIER_GOLD,
+    TIER_SILVER,
+    apply_points,
+    tier_for,
+)
 
 bp = Blueprint('customers', __name__)
+
+# Counters that only sales and the ledger may write. A profile edit that
+# carries one of these is refused instead of silently ignoring it.
+FORBIDDEN_COUNTER_FIELDS = {
+    'loyaltyPoints', 'loyalty_points',
+    'totalSpent', 'total_spent',
+    'visitCount', 'visit_count',
+}
+
+PREFERENCE_FIELDS = (
+    'favorite_items',
+    'favorite_category',
+    'dietary_restrictions',
+    'seating_preference',
+    'table_preference',
+    'newsletter_opt_in',
+    'sms_opt_in',
+    'special_notes',
+    'preferred_payment_method',
+    'language',
+)
+
+PREFERENCE_BOOL_FIELDS = ('newsletter_opt_in', 'sms_opt_in')
+
+PREFERENCE_MAX_LENGTHS = {
+    'favorite_category': 50,
+    'seating_preference': 100,
+    'table_preference': 50,
+    'preferred_payment_method': 50,
+    'language': 10,
+}
+
+
+def _next_tier_info(lifetime_points):
+    """Return (next_tier, points_to_next_tier) from lifetime points."""
+    lifetime = int(lifetime_points or 0)
+    if lifetime < TIER_SILVER:
+        return 'silver', TIER_SILVER - lifetime
+    if lifetime < TIER_GOLD:
+        return 'gold', TIER_GOLD - lifetime
+    return None, 0
 
 @bp.route('/api/customers', methods=['GET'])
 @login_required
@@ -22,8 +70,15 @@ def get_customers():
         else:
             cur.execute("SELECT * FROM customers ORDER BY name")
         
-        customers = cur.fetchall()
+        rows = cur.fetchall()
         cur.close()
+
+        # tier is derived from lifetime_points, never stored.
+        customers = []
+        for row in rows:
+            item = dict(row)
+            item['tier'] = tier_for(item.get('lifetime_points') or 0)
+            customers.append(item)
         
         return jsonify({'success': True, 'customers': customers})
         
@@ -120,7 +175,18 @@ def update_customer(customer_id):
     """Update a customer with SQL injection protection"""
     conn = None
     try:
-        data = request.json
+        data = request.get_json(silent=True) or {}
+
+        # The server is the only writer of points and lifetime totals.
+        attempted = sorted(FORBIDDEN_COUNTER_FIELDS & set(data.keys()))
+        if attempted:
+            return jsonify({
+                'success': False,
+                'error': (
+                    'Loyalty points, total spent and visit count are set by '
+                    'sales and cannot be edited on the customer profile'
+                ),
+            }), 400
         
         conn = get_db_connection()
         if not conn:
@@ -131,15 +197,13 @@ def update_customer(customer_id):
         update_fields = []
         params = []
         
-        # Map frontend field names to database columns
+        # Map frontend field names to database columns. The three counters are
+        # not here: see FORBIDDEN_COUNTER_FIELDS above.
         field_mapping = {
             'name': 'name',
             'phone': 'phone',
             'email': 'email',
             'birthday': 'birthday',
-            'loyaltyPoints': 'loyalty_points',      # Map camelCase to snake_case
-            'totalSpent': 'total_spent',            # Map camelCase to snake_case
-            'visitCount': 'visit_count'             # Map camelCase to snake_case
         }
         
         for frontend_field, db_field in field_mapping.items():
@@ -230,68 +294,163 @@ def delete_customer(customer_id):
             release_db_connection(conn)
 
 
-@bp.route('/api/customers/<int:customer_id>/redeem-points', methods=['POST'])
+@bp.route('/api/customers/<int:customer_id>/loyalty', methods=['GET'])
 @login_required
-@granular_permission_required('customers.edit')
-def redeem_customer_points(customer_id):
-    """Redeem customer loyalty points for discount"""
+@granular_permission_required('customers.view')
+def get_customer_loyalty(customer_id):
+    """Points statement for one customer: balance, tier, gap and ledger."""
     conn = None
     try:
-        data = request.json
-        points_to_redeem = data.get('points', 0)
-        
-        if points_to_redeem <= 0:
-            return jsonify({'success': False, 'error': 'Points to redeem must be positive'}), 400
-        
-        # Minimum points to redeem
-        if points_to_redeem < 100:
-            return jsonify({'success': False, 'error': 'Minimum 100 points to redeem'}), 400
-        
-        # Round down to nearest 100
-        points_to_redeem = (points_to_redeem // 100) * 100
-        
         conn = get_db_connection()
         if not conn:
             return jsonify({'success': False, 'error': 'Database connection failed'}), 500
-        
+
         cur = conn.cursor()
-        conn.autocommit = False
-        
-        # Lock customer row
-        cur.execute("SELECT loyalty_points FROM customers WHERE id = %s FOR UPDATE", (customer_id,))
+        branch_id = session.get('branch_id')
+
+        cur.execute(
+            """
+            SELECT id, loyalty_points, lifetime_points
+            FROM customers
+            WHERE id = %s AND branch_id = %s
+            """,
+            (customer_id, branch_id),
+        )
         customer = cur.fetchone()
-        
         if not customer:
-            conn.rollback()
+            cur.close()
             return jsonify({'success': False, 'error': 'Customer not found'}), 404
-        
-        if customer['loyalty_points'] < points_to_redeem:
-            conn.rollback()
-            return jsonify({'success': False, 'error': f'Insufficient points. You have {customer["loyalty_points"]} points'}), 400
-        
-        # Calculate discount amount (100 points = KSh 50)
-        discount_amount = points_to_redeem * 0.5
-        
-        # Deduct points
-        cur.execute("""
-            UPDATE customers 
-            SET loyalty_points = loyalty_points - %s,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = %s
-        """, (points_to_redeem, customer_id))
-        
-        conn.commit()
+
+        cur.execute(
+            """
+            SELECT created_at, points_delta, reason, order_id, staff, notes
+            FROM loyalty_transactions
+            WHERE customer_id = %s AND branch_id = %s
+            ORDER BY created_at DESC, id DESC
+            LIMIT 50
+            """,
+            (customer_id, branch_id),
+        )
+        rows = cur.fetchall()
         cur.close()
-        
+
+        balance = int(customer['loyalty_points'] or 0)
+        lifetime = int(customer['lifetime_points'] or 0)
+        next_tier, points_to_next = _next_tier_info(lifetime)
+        transactions = [
+            {
+                'date': row['created_at'],
+                'delta': row['points_delta'],
+                'reason': row['reason'],
+                'order_id': row['order_id'],
+                'staff': row['staff'],
+                'notes': row['notes'],
+            }
+            for row in rows
+        ]
+
         return jsonify({
             'success': True,
-            'discount': discount_amount,
-            'points_redeemed': points_to_redeem,
-            'remaining_points': customer['loyalty_points'] - points_to_redeem
+            'customer_id': customer_id,
+            'balance': balance,
+            'lifetime_points': lifetime,
+            'tier': tier_for(lifetime),
+            'next_tier': next_tier,
+            'points_to_next_tier': points_to_next,
+            'transactions': transactions,
         })
-        
+
     except Exception as e:
-        logger.error(f"Error redeeming points: {e}")
+        logger.error(f"Error getting customer loyalty: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/customers/<int:customer_id>/points-adjust', methods=['POST'])
+@login_required
+@granular_permission_required('customers.manage_points')
+def adjust_customer_points(customer_id):
+    """Adjust a customer's points with a required note, through the ledger."""
+    conn = None
+    try:
+        data = request.get_json(silent=True) or {}
+        points = data.get('points')
+        notes = data.get('notes')
+
+        if isinstance(points, bool) or not isinstance(points, int):
+            return jsonify({
+                'success': False,
+                'error': 'Points must be a whole number',
+            }), 400
+        if points == 0:
+            return jsonify({
+                'success': False,
+                'error': 'Points cannot be zero',
+            }), 400
+        if not isinstance(notes, str) or not notes.strip():
+            return jsonify({
+                'success': False,
+                'error': 'A note is required when adjusting points',
+            }), 400
+        notes = notes.strip()
+
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+
+        conn.autocommit = False
+        cur = conn.cursor()
+        try:
+            apply_points(
+                cur,
+                customer_id,
+                branch_id,
+                points,
+                REASON_ADJUSTMENT,
+                staff=session.get('user_name', 'System'),
+                notes=notes,
+            )
+            cur.execute(
+                """
+                SELECT loyalty_points, lifetime_points
+                FROM customers
+                WHERE id = %s AND branch_id = %s
+                """,
+                (customer_id, branch_id),
+            )
+            row = cur.fetchone()
+            conn.commit()
+        except ValueError as e:
+            conn.rollback()
+            cur.close()
+            message = str(e)
+            status = 404 if message == 'Customer not found' else 400
+            return jsonify({'success': False, 'error': message}), status
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.autocommit = True
+
+        cur.close()
+        balance = int(row['loyalty_points'] or 0)
+        lifetime = int(row['lifetime_points'] or 0)
+        return jsonify({
+            'success': True,
+            'customer_id': customer_id,
+            'balance': balance,
+            'lifetime_points': lifetime,
+            'tier': tier_for(lifetime),
+        })
+
+    except Exception as e:
+        logger.error(f"Error adjusting customer points: {e}")
         if conn:
             conn.rollback()
         return jsonify({'success': False, 'error': str(e)}), 500
@@ -560,6 +719,103 @@ def get_customer_preferences(customer_id):
         
     except Exception as e:
         logger.error(f"Error getting customer preferences: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+@bp.route('/api/customers/<int:customer_id>/preferences', methods=['PUT'])
+@login_required
+@granular_permission_required('customers.edit')
+def put_customer_preferences(customer_id):
+    """Create or update the customer's 360 preferences row."""
+    conn = None
+    try:
+        data = request.get_json(silent=True) or {}
+        branch_id = session.get('branch_id')
+        if not branch_id:
+            return jsonify({'success': False, 'error': 'No branch selected'}), 400
+
+        fields = [f for f in PREFERENCE_FIELDS if f in data]
+        if not fields:
+            return jsonify({
+                'success': False,
+                'error': 'No preference fields to update',
+            }), 400
+
+        values = []
+        for field in fields:
+            value = data[field]
+            if field in PREFERENCE_BOOL_FIELDS:
+                if not isinstance(value, bool):
+                    return jsonify({
+                        'success': False,
+                        'error': f'{field} must be true or false',
+                    }), 400
+            elif field == 'favorite_items':
+                if value is None:
+                    value = []
+                if not isinstance(value, list) or not all(
+                    isinstance(item, str) for item in value
+                ):
+                    return jsonify({
+                        'success': False,
+                        'error': 'favorite_items must be a list of text',
+                    }), 400
+            else:
+                if value is not None and not isinstance(value, str):
+                    return jsonify({
+                        'success': False,
+                        'error': f'{field} must be text',
+                    }), 400
+                if value == '':
+                    value = None
+                limit = PREFERENCE_MAX_LENGTHS.get(field)
+                if limit and value is not None and len(value) > limit:
+                    return jsonify({
+                        'success': False,
+                        'error': f'{field} must be {limit} characters or fewer',
+                    }), 400
+            values.append(value)
+
+        conn = get_db_connection()
+        if not conn:
+            return jsonify({'success': False, 'error': 'Database connection failed'}), 500
+        cur = conn.cursor()
+
+        cur.execute(
+            "SELECT 1 FROM customers WHERE id = %s AND branch_id = %s",
+            (customer_id, branch_id),
+        )
+        if not cur.fetchone():
+            cur.close()
+            return jsonify({'success': False, 'error': 'Customer not found'}), 404
+
+        columns = ', '.join(fields)
+        placeholders = ', '.join(['%s'] * len(fields))
+        updates = ', '.join(f'{f} = EXCLUDED.{f}' for f in fields)
+        cur.execute(
+            f"""
+            INSERT INTO customer_preferences (customer_id, {columns})
+            VALUES (%s, {placeholders})
+            ON CONFLICT (customer_id) DO UPDATE SET
+                {updates},
+                updated_at = CURRENT_TIMESTAMP
+            RETURNING *
+            """,
+            [customer_id, *values],
+        )
+        preferences = dict(cur.fetchone())
+        conn.commit()
+        cur.close()
+
+        return jsonify({'success': True, 'preferences': preferences})
+
+    except Exception as e:
+        logger.error(f"Error saving customer preferences: {e}")
+        if conn:
+            conn.rollback()
         return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         if conn:

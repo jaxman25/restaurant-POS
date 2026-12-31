@@ -1113,5 +1113,444 @@ class LoyaltyOrderSaleTest(unittest.TestCase):
         self.assertEqual(row['lifetime_points'], 1000 + expected['earned'])
 
 
+@unittest.skipUnless(PIN, 'set POS_SMOKE_PIN to run the loyalty route tests')
+class LoyaltyRoutesTest(unittest.TestCase):
+    """Step 3: side doors closed, loyalty statement, adjust and preferences."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not database_available():
+            raise unittest.SkipTest('database unavailable')
+        cls.app = create_app()
+        cls.client = cls.app.test_client()
+        response = cls.client.post('/api/auth/login', json={'pin': PIN})
+        if response.status_code != 200:
+            raise unittest.SkipTest(f'login failed: {response.status_code}')
+        with cls.client.session_transaction() as session:
+            cls.branch_id = session.get('branch_id')
+            cls.staff_name = session.get('user_name')
+
+    def setUp(self):
+        self.created = []
+
+    def tearDown(self):
+        for customer_id in self.created:
+            self.db_execute("DELETE FROM customers WHERE id = %s", (customer_id,))
+
+    # ---- helpers -------------------------------------------------------
+
+    def db_execute(self, sql, params=()):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(sql, params)
+            conn.commit()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+
+    def one(self, sql, params=()):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(sql, params)
+            row = cur.fetchone()
+            cur.close()
+            return row
+        finally:
+            release_db_connection(conn)
+
+    def create_customer(self, balance=0, lifetime=None):
+        if lifetime is None:
+            lifetime = balance
+        row = self.one(
+            """
+            INSERT INTO customers
+                (id, name, phone, loyalty_points, lifetime_points, branch_id)
+            VALUES (
+                GREATEST(%s, COALESCE((SELECT MAX(id) FROM customers), 0) + 1),
+                %s, NULL, %s, %s, %s
+            )
+            RETURNING id
+            """,
+            (
+                int(uuid.uuid4().int % 900000000000) + 100000000000,
+                f'L20 Route Customer {uuid.uuid4().hex[:6]}',
+                balance, lifetime, self.branch_id,
+            ),
+        )
+        self.created.append(row['id'])
+        return row['id']
+
+    def client_with(self, permissions=None, branch_id=None, role='staff'):
+        client = self.app.test_client()
+        with client.session_transaction() as session:
+            session['user_id'] = 424243
+            session['user_name'] = 'loyalty-route-tester'
+            session['user_role'] = role
+            session['permissions_granular'] = permissions or {}
+            session['branch_id'] = (
+                self.branch_id if branch_id is None else branch_id
+            )
+        return client
+
+    def customer_row(self, customer_id):
+        return self.one(
+            """
+            SELECT loyalty_points, lifetime_points, name, phone, email, birthday
+            FROM customers WHERE id = %s
+            """,
+            (customer_id,),
+        )
+
+    def ledger(self, customer_id):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT points_delta, reason, staff, notes
+                FROM loyalty_transactions
+                WHERE customer_id = %s ORDER BY id
+                """,
+                (customer_id,),
+            )
+            rows = cur.fetchall()
+            cur.close()
+            return rows
+        finally:
+            release_db_connection(conn)
+
+    # ---- PUT /api/customers/<id> --------------------------------------
+
+    def test_put_refuses_the_three_counters(self):
+        customer_id = self.create_customer(balance=120, lifetime=120)
+        for field in (
+            'loyaltyPoints', 'loyalty_points',
+            'totalSpent', 'total_spent',
+            'visitCount', 'visit_count',
+        ):
+            with self.subTest(field=field):
+                response = self.client.put(
+                    f'/api/customers/{customer_id}',
+                    json={field: 999, 'name': 'Should Not Save'},
+                )
+                self.assertEqual(
+                    response.status_code, 400,
+                    response.get_data(as_text=True),
+                )
+                self.assertIn('cannot be edited', response.get_json()['error'])
+        row = self.customer_row(customer_id)
+        self.assertEqual(row['loyalty_points'], 120)
+        self.assertEqual(row['lifetime_points'], 120)
+        self.assertTrue(row['name'].startswith('L20 Route Customer'))
+
+    def test_put_still_edits_the_profile_fields(self):
+        customer_id = self.create_customer(balance=0)
+        response = self.client.put(
+            f'/api/customers/{customer_id}',
+            json={
+                'name': 'Renamed Customer',
+                'email': 'renamed@example.com',
+                'birthday': '1990-05-04',
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        row = self.customer_row(customer_id)
+        self.assertEqual(row['name'], 'Renamed Customer')
+        self.assertEqual(row['email'], 'renamed@example.com')
+        self.assertEqual(str(row['birthday']), '1990-05-04')
+
+    # ---- removed redemption path --------------------------------------
+
+    def test_redeem_points_route_is_gone(self):
+        customer_id = self.create_customer(balance=500)
+        response = self.client.post(
+            f'/api/customers/{customer_id}/redeem-points',
+            json={'points': 100},
+        )
+        self.assertEqual(response.status_code, 404, response.get_data(as_text=True))
+        self.assertEqual(self.customer_row(customer_id)['loyalty_points'], 500)
+        self.assertEqual(self.ledger(customer_id), [])
+
+    # ---- GET /api/customers -------------------------------------------
+
+    def test_customer_list_carries_lifetime_points_and_tier(self):
+        customer_id = self.create_customer(balance=100, lifetime=600)
+        response = self.client.get('/api/customers')
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        customers = response.get_json()['customers']
+        match = next(c for c in customers if c['id'] == customer_id)
+        self.assertEqual(match['lifetime_points'], 600)
+        self.assertEqual(match['tier'], 'silver')
+
+    # ---- GET .../loyalty ----------------------------------------------
+
+    def test_loyalty_statement_returns_tier_gap_and_ledger(self):
+        customer_id = self.create_customer(balance=250, lifetime=600)
+        adjusted = self.client.post(
+            f'/api/customers/{customer_id}/points-adjust',
+            json={'points': 50, 'notes': 'Goodwill'},
+        )
+        self.assertEqual(adjusted.status_code, 200, adjusted.get_data(as_text=True))
+
+        response = self.client.get(f'/api/customers/{customer_id}/loyalty')
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        body = response.get_json()
+        self.assertEqual(body['balance'], 300)
+        self.assertEqual(body['lifetime_points'], 650)
+        self.assertEqual(body['tier'], 'silver')
+        self.assertEqual(body['next_tier'], 'gold')
+        self.assertEqual(body['points_to_next_tier'], 350)
+        self.assertEqual(len(body['transactions']), 1)
+        row = body['transactions'][0]
+        self.assertEqual(row['delta'], 50)
+        self.assertEqual(row['reason'], 'adjustment')
+        self.assertEqual(row['notes'], 'Goodwill')
+        self.assertEqual(row['staff'], self.staff_name)
+        self.assertIn('date', row)
+
+    def test_loyalty_statement_gap_for_bronze_and_gold(self):
+        bronze = self.create_customer(balance=0, lifetime=400)
+        body = self.client.get(f'/api/customers/{bronze}/loyalty').get_json()
+        self.assertEqual(body['tier'], 'bronze')
+        self.assertEqual(body['next_tier'], 'silver')
+        self.assertEqual(body['points_to_next_tier'], 100)
+
+        gold = self.create_customer(balance=0, lifetime=1200)
+        body = self.client.get(f'/api/customers/{gold}/loyalty').get_json()
+        self.assertEqual(body['tier'], 'gold')
+        self.assertIsNone(body['next_tier'])
+        self.assertEqual(body['points_to_next_tier'], 0)
+
+    def test_loyalty_statement_returns_last_50_rows(self):
+        customer_id = self.create_customer(balance=55, lifetime=55)
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                INSERT INTO loyalty_transactions
+                    (customer_id, branch_id, points_delta, reason, staff, notes)
+                SELECT %s, %s, 1, 'adjustment', 'Tester', 'row ' || n
+                FROM generate_series(1, 55) AS n
+                """,
+                (customer_id, self.branch_id),
+            )
+            conn.commit()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+        body = self.client.get(f'/api/customers/{customer_id}/loyalty').get_json()
+        self.assertEqual(len(body['transactions']), 50)
+
+    def test_loyalty_statement_permission_and_branch_scope(self):
+        customer_id = self.create_customer(balance=10)
+        url = f'/api/customers/{customer_id}/loyalty'
+
+        denied = self.client_with({}).get(url)
+        self.assertEqual(denied.status_code, 403, denied.get_data(as_text=True))
+
+        allowed = self.client_with({'customers.view': True}).get(url)
+        self.assertEqual(allowed.status_code, 200, allowed.get_data(as_text=True))
+
+        other_branch = self.client_with(
+            {'customers.view': True}, branch_id=1,
+        ).get(url)
+        self.assertEqual(other_branch.status_code, 404, other_branch.get_data(as_text=True))
+
+    # ---- POST .../points-adjust ---------------------------------------
+
+    def test_points_adjust_needs_manage_points(self):
+        customer_id = self.create_customer(balance=10)
+        url = f'/api/customers/{customer_id}/points-adjust'
+        denied = self.client_with({'customers.view': True}).post(
+            url, json={'points': 10, 'notes': 'test'},
+        )
+        self.assertEqual(denied.status_code, 403, denied.get_data(as_text=True))
+        self.assertEqual(self.customer_row(customer_id)['loyalty_points'], 10)
+        self.assertEqual(self.ledger(customer_id), [])
+
+        allowed = self.client_with({'customers.manage_points': True}).post(
+            url, json={'points': 10, 'notes': 'test'},
+        )
+        self.assertEqual(allowed.status_code, 200, allowed.get_data(as_text=True))
+        self.assertEqual(self.customer_row(customer_id)['loyalty_points'], 20)
+
+    def test_points_adjust_positive_raises_lifetime_and_ledger_matches(self):
+        customer_id = self.create_customer(balance=100, lifetime=100)
+        response = self.client.post(
+            f'/api/customers/{customer_id}/points-adjust',
+            json={'points': 50, 'notes': 'Goodwill gesture'},
+        )
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        body = response.get_json()
+        self.assertEqual(body['balance'], 150)
+        self.assertEqual(body['lifetime_points'], 150)
+        self.assertEqual(body['tier'], 'bronze')
+
+        ledger = self.ledger(customer_id)
+        self.assertEqual(len(ledger), 1)
+        self.assertEqual(ledger[0]['points_delta'], 50)
+        self.assertEqual(ledger[0]['reason'], 'adjustment')
+        self.assertEqual(ledger[0]['notes'], 'Goodwill gesture')
+        self.assertEqual(ledger[0]['staff'], self.staff_name)
+
+    def test_points_adjust_ledger_sum_equals_balance(self):
+        customer_id = self.create_customer(balance=0, lifetime=0)
+        first = self.client.post(
+            f'/api/customers/{customer_id}/points-adjust',
+            json={'points': 100, 'notes': 'Bonus'},
+        )
+        second = self.client.post(
+            f'/api/customers/{customer_id}/points-adjust',
+            json={'points': -40, 'notes': 'Correction'},
+        )
+        self.assertEqual(first.status_code, 200, first.get_data(as_text=True))
+        self.assertEqual(second.status_code, 200, second.get_data(as_text=True))
+
+        row = self.customer_row(customer_id)
+        self.assertEqual(row['loyalty_points'], 60)
+        self.assertEqual(row['lifetime_points'], 100)
+        total = sum(r['points_delta'] for r in self.ledger(customer_id))
+        self.assertEqual(total, row['loyalty_points'])
+
+    def test_points_adjust_over_negative_is_refused(self):
+        customer_id = self.create_customer(balance=30, lifetime=30)
+        response = self.client.post(
+            f'/api/customers/{customer_id}/points-adjust',
+            json={'points': -31, 'notes': 'Too much'},
+        )
+        self.assertEqual(response.status_code, 400, response.get_data(as_text=True))
+        self.assertIn('Insufficient points', response.get_json()['error'])
+        self.assertEqual(self.customer_row(customer_id)['loyalty_points'], 30)
+        self.assertEqual(self.ledger(customer_id), [])
+
+    def test_points_adjust_validates_points_and_note(self):
+        customer_id = self.create_customer(balance=10)
+        url = f'/api/customers/{customer_id}/points-adjust'
+        bad_payloads = [
+            {'points': 0, 'notes': 'zero'},
+            {'points': True, 'notes': 'bool'},
+            {'points': 1.5, 'notes': 'float'},
+            {'points': '10', 'notes': 'text'},
+            {'points': 10},
+            {'points': 10, 'notes': ''},
+            {'points': 10, 'notes': '   '},
+        ]
+        for payload in bad_payloads:
+            with self.subTest(payload=payload):
+                response = self.client.post(url, json=payload)
+                self.assertEqual(
+                    response.status_code, 400,
+                    response.get_data(as_text=True),
+                )
+        self.assertEqual(self.customer_row(customer_id)['loyalty_points'], 10)
+        self.assertEqual(self.ledger(customer_id), [])
+
+    def test_points_adjust_is_branch_scoped(self):
+        customer_id = self.create_customer(balance=10)
+        other_branch = self.client_with(
+            {'customers.manage_points': True}, branch_id=1,
+        )
+        response = other_branch.post(
+            f'/api/customers/{customer_id}/points-adjust',
+            json={'points': 5, 'notes': 'Other branch'},
+        )
+        self.assertEqual(response.status_code, 404, response.get_data(as_text=True))
+        self.assertEqual(self.customer_row(customer_id)['loyalty_points'], 10)
+        self.assertEqual(self.ledger(customer_id), [])
+
+    # ---- PUT .../preferences ------------------------------------------
+
+    def test_preferences_upsert_round_trips(self):
+        customer_id = self.create_customer(balance=0)
+        url = f'/api/customers/{customer_id}/preferences'
+        payload = {
+            'favorite_items': ['Ugali', 'Chicken'],
+            'favorite_category': 'Mains',
+            'dietary_restrictions': 'No nuts',
+            'seating_preference': 'Window',
+            'table_preference': 'T5',
+            'newsletter_opt_in': True,
+            'sms_opt_in': False,
+            'special_notes': 'VIP guest',
+            'preferred_payment_method': 'Cash',
+            'language': 'sw',
+        }
+        response = self.client.put(url, json=payload)
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        body = response.get_json()
+        self.assertTrue(body['success'])
+        saved = body['preferences']
+        for key, value in payload.items():
+            self.assertEqual(saved[key], value, key)
+
+        fetched = self.client.get(url).get_json()['preferences']
+        for key, value in payload.items():
+            self.assertEqual(fetched[key], value, key)
+
+        updated = self.client.put(url, json={
+            'favorite_category': 'Drinks', 'sms_opt_in': True,
+        })
+        self.assertEqual(updated.status_code, 200, updated.get_data(as_text=True))
+        saved = updated.get_json()['preferences']
+        self.assertEqual(saved['favorite_category'], 'Drinks')
+        self.assertTrue(saved['sms_opt_in'])
+        self.assertEqual(saved['favorite_items'], ['Ugali', 'Chicken'])
+        self.assertEqual(saved['language'], 'sw')
+
+        row = self.one(
+            "SELECT COUNT(*) AS n FROM customer_preferences WHERE customer_id = %s",
+            (customer_id,),
+        )
+        self.assertEqual(row['n'], 1)
+
+    def test_preferences_validation_permission_and_branch_scope(self):
+        customer_id = self.create_customer(balance=0)
+        url = f'/api/customers/{customer_id}/preferences'
+
+        denied = self.client_with({'customers.view': True}).put(
+            url, json={'language': 'en'},
+        )
+        self.assertEqual(denied.status_code, 403, denied.get_data(as_text=True))
+
+        allowed = self.client_with({'customers.edit': True}).put(
+            url, json={'language': 'fr'},
+        )
+        self.assertEqual(allowed.status_code, 200, allowed.get_data(as_text=True))
+
+        other_branch = self.client_with(
+            {'customers.edit': True}, branch_id=1,
+        ).put(url, json={'language': 'en'})
+        self.assertEqual(other_branch.status_code, 404, other_branch.get_data(as_text=True))
+
+        for bad in (
+            {'newsletter_opt_in': 'yes'},
+            {'favorite_items': 'Ugali'},
+            {'language': 'x' * 11},
+            {},
+        ):
+            with self.subTest(payload=bad):
+                response = self.client.put(url, json=bad)
+                self.assertEqual(
+                    response.status_code, 400,
+                    response.get_data(as_text=True),
+                )
+
+    # ---- customer report ----------------------------------------------
+
+    def test_customer_report_tier_comes_from_lifetime_points(self):
+        customer_id = self.create_customer(balance=0, lifetime=1200)
+        response = self.client.get('/api/reports/customers')
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        report = response.get_json()['report']
+        match = next(
+            c for c in report['customers'] if c['id'] == customer_id
+        )
+        self.assertEqual(match['tier'], 'Gold')
+        self.assertEqual(match['lifetime_points'], 1200)
+
+
 if __name__ == '__main__':
     unittest.main()

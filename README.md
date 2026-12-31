@@ -915,12 +915,13 @@ group is ready.
 | `/api/kitchen-orders/completed` | DELETE | Clear completed orders |
 | `/api/customers` | GET/POST | List or create customers |
 | `/api/customers/<id>` | PUT/DELETE | Update or delete customer |
-| `/api/customers/<id>/redeem-points` | POST | Redeem loyalty points |
+| `/api/customers/<id>/loyalty` | GET | Loyalty statement: balance, lifetime points, tier, ledger |
+| `/api/customers/<id>/points-adjust` | POST | Adjust loyalty points with a note |
 | `/api/customers/<id>/notes` | GET/POST | Customer visit notes |
 | `/api/customers/<id>/feedback` | GET/POST | Customer feedback |
 | `/api/customers/<id>/purchases` | GET | Purchase history |
 | `/api/customers/<id>/clv-history` | GET | Customer lifetime value |
-| `/api/customers/<id>/preferences` | GET | Customer preferences |
+| `/api/customers/<id>/preferences` | GET/PUT | Customer preferences |
 | `/api/customers/<id>/communications` | GET | Communication history |
 | `/api/customers/<id>/churn-risk` | GET | Churn risk analysis |
 | `/api/customers/analytics` | GET | Customer analytics |

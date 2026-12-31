@@ -6,7 +6,7 @@ import secrets
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from flask import Flask, jsonify, render_template, request, session
+from flask import Flask, current_app, jsonify, render_template, request, session
 from flask_cors import CORS
 
 from app.extensions import socketio
@@ -160,6 +160,30 @@ def not_found(e):
     return render_template('dashboard.html'), 200
 
 
+def method_not_allowed(e):
+    """Handle 405 Method Not Allowed errors.
+
+    The SPA catch-all only accepts GET, so a POST to a removed API path such
+    as the old redeem-points route would answer 405 instead of 404. When no
+    real API rule matches the path for any method, answer 404.
+    """
+    if request.path.startswith('/api/'):
+        adapter = current_app.url_map.bind('localhost')
+        real_route = False
+        for method in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE'):
+            try:
+                endpoint, _ = adapter.match(request.path, method=method)
+            except Exception:
+                continue
+            if endpoint != 'system.serve_dashboard':
+                real_route = True
+                break
+        if not real_route:
+            return not_found(e)
+        logger.warning(f"Method not allowed: {request.method} {request.path}")
+    return jsonify({'success': False, 'error': 'Method not allowed'}), 405
+
+
 def internal_error(e):
     """Handle 500 Internal Server errors"""
     logger.error(f"Internal server error: {e}, path: {request.path}")
@@ -270,6 +294,7 @@ def create_app():
     app.register_error_handler(401, unauthorized)
     app.register_error_handler(403, forbidden)
     app.register_error_handler(404, not_found)
+    app.register_error_handler(405, method_not_allowed)
     app.register_error_handler(500, internal_error)
 
     # Socket.IO handlers are registered on the shared instance at import time

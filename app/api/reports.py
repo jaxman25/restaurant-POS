@@ -198,12 +198,13 @@ def get_customer_report():
             SELECT 
                 c.id, c.name, c.phone, c.email,
                 COALESCE(c.loyalty_points, 0) as loyalty_points,
+                COALESCE(c.lifetime_points, 0) as lifetime_points,
                 COALESCE(c.total_spent, 0) as total_spent,
                 COALESCE(c.visit_count, 0) as visit_count,
                 c.created_at,
                 CASE 
-                    WHEN COALESCE(c.loyalty_points, 0) >= 1000 THEN 'Gold'
-                    WHEN COALESCE(c.loyalty_points, 0) >= 500 THEN 'Silver'
+                    WHEN COALESCE(c.lifetime_points, 0) >= 1000 THEN 'Gold'
+                    WHEN COALESCE(c.lifetime_points, 0) >= 500 THEN 'Silver'
                     ELSE 'Bronze'
                 END as tier
             FROM customers c
@@ -222,6 +223,7 @@ def get_customer_report():
                 'phone': c['phone'],
                 'email': c['email'],
                 'loyalty_points': float(c['loyalty_points'] or 0),
+                'lifetime_points': c['lifetime_points'] or 0,
                 'total_spent': float(c['total_spent'] or 0),
                 'visit_count': c['visit_count'] or 0,
                 'created_at': c['created_at'],

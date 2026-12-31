@@ -338,8 +338,6 @@ function showAddCustomerModal() {
   document.getElementById("customer-phone").value = "";
   document.getElementById("customer-email").value = "";
   document.getElementById("customer-birthday").value = "";
-  document.getElementById("customer-points").value = "0";
-  document.getElementById("loyalty-points-group").style.display = "none";
   document.getElementById("customer-modal-title").textContent =
     "Add New Customer";
 
@@ -379,9 +377,6 @@ function editCustomer(customerId) {
   document.getElementById("customer-phone").value = customer.phone || "";
   document.getElementById("customer-email").value = customer.email || "";
   document.getElementById("customer-birthday").value = customer.birthday || "";
-  document.getElementById("customer-points").value =
-    customer.loyaltyPoints || 0;
-  document.getElementById("loyalty-points-group").style.display = "block";
   document.getElementById("customer-modal-title").textContent = "Edit Customer";
 
   // Open the modal
@@ -405,8 +400,6 @@ async function saveCustomer() {
   const phone = document.getElementById("customer-phone").value.trim();
   const email = document.getElementById("customer-email").value.trim();
   const birthday = document.getElementById("customer-birthday").value;
-  const points =
-    parseInt(document.getElementById("customer-points").value) || 0;
 
   // Get current branch ID from session or global variable
   const branchId = currentBranch
@@ -434,7 +427,6 @@ async function saveCustomer() {
     phone: phone || null,
     email: email || null,
     birthday: birthdayValue,
-    loyaltyPoints: points,
     branch_id: branchId, // ADD THIS LINE - include branch_id
   };
 
@@ -1679,74 +1671,18 @@ async function completePayment() {
           (selectedCustomer.loyaltyPoints || 0) -
           pointsUsedCount +
           pointsEarned;
-        const newTotalSpent = (selectedCustomer.totalSpent || 0) + totalKES;
-        const newVisitCount = (selectedCustomer.visitCount || 0) + 1;
-
-        try {
-          // Update via API
-          const updateResponse = await fetch(
-            `/api/customers/${selectedCustomer.id}`,
-            {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              credentials: "include",
-              body: JSON.stringify({
-                loyaltyPoints: newPoints,
-                totalSpent: newTotalSpent,
-                visitCount: newVisitCount,
-              }),
-            },
+        // Points and totals are booked by the order transaction on the
+        // server. This older builder does not write customer counters from
+        // the browser; the customer list refreshes from the server.
+        if (pointsUsedCount > 0) {
+          showNotification(
+            ` ${pointsUsedCount} points redeemed for ${formatPrice(pointsRedeemedValue)} discount! New balance: ${newPoints} points`,
+            "success",
           );
-
-          const updateData = await updateResponse.json();
-
-          if (updateData.success) {
-            // Update local customer data
-            const customerIndex = customers.findIndex(
-              (c) => c.id === selectedCustomer.id,
-            );
-            if (customerIndex !== -1) {
-              customers[customerIndex].loyaltyPoints = newPoints;
-              customers[customerIndex].totalSpent = newTotalSpent;
-              customers[customerIndex].visitCount = newVisitCount;
-              saveCustomers();
-            }
-
-            // Show points redemption confirmation
-            if (pointsUsedCount > 0) {
-              showNotification(
-                ` ${pointsUsedCount} points redeemed for ${formatPrice(pointsRedeemedValue)} discount! New balance: ${newPoints} points`,
-                "success",
-              );
-            } else {
-              console.log(
-                `Customer points updated: +${pointsEarned} (Total: ${newPoints})`,
-              );
-            }
-          } else {
-            console.error("API returned error:", updateData.error);
-          }
-        } catch (error) {
-          console.error("Failed to update customer points via API:", error);
-          // Still update local data
-          const customerIndex = customers.findIndex(
-            (c) => c.id === selectedCustomer.id,
+        } else {
+          console.log(
+            `Customer points updated: +${pointsEarned} (Total: ${newPoints})`,
           );
-          if (customerIndex !== -1) {
-            customers[customerIndex].loyaltyPoints = newPoints;
-            customers[customerIndex].totalSpent = newTotalSpent;
-            customers[customerIndex].visitCount = newVisitCount;
-            saveCustomers();
-          }
-          // Add to sync queue for later
-          if (typeof addToPendingSync === "function") {
-            addToPendingSync("update", "customer-points", {
-              id: selectedCustomer.id,
-              loyaltyPoints: newPoints,
-              totalSpent: newTotalSpent,
-              visitCount: newVisitCount,
-            });
-          }
         }
       }
 

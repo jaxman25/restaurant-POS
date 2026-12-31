@@ -21,6 +21,7 @@ GET /api/customers/<int:customer_id>/churn-risk
 GET /api/customers/<int:customer_id>/clv-history
 GET /api/customers/<int:customer_id>/communications
 GET /api/customers/<int:customer_id>/feedback
+GET /api/customers/<int:customer_id>/loyalty
 GET /api/customers/<int:customer_id>/notes
 GET /api/customers/<int:customer_id>/preferences
 GET /api/customers/<int:customer_id>/purchases
@@ -65,7 +66,7 @@ POST /api/branches/<int:branch_id>/switch
 POST /api/customers
 POST /api/customers/<int:customer_id>/feedback
 POST /api/customers/<int:customer_id>/notes
-POST /api/customers/<int:customer_id>/redeem-points
+POST /api/customers/<int:customer_id>/points-adjust
 POST /api/inventory
 POST /api/inventory/<int:item_id>/receive
 POST /api/kitchen-stations
@@ -90,6 +91,7 @@ POST /api/users
 POST /api/users/<int:user_id>/reset-pin
 PUT /api/branches/<int:branch_id>
 PUT /api/customers/<int:customer_id>
+PUT /api/customers/<int:customer_id>/preferences
 PUT /api/kitchen-orders/<int:order_id>/status
 PUT /api/kitchen-stations/<int:station_id>
 PUT /api/kitchen-stations/category-rules

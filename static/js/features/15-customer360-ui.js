@@ -1501,9 +1501,6 @@ function openCustomerEditModal(customerId) {
   document.getElementById("customer-phone").value = customer.phone || "";
   document.getElementById("customer-email").value = customer.email || "";
   document.getElementById("customer-birthday").value = customer.birthday || "";
-  document.getElementById("customer-points").value =
-    customer.loyaltyPoints || 0;
-  document.getElementById("loyalty-points-group").style.display = "block";
   document.getElementById("customer-modal-title").textContent = "Edit Customer";
 
   // Get the customer modal
@@ -1548,8 +1545,6 @@ window.closeCustomerModal = function () {
   document.getElementById("customer-phone").value = "";
   document.getElementById("customer-email").value = "";
   document.getElementById("customer-birthday").value = "";
-  document.getElementById("customer-points").value = "0";
-  document.getElementById("loyalty-points-group").style.display = "none";
 };
 
 // =============================================

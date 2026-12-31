@@ -105,8 +105,6 @@ window.showAddCustomerModal = function () {
   document.getElementById("customer-phone").value = "";
   document.getElementById("customer-email").value = "";
   document.getElementById("customer-birthday").value = "";
-  document.getElementById("customer-points").value = "0";
-  document.getElementById("loyalty-points-group").style.display = "none";
   document.getElementById("customer-modal-title").textContent =
     "Add New Customer";
 
