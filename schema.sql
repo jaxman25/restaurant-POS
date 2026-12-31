@@ -9,6 +9,7 @@ CREATE DATABASE restaurant_pos;
 -- DROP TABLES (fresh install)
 -- =============================================
 DROP TABLE IF EXISTS inventory_transactions CASCADE;
+DROP TABLE IF EXISTS loyalty_transactions CASCADE;
 DROP TABLE IF EXISTS daily_sales CASCADE;
 DROP TABLE IF EXISTS kitchen_station_events CASCADE;
 DROP TABLE IF EXISTS kitchen_orders CASCADE;
@@ -291,11 +292,33 @@ CREATE TABLE customers (
     email VARCHAR(255),
     birthday DATE,
     loyalty_points INTEGER DEFAULT 0,
+    lifetime_points INTEGER NOT NULL DEFAULT 0,
     total_spent DECIMAL(10,2) DEFAULT 0,
     visit_count INTEGER DEFAULT 0,
     branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- =============================================
+-- LOYALTY TRANSACTIONS (points ledger, migration 020)
+-- =============================================
+-- One row per point change. customers.loyalty_points equals the sum of
+-- points_delta for the customer. lifetime_points is backfilled from the
+-- balance at migration; historical earned points are not counted toward it.
+CREATE TABLE loyalty_transactions (
+    id BIGSERIAL PRIMARY KEY,
+    customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+    points_delta INTEGER NOT NULL,
+    reason VARCHAR(20) NOT NULL,
+    order_id BIGINT,
+    staff VARCHAR(255),
+    notes TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT loyalty_transactions_delta_nonzero CHECK (points_delta <> 0),
+    CONSTRAINT loyalty_transactions_reason_check
+        CHECK (reason IN ('earned', 'redeemed', 'adjustment'))
 );
 
 -- =============================================
@@ -713,6 +736,14 @@ CREATE INDEX idx_customers_branch ON customers(branch_id);
 CREATE INDEX idx_customers_phone ON customers(phone);
 CREATE INDEX idx_customers_points ON customers(loyalty_points);
 CREATE INDEX idx_customers_name ON customers(name);
+
+CREATE INDEX idx_loyalty_transactions_customer
+    ON loyalty_transactions(customer_id, created_at DESC, id DESC);
+CREATE INDEX idx_loyalty_transactions_branch_created
+    ON loyalty_transactions(branch_id, created_at);
+CREATE INDEX idx_loyalty_transactions_order
+    ON loyalty_transactions(order_id)
+    WHERE order_id IS NOT NULL;
 
 CREATE INDEX idx_inventory_transactions_timestamp ON inventory_transactions(created_at);
 CREATE INDEX idx_inventory_transactions_item ON inventory_transactions(item_id);
