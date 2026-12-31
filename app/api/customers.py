@@ -485,11 +485,11 @@ def get_customer_analytics():
         cur.execute("""
             SELECT 
                 c.id, c.name, c.phone, c.email,
-                c.loyalty_points, c.total_spent, c.visit_count,
+                c.loyalty_points, c.lifetime_points, c.total_spent, c.visit_count,
                 c.created_at,
                 CASE 
-                    WHEN c.loyalty_points >= 1000 THEN 'Gold'
-                    WHEN c.loyalty_points >= 500 THEN 'Silver'
+                    WHEN COALESCE(c.lifetime_points, 0) >= 1000 THEN 'Gold'
+                    WHEN COALESCE(c.lifetime_points, 0) >= 500 THEN 'Silver'
                     ELSE 'Bronze'
                 END as tier,
                 c.total_spent / NULLIF(c.visit_count, 0) as avg_order_value

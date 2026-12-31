@@ -1284,6 +1284,18 @@ class LoyaltyRoutesTest(unittest.TestCase):
         self.assertEqual(match['lifetime_points'], 600)
         self.assertEqual(match['tier'], 'silver')
 
+    def test_customer_analytics_tier_comes_from_lifetime_points(self):
+        customer_id = self.create_customer(balance=100, lifetime=1200)
+        response = self.client.get('/api/customers/analytics')
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        analytics = response.get_json()['analytics']
+        match = next(
+            c for c in analytics['customers'] if c['id'] == customer_id
+        )
+        self.assertEqual(match['tier'], 'Gold')
+        self.assertEqual(match['lifetime_points'], 1200)
+        self.assertEqual(match['loyalty_points'], 100)
+
     # ---- GET .../loyalty ----------------------------------------------
 
     def test_loyalty_statement_returns_tier_gap_and_ledger(self):

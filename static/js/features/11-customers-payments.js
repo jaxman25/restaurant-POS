@@ -106,7 +106,7 @@ function renderCustomersTable() {
   let bronzeCount = 0;
 
   customers.forEach((customer) => {
-    const tier = getCustomerTier(customer.loyaltyPoints || 0);
+    const tier = getCustomerTier(customerTierPoints(customer));
     const tierClass =
       tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
     const avgOrderValue =
@@ -245,7 +245,7 @@ function searchManagementCustomers() {
   let bronzeCount = 0;
 
   filtered.forEach((customer) => {
-    const tier = getCustomerTier(customer.loyaltyPoints || 0);
+    const tier = getCustomerTier(customerTierPoints(customer));
     const tierClass =
       tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
     const avgOrderValue =
@@ -1010,6 +1010,7 @@ function updateCustomerPoints(customerId, pointsEarned, totalSpentKES) {
   if (!customer) return;
 
   customer.loyaltyPoints = (customer.loyaltyPoints || 0) + pointsEarned;
+  customer.lifetimePoints = (customer.lifetimePoints || 0) + pointsEarned;
   customer.totalSpent = (customer.totalSpent || 0) + totalSpentKES;
   customer.visitCount = (customer.visitCount || 0) + 1;
   customer.updatedAt = new Date().toISOString();
@@ -1230,9 +1231,7 @@ function updatePaymentModal() {
       document.getElementById("payment-customer-points").textContent =
         (selectedCustomer.loyaltyPoints || 0) + " pts";
 
-      const tierPoints =
-        selectedCustomer.lifetimePoints ?? selectedCustomer.loyaltyPoints ?? 0;
-      const tier = getCustomerTier(tierPoints);
+      const tier = getCustomerTier(customerTierPoints(selectedCustomer));
       const discountPercent = discountRate * 100;
       document.getElementById("payment-customer-tier").innerHTML =
         `${tier} tier • ${discountPercent}% off <span style="font-size: 10px;">(taxable amount)</span>`;
@@ -1693,9 +1692,7 @@ async function completePayment() {
           message = `You earned ${pointsEarned} points and redeemed ${pointsUsedCount} points!`;
         } else if (pointsEarned > 0) {
           const newTier = getCustomerTier(
-            (selectedCustomer.loyaltyPoints || 0) -
-              pointsUsedCount +
-              pointsEarned,
+            customerTierPoints(selectedCustomer) + pointsEarned,
           );
           message = `You earned ${pointsEarned} loyalty points! Now at ${newTier} tier`;
         } else if (pointsUsedCount > 0) {
@@ -1841,6 +1838,9 @@ async function completePayment() {
       if (customer) {
         customer.loyaltyPoints =
           (customer.loyaltyPoints || 0) - pointsUsedCount + pointsEarned;
+        customer.lifetimePoints =
+          (customer.lifetimePoints ?? customerTierPoints(customer)) +
+          pointsEarned;
         customer.totalSpent = (customer.totalSpent || 0) + totalKES;
         customer.visitCount = (customer.visitCount || 0) + 1;
         saveCustomers();

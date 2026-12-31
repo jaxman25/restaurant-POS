@@ -496,10 +496,7 @@ function clearCart() {
 function calculateLoyaltyDiscount() {
   if (!selectedCustomer) return 0;
 
-  // Tier is from lifetime earned points, so redeeming never lowers it.
-  // Fall back to the balance for old cached customer rows.
-  const points =
-    selectedCustomer.lifetimePoints ?? selectedCustomer.loyaltyPoints ?? 0;
+  const points = customerTierPoints(selectedCustomer);
 
   // Tier system: Bronze (0-499): 0%, Silver (500-999): 5%, Gold (1000+): 10%
   if (points >= 1000) {
@@ -514,6 +511,13 @@ function calculateLoyaltyDiscount() {
 function calculatePointsToEarn(subtotal) {
   // 1 point per 100 KSh spent
   return Math.floor(subtotal / 100);
+}
+
+// Tier is read from lifetime earned points, so redeeming never lowers it.
+// Old cached customer rows have no lifetimePoints, so fall back to the balance.
+function customerTierPoints(customer) {
+  if (!customer) return 0;
+  return customer.lifetimePoints ?? customer.loyaltyPoints ?? 0;
 }
 
 // Get customer tier name

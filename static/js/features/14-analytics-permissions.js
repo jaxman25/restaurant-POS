@@ -1163,13 +1163,13 @@ function generateInventoryReportLocal(startDate, endDate) {
 // Fallback local customer report
 function generateCustomerReportLocal(startDate, endDate) {
   const goldCount = customers.filter(
-    (c) => (c.loyaltyPoints || 0) >= 1000,
+    (c) => customerTierPoints(c) >= 1000,
   ).length;
   const silverCount = customers.filter(
-    (c) => (c.loyaltyPoints || 0) >= 500 && (c.loyaltyPoints || 0) < 1000,
+    (c) => customerTierPoints(c) >= 500 && customerTierPoints(c) < 1000,
   ).length;
   const bronzeCount = customers.filter(
-    (c) => (c.loyaltyPoints || 0) < 500,
+    (c) => customerTierPoints(c) < 500,
   ).length;
   const totalPoints = customers.reduce(
     (sum, c) => sum + (c.loyaltyPoints || 0),
@@ -2163,11 +2163,11 @@ function loadCLVAnalyticsLocal() {
   const avgCLV = totalSpent / totalCustomers;
 
   // Calculate tier breakdown
-  const goldCustomers = customers.filter((c) => (c.loyaltyPoints || 0) >= 1000);
+  const goldCustomers = customers.filter((c) => customerTierPoints(c) >= 1000);
   const silverCustomers = customers.filter(
-    (c) => (c.loyaltyPoints || 0) >= 500 && (c.loyaltyPoints || 0) < 1000,
+    (c) => customerTierPoints(c) >= 500 && customerTierPoints(c) < 1000,
   );
-  const bronzeCustomers = customers.filter((c) => (c.loyaltyPoints || 0) < 500);
+  const bronzeCustomers = customers.filter((c) => customerTierPoints(c) < 500);
 
   const goldAvgCLV =
     goldCustomers.reduce((sum, c) => sum + (c.totalSpent || 0), 0) /
@@ -2389,13 +2389,13 @@ function updateTierBreakdown(summary) {
   // Calculate counts from customers array
   if (customers) {
     const goldCount = customers.filter(
-      (c) => (c.loyaltyPoints || 0) >= 1000,
+      (c) => customerTierPoints(c) >= 1000,
     ).length;
     const silverCount = customers.filter(
-      (c) => (c.loyaltyPoints || 0) >= 500 && (c.loyaltyPoints || 0) < 1000,
+      (c) => customerTierPoints(c) >= 500 && customerTierPoints(c) < 1000,
     ).length;
     const bronzeCount = customers.filter(
-      (c) => (c.loyaltyPoints || 0) < 500,
+      (c) => customerTierPoints(c) < 500,
     ).length;
 
     if (goldCountEl) goldCountEl.textContent = `${goldCount} customers`;
@@ -2558,7 +2558,7 @@ function renderCustomerCLVModal(customer, historyData) {
   const container = document.getElementById("customer-clv-content");
   if (!container) return;
 
-  const tier = getCustomerTier(customer.loyaltyPoints || 0);
+  const tier = getCustomerTier(customerTierPoints(customer));
   const tierClass =
     tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
   const avgOrderValue =
@@ -2764,7 +2764,7 @@ function exportCustomerData() {
   const csvRows = [headers.join(",")];
 
   customers.forEach((customer) => {
-    const tier = getCustomerTier(customer.loyaltyPoints || 0);
+    const tier = getCustomerTier(customerTierPoints(customer));
     const avgOrderValue =
       customer.visitCount > 0 ? customer.totalSpent / customer.visitCount : 0;
 
@@ -2875,7 +2875,7 @@ function renderCustomerCLVModalLocal(customer) {
   const contentDiv = document.getElementById("customer-clv-content");
   if (!contentDiv) return;
 
-  const tier = getCustomerTier(customer.loyaltyPoints || 0);
+  const tier = getCustomerTier(customerTierPoints(customer));
   const tierClass =
     tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
 
@@ -2894,12 +2894,9 @@ function renderCustomerCLVModalLocal(customer) {
 
   const avgOrderValue =
     customer.visitCount > 0 ? totalSpent / customer.visitCount : 0;
+  const tierPoints = customerTierPoints(customer);
   const pointsToNextTier =
-    tier === "Gold"
-      ? 0
-      : tier === "Silver"
-        ? 1000 - (customer.loyaltyPoints || 0)
-        : 500 - (customer.loyaltyPoints || 0);
+    tier === "Gold" ? 0 : tier === "Silver" ? 1000 - tierPoints : 500 - tierPoints;
   const amountToNextTier = pointsToNextTier * 100;
 
   // Get purchase history from sales data - pass both name and ID

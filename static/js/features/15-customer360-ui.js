@@ -331,7 +331,7 @@ function renderCustomer360Profile(data) {
   const content = document.getElementById("customer-360-content");
   if (!content) return;
 
-  const tier = getCustomerTier(customer.loyaltyPoints || 0);
+  const tier = getCustomerTier(customerTierPoints(customer));
   const tierClass =
     tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
   const avgOrderValue =
@@ -604,7 +604,7 @@ function renderEnhancedCustomer360Profile(data) {
   const content = document.getElementById("customer-360-content");
   if (!content) return;
 
-  const tier = getCustomerTier(customer.loyaltyPoints || 0);
+  const tier = getCustomerTier(customerTierPoints(customer));
   const tierClass =
     tier === "Gold" ? "gold" : tier === "Silver" ? "silver" : "bronze";
   const avgOrderValue =
@@ -841,16 +841,16 @@ function renderEnhancedCustomer360Profile(data) {
                         </li>
                         <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
                             ${
-                              (customer.loyaltyPoints || 0) >= 1000
+                              customerTierPoints(customer) >= 1000
                                 ? '<i class="fas fa-trophy" style="color: var(--color-warning); width: 22px;"></i> Gold tier customer - 10% discount on all orders'
-                                : (customer.loyaltyPoints || 0) >= 500
+                                : customerTierPoints(customer) >= 500
                                   ? '<i class="fas fa-medal" style="color: var(--color-muted); width: 22px;"></i> Silver tier - 5% discount on all orders'
                                   : '<i class="fas fa-medal" style="color: var(--color-warning); width: 22px;"></i> Bronze tier - Keep spending to unlock discounts!'
                             }
                         </li>
                         <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
                             <i class="fas fa-bullseye" style="color: var(--color-danger); width: 22px;"></i>
-                            ${calculateNextTierMessage(customer.loyaltyPoints || 0)}
+                            ${calculateNextTierMessage(customerTierPoints(customer))}
                         </li>
                         <li style="margin-bottom: 10px; display: flex; align-items: center; gap: 10px;">
                             <i class="fas fa-star" style="color: var(--color-warning); width: 22px;"></i>
@@ -1302,6 +1302,7 @@ function exportCustomer360Report() {
       email: customer.email,
       totalSpent: customer.totalSpent,
       loyaltyPoints: customer.loyaltyPoints,
+      lifetimePoints: customer.lifetimePoints,
       visitCount: customer.visitCount,
       memberSince: customer.createdAt || customer.created_at,
     },
@@ -1313,7 +1314,7 @@ function exportCustomer360Report() {
     summary: {
       avgOrderValue:
         customer.visitCount > 0 ? customer.totalSpent / customer.visitCount : 0,
-      tier: getCustomerTier(customer.loyaltyPoints || 0),
+      tier: getCustomerTier(customerTierPoints(customer)),
       satisfactionScore:
         feedback.length > 0
           ? (
@@ -1875,7 +1876,7 @@ window.removeCustomer = function () {
 function updateLoyaltyTierDisplay() {
   if (!selectedCustomer) return;
 
-  const points = selectedCustomer.loyaltyPoints || 0;
+  const points = customerTierPoints(selectedCustomer);
   const tier = getCustomerTier(points);
   const discount = calculateLoyaltyDiscount() * 100;
 
